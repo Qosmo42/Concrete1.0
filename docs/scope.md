@@ -1,0 +1,20 @@
+# Capability map · 能力对照
+
+These are feature areas, not benchmark scores. The links identify the comparison targets. No external service or proprietary component is bundled.
+
+| Area | Reference | Available in DocxFoundry | Beyond 0.6 |
+|---|---|---|---|
+| Author and edit | [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI/wiki/word-reference), [SuperDoc](https://docs.superdoc.dev/editor/) | Markdown composition, Word block edits, styled multi-paragraph inserts, native comments, text selection by block or range | Full visual editing of tables, drawings, equations, fields, lists and floating objects |
+| Templates and forms | [Word content controls](https://support.microsoft.com/en-us/word/about-content-controls), [Word mail merge](https://support.microsoft.com/en-us/word/use-mail-merge-to-personalize-letters) | Tagged text controls in body, cells, headers and footers, CSV/JSON merge and batch preview | Repeating sections, dropdown and picture controls, conditional merge, directory and label printing |
+| Layout and compliance | [docx-format](https://github.com/sakzero/docx-format), [DocFormatTool](https://github.com/NeoHotaru/DocFormatTool), [Format Agent](https://github.com/KaguraNanaga/format-agent-workbench), [paper_format_agent](https://github.com/zxyasfas/paper_format_agent) | Extraction of observed settings, profile-based styling, section margins, binding, running heads, PDF coordinate checks, header typography and rules, recto and bookmark checks | Automatic resolution of conflicting instructions, exhaustive type and direct-format checks, collision repair |
+| Review | [Word comparison](https://support.microsoft.com/en-us/word/compare-and-merge-two-versions-of-a-document), [SuperDoc comments](https://docs.superdoc.dev/editor/comments/), [Stemma](https://github.com/stemma-sh/stemma) | Revision-bound edits, native comments, text comparison, tracked blackline in desktop Word, accept or reject all with a new output, sharing inventory | Thread replies and individual decisions from Studio, merging several reviewers, real-time coauthoring |
+| Publishing | [academic-word-codex-skill](https://github.com/dongtingshuo/academic-word-codex-skill), [Pandoc](https://pandoc.org/), [Quarto](https://quarto.org/) | Bookmark insertion, TOC refresh in Word, reusable DOCX references, LaTeX, print and screen editions, audit receipt | Integrated reference manager, interactive citation editing, PDF accessibility conformance and publisher-specific metadata |
+| Extraction and reconstruction | [Docling](https://docling-project.github.io/docling/usage/supported_formats/), [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx), [MarkItDown](https://github.com/microsoft/markitdown) | Word and PDF text, PDF page images, OCR, layout reconstruction, exact recovery of intentionally embedded source | Broad media imports, high-fidelity OCR layout reconstruction, lossless formula and field recovery from general PDFs |
+| Automation | [OfficeCLI batch](https://github.com/iOfficeAI/OfficeCLI/wiki/command-batch) | One categorized MCP tool, typed discovery, linked actions and revision guards, atomic template copies, reusable CLI | Arbitrary OOXML operations, watch-mode editing, cross-file rollback and collaborative history |
+| Installation and workflow | [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI), [Word](https://support.microsoft.com/word) | Wheel with Studio assets, Windows launch script and installer, browser UI, engine discovery, MCP client config | Signed standalone installers, cloud sync, tenant administration, managed update channel |
+
+## Reproduce the examples · 复现样例
+
+Generate the four-page artificial document with `demo`. The supplied review edits one title and comments on one cell. Inspect for one insertion, one deletion and one comment. On the bilingual [sampling example](../examples/sampling.md), the source compiled to six math objects and one table. After PDF export and structural reimport, the sample retained an editable table but lost the native math objects. Keep the source for equation editing.
+
+本表记录相同任务下能做什么、还缺什么。不同软件的运行环境、字体和输入文件会影响结果。当前没有覆盖全部产品的统一性能评测。
