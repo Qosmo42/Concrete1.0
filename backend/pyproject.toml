@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowledge-vault-ai-service"
+version = "0.1.0"
+description = "FastAPI control plane and AI worker API for the personal knowledge vault."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "alembic>=1.18.4,<1.19",
+  "argon2-cffi>=25,<26",
+  "cryptography>=46,<47",
+  "fastapi>=0.139.2,<0.141",
+  "httpx>=0.28,<0.29",
+  "pgvector>=0.4,<0.6",
+  "psycopg[binary]>=3.3.2,<3.4",
+  "pydantic>=2.12.4,<2.14",
+  "pydantic-settings>=2.12,<2.15",
+  "python-multipart>=0.0.22,<0.1",
+  "sqlalchemy[asyncio]>=2.0.43,<2.1",
+  "tzdata>=2025.2",
+  "uvicorn[standard]>=0.49,<0.52",
+]
+
+[project.scripts]
+provision-usb-license = "app.cli.provision_usb_license:main"
+generate-app-manifest = "app.cli.generate_app_manifest:main"
+migrate-local-data-to-usb = "app.cli.migrate_local_data_to_usb:main"
+create-dev-user = "app.cli.create_dev_user:main"
+portable-diagnostics = "app.cli.portable_diagnostics:main"
+knowledge-vault-backup = "app.cli.backup:main"
+
+[project.optional-dependencies]
+dev = [
+  "aiosqlite>=0.21,<1",
+  "asgi-lifespan>=2.1,<3",
+  "openapi-spec-validator>=0.7,<1",
+  "pytest>=8.4,<10",
+  "pytest-asyncio>=1.4,<2",
+  "pytest-cov>=6,<8",
+  "ruff>=0.12,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+  "integration: requires an isolated PostgreSQL + pgvector database",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.Header",
+  "fastapi.Path",
+  "fastapi.Query",
+]
