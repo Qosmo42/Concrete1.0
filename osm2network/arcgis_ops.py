@@ -1,0 +1,1547 @@
+"""ArcGIS Pro operations used by the OSM2Network toolbox.
+
+Each public function maps to one geoprocessing tool and can also be called
+from a Python window or a standalone script run with ArcGIS Pro's Python.
+"""
+from contextlib import nullcontext
+import json
+import os
+import random
+import shutil
+import tempfile
+import time
+import urllib.request
+
+import arcpy
+import numpy as np
+
+from . import edges as E
+from . import publishing as P
+from . import service_checks
+from . import routing_services as R
+from . import rules
+from . import template as T
+
+DEFAULT_FDS = "OSM"
+DEFAULT_ROADS = "Roads"
+DEFAULT_NETWORK = "OSM_ND"
+DEFAULT_TIME_ZONE = "UTC"
+TRAVEL_MODES = ("Driving", "Walking", "Cycling")
+INDEXED = ("highway", "oneway", "bike_oneway", "car_ok", "foot_ok", "bike_ok")
+_MODE_FIELD = {"Driving": "car_ok", "Walking": "foot_ok", "Cycling": "bike_ok"}
+
+
+def _msg(text):
+    arcpy.AddMessage(text)
+
+
+def _progress(label):
+    try:
+        arcpy.SetProgressorLabel(label)
+    except Exception:
+        pass
+    _msg(label)
+
+
+# ---------------------------------------------------------------------------
+# 1. Download
+# ---------------------------------------------------------------------------
+
+def download_extract(url, out_file):
+    """Download an OSM extract (.osm.pbf or .osm) from a URL to a local file."""
+    if not url.lower().startswith(("https://", "http://")):
+        raise arcpy.ExecuteError("URL must start with https:// or http://")
+    _progress("Downloading " + url)
+    req = urllib.request.Request(url, headers={"User-Agent": "osm2network-arcgis-pro"})
+    tmp = out_file + ".part"
+    t = time.time()
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        total = 0
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            total += len(chunk)
+    os.replace(tmp, out_file)
+    _msg("Saved %s (%.1f MB in %.0f s)" % (out_file, total / 1e6, time.time() - t))
+    return out_file
+
+
+# ---------------------------------------------------------------------------
+# 2. Import
+# ---------------------------------------------------------------------------
+
+def _ensure_gdb(gdb):
+    if arcpy.Exists(gdb):
+        return gdb
+    folder, name = os.path.split(gdb)
+    if not name.lower().endswith(".gdb"):
+        raise arcpy.ExecuteError("Output workspace must be a file geodatabase (.gdb)")
+    arcpy.management.CreateFileGDB(folder or os.getcwd(), name)
+    return gdb
+
+
+def _dataset_name(path):
+    """Name of a feature class in a feature dataset as the geodatabase lists it.
+
+    In an enterprise geodatabase names are qualified (database.owner.Roads or
+    OWNER.Roads) and network tools only accept the qualified form, which
+    Describe does not return for a path built from the plain name.
+    """
+    fds, name = os.path.split(path)
+    gdb, fds_name = os.path.split(fds)
+    plain = name.split(".")[-1].lower()
+    saved = arcpy.env.workspace
+    try:
+        arcpy.env.workspace = gdb
+        for fc in arcpy.ListFeatureClasses(feature_dataset=fds_name) or []:
+            if fc.split(".")[-1].lower() == plain:
+                return fc
+    finally:
+        arcpy.env.workspace = saved
+    return name
+
+
+def _delete_scratch(path):
+    """Delete an intermediate dataset; a lock on it only leaves a warning."""
+    try:
+        arcpy.management.Delete(path)
+    except arcpy.ExecuteError:
+        arcpy.AddWarning("Could not delete the intermediate dataset %s" % path)
+
+
+def _barrier_fields(fc):
+    """Barrier field names, mapped to the names an existing feature class uses.
+
+    Networks made by version 0.1.x call the access field "access",
+    a reserved word in Oracle.
+    """
+    names = [f[0] for f in E.BARRIER_FIELDS]
+    if not arcpy.ListFields(fc, "osm_access") and arcpy.ListFields(fc, "access"):
+        names = ["access" if n == "osm_access" else n for n in names]
+    return names
+
+
+def _is_enterprise(path):
+    """True when path is in an enterprise (remote) geodatabase."""
+    while path:
+        if arcpy.Exists(path) and arcpy.Describe(path).dataType == "Workspace":
+            return arcpy.Describe(path).workspaceType == "RemoteDatabase"
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+    return False
+
+
+def _turn_fids(turns):
+    """Ordered edge ID slots in this turn source, including older two-edge schemas."""
+    fields = {f.name.lower() for f in arcpy.ListFields(turns)}
+    slots = []
+    while "edge%dfid" % (len(slots) + 1) in fields:
+        slots.append("Edge%dFID" % (len(slots) + 1))
+    return slots
+
+
+def _check_turn_capacity(source, turns):
+    """Reject a lossy reload before unregistering versioning or replacing any data."""
+    required = max((turn.edge_count for turn in turns), default=2)
+    capacity = len(_turn_fids(source))
+    if required > capacity:
+        raise arcpy.ExecuteError(
+            "This extract needs %d edges per turn, but %s supports %d. "
+            "Choose Upgrade current network or Create upgraded copy. No data was replaced."
+            % (required, source, capacity))
+
+
+def _link_turns(turns):
+    """Update By Geometry on a turn feature class; warn about turns it could not link to edges."""
+    result = arcpy.na.UpdateByGeometry(turns)
+    for i in range(result.messageCount):
+        if result.getSeverity(i) == 1:
+            arcpy.AddWarning(result.getMessage(i))
+    total = unlinked = 0
+    slots = _turn_fids(turns)
+    # Update By Geometry can leave an unresolved suffix. Empty trailing slots are normal.
+    count_field = ["edge_count"] if arcpy.ListFields(turns, "edge_count") else []
+    with arcpy.da.SearchCursor(turns, slots + count_field) as cur:
+        for row in cur:
+            total += 1
+            expected = row[-1] if count_field else 2
+            if not expected or expected > len(slots) or any(fid in (None, -1) for fid in row[:expected]):
+                unlinked += 1
+    if unlinked:
+        arcpy.AddWarning("%d of %d turn restrictions are not linked to road edges and have no effect"
+                         % (unlinked, total))
+    else:
+        _msg("Linked %d turn restrictions to the road edges" % total)
+    return unlinked
+
+
+def _has_rows(fc):
+    with arcpy.da.SearchCursor(fc, ["OID@"]) as cur:
+        for _ in cur:
+            return True
+    return False
+
+
+def _relink_turns(nd, turns):
+    """Link turns once the network has edge elements, then build again so they take effect.
+
+    Update By Geometry does not mark dirty areas, so an incremental build keeps
+    the turns rejected from the first build ("Cannot find at junction"): the
+    second build is a full one.
+    """
+    _progress("Linking turn restrictions to the road edges")
+    unlinked = _link_turns(turns)
+    _progress("Building the network dataset with the linked turns")
+    result = arcpy.na.BuildNetwork(nd, "FORCE_FULL_BUILD")
+    for i in range(result.messageCount):
+        if result.getSeverity(i) == 1:
+            arcpy.AddWarning(result.getMessage(i))
+    return result, unlinked
+
+
+def _register_as_versioned(fds):
+    """Register an enterprise feature dataset as traditional versioned, once.
+
+    In an enterprise geodatabase a network dataset is created on nonversioned
+    data, but its sources can only be edited (Update By Geometry, reloading
+    the roads) when they are registered as traditional versioned.
+    """
+    if not arcpy.Describe(fds).isVersioned:
+        _progress("Registering %s as versioned (traditional)" % fds)
+        # Registering needs an exclusive schema lock; drop this process's cached connections first.
+        arcpy.management.ClearWorkspaceCache()
+        arcpy.management.RegisterAsVersioned(fds, "NO_EDITS_TO_BASE")
+
+
+UPDATE_REBUILD = "Rebuild"
+UPDATE_IN_PLACE = "In place"
+ACTION_REFRESH = "Refresh existing network"
+ACTION_UPGRADE = "Upgrade current network"
+ACTION_COPY = "Create upgraded copy"
+
+
+def _check_rebuild_locks(sources, gdb, preview=False):
+    """Detect busy sources before unregistering or deleting the network.
+
+    Testing the network alone can miss a reader on Roads. TestSchemaLock does
+    not reserve a lock, so the actual schema operations can still fail.
+    """
+    targets = list(sources)
+    if has_traffic(gdb):
+        targets.append(os.path.join(gdb, T.TRAFFIC_JOIN_TABLE))
+    arcpy.management.ClearWorkspaceCache()
+    blocked = []
+    for target in targets:
+        if not arcpy.TestSchemaLock(target):
+            blocked.append(target)
+            reason = ("An exclusive schema lock is required on %s. Stop services using this network, "
+                      "close ArcGIS Pro maps and other connections using it, then retry after the lock "
+                      "is released. Keep the data store registered." % target)
+            if preview:
+                arcpy.AddWarning("Blocked: " + reason)
+            else:
+                arcpy.AddError(reason)
+                raise arcpy.ExecuteError(reason)
+    if preview and not blocked:
+        _msg("Schema locks: no blockers detected now. Locks are checked again when applying.")
+
+
+def _check_versions(fds, preview=False):
+    """Unregistering would discard edits in child versions."""
+    if not arcpy.Describe(fds).isVersioned:
+        return
+    gdb = os.path.dirname(fds)
+    versions = [v.name for v in arcpy.da.ListVersions(gdb)]
+    others = [name for name in versions if not name.upper().endswith(".DEFAULT")]
+    if len(versions) != 1 and not others:
+        raise arcpy.ExecuteError("Could not confirm a single Default version. Check the geodatabase versions.")
+    if others:
+        reason = ("The geodatabase has versions other than Default (%s). Unregistering would delete their "
+                  "edits. Use Create upgraded copy or refresh using In place." % ", ".join(others[:5]))
+        if preview:
+            arcpy.AddWarning("Blocked: " + reason)
+        else:
+            raise arcpy.ExecuteError(reason)
+
+
+def _unregister_versioned(fds):
+    if not arcpy.Describe(fds).isVersioned:
+        return
+    _check_versions(fds)
+    _progress("Unregistering %s as versioned" % fds)
+    arcpy.management.ClearWorkspaceCache()
+    # KEEP_EDIT fails with ERROR 000316 after a build (the build writes edits), so compress Default instead
+    arcpy.management.UnregisterAsVersioned(fds, "NO_KEEP_EDIT", "COMPRESS_DEFAULT")
+
+
+def _add_fields(table, fields):
+    """Add (name, type, length, alias) fields in one Add Fields call instead of one Add Field each."""
+    arcpy.management.AddFields(table, [[name, ftype, alias or "", length or "", "", ""]
+                                       for name, ftype, length, alias in fields])
+
+
+def _make_edges(ways, ids, lons, lats, keep_connected, barriers=(), profile=rules.DEFAULT_PROFILE,
+                urban_density=rules.URBAN_DENSITY_DEFAULT):
+    """Split ways into edges with per-mode times; returns the list of edges."""
+    _progress("Splitting ways at intersections and computing travel times")
+    density_mode = "automatic" if rules.uses_density(profile) else ("on" if urban_density else "off")
+    _msg("Car speed profile: %s, urban density speeds: %s" % (profile, density_mode))
+    split_at = [b.node for b in barriers]
+    edge_list = list(E.build_edges(ways, ids, lons, lats, split_at=split_at, profile=profile,
+                                   urban_density=urban_density))
+    if keep_connected:
+        _progress("Keeping the largest connected network for each travel mode")
+        edge_list = E.keep_largest_components(edge_list, log=_msg, barriers=barriers)
+    if not edge_list:
+        raise arcpy.ExecuteError("No network edges could be built from the OSM file")
+    _msg("Edges: %d" % len(edge_list))
+    return edge_list
+
+
+def _insert_edges(fc, edge_list):
+    """Insert edges (WGS 84 coordinates) into a feature class in any coordinate system.
+
+    The geometry is Esri JSON with spatialReference 4326: an insert cursor projects
+    geometries whose spatial reference differs from the feature class itself (Esri,
+    InsertCursor), so no scratch feature class or Project tool is needed. Measured in
+    ArcGIS Pro 3.8 it is as fast as a WKT insert into a WGS 84 feature class alone,
+    with identical coordinates.
+    """
+    _progress("Writing %d edges to %s" % (len(edge_list), _dataset_name(fc)))
+    with arcpy.da.InsertCursor(fc, ["SHAPE@JSON"] + E.FIELD_NAMES) as cur:
+        for e in edge_list:
+            js = ('{"paths":[[' + ",".join("[%.8f,%.8f]" % c for c in e.coords)
+                  + ']],"spatialReference":{"wkid":4326}}')
+            cur.insertRow([js] + list(e.values))
+    return fc
+
+
+def _new_roads_fc(fds, name, spatial_ref):
+    arcpy.management.CreateFeatureclass(fds, name, "POLYLINE", spatial_reference=spatial_ref)
+    path = os.path.join(fds, name)
+    _add_fields(path, E.FIELDS)
+    return path
+
+
+def _projected_scratch(edge_list, spatial_ref):
+    """Edges in a scratch feature class in spatial_ref (to append to a versioned source)."""
+    scratch = arcpy.env.scratchGDB
+    tmp = arcpy.CreateUniqueName("osm_roads", scratch)
+    _new_roads_fc(scratch, os.path.basename(tmp), spatial_ref)
+    _insert_edges(tmp, edge_list)
+    return tmp
+
+
+def extra_names(roads):
+    """Paths of the barrier and turn feature classes that go with a roads feature class."""
+    return roads + "_Barriers", roads + "_Turns"
+
+
+def _load_extras(roads, barriers, turns, spatial_ref, replace=False, versioned=False, min_capacity=5):
+    """Write barriers (points) and turns (polylines) into the feature dataset of roads.
+
+    Geometries are projected from WGS 84 in memory, which avoids scratch
+    feature classes and the Project tool. Creates <roads>_Barriers and
+    <roads>_Turns, or with replace appends to them (they must exist and be
+    empty). Returns their paths.
+    """
+    wgs84 = arcpy.SpatialReference(4326)
+    fds = os.path.dirname(roads)
+    b_fc, t_fc = extra_names(roads)
+    if not replace:
+        arcpy.management.CreateFeatureclass(fds, os.path.basename(b_fc), "POINT", spatial_reference=spatial_ref)
+        _add_fields(b_fc, E.BARRIER_FIELDS)
+        # Use the Esri default of five slots unless the input needs a longer chain.
+        capacity = max(min_capacity, max((r.edge_count for r in turns), default=2))
+        arcpy.na.CreateTurnFeatureClass(fds, os.path.basename(t_fc), capacity)
+        _add_fields(t_fc, E.TURN_FIELDS + [("edge_count", "SHORT", None, "Expected edge count")])
+    # sources of an existing network dataset can only be edited in an edit session
+    editor = arcpy.da.Editor(os.path.dirname(fds)) if replace else None
+    if editor:
+        editor.startEditing(False, versioned)
+        editor.startOperation()
+    # networks made by older versions lack the newer barrier fields: write what they have
+    names = _barrier_fields(b_fc)
+    keep = [k for k, n in enumerate(names) if arcpy.ListFields(b_fc, n)]
+    try:
+        with arcpy.da.InsertCursor(b_fc, ["SHAPE@"] + [names[k] for k in keep]) as cur:
+            for r in barriers:
+                g = arcpy.PointGeometry(arcpy.Point(r.lon, r.lat), wgs84).projectAs(spatial_ref)
+                cur.insertRow([g] + [r.values[k] for k in keep])
+        count_field = ["edge_count"] if arcpy.ListFields(t_fc, "edge_count") else []
+        with arcpy.da.InsertCursor(t_fc, ["SHAPE@"] + [f[0] for f in E.TURN_FIELDS] + count_field) as cur:
+            for r in turns:
+                line = arcpy.Polyline(arcpy.Array([arcpy.Point(x, y) for x, y in r.coords]), wgs84)
+                values = list(r.values)
+                if count_field:
+                    values.append(r.edge_count)
+                cur.insertRow([line.projectAs(spatial_ref)] + values)
+        if editor:
+            editor.stopOperation()
+            editor.stopEditing(True)
+    except Exception:
+        if editor:
+            editor.abortOperation()
+            editor.stopEditing(False)
+        raise
+    _msg("Barriers: %d features, turns: %d features" % (len(barriers), len(turns)))
+    return b_fc, t_fc
+
+
+def _read_all(osm_file, profile=rules.DEFAULT_PROFILE):
+    """Ways, nodes, barriers (and traffic control) and turn restrictions of an OSM file."""
+    _progress("Reading OSM ways and nodes")
+    ways, ids, lons, lats = E.read_osm(osm_file, log=_msg)
+    if not ways or not len(ids):
+        raise arcpy.ExecuteError("No routable roads found in " + osm_file)
+    _progress("Reading barriers, traffic signals, crossings and turn restrictions")
+    barriers, restrictions = E.read_extras(osm_file, ways, log=_msg, profile=profile, nodes=(ids, lons, lats))
+    return ways, ids, lons, lats, barriers, restrictions
+
+
+def import_osm(osm_file, gdb, fds_name=DEFAULT_FDS, roads_name=DEFAULT_ROADS,
+               spatial_ref=None, overwrite=False, keep_connected=True, speed_profile=rules.DEFAULT_PROFILE,
+               urban_density=rules.URBAN_DENSITY_DEFAULT):
+    """Read an OSM file and write a routable road feature class.
+
+    With keep_connected, each travel mode is closed on the edges outside its
+    largest connected network (islands and one-way traps), so that any two
+    points open to a mode can reach each other.
+
+    Returns the path of the roads feature class.
+    """
+    t0 = time.time()
+    ways, ids, lons, lats, barriers, restrictions = _read_all(osm_file, speed_profile)
+
+    edge_list = _make_edges(ways, ids, lons, lats, keep_connected, barriers, speed_profile, urban_density)
+    turns = E.build_turns(edge_list, restrictions, log=_msg, strict=True)
+
+    if spatial_ref is None or not spatial_ref.name or spatial_ref.name == "Unknown":
+        lon_c, lat_c = float(np.median(lons)), float(np.median(lats))
+        spatial_ref = arcpy.SpatialReference(E.utm_epsg(lon_c, lat_c))
+        _msg("Coordinate system: %s (picked from the data's center)" % spatial_ref.name)
+
+    _ensure_gdb(gdb)
+    fds = os.path.join(gdb, fds_name)
+    roads = os.path.join(fds, roads_name)
+    if arcpy.Exists(fds):
+        if not overwrite:
+            raise arcpy.ExecuteError("%s already exists. Turn on Overwrite or choose another name." % fds)
+        arcpy.management.Delete(fds)
+    for name in [roads_name] + [os.path.basename(p) for p in extra_names(roads_name)]:
+        if arcpy.Exists(os.path.join(gdb, name)):
+            # feature class names are unique across a whole geodatabase
+            raise arcpy.ExecuteError("A feature class named %s already exists in %s. "
+                                     "Use another geodatabase." % (name, gdb))
+    arcpy.management.CreateFeatureDataset(gdb, fds_name, spatial_ref)
+
+    _insert_edges(_new_roads_fc(fds, roads_name, spatial_ref), edge_list)
+    _load_extras(roads, barriers, turns, spatial_ref)
+    _msg("Roads written to %s in %.1f s" % (roads, time.time() - t0))
+    return roads
+
+
+# ---------------------------------------------------------------------------
+# 3. Indexes
+# ---------------------------------------------------------------------------
+
+def add_indexes(roads):
+    """Add attribute indexes on the fields the network evaluators read."""
+    have = {i.name.lower() for i in arcpy.ListIndexes(roads)}
+    for f in INDEXED:
+        name = "idx_" + f
+        if name not in have:
+            arcpy.management.AddIndex(roads, [f], name)
+            _msg("Index " + name)
+    return roads
+
+
+# ---------------------------------------------------------------------------
+# 4. Network dataset
+# ---------------------------------------------------------------------------
+
+def _check_na():
+    if arcpy.CheckExtension("Network") != "Available":
+        raise arcpy.ExecuteError("The Network Analyst extension is not available.")
+    arcpy.CheckOutExtension("Network")
+
+
+def _export_template(nd, base_xml):
+    """Export the template of a plain network dataset.
+
+    Inside a geoprocessing tool, Pro can export a stub template (only the
+    dataset name, FullPropsRetrieved=false) for a network dataset created a
+    moment earlier in the same process. Clearing the workspace cache makes Pro
+    read the full definition; the export is checked before it is used.
+    """
+    for attempt in range(3):
+        arcpy.management.ClearWorkspaceCache()
+        arcpy.Describe(nd)
+        if os.path.exists(base_xml):
+            os.remove(base_xml)
+        arcpy.na.CreateTemplateFromNetworkDataset(nd, base_xml)
+        with open(base_xml, encoding="utf-8-sig") as f:
+            if "<EvaluatedNetworkAttributes" in f.read():
+                return base_xml
+        _msg("Template export was incomplete, retrying (%d)" % (attempt + 1))
+    raise arcpy.ExecuteError("ArcGIS Pro exported an incomplete network template for " + nd)
+
+
+def windows_time_zones():
+    """Windows time zone names (what a network's TimeZones table stores)."""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones")
+        names, i = [], 0
+        while True:
+            try:
+                names.append(winreg.EnumKey(key, i))
+            except OSError:
+                break
+            i += 1
+        return sorted(names)
+    except Exception:
+        return [DEFAULT_TIME_ZONE, "Arab Standard Time"]
+
+
+def _time_zone_table(gdb, time_zone, replace=True):
+    """Create (or replace) the one-row TimeZones table the network's TimeZoneID points at."""
+    table = os.path.join(gdb, T.TIME_ZONE_TABLE)
+    if arcpy.Exists(table):
+        if not replace:
+            raise arcpy.ExecuteError("Table already exists: " + table)
+        with arcpy.da.SearchCursor(table, ["MSTIMEZONE"]) as cur:
+            rows = [r[0] for r in cur]
+        if rows[:1] == [time_zone]:
+            return table
+        if rows:
+            _msg("Replacing time zone %s with %s in %s (one time zone per geodatabase)" % (rows[0], time_zone, table))
+        arcpy.management.Delete(table)
+    arcpy.management.CreateTable(gdb, T.TIME_ZONE_TABLE)
+    arcpy.management.AddField(table, "MSTIMEZONE", "TEXT", field_length=64)
+    with arcpy.da.InsertCursor(table, ["MSTIMEZONE"]) as cur:
+        cur.insertRow((time_zone,))
+    return table
+
+
+def create_network(roads, network_name=DEFAULT_NETWORK, template_out=None, time_zone=DEFAULT_TIME_ZONE,
+                   traffic=None, driving_side="Right"):
+    """Create and build a network dataset with Driving, Walking and Cycling modes.
+
+    The network also gets driving directions, a hierarchy and, when time_zone
+    (a Windows time zone name such as "Arab Standard Time") is given, a time
+    zone, so it can be published as ArcGIS Enterprise routing services.
+
+    traffic is the path of a profile CSV (traffic.read_csv: an hourly speed
+    factor for each weekday, supplied by the user): the network then gets
+    historical traffic and Driving uses the time-aware TravelTime cost.
+
+    Returns the network dataset path.
+    """
+    _check_na()
+    work = None
+    try:
+        profiles = None
+        if traffic:
+            from . import traffic as TR
+            if _is_enterprise(os.path.dirname(roads)):
+                raise arcpy.ExecuteError("Traffic profiles are supported in file geodatabases only")
+            try:
+                profiles = TR.profiles(TR.read_csv(traffic), os.path.splitext(os.path.basename(traffic))[0])
+            except (OSError, TR.ProfileError) as e:
+                raise arcpy.ExecuteError("Traffic profile CSV %s: %s" % (traffic, e)) from e
+            if not time_zone:
+                raise arcpy.ExecuteError("Traffic profiles need a time zone")
+            if time_zone == DEFAULT_TIME_ZONE:
+                arcpy.AddWarning("Traffic profiles use local hours: set the Time Zone of the roads "
+                                 "(it is %s)" % time_zone)
+        fds = os.path.dirname(roads)
+        source = _dataset_name(roads)
+        nd = os.path.join(fds, network_name)
+        if arcpy.Exists(nd):
+            arcpy.management.Delete(nd)
+        work = tempfile.mkdtemp(prefix="osm2network_")
+        base_xml = os.path.join(work, "base_template.xml")
+        out_xml = template_out or os.path.join(work, "osm_network.xml")
+
+        barriers, turns = [p for p in extra_names(roads)]
+        junction_source = _dataset_name(barriers) if arcpy.Exists(barriers) else None
+        turn_source = _dataset_name(turns) if arcpy.Exists(turns) else None
+        sources = [source] + [x for x in (junction_source, turn_source) if x]
+        _progress("Creating a plain network to read Pro's template format")
+        arcpy.na.CreateNetworkDataset(fds, network_name, sources, "NO_ELEVATION")
+        _export_template(nd, base_xml)
+        arcpy.management.Delete(nd)
+
+        if time_zone:
+            _time_zone_table(os.path.dirname(fds), time_zone)
+            _msg("Time zone: " + time_zone)
+        if profiles:
+            _traffic_tables(os.path.dirname(fds), profiles)
+        _progress("Adding costs, restrictions, travel modes and directions to the template")
+        # templates name sources without the database and owner qualifiers
+        plain = lambda n: n.split(".")[-1] if n else n
+        T.build_file(base_xml, out_xml, plain(source), time_zone=bool(time_zone),
+                     junction_source=plain(junction_source), turn_source=plain(turn_source),
+                     traffic=bool(traffic), driving_side=driving_side or "Right")
+        _msg("Driving side: %s (turn delays)" % (driving_side or "Right"))
+
+        _progress("Creating the network dataset from the template")
+        arcpy.na.CreateNetworkDatasetFromTemplate(out_xml, fds)
+        if traffic:
+            _fill_traffic_join(nd, roads)
+        _progress("Building the network dataset")
+        t = time.time()
+        arcpy.na.BuildNetwork(nd)
+        if _is_enterprise(fds):
+            _register_as_versioned(fds)
+        if turn_source and _has_rows(turns):
+            # a second, full build: only needed when there are turns to link
+            _relink_turns(nd, turns)
+        _msg("Built %s in %.1f s" % (nd, time.time() - t))
+        modes = list(arcpy.nax.GetTravelModes(nd).keys())
+        _msg("Travel modes: " + ", ".join(modes))
+        return nd
+    finally:
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+        arcpy.CheckInExtension("Network")
+
+
+# ---------------------------------------------------------------------------
+# 5. Complete process
+# ---------------------------------------------------------------------------
+
+def complete(osm_file, gdb, fds_name=DEFAULT_FDS, network_name=DEFAULT_NETWORK,
+             spatial_ref=None, overwrite=False, keep_connected=True, time_zone=DEFAULT_TIME_ZONE,
+             speed_profile=rules.DEFAULT_PROFILE, traffic=None, driving_side="Right",
+             urban_density=rules.URBAN_DENSITY_DEFAULT):
+    roads = import_osm(osm_file, gdb, fds_name, DEFAULT_ROADS, spatial_ref, overwrite, keep_connected,
+                       speed_profile, urban_density)
+    add_indexes(roads)
+    return create_network(roads, network_name, time_zone=time_zone, traffic=traffic, driving_side=driving_side)
+
+
+def _replace_in_network(gdb, sources, new_roads, roads, versioned):
+    """Replace the sources of a network dataset in place (enterprise geodatabases).
+
+    Sources of a network dataset can only be edited in an edit session, row by
+    row; the build that follows is incremental over the whole extent.
+    """
+    _progress("Replacing the roads in " + roads)
+    editor = arcpy.da.Editor(gdb)
+    editor.startEditing(False, versioned)
+    editor.startOperation()
+    try:
+        for fc in sources:
+            with arcpy.da.UpdateCursor(fc, ["OID@"]) as cur:
+                for _ in cur:
+                    cur.deleteRow()
+        editor.stopOperation()
+        editor.stopEditing(True)
+    except Exception:
+        editor.abortOperation()
+        editor.stopEditing(False)
+        raise
+    arcpy.management.Append(new_roads, roads, "NO_TEST")
+    _delete_scratch(new_roads)
+
+
+def _replace_without_network(nd, gdb, sources, edge_list, roads):
+    """Replace the sources of a file geodatabase network dataset quickly.
+
+    The caller has exported the network's own template (attributes, travel
+    modes, directions: everything Create made and any later change). This
+    deletes the network dataset so its sources are plain feature classes,
+    empties them with Truncate Table (which does not take network datasets or
+    their sources, and avoids the row-by-row delete in an edit session) and
+    writes the new roads straight into them. The caller then creates the
+    network again from the template, with the same name, and builds it in full.
+    """
+    _progress("Replacing the roads in " + roads)
+    arcpy.management.Delete(nd)
+    for fc in sources:
+        arcpy.management.TruncateTable(fc)
+    if has_traffic(gdb):
+        arcpy.management.TruncateTable(os.path.join(gdb, T.TRAFFIC_JOIN_TABLE))
+    _insert_edges(roads, edge_list)
+
+
+def _plain(path):
+    return os.path.basename(path).split(".")[-1]
+
+
+def _check_copy_target(source, target):
+    """Never replace a feature dataset or shared tables through a second connection."""
+    if not target.lower().endswith((".gdb", ".sde")) or not arcpy.Exists(target):
+        raise arcpy.ExecuteError("Choose an existing empty file geodatabase or a dedicated .sde connection.")
+    if os.path.normcase(os.path.realpath(source)) == os.path.normcase(os.path.realpath(target)):
+        raise arcpy.ExecuteError("The copy requires a different target geodatabase or owner.")
+    desc = arcpy.Describe(target)
+    owner = desc.connectionProperties.user.lower() if desc.workspaceType == "RemoteDatabase" else None
+    with arcpy.EnvManager(workspace=target):
+        items = (arcpy.ListDatasets() or []) + (arcpy.ListFeatureClasses() or []) + (arcpy.ListTables() or [])
+    for item in items:
+        parts = item.lower().split(".")
+        if not owner or len(parts) == 1 or parts[-2] == owner:
+            raise arcpy.ExecuteError("The target geodatabase or owner must be empty. Found " + item)
+
+
+def _check_upgrade_owner(gdb, roads):
+    props = arcpy.Describe(gdb).connectionProperties
+    parts = _dataset_name(roads).lower().split(".")
+    if len(parts) < 2 or parts[-2] != props.user.lower():
+        raise arcpy.ExecuteError("Upgrade current network requires the source owner's connection.")
+    if not (getattr(props, "version", "") or "").upper().endswith(".DEFAULT"):
+        raise arcpy.ExecuteError("Upgrade current network requires a connection to the Default version.")
+
+
+def _check_upgrade_fields(barriers, turns, slots):
+    turn_fields = [f[0] for f in E.TURN_FIELDS] + ["Edge1End"]
+    turn_fields += ["Edge%d%s" % (i, suffix) for i in range(1, slots + 1) for suffix in ("FCID", "FID", "Pos")]
+    for source, required in [(barriers, _barrier_fields(barriers)), (turns, turn_fields)]:
+        fields = {f.name.lower() for f in arcpy.ListFields(source)}
+        missing = [name for name in required if name.lower() not in fields]
+        if missing:
+            raise arcpy.ExecuteError("Cannot upgrade %s. Missing fields: %s" % (source, ", ".join(missing)))
+
+
+def _upgrade_tables(gdb, use_zone, traffic):
+    """Only reload the standard, single-zone OSM tables referenced by this network."""
+    zone = None
+    if use_zone:
+        with arcpy.da.SearchCursor(os.path.join(gdb, T.TIME_ZONE_TABLE), ["MSTIMEZONE"]) as cur:
+            zones = [row[0] for row in cur]
+        if len(zones) != 1 or not zones[0]:
+            raise arcpy.ExecuteError("Upgrade requires a single valid TimeZones row.")
+        zone = zones[0]
+    if traffic != has_traffic(gdb) or traffic != arcpy.Exists(os.path.join(gdb, T.TRAFFIC_JOIN_TABLE)):
+        raise arcpy.ExecuteError("Traffic tables do not match this network. Check the shared geodatabase before upgrading.")
+    profiles = []
+    if traffic:
+        if _is_enterprise(gdb) or not zone:
+            raise arcpy.ExecuteError("Historical traffic requires a file geodatabase and a time zone.")
+        fields = ["OID@", "ProfileName"] + T.traffic_slice_fields()
+        with arcpy.da.SearchCursor(os.path.join(gdb, T.TRAFFIC_PROFILES_TABLE), fields) as cur:
+            profiles = sorted((row[0], row[1], row[2:]) for row in cur)
+        if [r[0] for r in profiles] != list(range(1, 8)):
+            raise arcpy.ExecuteError("Upgrade requires seven traffic profiles with IDs 1 through 7.")
+    return zone, profiles
+
+
+def _check_build(result, nd):
+    """The first build precedes turn linking. Check the final build, including recovery."""
+    for i in range(result.messageCount):
+        if result.getSeverity(i) == 1 and "030116" in result.getMessage(i):
+            raise arcpy.ExecuteError("Network build errors in %s. %s" % (nd, result.getMessage(i)))
+
+
+def _backup_network(folder, nd, sources, template, modes, zone, profiles):
+    """Copy the feature dataset and its dependencies, then verify the recovery network."""
+    if not folder or not os.path.isdir(folder):
+        raise arcpy.ExecuteError("Choose an existing Backup Folder before upgrading the current network.")
+    if any(p.lower().endswith(".gdb") for p in os.path.realpath(folder).split(os.sep)):
+        raise arcpy.ExecuteError("Choose a Backup Folder outside the geodatabase.")
+    fds = os.path.dirname(nd)
+    gdb = os.path.dirname(fds)
+    recovery = tempfile.mkdtemp(prefix="OSM2Network_", dir=folder)
+    _progress("Backing up the current network in " + recovery)
+    shutil.copyfile(template, os.path.join(recovery, "network.xml"))
+    backup = os.path.join(recovery, "recovery.gdb")
+    restored = os.path.join(backup, _plain(fds))
+    rebuilt = os.path.join(restored, _plain(nd))
+    arcpy.management.CreateFileGDB(recovery, "recovery.gdb")
+    arcpy.management.Copy(fds, restored)
+    expected = [(fc, os.path.join(restored, _plain(fc))) for fc in sources]
+    tables = [T.TIME_ZONE_TABLE] if zone else []
+    if profiles:
+        tables += [T.TRAFFIC_PROFILES_TABLE, T.TRAFFIC_JOIN_TABLE]
+    expected += [(os.path.join(gdb, table), os.path.join(backup, table)) for table in tables]
+    for original, copy in expected:
+        if not arcpy.Exists(copy) or int(arcpy.management.GetCount(copy)[0]) != int(arcpy.management.GetCount(original)[0]):
+            raise arcpy.ExecuteError("Recovery copy verification failed for " + original)
+    _check_build(arcpy.na.BuildNetwork(rebuilt, "FORCE_FULL_BUILD"), rebuilt)
+    if sorted(arcpy.nax.GetTravelModes(rebuilt)) != modes:
+        raise arcpy.ExecuteError("The recovery network has different travel modes. Upgrade cancelled.")
+    _msg("Verified recovery network: " + rebuilt)
+    return recovery
+
+
+def _widen_turns(source, capacity):
+    if len(_turn_fids(source)) < capacity:
+        arcpy.na.IncreaseMaximumEdges(source, capacity)
+    if not arcpy.ListFields(source, "edge_count"):
+        _add_fields(source, [("edge_count", "SHORT", None, "Expected edge count")])
+    if len(_turn_fids(source)) < capacity or not arcpy.ListFields(source, "edge_count"):
+        raise arcpy.ExecuteError("Turn schema upgrade failed for " + source)
+
+
+def _copy_sources(target, fds_name, roads_name, sr, edges, barriers, turns, capacity, zone, profiles):
+    """Create new sources only. No calls that overwrite a destination are allowed."""
+    fds = os.path.join(target, fds_name)
+    names = [fds_name, roads_name, *extra_names(roads_name), T.TIME_ZONE_TABLE,
+             T.TRAFFIC_PROFILES_TABLE, T.TRAFFIC_JOIN_TABLE]
+    for name in names:
+        if arcpy.Exists(os.path.join(target, name)):
+            raise arcpy.ExecuteError("Target already contains " + name)
+    arcpy.management.CreateFeatureDataset(target, fds_name, sr)
+    roads = _new_roads_fc(fds, roads_name, sr)
+    _insert_edges(roads, edges)
+    _load_extras(roads, barriers, turns, sr, min_capacity=capacity)
+    add_indexes(roads)
+    if zone:
+        _time_zone_table(target, zone, replace=False)
+    if profiles:
+        _traffic_tables(target, profiles, replace=False)
+    return roads
+
+
+def _build_replacement(nd, turns, enterprise, modes=None):
+    _progress("Building the network dataset")
+    t = time.time()
+    result = arcpy.na.BuildNetwork(nd)
+    if enterprise:
+        _register_as_versioned(os.path.dirname(nd))
+    if turns and _has_rows(turns):
+        result, unlinked = _relink_turns(nd, turns)
+        if modes is not None and unlinked:
+            raise arcpy.ExecuteError("The upgraded network has unlinked turn restrictions.")
+    if modes is not None:
+        _check_build(result, nd)
+    _msg("Built %s in %.1f s" % (nd, time.time() - t))
+    actual = list(arcpy.nax.GetTravelModes(nd))
+    _msg("Travel modes: " + ", ".join(actual))
+    if modes is not None and sorted(actual) != modes:
+        raise arcpy.ExecuteError("The upgraded network has different travel modes. Check the saved definition.")
+    return nd
+
+
+def _upgrade(nd, sources, sr, edges, barriers, turns, action, preview, target, folder):
+    roads, b_fc, t_fc = sources
+    fds = os.path.dirname(nd)
+    gdb = os.path.dirname(fds)
+    copy = action == ACTION_COPY
+    enterprise = _is_enterprise(fds)
+    slots = len(_turn_fids(t_fc))
+    capacity = max(5, slots, max((turn.edge_count for turn in turns), default=2))
+    if slots < 2 or capacity > E.MAX_TURN_EDGES:
+        raise arcpy.ExecuteError("Unsupported turn schema or more than 50 edges per turn.")
+    _msg(("Preview Upgrade: " if preview else "") + action + " - " + nd)
+    if not copy:
+        _check_rebuild_locks(sources, gdb, preview)
+        if enterprise:
+            _check_upgrade_owner(gdb, roads)
+            _check_versions(fds, preview)
+            _msg("Enterprise upgrade: rebuild as the owner on Default and register traditional versioning.")
+    elif target:
+        _check_copy_target(gdb, target)
+    destination = (target or "choose an empty geodatabase to apply") if copy else nd
+    _msg("Target: " + destination)
+    _check_upgrade_fields(b_fc, t_fc, slots)
+    _msg("Turn slots: %d -> %d. edge_count: %s." %
+         (slots, capacity, "keep" if arcpy.ListFields(t_fc, "edge_count") else "add"))
+    _msg("Replacement: %d roads, %d barriers, %d turns." % (len(edges), len(barriers), len(turns)))
+    with tempfile.TemporaryDirectory(prefix="osm2network_") as work:
+        template = _export_template(nd, os.path.join(work, "network.xml"))
+        with open(template, encoding="utf-8-sig") as f:
+            xml = f.read()
+        try:
+            use_zone, traffic = T.upgrade_sources(xml, [_plain(source) for source in sources])
+            upgraded = T.upgrade_road_class(xml, _plain(roads))
+        except ValueError as exc:
+            raise arcpy.ExecuteError(str(exc)) from exc
+        _msg("RoadClass ferry directions: " + ("add" if xml != upgraded else "keep"))
+        zone, profiles = _upgrade_tables(gdb, use_zone, traffic)
+        if profiles and copy and target and _is_enterprise(target):
+            raise arcpy.ExecuteError("Historical traffic requires a file geodatabase target.")
+        modes = sorted(arcpy.nax.GetTravelModes(nd))
+        _msg("Preserve travel modes: " + ", ".join(modes))
+        _msg("Time zone: %s. Historical traffic profiles: %d." % (zone or "none", len(profiles)))
+        if preview:
+            _msg("Preview only. No data changed. " + ("The source will remain unchanged." if copy else
+                 "Applying requires a Backup Folder and exclusive schema locks."))
+            return None
+        new_xml = os.path.join(work, "upgrade.xml")
+        with open(new_xml, "w", encoding="utf-8", newline="\n") as f:
+            f.write(upgraded)
+        recovery = None
+        if not copy:
+            recovery = _backup_network(folder, nd, sources, template, modes, zone, profiles)
+            _check_rebuild_locks(sources, gdb)
+        try:
+            if copy:
+                _check_copy_target(gdb, target)
+                roads = _copy_sources(target, _plain(fds), _plain(roads), sr, edges,
+                                      barriers, turns, capacity, zone, profiles)
+                fds = os.path.dirname(roads)
+                nd = os.path.join(fds, _plain(nd))
+                t_fc = extra_names(roads)[1]
+                enterprise = _is_enterprise(target)
+            else:
+                if enterprise:
+                    _unregister_versioned(fds)
+                _replace_without_network(nd, gdb, sources, edges, roads)
+                _widen_turns(t_fc, capacity)
+                _load_extras(roads, barriers, turns, sr, replace=True)
+            if profiles:
+                _fill_traffic_join(nd, roads)
+            arcpy.na.CreateNetworkDatasetFromTemplate(new_xml, fds)
+            return _build_replacement(nd, t_fc, enterprise, modes)
+        except Exception:
+            if recovery:
+                arcpy.AddError("Check the current network and versioning before restarting services. "
+                               "The verified pre-upgrade copy and original template are in " + recovery)
+            else:
+                arcpy.AddError("The source is unchanged. Inspect the incomplete target before retrying: " + target)
+            raise
+
+
+def update_network(nd, osm_file, keep_connected=True, speed_profile=rules.DEFAULT_PROFILE,
+                   urban_density=rules.URBAN_DENSITY_DEFAULT, method=UPDATE_REBUILD, action=ACTION_REFRESH,
+                   preview_upgrade=False, target_gdb=None, backup_folder=None):
+    """Refresh with the existing definition, upgrade at the same path, or create an upgraded copy.
+
+    Enterprise refresh supports Rebuild (exclusive) and In place (an edit session).
+    Upgrade needs an existing backup folder. A copy needs an empty target workspace.
+    Preview reports the changes for either upgrade without writing data and returns
+    None. Applying returns the updated network dataset path.
+    """
+    if method not in (UPDATE_REBUILD, UPDATE_IN_PLACE):
+        raise arcpy.ExecuteError("Unknown network update method: %s" % method)
+    if action not in (ACTION_REFRESH, ACTION_UPGRADE, ACTION_COPY):
+        raise arcpy.ExecuteError("Unknown network update action: %s" % action)
+    if preview_upgrade and action == ACTION_REFRESH:
+        raise arcpy.ExecuteError("Preview Upgrade requires an upgrade action.")
+    if action != ACTION_REFRESH and method != UPDATE_REBUILD:
+        raise arcpy.ExecuteError("In place is only available for Refresh existing network.")
+    if not preview_upgrade and action == ACTION_COPY and not target_gdb:
+        raise arcpy.ExecuteError("Choose an empty Target Geodatabase for the upgraded copy.")
+    if not preview_upgrade and action == ACTION_UPGRADE and not backup_folder:
+        raise arcpy.ExecuteError("Choose a Backup Folder to upgrade the current network.")
+    _check_na()
+    try:
+        t0 = time.time()
+        roads = _line_source(nd)
+        fds = os.path.dirname(nd)
+        sr = arcpy.Describe(fds).spatialReference
+        before = int(arcpy.management.GetCount(roads)[0])
+        missing = [f for f in E.FIELD_NAMES if not arcpy.ListFields(roads, f)]
+        newer = [f for f in missing if f in E.NEWER_FIELDS]
+        missing = [f for f in missing if f not in E.NEWER_FIELDS]
+        if newer and action != ACTION_REFRESH:
+            missing += newer
+        elif newer:
+            _msg("This network was made by an older version (no %s); create it again to use them."
+                 % ", ".join(newer))
+        if missing:
+            raise arcpy.ExecuteError("%s was not created by OSM2Network (missing fields: %s)"
+                                     % (roads, ", ".join(missing)))
+
+        ways, ids, lons, lats, barriers, restrictions = _read_all(osm_file, speed_profile)
+        b_fc, t_fc = extra_names(roads)
+        has_extras = arcpy.Exists(b_fc) and arcpy.Exists(t_fc)
+        if not has_extras and (action != ACTION_REFRESH or arcpy.Exists(b_fc) or arcpy.Exists(t_fc)):
+            raise arcpy.ExecuteError("Both barrier and turn sources are required. Create a separate network.")
+        edge_list = _make_edges(ways, ids, lons, lats, keep_connected, barriers if has_extras else (),
+                                speed_profile, urban_density)
+        if has_extras:
+            turns = E.build_turns(edge_list, restrictions, log=_msg, strict=True)
+            if action != ACTION_REFRESH:
+                with arcpy.EnvManager(overwriteOutput=False, extent=None):
+                    return _upgrade(nd, [roads, b_fc, t_fc], sr, edge_list, barriers, turns,
+                                    action, preview_upgrade, target_gdb, backup_folder)
+            _check_turn_capacity(t_fc, turns)
+        else:
+            _msg("This network has no barrier and turn sources; create it again to add them.")
+
+        enterprise = _is_enterprise(fds)
+        versioned = enterprise and method == UPDATE_IN_PLACE
+        gdb = os.path.dirname(fds)
+        sources = [roads] + ([b_fc, t_fc] if has_extras else [])
+        template = None
+        if versioned:
+            _register_as_versioned(fds)
+            _replace_in_network(gdb, sources, _projected_scratch(edge_list, sr), roads, versioned)
+        else:
+            _check_rebuild_locks(sources, gdb)
+            if enterprise:
+                _unregister_versioned(fds)
+            template = os.path.join(tempfile.mkdtemp(prefix="osm2network_"), "network.xml")
+            _progress("Saving the network's template")
+            _export_template(nd, template)
+        try:
+            if template:
+                _replace_without_network(nd, gdb, sources, edge_list, roads)
+            if has_extras:
+                _load_extras(roads, barriers, turns, sr, replace=True, versioned=versioned)
+            after = int(arcpy.management.GetCount(roads)[0])
+            _msg("Edges: %d before, %d after" % (before, after))
+            if has_traffic(gdb):
+                _fill_traffic_join(nd, roads)
+            if template:
+                _progress("Creating the network dataset again from its own template")
+                arcpy.na.CreateNetworkDatasetFromTemplate(template, fds)
+        except Exception:
+            if template and not arcpy.Exists(nd):
+                arcpy.AddError("The network dataset was removed to reload its roads. Restore it with "
+                               "Create Network Dataset From Template and the template %s" % template)
+            raise
+        if template:
+            shutil.rmtree(os.path.dirname(template), ignore_errors=True)
+
+        _build_replacement(nd, t_fc if has_extras else None, enterprise)
+        _msg("Updated in %.1f s" % (time.time() - t0))
+        return nd
+    except arcpy.ExecuteError as exc:
+        # Another reader can connect after TestSchemaLock succeeds.
+        if any(code in str(exc) for code in ("000464", "000496", "000601", "160706")):
+            arcpy.AddError("A lock may be blocking the update to %s. Stop affected services, close maps and "
+                           "other connections, then check the network before retrying. Keep the data store registered."
+                           % (target_gdb if action == ACTION_COPY else nd))
+        raise
+    finally:
+        arcpy.CheckInExtension("Network")
+
+
+# ---------------------------------------------------------------------------
+# 6. Check
+# ---------------------------------------------------------------------------
+
+def _line_source(nd):
+    """Path of the line feature class that feeds a network dataset."""
+    fds = os.path.dirname(nd)
+    for src in arcpy.Describe(nd).edgeSources:
+        path = os.path.join(fds, src.name)
+        if arcpy.Exists(path):
+            return path
+    raise arcpy.ExecuteError("No line source found in " + nd)
+
+
+def check_network(nd, pairs=50, seed=42, out_routes=None, modes=TRAVEL_MODES):
+    """Solve random routes for each travel mode and report how many succeed.
+
+    Returns a dict {mode: (solved, tried)}.
+    """
+    _check_na()
+    try:
+        roads = _line_source(nd)
+        rnd = random.Random(seed)
+        all_modes = arcpy.nax.GetTravelModes(nd)
+        results = {}
+        route_rows = []
+        for mode in modes:
+            field = _MODE_FIELD.get(mode)
+            pts = []
+            where = "%s = 1" % field if field else None
+            with arcpy.da.SearchCursor(roads, ["SHAPE@"], where) as cur:
+                for (shp,) in cur:
+                    pts.append(shp.positionAlongLine(0.5, True).firstPoint)
+            if len(pts) < 2:
+                _msg("%s: not enough edges to test" % mode)
+                continue
+            route = arcpy.nax.Route(nd)
+            route.travelMode = all_modes[mode]
+            fields = ["RouteName", "Sequence", "SHAPE@XY"]
+            with route.insertCursor(arcpy.nax.RouteInputDataType.Stops, fields) as cur:
+                for k in range(pairs):
+                    a, b = rnd.sample(pts, 2)
+                    cur.insertRow(["%s_%d" % (mode, k), 1, (a.X, a.Y)])
+                    cur.insertRow(["%s_%d" % (mode, k), 2, (b.X, b.Y)])
+            t = time.time()
+            res = route.solve()
+            secs = time.time() - t
+            solved = 0
+            if res.solveSucceeded:
+                # Route output names its totals by unit (Total_Minutes, Total_Kilometers).
+                with res.searchCursor(arcpy.nax.RouteOutputDataType.Routes,
+                                      ["Name", "Total_Minutes", "Total_Kilometers", "SHAPE@"]) as cur:
+                    for name, minutes, km, shape in cur:
+                        solved += 1
+                        meters = km * 1000.0 if km is not None else None
+                        route_rows.append((mode, name, minutes, meters, shape))
+            results[mode] = (solved, pairs)
+            _msg("%s: %d of %d routes solved (%.2f s)" % (mode, solved, pairs, secs))
+        if out_routes and route_rows:
+            folder, name = os.path.split(out_routes)
+            if arcpy.Exists(out_routes):
+                arcpy.management.Delete(out_routes)
+            arcpy.management.CreateFeatureclass(folder, name, "POLYLINE",
+                                                spatial_reference=arcpy.Describe(roads).spatialReference)
+            arcpy.management.AddField(out_routes, "TravelMode", "TEXT", field_length=16)
+            arcpy.management.AddField(out_routes, "RouteName", "TEXT", field_length=64)
+            arcpy.management.AddField(out_routes, "Minutes", "DOUBLE")
+            arcpy.management.AddField(out_routes, "Meters", "DOUBLE")
+            with arcpy.da.InsertCursor(out_routes, ["TravelMode", "RouteName", "Minutes", "Meters", "SHAPE@"]) as cur:
+                for r in route_rows:
+                    cur.insertRow(r)
+            _msg("Routes written to " + out_routes)
+        return results
+    finally:
+        arcpy.CheckInExtension("Network")
+
+
+# ---------------------------------------------------------------------------
+# 7. Routing services
+# ---------------------------------------------------------------------------
+
+def describe_network(nd):
+    """The facts about a network dataset that routing services depend on."""
+    d = arcpy.Describe(nd)
+    attrs = [{"name": a.name, "usage": a.usageType, "units": a.units} for a in d.attributes]
+    modes = []
+    for name, m in arcpy.nax.GetTravelModes(nd).items():
+        modes.append({"name": name, "type": getattr(m, "type", ""), "impedance": m.impedance,
+                      "time": m.timeAttributeName, "distance": m.distanceAttributeName})
+    return {"geodatabase": True, "directions": bool(d.supportsDirections),
+            "time_zone": d.timeZoneAttributeName, "attributes": attrs, "travel_modes": modes,
+            "optimizations": list(getattr(d, "optimizations", []) or [])}
+
+
+def check_routing_readiness(nd):
+    """Report what Publish Routing Services would refuse. Returns the list of errors."""
+    errors = []
+    for level, code, text in R.readiness(describe_network(nd)):
+        label = "%s %s" % (level, code) if code else level
+        if level == "ERROR":
+            arcpy.AddError("%s: %s" % (label, text))
+            errors.append(text)
+        else:
+            arcpy.AddWarning("%s: %s" % (label, text))
+    if not errors:
+        _msg("%s meets the requirements of ArcGIS Enterprise routing services." % nd)
+    else:
+        _msg("Rebuild the network with Create OSM Network Dataset (this version adds directions, "
+             "a hierarchy and a time zone), then run this tool again.")
+    return errors
+
+
+def _gdb_of(nd):
+    path = nd
+    while path and not path.lower().endswith((".gdb", ".sde")):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    if not path or not path.lower().endswith((".gdb", ".sde")):
+        raise ValueError("Choose a network in a file geodatabase or an enterprise database connection.")
+    return path
+
+
+def _publish_suite(client, fields, config_file):
+    with P.uploaded(client, config_file, _msg) if config_file else nullcontext() as item:
+        if item:
+            fields["configFile"] = json.dumps({"itemID": item})
+        job = client.submit(fields)
+        _msg("Publication job " + job)
+        client.wait(job, log=_msg)
+
+
+def publish_routing_services(nd, out_folder, server_url=None, portal_url=None, username=None, password=None,
+                             datastore_id=None, datastore_folder=None, network_path=None,
+                             service_folder="Routing", solvers=R.DEFAULT_SOLVERS, copy_data=False, *,
+                             mode=P.SUITE, service_name="OSM_Routing", data_mode=None, overwrite=False,
+                             preview=False, validate=False, validation_points=None, config_file=None):
+    """Validate a local deployment plan, then execute only the selected operation."""
+    suite, offline, check_only = mode == P.SUITE, mode == P.SD, mode == P.CHECK
+    if mode not in (P.SUITE, P.MAP, P.SD, P.CHECK):
+        raise ValueError("Choose a supported publishing mode.")
+    if overwrite and mode != P.MAP:
+        raise ValueError("Overwrite is available only when publishing a standalone routing service.")
+    if (validate or config_file) and offline:
+        raise ValueError("Validation and advanced settings require a publishing target.")
+    if copy_data and not suite:
+        raise ValueError("Copy to the data store folder applies only to the Enterprise suite.")
+    data_mode = data_mode or (P.COPY if offline else P.REFERENCE)
+    if data_mode not in (P.COPY, P.REFERENCE) or (suite and data_mode != P.REFERENCE):
+        raise ValueError("The Enterprise suite requires a registered data store.")
+    reference = data_mode == P.REFERENCE
+    if check_only and (config_file or preview):
+        raise ValueError("Validation only cannot publish, preview or configure a service.")
+    if check_only or validate:
+        validation_points = service_checks.validate_points(validation_points)
+    if not offline or service_folder:
+        P.identifier(service_folder)
+    if not suite:
+        P.service_identifier(service_name)
+    if server_url:
+        server_url = R.endpoint(server_url)
+    if portal_url:
+        portal_url = R.endpoint(portal_url)
+    settings = P.configuration(config_file, suite)
+    if not check_only and not nd:
+        raise ValueError("Select a network dataset.")
+    if not check_only and check_routing_readiness(nd):
+        raise arcpy.ExecuteError("The network dataset is not ready for routing services.")
+    remote = bool(server_url and username and password and (not suite or (portal_url and datastore_id)))
+    if (check_only or (mode == P.MAP and not preview) or (validate and not preview)) and not remote:
+        raise ValueError("Provide the server URL, credentials and, for Enterprise routing, Portal and data store item.")
+    lines = ["Mode: " + mode]
+    if not offline:
+        target_name = "NetworkAnalysis" if suite else service_name
+        url = (server_url or "<server URL>") + "/rest/services/" + service_folder + "/" + target_name + "/NAServer"
+        lines.append("Network analysis endpoint: " + url)
+    if check_only:
+        lines.append("Validation only. No publication or overwrite.")
+    elif suite:
+        gdb = _gdb_of(nd)
+        path = P.network_path(nd, gdb, datastore_folder, network_path, copy_data)
+        if copy_data:
+            target = os.path.join(datastore_folder, os.path.basename(gdb))
+            if arcpy.Exists(target) or os.path.exists(target):
+                raise ValueError("Data store destination already exists. Use the registered source or choose an empty target.")
+            lines.append("Copy the file geodatabase to " + target)
+        fields = R.publish_request(datastore_id or "<data store item ID>", path, service_folder, solvers)
+        lines += ["Changes Portal Directions and Routing utility services when published.",
+                  "Data store path: " + path, "Solvers: " + ", ".join(solvers),
+                  "POST <server URL>/rest/services/%s/submitJob" % R.PUBLISH_TASK]
+        lines.extend("%s=%s" % item for item in fields.items())
+        if gdb.lower().endswith(".gdb"):
+            lines.append(R.portal_steps(path, datastore_folder or "<registered folder>", service_folder))
+        else:
+            lines.append("Use a registered database data store item and the qualified path above.")
+    else:
+        lines += ["Service name: " + service_name, "Network data: " + data_mode,
+                  "Route, ClosestFacility, ServiceArea and ODCostMatrix. No change to Portal utility services.",
+                  "Verify the registration and the actual server source before refreshing. Stop affected services first."
+                  if reference else "Copied network. Source edits need an overwrite or a new publication."]
+        if offline:
+            lines.append("Stage a local .sd only. No upload.")
+        else:
+            lines.append("Overwrite the existing service. Save its definition and data first."
+                         if overwrite else "Create a new service. Refuse an existing name.")
+    if settings:
+        lines.append("Advanced settings: " + ("Esri routing properties file" if suite else json.dumps(settings)))
+    if validate or check_only:
+        lines.append("Validate published services using the supplied WGS84 locations.")
+    for line in lines:
+        _msg(line)
+    if preview:
+        _msg("Local preview only. No server, registration or target checks. No files written.")
+        return None
+
+    os.makedirs(out_folder, exist_ok=True)
+    if offline:
+        return routing_service_definition(nd, out_folder, service_name, reference, service_folder)
+
+    report = os.path.join(out_folder, "routing_services_request.txt" if suite else "routing_service_result.txt")
+
+    def save(message):
+        lines.append(message)
+        _msg(message)
+        with open(report, "w", encoding="utf-8") as output:
+            output.write("\n".join(lines) + "\n")
+
+    if remote:
+        client = R.Client(portal_url, server_url)
+        client.sign_in(username, password, require_long_token=suite)
+    if suite and copy_data:
+        _progress("Copying the file geodatabase to the specified data store folder")
+        with arcpy.EnvManager(overwriteOutput=False):
+            arcpy.management.Copy(gdb, target)
+    if not remote:
+        save("No publication. Complete the Enterprise connection and data store settings to publish.")
+        return report
+
+    save("Checking the live service." if check_only else "Preparing publication.")
+    if suite:
+        arcpy.AddWarning("Publishing standard services changes the organization's routing utility settings.")
+        _publish_suite(client, fields, config_file)
+        save("Published Enterprise routing services.")
+    elif not check_only:
+        expected = P.target(client, service_folder, service_name, overwrite)
+        with tempfile.TemporaryDirectory(prefix="routing-") as stage:
+            sd = routing_service_definition(nd, stage, service_name, reference, service_folder,
+                                            standalone_server=not portal_url)
+            deployed = P.publish_map(client, sd, service_folder, service_name, reference, overwrite, settings,
+                                     log=save, network_name=os.path.basename(nd), expected=expected)
+        save("Verified network source. byReference=%s" % deployed["byReference"])
+    if check_only or validate:
+        try:
+            results = service_checks.validate(client._post, url, validation_points,
+                                              solvers if suite else service_checks.MAP_SOLVERS, enterprise=suite)
+        except ValueError as exc:
+            save("Validation failed. Inspect the existing service before retrying. " + str(exc))
+            raise
+        save("Validation: " + json.dumps(results, sort_keys=True))
+    return report
+
+
+NA_LAYERS = (
+    ("Route", "MakeRouteAnalysisLayer"),
+    ("ClosestFacility", "MakeClosestFacilityAnalysisLayer"),
+    ("ServiceArea", "MakeServiceAreaAnalysisLayer"),
+    ("ODCostMatrix", "MakeODCostMatrixAnalysisLayer"),
+)
+
+
+def _blank_project(work):
+    """A copy of the blank project that ArcGIS Pro ships, so the user's open project is left alone."""
+    # ArcGIS Pro ships a blank project with its routing services tools.
+    blank = os.path.join(arcpy.GetInstallInfo()["InstallDir"], "Resources", "ArcToolBox", "Services",
+                         "routingservices", "data", "Blank.aprx")
+    if not os.path.exists(blank):
+        raise arcpy.ExecuteError("Run this tool inside ArcGIS Pro (no blank project found at %s)." % blank)
+    path = os.path.join(work, "routing_service.aprx")
+    arcpy.mp.ArcGISProject(blank).saveACopy(path)
+    return arcpy.mp.ArcGISProject(path)
+
+
+def _enable_naserver(sddraft):
+    """Turn on the Network Analysis (NAServer) capability in a service definition draft."""
+    import xml.dom.minidom as dom
+    doc = dom.parse(sddraft)
+    found = False
+    for ext in doc.getElementsByTagName("SVCExtension"):
+        if ext.getElementsByTagName("TypeName")[0].firstChild.data == "NAServer":
+            ext.getElementsByTagName("Enabled")[0].firstChild.data = "true"
+            found = True
+    if not found:
+        raise arcpy.ExecuteError("The service definition draft has no NAServer extension.")
+    with open(sddraft, "w", encoding="utf-8") as f:
+        doc.writexml(f)
+
+
+def routing_service_definition(nd, out_folder, service_name="OSM_Routing", reference=False, service_folder=None,
+                               standalone_server=False):
+    """Stage the four NAServer layers offline. The original three arguments still produce a copy."""
+    P.service_identifier(service_name)
+    if service_folder:
+        P.identifier(service_folder)
+    _check_na()
+    try:
+        out_folder = os.path.abspath(out_folder)
+        os.makedirs(out_folder, exist_ok=True)
+        work = tempfile.mkdtemp(prefix="osm2network_sd_")
+        try:
+            return _stage_map(nd, work, out_folder, service_name, reference, service_folder, standalone_server)
+        finally:
+            # Release local layer references before trying to remove the temporary geodatabase.
+            scratch = os.path.join(work, "analysis.gdb")
+            if arcpy.Exists(scratch):
+                arcpy.management.ClearWorkspaceCache(scratch)
+            shutil.rmtree(work, ignore_errors=True)
+    finally:
+        arcpy.CheckInExtension("Network")
+
+
+def _stage_map(nd, work, out_folder, service_name, reference, service_folder, standalone_server):
+    aprx = _blank_project(work)
+    m = aprx.createMap(service_name)
+    for layer in m.listLayers():
+        m.removeLayer(layer)
+    default_mode = arcpy.Describe(nd).defaultTravelModeName or None
+    scratch = os.path.join(work, "analysis.gdb")
+    arcpy.management.CreateFileGDB(work, "analysis.gdb")
+    with arcpy.EnvManager(workspace=scratch, scratchWorkspace=scratch, overwriteOutput=True):
+        for layer_name, tool in NA_LAYERS:
+            _progress("Adding the %s layer" % layer_name)
+            kwargs = {}
+            if tool == "MakeServiceAreaAnalysisLayer":
+                # Exact by default: generalized polygons use the hierarchy (Esri, Make
+                # Service Area Analysis Layer), so they can differ from the true reachable
+                # area. Requests can still ask for generalized polygons, which are 6.5-10
+                # times faster (docs/performance.md).
+                kwargs["polygon_detail"] = "STANDARD"
+            res = getattr(arcpy.na, tool)(nd, layer_name, default_mode, **kwargs)
+            m.addLayer(res.getOutput(0))
+    try:
+        m.addDataFromPath(nd)  # the network dataset layer serves the locate operation
+    except Exception as e:
+        arcpy.AddWarning("Network dataset layer not added: %s" % e)
+    aprx.save()  # the sharing draft reads the saved map; an unsaved one looks empty
+
+    if standalone_server:
+        draft = arcpy.sharing.CreateSharingDraft("STANDALONE_SERVER", "MAP_SERVICE", service_name, m)
+    else:
+        draft = m.getWebLayerSharingDraft("FEDERATED_SERVER", "MAP_IMAGE", service_name)
+    draft.offline = True
+    if reference and not standalone_server:
+        draft.offlineTarget = "ENTERPRISE_11"
+    if hasattr(draft, "pooling"):
+        draft.pooling.type = "DEDICATED"
+    capability = getattr(getattr(draft, "extension", None), "networkAnalysis", None)
+    if capability is not None:
+        capability.isEnabled = True
+    draft.copyDataToServer = not reference
+    if service_folder:
+        draft.serverFolder = service_folder
+    draft.summary = "Routing on an OpenStreetMap network dataset (OSM2Network)"
+    draft.credits = "OpenStreetMap contributors, ODbL"
+    sddraft = os.path.join(work, service_name + ".sddraft")
+    draft.exportToSDDraft(sddraft)
+    if capability is None:
+        _enable_naserver(sddraft)  # Older ArcGIS Pro releases lack the public sharing property.
+    sd = os.path.join(out_folder, service_name + ".sd")
+    _progress("Staging " + sd)
+    staged = os.path.join(work, service_name + ".sd")
+    arcpy.server.StageService(sddraft, staged)
+    shutil.move(staged, sd)
+    _msg("Staged %s (%s)." % (sd, P.REFERENCE if reference else P.COPY))
+    return sd
+
+
+# ---------------------------------------------------------------------------
+# Data-quality report
+# ---------------------------------------------------------------------------
+
+def quality_report(osm_file, out_issues=None, out_report=None):
+    """Report name, speed-limit, lane and one-way coverage, connectivity, crossing, turn restriction
+    and one-way direction problems.
+
+    Writes the issues as points (WGS 84) to out_issues and the report as
+    Markdown to out_report when given. Returns the summary dict.
+    """
+    from . import quality as Q
+    _progress("Reading OSM ways and nodes")
+    es, tags, barriers = Q.build_inputs(osm_file, log=_msg)
+    if not es:
+        raise arcpy.ExecuteError("No routable roads found in " + osm_file)
+    _progress("Reading turn restrictions")
+    relations = Q.read_restrictions(osm_file)
+    _progress("Checking the roads")
+    summary, issues = Q.analyze(es, tags, restrictions=relations, barriers=barriers)
+    c = summary["coverage_pct"]
+    _msg("Driving network: %.1f km. Named %.1f%%, Arabic name %.1f%%, English name %.1f%%, maxspeed %.1f%%, "
+         "lanes %.1f%%, oneway tagged or implied %.1f%% (major roads %.1f%%)."
+         % (summary["car_km"], c["named"], c["name_ar"], c["name_en"], c["maxspeed"], c["lanes"], c["oneway"],
+            summary["major_oneway_tagged_pct"]))
+    for mode, r in summary["connectivity"].items():
+        _msg("%s: %.1f%% of edges in the main network, %d edges (%.1f km) outside it"
+             % (mode.capitalize(), r["main_pct"], r["outside_edges"], r["outside_km"]))
+        _msg("%s: largest-component filter would retain %d of %d edges, accounting for %d closed barrier nodes."
+             % (mode.capitalize(), r["retained_edges"], r["edges"], r["closed_barrier_nodes"]))
+    _msg("Driving dead ends: %d. Near misses: %d." % (summary["dead_ends"], summary["near_misses"]))
+    x, r, t = summary["crossings"], summary["restrictions"], summary["trips"]
+    _msg("Roads crossing on the same level without a shared node: %d between driving roads, %d others."
+         % (x["car"], x["other"]))
+    _msg("Turn restrictions: %d (%d via a node, %d via a way): %d structurally valid, %d invalid, %d outside."
+         % (r["total"], r["via_node"], r["via_way"], r["valid"], r["invalid"], r["outside"]))
+    _msg("Predicted turn features before ArcGIS linking: %d before filtering, %d with the largest-component "
+         "filter. Audit by mode before filtering: %s."
+         % (r["generated_turns"], r["retained_turns"], r["status_counts"]))
+    _msg("Trips timed both ways: %d; %d take more than %g x longer one way (%d one-way roads to review)."
+         % (t["pairs"], t["flagged"], t["ratio"], t["suspect_ways"]))
+    _msg("Issues: " + ", ".join("%s %d" % kv for kv in sorted(summary["issue_counts"].items())))
+    if out_report:
+        with open(out_report, "w", encoding="utf-8") as f:
+            f.write(Q.to_markdown(summary, "OSM data quality: " + os.path.basename(osm_file)))
+        _msg("Report written to " + out_report)
+    if out_issues:
+        folder, name = os.path.split(out_issues)
+        if arcpy.Exists(out_issues):
+            arcpy.management.Delete(out_issues)
+        arcpy.management.CreateFeatureclass(folder, name, "POINT", spatial_reference=arcpy.SpatialReference(4326))
+        arcpy.management.AddField(out_issues, "issue", "TEXT", field_length=32, field_alias="Issue")
+        arcpy.management.AddField(out_issues, "osm_id", "DOUBLE", field_alias="OSM id (way, or relation for restriction_invalid)")
+        arcpy.management.AddField(out_issues, "highway", "TEXT", field_length=32,
+                                  field_alias="Highway class (restriction value for restriction_invalid)")
+        arcpy.management.AddField(out_issues, "detail", "TEXT", field_length=255, field_alias="Detail")
+        with arcpy.da.InsertCursor(out_issues, ["SHAPE@XY", "issue", "osm_id", "highway", "detail"]) as cur:
+            for i in issues:
+                cur.insertRow([(i["lon"], i["lat"]), i["issue"], float(i["osm_id"]), i["highway"], i["detail"][:255]])
+        _msg("%d issues written to %s" % (len(issues), out_issues))
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# Historical traffic (hourly profiles per weekday, see traffic.py)
+# ---------------------------------------------------------------------------
+
+def has_traffic(gdb):
+    """True if the geodatabase holds the traffic profiles table made by this toolbox."""
+    return arcpy.Exists(os.path.join(gdb, T.TRAFFIC_PROFILES_TABLE))
+
+
+def _traffic_tables(gdb, profiles, replace=True):
+    """Create the profiles table (rows from traffic.profiles, one per weekday) and an empty join table.
+
+    Field layout from Esri's "Historical traffic" help: SpeedFactor_HHMM slice
+    fields, contiguous from first to last, and a join table with EdgeFCID,
+    EdgeFID, EdgeFrmPos, EdgeToPos, a base travel time and PROFILE_1..7
+    (Sunday..Saturday). Replaces existing tables. Returns their paths.
+    """
+    prof = os.path.join(gdb, T.TRAFFIC_PROFILES_TABLE)
+    join = os.path.join(gdb, T.TRAFFIC_JOIN_TABLE)
+    for t in (prof, join):
+        if arcpy.Exists(t):
+            if not replace:
+                raise arcpy.ExecuteError("Table already exists: " + t)
+            arcpy.management.Delete(t)
+
+    _progress("Writing the traffic profiles")
+    arcpy.management.CreateTable(gdb, T.TRAFFIC_PROFILES_TABLE)
+    slice_fields = T.traffic_slice_fields()
+    arcpy.management.AddFields(prof, [[f, "FLOAT"] for f in slice_fields] + [["ProfileName", "TEXT", "", 64]])
+    with arcpy.da.InsertCursor(prof, slice_fields + ["ProfileName"]) as cur:
+        for _, name, factors in profiles:   # profile k is the k-th row (ObjectID k)
+            cur.insertRow([float(x) for x in factors] + [name[:64]])
+
+    arcpy.management.CreateTable(gdb, T.TRAFFIC_JOIN_TABLE)
+    arcpy.management.AddFields(join, [["EdgeFCID", "LONG"], ["EdgeFID", "LONG"], ["EdgeFrmPos", "DOUBLE"],
+                                      ["EdgeToPos", "DOUBLE"], [T.TRAFFIC_BASE_FIELD, "DOUBLE"]]
+                               + [[f, "SHORT"] for f in T.TRAFFIC_PROFILE_FIELDS])
+    return prof, join
+
+
+def _edge_fcid(roads):
+    """The join table's EdgeFCID: the geodatabase ID (DSID) of the roads feature class.
+
+    Esri: "Identifies the feature class that the street feature is stored in."
+    BuildNetwork rejects other values ("Invalid EdgeFCID field value"). It is
+    not the network source ID, though the two are equal in Esri's tutorial data.
+    """
+    return arcpy.Describe(roads).DSID
+
+
+def _fill_traffic_join(nd, roads):
+    """(Re)write the join table rows: one per allowed direction on non-ferry roads.
+
+    Ferries keep their crossing times. Other driving edges get the profile for each weekday
+    (traffic.week_ids) and, as base speed, the km/h that gives its free-flow
+    DriveTime over its length (a base travel time field is ignored by Pro 3.8:
+    the evaluator then uses the fallback everywhere). Rows are deleted with a cursor, since a table that participates in a
+    network dataset cannot be deleted (ERROR 001919).
+    """
+    from . import traffic as TR
+    gdb = os.path.dirname(os.path.dirname(roads))
+    join = os.path.join(gdb, T.TRAFFIC_JOIN_TABLE)
+    fcid = _edge_fcid(roads)
+    week = list(TR.week_ids())
+    fields = ["EdgeFCID", "EdgeFID", "EdgeFrmPos", "EdgeToPos", T.TRAFFIC_BASE_FIELD] + list(T.TRAFFIC_PROFILE_FIELDS)
+    _progress("Assigning the traffic profiles to drivable roads")
+    editor = arcpy.da.Editor(gdb)
+    editor.startEditing(False, False)
+    editor.startOperation()
+    n = 0
+    try:
+        with arcpy.da.UpdateCursor(join, ["OID@"]) as cur:
+            for _ in cur:
+                cur.deleteRow()
+        source_fields = ["OID@", "car_ok", "oneway", "car_min", "SHAPE@LENGTH", "highway"]
+        with arcpy.da.SearchCursor(roads, source_fields) as src, \
+                arcpy.da.InsertCursor(join, fields) as cur:
+            for oid, ok, ow, minutes, meters, highway in src:
+                if ok != 1 or not minutes or not meters or highway == "ferry":
+                    continue
+                # the evaluator divides the Length attribute (shape length, meters) by this speed,
+                # so use the same length: free flow then equals DriveTime exactly
+                kph = meters / 1000.0 / (minutes / 60.0)
+                if ow in ("FT", "B"):
+                    cur.insertRow([fcid, oid, 0.0, 1.0, kph] + week)
+                    n += 1
+                if ow in ("TF", "B"):
+                    cur.insertRow([fcid, oid, 1.0, 0.0, kph] + week)
+                    n += 1
+        editor.stopOperation()
+        editor.stopEditing(True)
+    except Exception:
+        editor.abortOperation()
+        editor.stopEditing(False)
+        raise
+    _msg("Traffic: %d edge directions use the daily profiles (EdgeFCID %d)" % (n, fcid))
+    return n
