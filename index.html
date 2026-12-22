@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pixel Folk · Character maker</title>
+  <meta name="description" content="Design animated pixel characters, playtest their movements and export sprites for 2D games.">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="maker.css">
+</head>
+<body>
+<header class="mast">
+  <div class="wrap row">
+    <h1><svg aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges">
+      <path fill="currentColor" d="M5 1h6v1h2v1h1v2h1v2h1v4h-1v1h-3v2h-1v1H5v-1H4v-2H1v-1H0V7h1V5h1V3h1V2h2z"/>
+      <path fill="#fa5342" d="M5 2h6v1h2v2h1v2h1v4h-3V9H4v2H1V7h1V5h1V3h2z"/>
+      <path fill="#c72e42" d="M1 9h2V8h9V7h2V6h-1V4h1v1h1v2h1v3h-1v1h-3V9H4v2H1z" transform="translate(0 0)"/>
+      <path fill="#fff8e4" d="M3 5h2V4h1V3H4v1H3zM9 4h2v2H9zM2 7h2v1H2zm11 0h1v2h-1zM5 10h6v4H5z"/>
+      <path fill="#f2b883" d="M5 13h6v1H5z"/><path fill="currentColor" d="M6 10h1v2H6zm3 0h1v2H9zm6-3h1v4h-1zm-1-2h1v2h-1z"/>
+    </svg>Pixel Folk</h1>
+    <div class="history row">
+      <button id="undo" class="plain" aria-label="Undo" title="Undo" data-icon="undo" disabled></button>
+      <button id="redo" class="plain" aria-label="Redo" title="Redo" data-icon="redo" disabled></button>
+    </div>
+    <button id="test" data-icon="game" aria-label="Playtest"><span>Playtest</span></button>
+    <button id="export" class="main" data-icon="download">Export</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="monitor card" aria-label="Preview">
+    <div class="view" id="view">
+      <canvas id="landscape" aria-hidden="true"></canvas>
+      <div id="big"><canvas role="img"></canvas></div>
+      <label class="rename" data-icon="pencil">
+        <input id="name" aria-label="Character name" maxlength="40" autocomplete="off" placeholder="Name">
+      </label>
+      <div class="tools row">
+        <button id="backdrop" aria-label="Change background" title="Change background" data-icon="picture"></button>
+        <button id="expand" aria-label="Expand preview" title="Expand preview" data-icon="expand"></button>
+      </div>
+    </div>
+    <div class="transport row">
+      <button id="pause" class="main"></button>
+      <button id="prev" class="plain" aria-label="Previous frame" title="Previous frame" data-icon="prev"></button>
+      <button id="next" class="plain" aria-label="Next frame" title="Next frame" data-icon="next"></button>
+      <input type="range" id="seek" min="0" value="0" aria-label="Animation frame">
+      <span id="counter"></span>
+      <select id="speed" aria-label="Playback speed">
+        <option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option>
+        <option value="1.5">1.5×</option><option value="2">2×</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="library card">
+    <div class="row heading">
+      <h2>Characters</h2>
+      <button id="kid" class="plain">New kid</button>
+      <button id="shuffle" data-icon="dice">Randomise</button>
+    </div>
+    <div id="kind" role="group" aria-label="Character type">
+      <button data-k="0">People</button><button data-k="1">Critters</button><button data-k="2">Animals</button><button data-k="3">Flyers</button><button data-k="4">Aliens</button>
+    </div>
+    <div id="cast" class="cast" role="group" aria-label="Presets"></div>
+  </section>
+
+  <section class="moves card">
+    <div class="row heading">
+      <h2>Animations</h2>
+      <button id="flip" class="plain" aria-pressed="false" data-icon="flip">Flip</button>
+    </div>
+    <div id="poses" role="group" aria-label="Animation"></div>
+  </section>
+
+  <section class="editor card" aria-label="Customise">
+    <div class="row heading">
+      <h2>Customise</h2>
+      <button id="colors" class="plain" data-icon="palette">New colours</button>
+    </div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div id="panel" role="tabpanel" tabindex="0"></div>
+  </section>
+</main>
+
+<dialog id="enlarge" aria-label="Expanded preview"></dialog>
+<dialog id="game" aria-label="Playtest">
+  <div class="row heading"><h2 id="who"></h2><button class="plain close" data-icon="close" aria-label="Close playtest"></button></div>
+<section class="stage" aria-label="Playground">
+  <canvas id="play" tabindex="0" aria-label="Playground. Arrow keys walk, space jumps, down or C crouches and crawls, Shift runs, X throws."></canvas>
+  <div class="top"><button id="bs" aria-pressed="false">Run</button><button id="mad" aria-pressed="false">Agitate</button><button id="bd">Drop</button></div>
+  <div class="pad">
+    <div><button id="bl" aria-label="Walk left"><svg viewBox="0 0 8 8"><path d="M5 0h1v8H5V7H4V6H3V5H2V3h1V2h1V1h1z"/></svg></button><button id="br" aria-label="Walk right"><svg viewBox="0 0 8 8"><path d="M3 0H2v8h1V7h1V6h1V5h1V3H5V2H4V1H3z"/></svg></button></div>
+    <div><button id="bc">Crouch</button><button id="bt">Throw</button><button id="bj">Jump</button></div>
+  </div>
+</section>
+  <p class="hints">Arrow keys to move · Space to jump · Shift to run · X for action</p>
+</dialog>
+<dialog id="kit" aria-label="Export">
+  <div class="row heading"><h2>Export</h2><button class="plain close" data-icon="close" aria-label="Close export"></button></div>
+  <div class="kit">
+    <div>
+      <strong id="fc"></strong>
+      <div class="scroll" id="sheet" tabindex="0" aria-label="Sprite sheet preview"><img id="sheetimg" alt="Sprite sheet"></div>
+      <div class="row"><button class="main" id="zip" data-icon="download">Game kit</button><button id="png">Sprite sheet</button><button id="frame">Current frame</button></div>
+      <p>The ZIP includes a transparent sprite sheet, atlas, recipe, engine and playable demo.</p>
+      <label for="recipe">Character recipe</label>
+      <textarea id="recipe" spellcheck="false" autocapitalize="off"></textarea>
+      <div class="row"><button id="copyrecipe">Copy recipe</button><button id="apply">Load recipe</button></div>
+      <p id="note" role="status"></p>
+    </div>
+    <div>
+      <div class="row pick" id="langs"></div>
+      <pre id="code" tabindex="0"></pre>
+      <div><button id="copycode">Copy code</button></div>
+    </div>
+  </div>
+</dialog>
+<script src="pixelfolk.js"></script>
+<script src="scenery.js"></script>
+<script src="maker.js"></script>
+</body>
+</html>
