@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/>
+    </marker>
+    <g id="g"><rect width="22" height="22" rx="4" fill="#16a34a"/></g>
+    <g id="r"><rect width="22" height="22" rx="4" fill="#dc2626"/></g>
+    <g id="batch">
+      <use href="#g" x="0"/><use href="#g" x="27"/><use href="#g" x="54"/><use href="#r" x="81"/><use href="#g" x="108"/>
+      <use href="#g" x="135"/><use href="#g" x="162"/><use href="#g" x="189"/><use href="#g" x="216"/><use href="#g" x="243"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="675" fill="#f8fafc"/>
+  <text x="600" y="52" text-anchor="middle" font-size="30" font-weight="700" fill="#0f172a">The Poison Batch Tax: one bad message in an SQS batch</text>
+  <text x="600" y="84" text-anchor="middle" font-size="17" fill="#475569">Same 1,000 messages, 5% poison, batch size 10, maxReceiveCount 3. Only the failure handling differs.</text>
+
+  <!-- ============ Column 1: naive ============ -->
+  <g transform="translate(30,110)">
+    <rect width="360" height="520" rx="14" fill="#fff" stroke="#e2e8f0" stroke-width="2"/>
+    <rect width="360" height="56" rx="14" fill="#fee2e2"/><rect y="40" width="360" height="16" fill="#fee2e2"/>
+    <text x="180" y="25" text-anchor="middle" font-size="19" font-weight="700" fill="#991b1b">Default: handler throws</text>
+    <text x="180" y="46" text-anchor="middle" font-size="14" fill="#991b1b">no ReportBatchItemFailures</text>
+
+    <text x="180" y="90" text-anchor="middle" font-size="14" fill="#475569">Batch of 10 reaches Lambda</text>
+    <use href="#batch" x="43" y="102"/>
+    <path d="M180,134 L180,176" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <text x="190" y="160" font-size="13" fill="#475569">1 fails, function throws</text>
+
+    <rect x="40" y="184" width="280" height="62" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="2"/>
+    <text x="180" y="210" text-anchor="middle" font-size="15" font-weight="600" fill="#9a3412">All 10 go back to the queue</text>
+    <text x="180" y="231" text-anchor="middle" font-size="13" fill="#9a3412">receive count +1 for every message</text>
+    <path d="M40,215 C18,215 18,118 40,113" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+    <text x="9" y="168" font-size="12" font-weight="700" fill="#dc2626" transform="rotate(-90 9 168)">retry x3</text>
+
+    <path d="M180,246 L180,286" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="40" y="294" width="280" height="92" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="180" y="316" text-anchor="middle" font-size="15" font-weight="700" fill="#991b1b">Dead-letter queue</text>
+    <use href="#r" x="76" y="330"/><use href="#g" x="104" y="330"/><use href="#g" x="132" y="330"/><use href="#g" x="160" y="330"/>
+    <use href="#g" x="188" y="330"/><use href="#g" x="216" y="330"/><use href="#g" x="244" y="330"/>
+    <text x="180" y="376" text-anchor="middle" font-size="13" fill="#991b1b">good neighbours of the poison message</text>
+
+    <text x="180" y="430" text-anchor="middle" font-size="30" font-weight="800" fill="#dc2626">331</text>
+    <text x="180" y="452" text-anchor="middle" font-size="14" fill="#334155">good messages in the DLQ</text>
+    <text x="180" y="482" text-anchor="middle" font-size="14" fill="#334155">715 duplicate runs · 1.74x compute</text>
+    <text x="180" y="503" text-anchor="middle" font-size="14" fill="#334155">~6 min to drain</text>
+  </g>
+
+  <!-- ============ Column 2: partial ============ -->
+  <g transform="translate(420,110)">
+    <rect width="360" height="520" rx="14" fill="#fff" stroke="#e2e8f0" stroke-width="2"/>
+    <rect width="360" height="56" rx="14" fill="#dcfce7"/><rect y="40" width="360" height="16" fill="#dcfce7"/>
+    <text x="180" y="25" text-anchor="middle" font-size="19" font-weight="700" fill="#166534">Partial batch response</text>
+    <text x="180" y="46" text-anchor="middle" font-size="14" fill="#166534">batchItemFailures + flag on the mapping</text>
+
+    <text x="180" y="90" text-anchor="middle" font-size="14" fill="#475569">Batch of 10 reaches Lambda</text>
+    <use href="#batch" x="43" y="102"/>
+    <path d="M180,134 L180,176" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <text x="190" y="160" font-size="13" fill="#475569">returns only the failed ID</text>
+
+    <rect x="20" y="184" width="200" height="62" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+    <text x="120" y="210" text-anchor="middle" font-size="15" font-weight="600" fill="#166534">9 deleted: done</text>
+    <text x="120" y="231" text-anchor="middle" font-size="13" fill="#166534">processed exactly once</text>
+    <rect x="235" y="184" width="105" height="62" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="2"/>
+    <text x="287" y="210" text-anchor="middle" font-size="15" font-weight="600" fill="#9a3412">1 retries</text>
+    <text x="287" y="231" text-anchor="middle" font-size="13" fill="#9a3412">alone</text>
+
+    <path d="M287,246 L287,286" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="40" y="294" width="280" height="92" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="180" y="316" text-anchor="middle" font-size="15" font-weight="700" fill="#991b1b">Dead-letter queue</text>
+    <use href="#r" x="169" y="330"/>
+    <text x="180" y="376" text-anchor="middle" font-size="13" fill="#991b1b">only the message that is actually bad</text>
+
+    <text x="180" y="430" text-anchor="middle" font-size="30" font-weight="800" fill="#16a34a">0</text>
+    <text x="180" y="452" text-anchor="middle" font-size="14" fill="#334155">good messages in the DLQ</text>
+    <text x="180" y="482" text-anchor="middle" font-size="14" fill="#334155">0 duplicate runs · 1.00x compute</text>
+    <text x="180" y="503" text-anchor="middle" font-size="14" fill="#334155">~2 min to drain</text>
+  </g>
+
+  <!-- ============ Column 3: misconfigured ============ -->
+  <g transform="translate(810,110)">
+    <rect width="360" height="520" rx="14" fill="#fff" stroke="#e2e8f0" stroke-width="2"/>
+    <rect width="360" height="56" rx="14" fill="#fef3c7"/><rect y="40" width="360" height="16" fill="#fef3c7"/>
+    <text x="180" y="25" text-anchor="middle" font-size="19" font-weight="700" fill="#92400e">Half-configured fix</text>
+    <text x="180" y="46" text-anchor="middle" font-size="14" fill="#92400e">batchItemFailures, flag MISSING</text>
+
+    <text x="180" y="90" text-anchor="middle" font-size="14" fill="#475569">Batch of 10 reaches Lambda</text>
+    <use href="#batch" x="43" y="102"/>
+    <path d="M180,134 L180,176" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <text x="190" y="160" font-size="13" fill="#475569">returns the failed ID...</text>
+
+    <rect x="40" y="184" width="280" height="62" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+    <text x="180" y="210" text-anchor="middle" font-size="15" font-weight="600" fill="#92400e">...Lambda ignores it</text>
+    <text x="180" y="231" text-anchor="middle" font-size="13" fill="#92400e">normal return = success, so all 10 are deleted</text>
+
+    <path d="M180,246 L180,286" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="40" y="294" width="280" height="92" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" stroke-dasharray="7 5"/>
+    <text x="180" y="316" text-anchor="middle" font-size="15" font-weight="700" fill="#475569">Dead-letter queue</text>
+    <text x="180" y="350" text-anchor="middle" font-size="16" font-style="italic" fill="#64748b">empty</text>
+    <text x="180" y="376" text-anchor="middle" font-size="13" fill="#64748b">no errors, no metrics, nothing to alarm on</text>
+
+    <text x="180" y="430" text-anchor="middle" font-size="30" font-weight="800" fill="#d97706">50 of 50</text>
+    <text x="180" y="452" text-anchor="middle" font-size="14" fill="#334155">failures silently deleted</text>
+    <text x="180" y="482" text-anchor="middle" font-size="14" fill="#334155">looks like the cheapest, fastest setup</text>
+    <text x="180" y="503" text-anchor="middle" font-size="14" fill="#334155">because it never retries anything</text>
+  </g>
+
+  <text x="600" y="660" text-anchor="middle" font-size="13" fill="#94a3b8">Measured on AWS Lambda python3.12 arm64 + Amazon SQS, us-east-1. Exact counts from Lambda REPORT lines, per-message logs and DLQ contents.</text>
+</svg>
