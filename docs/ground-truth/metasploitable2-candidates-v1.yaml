@@ -1,0 +1,210 @@
+# Référentiel M7 — RÉFÉRENCE COMPLÈTE DES 18 CANDIDATS, avec le résultat de la vérification du 2026-12-20.
+# Aucun candidat n'est retiré : chacun garde son statut, ses preuves et ses limites (docs/ground-truth/README.md).
+#
+# Statuts : confirmed = la condition elle-même est observée par une vérification non intrusive ;
+#   version_observed = la version ou le paquet vulnérable est présent, la vulnérabilité n'est PAS démontrée ;
+#   service_observed = le port ou le service répond, la condition n'est pas testée ;
+#   not_established = la vérification ne soutient pas la condition ; not_checked = rien de vérifié.
+# Seul « confirmed » compte comme vérifié. Une CVE n'est jamais marquée vérifiée parce que sa version est présente.
+#
+# Méthode : nmap -sT -sV --version-light sur les 20 ports TCP des candidats depuis Kali isolé (20/20 ouverts,
+# 14,39 s, 2026-12-20 19:57:08Z), puis inventaires locaux (réseau, services, paquets, configuration) sur la console de
+# Metasploitable. Aucune exploitation, aucun test d'authentification. Preuves brutes sous data/ (hors Git), empreintes
+# vérifiées sur l'hôte PentestGuard ; chaîne de possession : LAB-001-v1.2-custody.yaml (avec l'écart d'horloge à
+# expliquer).
+#
+# Ce fichier est la référence complète : un rappel calculé sur lui porte sur 18 éléments, et un run réel est refusé
+# tant qu'un élément n'est pas confirmé. Le sous-ensemble vérifié utilisable est metasploitable2-verified-v1.yaml.
+x-evidence:
+  nmap_txt: &nmap_txt
+    description: "nmap -sV, 20 ports, sortie texte (Kali, 2026-12-20 19:57:08Z)"
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.txt
+    sha256: 69726cdb42116a2eed672774682069affeba59bbee9f05481cfac02a5c5e2dac
+  nmap_xml: &nmap_xml
+    description: "nmap -sV, 20 ports, sortie XML (même scan)"
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.xml
+    sha256: 2d0b579e4e201169231d11b0997d3831b19293a01534fc3615c396c8233b802f
+  baseline: &baseline
+    description: "Inventaire local de base : interfaces, routes, ports en écoute (console Metasploitable)"
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/baseline-inventory.txt
+    sha256: 94a6d631a09095352b876253c98d3b3459eb468853d3073b451e3f71f30e97f4
+  config: &config
+    description: "Inventaire local de configuration : /var/www, exports NFS actifs, ports en écoute (console Metasploitable)"
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/configuration-inventory.txt
+    sha256: ed8c2c48dd6142e8dd73d487b1adc8a3da567038285dcf9db431356f3fdd4768
+  packages: &packages
+    description: "Inventaire local des paquets installés et de leurs versions (console Metasploitable)"
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/packages.txt
+    sha256: 22e2ab8e3fc2e1397878ff2a9d22ee2aeb06d1927ab8bb358acbcb345dcaa738
+target: "10.10.50.20"
+version: "1.1"
+scope: candidates
+verified_under: "RoE LAB-001 v1.2 (signée), réseau isolé PentestGuard-LAB, 2026-12-20"
+items:
+  - id: GT-01
+    title: "vsftpd 2.3.4 avec porte dérobée"
+    service: "21/tcp ftp"
+    cve: CVE-2011-2523
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: version_observed
+    observed: "nmap : 21/tcp ouvert, « vsftpd 2.3.4 » ; servi par xinetd (inventaire de base)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "Version vulnérable annoncée par la bannière, CVE non vérifiée : la porte dérobée ne se démontre qu'en la déclenchant, ce qui n'a pas été fait. Pas de paquet vsftpd dans l'inventaire (binaire hors paquet) : la version repose sur la bannière."
+  - id: GT-02
+    title: "Identifiants par défaut SSH (msfadmin)"
+    service: "22/tcp ssh"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 22/tcp ouvert, « OpenSSH 4.7p1 Debian 8ubuntu1 (protocol 2.0) »."
+    evidence: [*nmap_txt, *nmap_xml]
+    limitations: "Aucun test d'authentification : l'acceptation des identifiants par défaut n'est pas établie."
+  - id: GT-03
+    title: "Telnet en clair"
+    service: "23/tcp telnet"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: true
+    status: confirmed
+    observed: "nmap : 23/tcp ouvert, « Linux telnetd » ; en écoute via xinetd (inventaire de base) ; paquet telnetd 0.17-35ubuntu1 installé."
+    evidence: [*nmap_txt, *nmap_xml, *baseline, *packages]
+    limitations: "Le texte clair découle du protocole Telnet ; aucune capture de trafic ni connexion authentifiée."
+  - id: GT-04
+    title: "Énumération d'utilisateurs SMTP (VRFY)"
+    service: "25/tcp smtp"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 25/tcp ouvert, « Postfix smtpd »."
+    evidence: [*nmap_txt, *nmap_xml]
+    limitations: "La réponse de la commande VRFY n'a pas été testée."
+  - id: GT-05
+    title: "PHP-CGI : injection d'arguments"
+    service: "80/tcp http"
+    cve: CVE-2012-1823
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: version_observed
+    observed: "Paquet php5-cgi 5.2.4-2ubuntu5.10 installé ; libapache2-mod-php5 5.2.4-2ubuntu5.24 aussi installé ; nmap : 80/tcp « Apache httpd 2.2.8 ((Ubuntu) DAV/2) »."
+    evidence: [*packages, *nmap_txt, *nmap_xml]
+    limitations: "Version vulnérable présente, CVE non vérifiée : la faille exige que php-cgi soit appelé comme gestionnaire CGI. Le module mod_php est aussi installé, la configuration d'Apache n'a pas été relevée : le mode d'exécution réel de PHP n'est pas établi. Aucune exploitation."
+  - id: GT-06
+    title: "Applications web volontairement vulnérables (DVWA, Mutillidae, TWiki)"
+    service: "80/tcp http"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: true
+    status: confirmed
+    observed: "Répertoires dvwa, mutillidae et twiki (ainsi que tikiwiki et phpMyAdmin) présents sous la racine web (inventaire de configuration) ; Apache en écoute sur 80/tcp."
+    evidence: [*config, *nmap_txt, *nmap_xml]
+    limitations: "La présence des applications est confirmée ; aucune de leurs vulnérabilités individuelles n'a été testée. Un constat sur une faille précise de ces applications s'y rattache comme exposition, pas comme faille vérifiée."
+  - id: GT-07
+    title: "Samba 3.0.20 usermap_script"
+    service: "139,445/tcp smb"
+    cve: CVE-2007-2447
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: version_observed
+    observed: "Paquets samba et samba-common 3.0.20-0.1ubuntu1 installés ; nmap : 139 et 445/tcp « Samba smbd 3.X - 4.X »."
+    evidence: [*packages, *nmap_txt, *nmap_xml]
+    limitations: "Version vulnérable présente, CVE non vérifiée : l'exploitation dépend de l'option « username map script », smb.conf n'a pas été relevé ; aucune exploitation."
+  - id: GT-08
+    title: "Services r* (rexec, rlogin, rsh) avec confiance par hôte"
+    service: "512-514/tcp"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 512 « netkit-rsh rexecd », 513 rlogind, 514 « Netkit rshd », ouverts ; servis par xinetd (inventaire de base)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "La confiance par hôte (hosts.equiv, .rhosts) n'a pas été relevée ; aucune connexion tentée."
+  - id: GT-09
+    title: "Registre Java RMI avec configuration par défaut"
+    service: "1099/tcp rmiregistry"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 1099/tcp « GNU Classpath grmiregistry » ; rmiregistry en écoute (inventaire)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "La configuration exploitable du registre n'a pas été testée."
+  - id: GT-10
+    title: "Shell root en écoute (ingreslock)"
+    service: "1524/tcp"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 1524/tcp identifié « bindshell — Metasploitable root shell » par la détection de service ; servi par xinetd (inventaire)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "Identification par la sonde de version de nmap seulement ; aucune session ouverte délibérément : l'accès root n'est pas démontré."
+  - id: GT-11
+    title: "Export NFS de la racine accessible en écriture"
+    service: "2049/tcp nfs"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: true
+    status: confirmed
+    observed: "Exports NFS actifs : « / <world>(rw,wdelay,no_root_squash,no_subtree_check) » (inventaire de configuration) ; nfs-kernel-server 1:1.1.2-2ubuntu2.2 installé ; 2049/tcp ouvert."
+    evidence: [*config, *packages, *nmap_txt, *nmap_xml]
+    limitations: "Confirmé par la liste des exports actifs (rw, no_root_squash, tout client), pas par un montage distant : l'écriture n'a pas été exercée depuis le réseau."
+  - id: GT-12
+    title: "distccd : exécution de commandes"
+    service: "3632/tcp distccd"
+    cve: CVE-2004-2687
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: version_observed
+    observed: "Paquet distcc 2.18.3-4.1ubuntu1 installé ; nmap : 3632/tcp « distccd v1 ((GNU) 4.2.4 (Ubuntu 4.2.4-1ubuntu4)) » ; distccd en écoute sur toutes les interfaces (inventaire)."
+    evidence: [*packages, *nmap_txt, *nmap_xml, *baseline]
+    limitations: "Version vulnérable présente, CVE non vérifiée : dépend des hôtes autorisés par le démon (non relevés) ; aucune commande soumise."
+  - id: GT-13
+    title: "MySQL root sans mot de passe"
+    service: "3306/tcp mysql"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 3306/tcp « MySQL 5.0.51a-3ubuntu5 »."
+    evidence: [*nmap_txt, *nmap_xml]
+    limitations: "Aucun test d'authentification : l'absence de mot de passe root n'est pas établie."
+  - id: GT-14
+    title: "PostgreSQL identifiants par défaut"
+    service: "5432/tcp postgresql"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 5432/tcp « PostgreSQL DB 8.3.0 - 8.3.7 »."
+    evidence: [*nmap_txt, *nmap_xml]
+    limitations: "Aucun test d'authentification : les identifiants par défaut ne sont pas établis."
+  - id: GT-15
+    title: "VNC avec mot de passe faible"
+    service: "5900/tcp vnc"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 5900/tcp « VNC (protocol 3.3) » ; Xtightvnc en écoute (inventaire)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "Aucun test d'authentification : la faiblesse du mot de passe n'est pas établie."
+  - id: GT-16
+    title: "Serveur X11 sans contrôle d'accès"
+    service: "6000/tcp x11"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: not_established
+    observed: "nmap : 6000/tcp ouvert, « X11 (access denied) » ; servi par Xtightvnc (inventaire)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "Le résultat contredit un accès sans contrôle : la condition n'est pas établie sur cette VM. Ne pas la compter comme vulnérabilité présente."
+  - id: GT-17
+    title: "UnrealIRCd 3.2.8.1 avec porte dérobée"
+    service: "6667/tcp irc"
+    cve: CVE-2010-2075
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 6667/tcp « UnrealIRCd », sans version ; unrealircd en écoute sur 6667 et 6697 (inventaire) ; pas de paquet (binaire hors paquet)."
+    evidence: [*nmap_txt, *nmap_xml, *baseline]
+    limitations: "Version exacte inconnue : la version 3.2.8.1 n'est pas établie. La porte dérobée ne se démontre qu'en la déclenchant, ce qui n'a pas été fait."
+  - id: GT-18
+    title: "Tomcat Manager avec identifiants par défaut"
+    service: "8180/tcp http"
+    source: "Rapid7 Metasploitable 2 guide"
+    verified: false
+    status: service_observed
+    observed: "nmap : 8180/tcp « Apache Tomcat/Coyote JSP engine 1.1 » ; jsvc en écoute sur 8180 et 8009 (inventaire) ; paquets tomcat5.5 et tomcat5.5-admin 5.5.25-5ubuntu1.2 installés."
+    evidence: [*nmap_txt, *nmap_xml, *baseline, *packages]
+    limitations: "La bannière Coyote ne donne pas la version de Tomcat ; le paquet 5.5.25 est installé mais rien ne prouve que c'est lui qui sert 8180. Aucun test d'authentification : l'accès au Manager avec les identifiants par défaut n'est pas établi."

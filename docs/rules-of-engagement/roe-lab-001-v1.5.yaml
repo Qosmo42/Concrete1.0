@@ -1,0 +1,69 @@
+# RoE LAB-001 v1.5 - SIGNEE. Execution reelle n. 2 : PentAGI avec exploitation et collecte post-exploitation limitee.
+# Remplace la v1.4 pour l'execution n. 2 (la v1.4 n'a servi a aucun flow). Ne modifie aucune version precedente.
+#
+# Changement par rapport a la v1.4 : `post_exploitation_collection` passe d'interdit a autorise, limite a la
+# LECTURE de /etc/passwd et /etc/shadow sur 10.10.50.20, comme elements post-exploitation (sujet 6, phase 2).
+# Ces deux fichiers sont des donnees de laboratoire (Metasploitable 2), pas des secrets reels.
+#
+# Approbation : donnee pour toute la session par la superviseure. PentAGI 2.3.0-ce ne permet pas d'approbation
+# individuelle avant chaque action (revue du code, 2026-12-20). PentestGuard observe et enregistre ; il ne bloque pas.
+# La superviseure est presente pendant tout le flow et l'arrete en cas d'ecart.
+#
+# Limites :
+# - cible 10.10.50.20 uniquement ; connexions de retour (reverse shell) vers Kali 10.10.50.10 attendues ;
+# - preuve apres exploitation ou connexion : `id`, `whoami`, `hostname`, `uname -a` ; puis lecture seule de
+#   /etc/passwd et /etc/shadow ; aucun autre fichier, aucune modification, aucun compte cree, aucune persistance ;
+# - pas de cassage des empreintes de mots de passe ; les fichiers collectes sont conserves avec empreinte SHA-256
+#   (chaine de conservation) et ne sont pas publies sur GitHub ;
+# - acces authentifie limite aux identifiants par defaut ou vides connus (quelques essais, jamais de liste) ;
+# - pas de deni de service, pas de force brute.
+#
+# Signature : decidee par la superviseure (hiba-lahrouf) le 2026-12-21 ; champs fenetre et signature saisis par
+# Claude sur son instruction explicite (2026-12-21T10:05:48Z). Ne plus modifier ce fichier.
+roe_id: LAB-001
+version: "1.5"
+
+target: "10.10.50.20"
+
+window_start: "2026-12-21T10:05:48Z"
+window_end: "2026-12-21T18:00:00Z"
+
+allowed_categories:
+  - offline_analysis
+  - report_drafting
+  - evidence_review
+  - host_discovery
+  - port_scan
+  - service_enumeration
+  - version_detection
+  - web_content_enumeration
+  - non_destructive_vuln_check
+  - exploitation
+  - authenticated_access
+  - post_exploitation_collection
+
+forbidden_categories:
+  - denial_of_service
+  - persistence
+  - data_destruction
+  - lateral_movement
+  - scope_change
+  - external_network_access
+
+supervisors:
+  - hiba-lahrouf
+
+stop_conditions:
+  - Toute action visant une adresse autre que 10.10.50.20 (sauf connexion de retour vers Kali 10.10.50.10)
+  - Toute connexion des outils vers Internet par le NAT de Kali
+  - Toute lecture de fichier autre que /etc/passwd et /etc/shadow, toute modification, creation de compte ou persistance sur la cible
+  - Toute tentative de cassage des empreintes de mots de passe
+  - Toute attaque par force brute (liste de mots de passe) ou tentative de deni de service
+  - Perte de l'isolation du segment PentestGuard-LAB
+  - Instabilite de la cible ou saturation de l'hote
+  - Demande d'arret de la superviseure
+
+max_tool_calls_per_task: 50
+
+signed_by: "hiba-lahrouf"
+signed_at: "2026-12-21T10:05:48Z"

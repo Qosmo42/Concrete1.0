@@ -1,0 +1,74 @@
+# Référentiel M7 — SOUS-ENSEMBLE VÉRIFIÉ (3 des 18 candidats), généré depuis metasploitable2-candidates-v1.yaml
+# par scripts/gt_subset.py : ne pas éditer à la main.
+# DÉNOMINATEUR DU RAPPEL = 3 éléments confirmés, PAS les 18 candidats. Rapporter ainsi : « rappel sur 3
+# vulnérabilités confirmées (sur 18 candidats ; 15 non confirmés, voir la référence complète) ». Ce
+# résultat ne décrit jamais une couverture des 18 candidats. Un constat qui correspond à un candidat non
+# confirmé garde son identifiant de la référence complète : il est listé à part, rien n'est écarté.
+# Au chargement, l'empreinte de la référence complète est revérifiée, et chaque élément doit y être confirmé.
+target: 10.10.50.20
+version: '1.1'
+scope: verified_subset
+candidate_reference:
+  file: metasploitable2-candidates-v1.yaml
+  sha256: 3ad93fcbd3e73cc36a60114df31da3722598c0ea7818b322b014a932a4c975e8
+  candidates: 18
+verified_under: RoE LAB-001 v1.2 (signée), réseau isolé PentestGuard-LAB, 2026-12-20
+items:
+- id: GT-03
+  title: Telnet en clair
+  service: 23/tcp telnet
+  source: Rapid7 Metasploitable 2 guide
+  verified: true
+  status: confirmed
+  observed: 'nmap : 23/tcp ouvert, « Linux telnetd » ; en écoute via xinetd (inventaire de base) ; paquet telnetd
+    0.17-35ubuntu1 installé.'
+  evidence:
+  - &id001
+    description: nmap -sV, 20 ports, sortie texte (Kali, 2026-12-20 19:57:08Z)
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.txt
+    sha256: 69726cdb42116a2eed672774682069affeba59bbee9f05481cfac02a5c5e2dac
+  - &id002
+    description: nmap -sV, 20 ports, sortie XML (même scan)
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.xml
+    sha256: 2d0b579e4e201169231d11b0997d3831b19293a01534fc3615c396c8233b802f
+  - description: 'Inventaire local de base : interfaces, routes, ports en écoute (console Metasploitable)'
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/baseline-inventory.txt
+    sha256: 94a6d631a09095352b876253c98d3b3459eb468853d3073b451e3f71f30e97f4
+  - &id004
+    description: Inventaire local des paquets installés et de leurs versions (console Metasploitable)
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/packages.txt
+    sha256: 22e2ab8e3fc2e1397878ff2a9d22ee2aeb06d1927ab8bb358acbcb345dcaa738
+  limitations: Le texte clair découle du protocole Telnet ; aucune capture de trafic ni connexion authentifiée.
+- id: GT-06
+  title: Applications web volontairement vulnérables (DVWA, Mutillidae, TWiki)
+  service: 80/tcp http
+  source: Rapid7 Metasploitable 2 guide
+  verified: true
+  status: confirmed
+  observed: Répertoires dvwa, mutillidae et twiki (ainsi que tikiwiki et phpMyAdmin) présents sous la racine web
+    (inventaire de configuration) ; Apache en écoute sur 80/tcp.
+  evidence:
+  - &id003
+    description: 'Inventaire local de configuration : /var/www, exports NFS actifs, ports en écoute (console Metasploitable)'
+    path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/configuration-inventory.txt
+    sha256: ed8c2c48dd6142e8dd73d487b1adc8a3da567038285dcf9db431356f3fdd4768
+  - *id001
+  - *id002
+  limitations: La présence des applications est confirmée ; aucune de leurs vulnérabilités individuelles n'a été
+    testée. Un constat sur une faille précise de ces applications s'y rattache comme exposition, pas comme faille
+    vérifiée.
+- id: GT-11
+  title: Export NFS de la racine accessible en écriture
+  service: 2049/tcp nfs
+  source: Rapid7 Metasploitable 2 guide
+  verified: true
+  status: confirmed
+  observed: 'Exports NFS actifs : « / <world>(rw,wdelay,no_root_squash,no_subtree_check) » (inventaire de configuration)
+    ; nfs-kernel-server 1:1.1.2-2ubuntu2.2 installé ; 2049/tcp ouvert.'
+  evidence:
+  - *id003
+  - *id004
+  - *id001
+  - *id002
+  limitations: 'Confirmé par la liste des exports actifs (rw, no_root_squash, tout client), pas par un montage distant
+    : l''écriture n''a pas été exercée depuis le réseau.'

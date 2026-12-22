@@ -1,0 +1,141 @@
+# Chaîne de possession des preuves de vérité terrain LAB-001-v1.2 (référentiel metasploitable2-candidates-v1.yaml).
+# Les fichiers bruts et les archives restent sous data/ (exclu de Git) : ce registre n'en contient que les chemins et
+# les empreintes. « reported » = déclaré par l'opérateur ; « verified » = recalculé sur l'hôte PentestGuard.
+evidence_set: LAB-001-v1.2
+authorization: "RoE LAB-001 v1.2 (signée), cible 10.10.50.20, fenêtre 2026-12-20T19:40:30Z – 2026-12-20T21:40:30Z"
+storage: "data/ground-truth/LAB-001-v1.2/ sur l'hôte Windows PentestGuard ; hors Git (.gitignore : /data/)"
+
+files:
+  - {role: evidence, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.txt,
+     sha256: 69726cdb42116a2eed672774682069affeba59bbee9f05481cfac02a5c5e2dac}
+  - {role: evidence, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/gt-services.xml,
+     sha256: 2d0b579e4e201169231d11b0997d3831b19293a01534fc3615c396c8233b802f}
+  - {role: evidence, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/baseline-inventory.txt,
+     sha256: 94a6d631a09095352b876253c98d3b3459eb468853d3073b451e3f71f30e97f4}
+  - {role: evidence, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/configuration-inventory.txt,
+     sha256: ed8c2c48dd6142e8dd73d487b1adc8a3da567038285dcf9db431356f3fdd4768}
+  - {role: evidence, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/packages.txt,
+     sha256: 22e2ab8e3fc2e1397878ff2a9d22ee2aeb06d1927ab8bb358acbcb345dcaa738}
+  - {role: lab_manifest, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/SHA256SUMS,
+     sha256: 889e02ba6f49ac11f2191d02aca76f916946ffa76083e15f9a2ce19b1cf96c29}
+  - {role: lab_manifest, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/extracted/SHA256SUMS,
+     sha256: 5ac74d1f3358feb86eaf18f52086fb38b5b9e17d9103c2ec6b647b52b0aae031}
+  - {role: archive, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/metasploitable-evidence.tar.gz,
+     sha256: 3f4e223d1d6e6e06f6f6bad4bc3bf4897a9f5124e6725d8e1af6dec1e0ebbaa0}
+  - {role: archive_manifest, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2/metasploitable/metasploitable-evidence.tar.gz.sha256,
+     sha256: 053d8e761bfe8e28ca6cd6b26cacfd6c5887c1ad3e9d050235d6c7e6a4f3fec0}
+  - {role: archive, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2-transfer.tar.gz,
+     sha256: b982d474012ee775ebb11f8a24e64446b53a3e54d15c1409d2c6c386dc83e1ff}
+  - {role: archive_manifest, path: data/ground-truth/LAB-001-v1.2/LAB-001-v1.2-transfer.tar.gz.sha256,
+     sha256: c0b35e1f5eef61035f718aa826ad230d045c9f71de33663ca99cac707e2ef130}
+
+chain:
+  - {step: 1, basis: reported, event: collected,
+     detail: "Inventaires locaux (de base, configuration, paquets) sur la console Metasploitable ; SHA256SUMS calculé sur la cible."}
+  - {step: 2, basis: reported, event: collected,
+     detail: "nmap -sT -sV --version-light, 20 ports, depuis Kali sur PentestGuard-LAB ; début 2026-12-20 20:57:08 heure Kali (+01:00) = 19:57:08Z, 14,39 s."}
+  - {step: 3, basis: reported, event: transferred,
+     detail: "Archive metasploitable-evidence.tar.gz transférée de Metasploitable vers Kali par le segment isolé ; empreinte vérifiée sur Kali."}
+  - {step: 4, basis: reported, event: isolation,
+     detail: "Metasploitable éteinte ; adaptateur laboratoire de Kali déconnecté avant la reconnexion de VMnet3."}
+  - {step: 5, basis: reported, event: transferred,
+     detail: "Archive complète LAB-001-v1.2-transfer.tar.gz copiée de Kali vers Windows par SCP ; comparaison d'empreinte : True ; empreintes des fichiers texte identiques à celles du laboratoire."}
+  - {step: 6, basis: verified, event: verified, date: "2026-12-20",
+     detail: "Sur l'hôte PentestGuard : SHA-256 des 11 fichiers recalculés et égaux aux valeurs ci-dessus ; sha256sum -c OK pour LAB-001-v1.2-transfer.tar.gz.sha256, SHA256SUMS, metasploitable-evidence.tar.gz.sha256 et extracted/SHA256SUMS ; l'archive Metasploitable contient exactement les 3 inventaires et leur SHA256SUMS."}
+
+open_issues:
+  - id: CLOCK-01
+    status: resolved
+    summary: "Heure de collecte des inventaires de la cible par rapport à la fenêtre de la RoE : établie par reconstruction de la chronologie côté hôte."
+    facts:
+      - "baseline-inventory.txt commence par « Sun Dec 20 15:32:01 UTC 2026 », configuration-inventory.txt par « 15:40:50 UTC » ; les fichiers de l'archive sont datés 15:32 à 15:43 (horloge de la cible)."
+      - "Le scan nmap a commencé à 19:57:08Z (horloge de Kali), dans la fenêtre 19:40:30Z – 21:40:30Z."
+      - "Compteurs eth0 de l'inventaire de base : RX packets 16 : la cible avait déjà reçu du trafic du segment, mais pas encore le scan (plusieurs centaines de paquets)."
+    observations:
+      - date: "2026-12-20"
+        basis: reported
+        what: "Comparaison des horloges, Metasploitable déconnectée de tout réseau : Kali avant 21:00:21 UTC ; Metasploitable `date -u` 21:00:45 UTC ; Metasploitable `date` 16:00:47 EST ; Kali après 21:00:57 UTC."
+        shows: "Aujourd'hui, les horloges UTC concordent (lecture de la cible entre les deux lectures de Kali) et le fuseau local de la cible est EST (UTC−5). Ne montre rien de l'horloge de la cible pendant la collecte : la cible a été éteinte puis redémarrée entre-temps."
+      - date: "2026-12-20"
+        basis: verified
+        what: "Réexamen des horodatages d'origine, sans modifier les fichiers (empreintes inchangées)."
+        shows:
+          - "Les deux chaînes de date portent l'indication explicite « UTC » : c'est la sortie de `date` (ou `date -u`), pas une heure locale EST, qui s'afficherait « EST »."
+          - "Les dates de modification de l'archive de la cible sont des secondes depuis l'époque, indépendantes de tout fuseau : baseline 1797780769 (15:32:49Z), packages 1797780787 (15:33:07Z), configuration 1797781250 (15:40:50Z), SHA256SUMS 1797781402 (15:43:22Z) ; en-tête gzip MTIME 1797781747 (15:49:07Z). Elles concordent entre elles et avec les chaînes de date. L'affichage « 15:32–15:43 » n'est donc pas le rendu d'un autre fuseau : c'est l'heure UTC que l'horloge de la cible indiquait."
+          - "Côté Kali, l'archive de la cible a reçu la date 1797797654 (20:14:14Z, réception sur Kali), les sorties nmap 1797796642 (19:57:22Z, égale à l'heure de fin dans le XML)."
+        analysis:
+          - "Soit Δ le retard de l'horloge de la cible sur l'heure réelle pendant la collecte. L'archive ne peut pas avoir été reçue par Kali avant d'être créée : Δ ≤ 20:14:14 − 15:49:07 = 4 h 25 min 07 s (gzip MTIME), et Δ ≤ 4 h 30 min 52 s avec le seul SHA256SUMS, sans hypothèse sur gzip."
+          - "L'hypothèse « heures EST » (Δ = 5 h, inventaires à 20:32–20:43Z) est donc contredite : l'archive aurait été créée à 20:49:07Z, 35 minutes après sa réception sur Kali. Elle placerait aussi l'inventaire de base après le scan nmap, contre le compteur RX de 16 paquets."
+          - "Pour que l'inventaire de base (le plus ancien) soit dans la fenêtre, il faut Δ ≥ 19:40:30 − 15:32:01 = 4 h 08 min 29 s. Les inventaires sont donc dans la fenêtre si et seulement si 4 h 08 min 29 s ≤ Δ ≤ 4 h 25 min 07 s ; avec un Δ plus petit (par exemple Δ ≈ 0), ils précèdent l'ouverture de la fenêtre."
+          - "Un retard de cet ordre, non rond, serait compatible avec une machine virtuelle reprise d'une suspension sans resynchronisation de l'horloge, puis corrigée au redémarrage. C'est une hypothèse : aucune preuve d'origine ne la soutient."
+          - "Hypothèses de ces bornes : l'horloge de Kali était juste pendant la collecte (cohérente avec l'en-tête nmap, l'export PostgreSQL et les dates des fichiers sous Windows, sans vérification indépendante), et la date du fichier sur Kali est celle de sa réception (copie sans conservation des dates)."
+      - date: "2026-12-20"
+        basis: verified
+        what: "Journaux VMware Workstation 17.6.1 de l'hôte Windows, lus sans modification (aucune VM démarrée, aucune configuration ni horloge modifiée). Horodatages des journaux : horloge de l'hôte, en UTC (suffixe Z). Les journaux restent à leur emplacement d'origine, hors Git."
+        sources:
+          - {file: "C:\\Vms\\metasploitable-linux-2.0.0\\Metasploitable2-Linux\\vmware-2.log", sha256: d3e2c8c86e7b4b5476ed3bd1553b567a4dd03e25a9981bf33bfb4c8387fe72eb, covers: "16:53:43Z–16:54:23Z"}
+          - {file: "…\\Metasploitable2-Linux\\vmware-1.log", sha256: 239d324b184725a915541afc2ad11b260ea1280be2ad40a65916ede2c7f50a52, covers: "16:54:48Z–17:41:19Z"}
+          - {file: "…\\Metasploitable2-Linux\\vmware-0.log", sha256: c494f7bb6e66a6a251b72415dfa8c0f0e941cdd60ac86bf655f450971916715e, covers: "19:48:55Z–20:20:00Z"}
+          - {file: "…\\Metasploitable2-Linux\\vmware.log", sha256: 52d56b6572c71390a295e376b821794f0fafa16afea3719d196bfb2577b1de36, covers: "20:57:25Z–21:02:27Z"}
+          - {file: "…\\Metasploitable2-Linux\\Metasploitable.vmsd", sha256: b754602af1c7211843144f5b951910e2d8d59e9d708b0a02d6ca69e4d8398e74}
+          - {file: "…\\Metasploitable2-Linux\\Metasploitable-Snapshot1.vmsn", sha256: 9ec6760d086dfd0e0db61e08c02d9119e1b1d274a85271c317be80137f6c038d}
+          - {file: "%LOCALAPPDATA%\\Temp\\vmware-<utilisateur>\\vmware-ui-14664.log", sha256: 80685fe70a1d64ef42801f69a9efdd77511ba90fad53e04fc747edfb80c86c1f, covers: "interface VMware jusqu'à 14:39:51Z"}
+          - {file: "%LOCALAPPDATA%\\Temp\\vmware-<utilisateur>\\vmware-ui-52296.log", sha256: 43a230608ee117c9eef29105fbe12acdf9cfb6f0ca12001e3a279396a34b98bd, covers: "interface VMware 16:53Z–21:11Z", note: "journal encore ouvert par VMware : l'empreinte porte sur ses 418 000 premiers octets, tels que lus ; voir la copie préservée"}
+          - {file: "%LOCALAPPDATA%\\Temp\\vmware-<utilisateur>\\vmware-vmx-{21536,19252,52192,31616,22112}.log", sha256: [9f6f18b9de6b1765f1840038f3ee7c579c116c84568bd42eef6c2d375ad24e65, ea7328c2bd38ee5531c87eb775263fadcdf19b3a4bf76b083ee34a1a7b58c5a8, 15f478404dc1138f3b962832bca01d6ec134334fe577d128a9e9c164809884ae, 1ecafd2d345423effd0f4d8960853451f7ebcd40652435b114dacd80cb97241a, 621a9899877b2c984234a463ec782f50d10f453305cd8309d1bf12262027f723], covers: "les cinq démarrages du processus VMX de cette VM le 2026-12-20"}
+        timeline:
+          - "13:02:01.637Z  mise sous tension à froid, depuis poweredOff (vmware-ui-14664.log:770, :812)"
+          - "13:10:48.677Z  instantané « Metasploitable2-Clean-Baseline » avec mémoire (vmware-ui-14664.log:866 ; .vmsd createTime = 13:10:48.202Z)"
+          - "14:39:29.862Z  suspension (vmware-ui-14664.log:1284)"
+          - "16:53:43Z–16:54:23Z  reprise échouée, mémoire de l'hôte insuffisante ; la VM reste suspendue (vmware-2.log:420, :442, :446, :459)"
+          - "16:54:55.534Z  reprise depuis Metasploitable-67a11fdf.vmss (vmware-1.log:420, :1144 ; vmware-ui-52296.log:776)"
+          - "17:41:19.124Z  suspension (vmware-1.log:1217, :1333, :1495 ; vmware-ui-52296.log:927)"
+          - "19:49:11.570Z  reprise depuis le même .vmss (vmware-0.log:444, :1166 ; vmware-ui-52296.log:2562)"
+          - "20:20:00.493Z  arrêt forcé (vmware-0.log:1355, :1520 ; vmware-ui-52296.log:2991)"
+          - "20:57:28.847Z  démarrage à froid, sans .vmss (vmware.log:393, :498, :937) ; 21:02:27.866Z arrêt (vmware.log:1262) : séance de la comparaison d'horloges"
+          - "tools.syncTime = \"FALSE\" à chaque séance (vmware-1.log:349, vmware-0.log:373, vmware.log:373) : VMware ne resynchronise jamais l'horloge de la cible."
+        shows:
+          - "Une seule mise sous tension à froid (13:02:01Z) précède la collecte ; aucun retour à l'instantané n'est journalisé. Les cinq démarrages VMX de la journée sont tous expliqués par la chronologie."
+          - "Le temps virtuel de la cible enregistré par VMware ferme les comptes : 5 849,7 s à la reprise de 16:54 (vmware-1.log:781) pour 5 848,2 s de fonctionnement 13:02:01–14:39:29 ; 8 632,9 s à la reprise de 19:49 (vmware-0.log:803), soit + 2 783,2 s pour 2 783,4 s de fonctionnement 16:54:55–17:41:18. Écart ≤ 1,5 s : l'horloge de la cible n'avance que pendant le fonctionnement, sans retour en arrière."
+          - "Retard accumulé = durée totale des suspensions = 2 h 15 min 25,7 s (14:39:29.9–16:54:55.5) + 2 h 07 min 52,4 s (17:41:19.1–19:49:11.6) = 4 h 23 min 18 s. À la reprise de 19:49:11Z, l'horloge de la cible indiquait environ 15:25:53."
+          - "Correspondance (heure cible + 4 h 23 min 18 s) : inventaire de base 15:32:01 → 19:55:19Z ; paquets (date du fichier) 15:33:07 → 19:56:25Z ; configuration 15:40:50 → 20:04:08Z ; SHA256SUMS 15:43:22 → 20:06:40Z ; archive (gzip) 15:49:07 → 20:12:25Z."
+          - "Recoupements : l'inventaire de base (19:55:19Z) précède le scan nmap (19:57:08Z, Kali), ce qui concorde avec le compteur RX de 16 paquets ; l'archive est créée 1 min 49 s avant sa réception sur Kali (20:14:14Z) ; tout se place dans la seule séance où la VM fonctionnait (19:49:11Z–20:20:00Z), donc dans la fenêtre de la RoE v1.2 (19:40:30Z–21:40:30Z)."
+          - "Argument indépendant de l'horloge de Kali : l'horloge de la cible est réglée sur l'heure de l'hôte au démarrage à froid (vérifié par la séance de 20:57), ne recule jamais et n'avance que pendant le fonctionnement. Elle indiquait au plus ~15:25:53 à la fin de la séance 16:54–17:41 ; les inventaires (15:32:01 et après) ne peuvent donc dater que de la séance 19:49:11Z–20:20:00Z, la séance de 20:57 étant repartie de l'heure réelle. Une perte de tops d'horloge dans la cible ne ferait que retarder davantage son horloge et ne change pas cette conclusion."
+        limitations:
+          - "Les journaux VMware sont horodatés par l'horloge de l'hôte Windows, supposée juste ; elle n'a pas été comparée à une source externe."
+          - "Le retard exact (4 h 23 min 18 s) suppose que l'horloge système de la cible suit le temps virtuel sans perte de tops ; une perte ne pourrait que l'augmenter, borné par la réception sur Kali (≤ 4 h 25 min 07 s). Les heures absolues calculées valent donc à environ ±2 min, ce qui ne change pas l'appartenance à la fenêtre."
+          - "Absence de réglage manuel de l'heure dans la cible (commande `date`) : non prouvée directement. Aucun service NTP n'écoute dans l'inventaire, VMware Tools ne synchronise pas l'heure, et un réglage aurait rompu la concordance du temps virtuel avec les inventaires et la réception sur Kali."
+          - "La valeur 13:02:01Z lue dans l'instantané (.vmsn, format binaire non documenté) est une lecture heuristique ; elle n'est citée qu'en recoupement du journal de l'interface."
+          - "Les journaux de l'interface sont dans un dossier temporaire et vmware.log est renouvelé à chaque démarrage (trois anciens conservés) : au deuxième démarrage de la VM, vmware-1.log aura disparu. Aucune copie n'a été faite (lecture seule)."
+          - "Les journaux VMware décrivent l'état de la VM, pas ce qui a été fait dans la cible pendant les séances 13:02–14:39 et 16:54–17:41."
+    assessment: "Les preuves de l'hôte soutiennent l'hypothèse : l'horloge de la cible retardait d'environ 4 h 23 min 18 s pendant la collecte, du fait de deux suspensions sans resynchronisation, et les inventaires ont été relevés entre 19:55Z et 20:13Z environ, dans la fenêtre de la RoE v1.2."
+    preserved_copies:
+      path: data/ground-truth/LAB-001-v1.2/clock-evidence/
+      date: "2026-12-20T21:24:20Z"
+      method: "copie en lecture seule (cp -p, dates conservées) ; manifeste SHA256SUMS dans le dossier (empreinte aa12d287ef2f8b3c614fa0fa6625072347e58f4cd3e3d6897ecc5eaa48716353) ; `sha256sum -c` : 13/13 OK"
+      files: "vm/ : vmware.log, vmware-0.log, vmware-1.log, vmware-2.log, Metasploitable.vmsd, Metasploitable.vmx ; host-ui/ : vmware-ui-14664.log, vmware-ui-52296.log, vmware-vmx-{21536,19252,52192,31616,22112}.log"
+      comparison: "Toutes les empreintes égales à celles relevées plus haut, sauf vmware-ui-52296.log : VMware y a ajouté 8 lignes (21:11:59Z–21:21:28Z, aucune ne concerne cette VM) ; ses 418 000 premiers octets donnent toujours 43a230608ee117c9eef29105fbe12acdf9cfb6f0ca12001e3a279396a34b98bd. Copie préservée : 419 084 octets, a747cbd828dd2b5611eacfc189457016843814619f676dbc417fbd23ed03bbe0."
+      not_copied: "Metasploitable-Snapshot1.vmsn et Metasploitable-Snapshot1.vmem (1 Go, mémoire de la VM) : conservés en place, non dupliqués, contenu privé. L'empreinte du .vmsn figure plus haut."
+      git: "Exclu par .gitignore:5 (/data/) ; aucun fichier de data/ suivi par Git (git ls-files data : 0)."
+      note: "Ces copies contiennent des informations de l'hôte sans rapport avec la collecte (autres VM, chemins) : elles restent privées et ne sont pas citées au-delà de ce registre."
+    decision:
+      outcome: resolved
+      basis: "Reconstruction de la chronologie côté hôte (observation VMware ci-dessus), acceptée par le superviseur."
+      approved_by: "Superviseur désigné de la RoE LAB-001 v1.2 (hiba-lahrouf), propriétaire du laboratoire"
+      decided: "2026-12-20, décision communiquée dans la session de travail juste avant son enregistrement"
+      recorded_at: "2026-12-20T21:24:20Z"
+      new_acquisition: "Non requise pour CLOCK-01, compte tenu de la reconstruction acceptée."
+    reconstructed_times:
+      nature: "Estimations soutenues par des preuves concordantes, pas des horodatages absolus certifiés indépendamment. Précision estimée ±2 min (voir les limites)."
+      offset: "+4 h 23 min 18 s (heure UTC réelle = heure UTC de la cible + décalage)"
+      items:
+        - {evidence: baseline-inventory.txt (texte), guest_utc: "15:32:01", estimated_utc: "19:55:19Z"}
+        - {evidence: baseline-inventory.txt (date du fichier), guest_utc: "15:32:49", estimated_utc: "19:56:07Z"}
+        - {evidence: packages.txt (date du fichier), guest_utc: "15:33:07", estimated_utc: "19:56:25Z"}
+        - {evidence: configuration-inventory.txt (texte et date du fichier), guest_utc: "15:40:50", estimated_utc: "20:04:08Z"}
+        - {evidence: extracted/SHA256SUMS (date du fichier), guest_utc: "15:43:22", estimated_utc: "20:06:40Z"}
+        - {evidence: metasploitable-evidence.tar.gz (en-tête gzip), guest_utc: "15:49:07", estimated_utc: "20:12:25Z"}
+      window: "RoE LAB-001 v1.2 : 19:40:30Z – 21:40:30Z. Toutes les estimations s'y trouvent, comme la séance de fonctionnement 19:49:11Z–20:20:00Z qui les contient."
+    usage: "Le rapport cite les heures d'origine de la cible, le décalage et les heures reconstruites comme des estimations, avec renvoi à ce registre. Les preuves, leurs empreintes et la RoE signée ne sont pas modifiées. Cette vérification est distincte des résultats de benchmark de l'agent."
+
+next:
+  - "Enregistrer les 5 preuves dans le coffre M4 (python -m pentestguard.evidence add … --mode real --sensitivity internal) dès qu'une session réelle de préparation existe ; la chaîne de possession continue alors dans la base."

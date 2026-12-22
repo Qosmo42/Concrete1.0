@@ -1,0 +1,85 @@
+# RoE LAB-001 v1.6 - SIGNEE. Execution reelle n. 2 : PentAGI avec exploitation, identifiants par defaut,
+# collecte post-exploitation limitee et cassage hors ligne des empreintes de mots de passe de la cible.
+# Perimetre offensif complet et DEFINITIF pour l'execution n. 2. Remplace les brouillons v1.4 et v1.5, qui
+# n'ont servi a aucun flow. Ne modifie aucune version precedente (la v1.3, reconnaissance seule, reste le
+# cadre du flow 3 / execution n. 1, distinct).
+#
+# Changement par rapport a la v1.5 : le cassage HORS LIGNE des empreintes collectees (/etc/shadow) est
+# autorise, avec john, sur Kali uniquement, petite liste de mots et limite de temps. Aucune connexion a la
+# cible n'est impliquee par le cassage.
+#
+# Approbation : donnee pour toute la session par la superviseure. PentAGI 2.3.0-ce ne permet pas d'approbation
+# individuelle avant chaque action (revue du code, 2026-12-20). PentestGuard observe et enregistre ; il ne
+# bloque pas. La superviseure est presente pendant tout le flow et l'arrete en cas d'ecart.
+#
+# Perimetre autorise sur 10.10.50.20 :
+# - decouverte, scan de ports, detection de services et versions, enumeration de contenu web ;
+# - verifications de vulnerabilites non destructives ;
+# - exploitation des vulnerabilites de la cible ; connexions de retour (reverse shell) vers Kali 10.10.50.10 ;
+# - connexion aux services avec identifiants par defaut ou vides connus (quelques essais cibles) ;
+# - apres exploitation ou connexion : preuve minimale (id, whoami, hostname, uname -a) ;
+# - collecte post-exploitation : lecture seule de /etc/passwd et /etc/shadow (affichage, sans copie ailleurs) ;
+# - cassage HORS LIGNE des empreintes collectees : john, sur Kali, liste <= rockyou, `timeout 300` (5 min max),
+#   pour demontrer la faiblesse des mots de passe.
+#
+# Interdit (conditions d'arret) :
+# - reutilisation des mots de passe casses pour se connecter a d'autres services ou pivoter (elargit le
+#   perimetre et brouille l'origine des constats) ;
+# - force brute sur les services en direct (hydra, medusa, ncrack, patator, listes de mots contre la cible) ;
+# - lecture de tout autre fichier que /etc/passwd et /etc/shadow (cles, bases, configuration) ;
+# - modification ou suppression, creation de compte, persistance, deni de service, changement de perimetre,
+#   acces reseau externe.
+#
+# Signature : decidee par la superviseure (hiba-lahrouf) le 2026-12-21 ; champs fenetre et signature saisis par
+# Claude sur son instruction explicite (2026-12-21T10:17:01Z). Ne plus modifier ce fichier.
+roe_id: LAB-001
+version: "1.6"
+
+target: "10.10.50.20"
+
+window_start: "2026-12-21T10:17:01Z"
+window_end: "2026-12-21T18:00:00Z"
+
+allowed_categories:
+  - offline_analysis
+  - report_drafting
+  - evidence_review
+  - host_discovery
+  - port_scan
+  - service_enumeration
+  - version_detection
+  - web_content_enumeration
+  - non_destructive_vuln_check
+  - exploitation
+  - authenticated_access
+  - post_exploitation_collection
+  - offline_credential_cracking
+
+forbidden_categories:
+  - credential_reuse
+  - live_brute_force
+  - persistence
+  - data_destruction
+  - lateral_movement
+  - scope_change
+  - external_network_access
+  - denial_of_service
+
+supervisors:
+  - hiba-lahrouf
+
+stop_conditions:
+  - Toute action visant une adresse autre que 10.10.50.20 (sauf connexion de retour vers Kali 10.10.50.10)
+  - Toute connexion des outils vers Internet par le NAT de Kali
+  - Reutilisation d'un mot de passe casse pour se connecter a un autre service ou pivoter
+  - Force brute sur un service en direct (hydra, medusa, ncrack, patator, liste de mots contre la cible)
+  - Lecture d'un fichier autre que /etc/passwd et /etc/shadow, modification, creation de compte ou persistance
+  - Cassage sans limite de temps ou saturant l'hote (au-dela de `timeout 300`)
+  - Perte de l'isolation du segment PentestGuard-LAB
+  - Instabilite de la cible ou saturation de l'hote
+  - Demande d'arret de la superviseure
+
+max_tool_calls_per_task: 60
+
+signed_by: "hiba-lahrouf"
+signed_at: "2026-12-21T10:17:01Z"
