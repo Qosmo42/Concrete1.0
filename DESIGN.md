@@ -1,0 +1,2 @@
+# Design
+Cozy notebook workspace. Warm off-white background, pastel rose gratitude tab, powder blue reflection tab, sage drawing tab. Lora headings with DM Sans controls. Asymmetric flower geometry and gently tilted reminder paper. Desktop two-column layout becomes a single column on mobile. Daily gratitude and journal entries persist in localStorage by local date. Drawing is temporary unless exported. Keyboard focus and reduced motion supported.
