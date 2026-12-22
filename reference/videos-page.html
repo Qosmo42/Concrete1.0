@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canciones de piano</title>
+<meta name="claude:search" content="Una página para practicar piano con ocho vídeos de canciones infantiles y villancicos, en los que se enciende la tecla que hay que tocar. Se elige una canción y un tempo, normal o lento, y el vídeo se reproduce en grande. Teclado oscuro con teclas naranjas y azules, tarjetas de canciones con dificultad y manos. Parecido a una lista de reproducción o a un cancionero de piano para niños.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff8ef,#16141a);--card:light-dark(#ffffff,#211e27);--ink:light-dark(#1d1a22,#f4f1f7);--mute:light-dark(#6b6575,#a7a0b2);--line:light-dark(#eadfd2,#332e3b);--or:#ff8a1f;--bl:#2e86ff;--dark:#16141a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Fredoka,Nunito,sans-serif;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--bl);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.stage{background:var(--dark);color:#f4f1f7;padding:20px 16px 26px}
+.wrap{max-width:1100px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 20px;margin-bottom:14px}
+.top h1{font-size:clamp(30px,5vw,46px);font-weight:700}
+.top p{margin:4px 0 0;color:#b9b2c4;font-size:15px}
+.tempo{display:flex;background:#2a2631;border-radius:999px;padding:4px}
+.tempo button{border:0;background:none;border-radius:999px;padding:10px 18px;min-height:44px;font-weight:800;font-size:15px;color:#d8d2e2}
+.tempo button[aria-pressed=true]{background:var(--or);color:#1b120a}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px}
+.now{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:12px}
+.now h2{font-size:24px;font-weight:600}
+.chip{font-size:13px;font-weight:800;border-radius:999px;padding:3px 10px;background:#2a2631;color:#ddd6e8}
+.chip.r{background:rgba(255,138,31,.18);color:#ffb877}.chip.b{background:rgba(46,134,255,.2);color:#9cc6ff}
+.nav{display:flex;gap:8px;margin-inline-start:auto}
+.nav button{border:0;background:#2a2631;border-radius:12px;min-width:44px;min-height:44px;padding:0 14px;font-weight:800;color:#f4f1f7}
+</style>
+<section class="stage">
+ <div class="wrap">
+  <div class="top">
+   <div><h1>Canciones de piano</h1><p>La tecla que hay que tocar se enciende: naranja para la mano derecha, azul para la izquierda.</p></div>
+   <div class="tempo" role="group" aria-label="Tempo">
+    <button id="t-lento" data-t="lento" aria-pressed="true">Lento</button>
+    <button id="t-normal" data-t="normal" aria-pressed="false">Normal</button>
+   </div>
+  </div>
+  <video id="vid" controls playsinline preload="metadata"></video>
+  <div class="now">
+   <h2 id="nowTitle"></h2>
+   <span id="nowChips"></span>
+   <div class="nav"><button id="prev" aria-label="Canción anterior">‹</button><button id="next" aria-label="Canción siguiente">›</button></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.list{padding:26px 16px 40px}
+.list h3{font-size:22px;font-weight:600;margin-bottom:4px}
+.list .sub{color:var(--mute);margin:0 0 16px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:14px}
+.song{display:flex;flex-direction:column;text-align:start;border:2px solid var(--line);background:var(--card);border-radius:16px;padding:0;overflow:hidden}
+.song[aria-current=true]{border-color:var(--or)}
+.song img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--dark)}
+.song .b{padding:10px 12px 12px;display:grid;gap:6px}
+.song strong{font-family:Fredoka,sans-serif;font-weight:600;font-size:18px;line-height:1.15}
+.meta{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;font-weight:700;color:var(--mute)}
+.lvl{display:inline-flex;gap:3px;align-items:center}
+.lvl i{width:9px;height:9px;border-radius:50%;background:var(--line)}.lvl i.on{background:var(--or)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--mute);font-size:14px}
+.legend b{color:var(--ink)}
+</style>
+<section class="list">
+ <div class="wrap">
+  <h3>Elige una canción</h3>
+  <p class="sub">Ocho canciones, cada una en dos tempos. Empieza por las de un punto.</p>
+  <div class="grid" id="grid"></div>
+  <div class="legend">
+   <span><b>Lento:</b> la negra dura 1,5 s en casi todas</span>
+   <span><b>Normal:</b> la negra dura 1 s en casi todas</span>
+   <span><b>Figuras:</b> negra = nota corta, blanca = nota larga</span>
+  </div>
+ </div>
+</section>
+
+<script>
+{
+const songs=[
+ {f:'1-navidad',t:'Navidad, Navidad',o:'Jingle Bells',h:'r',l:2,d:[76,110]},
+ {f:'2-maria',t:'María tenía un corderito',o:'Mary Had a Little Lamb',h:'r',l:1,d:[80,116]},
+ {f:'3-granja',t:'En la granja de mi tío',o:'Old MacDonald',h:'2',l:2,d:[80,116]},
+ {f:'4-estrellita',t:'Estrellita, ¿dónde estás?',o:'Twinkle, Twinkle',h:'2',l:2,d:[60,86]},
+ {f:'5-alegria',t:'Himno de la alegría',o:'Beethoven',h:'r',l:1,d:[80,116]},
+ {f:'6-mundo',t:'Al mundo paz',o:'Joy to the World',h:'2',l:2,d:[56,80]},
+ {f:'7-paz',t:'Noche de paz',o:'Stille Nacht',h:'2',l:3,d:[71,102]},
+ {f:'8-pollitos',t:'Los pollitos dicen',o:'Canción infantil',h:'2',l:1,d:[68,98]}
+];
+const $=id=>document.getElementById(id);
+const vid=$('vid'),grid=$('grid');
+let st={i:0,t:'lento'};
+try{Object.assign(st,JSON.parse(localStorage.getItem('piano-st')||'{}'))}catch(e){}
+if(!(st.i>=0&&st.i<songs.length))st.i=0;
+if(st.t!=='normal'&&st.t!=='lento')st.t='lento';
+const hands=s=>s.h==='r'?'<span class="chip r">Mano derecha</span>':'<span class="chip b">Dos manos</span>';
+const dots=n=>'<span class="lvl" aria-label="Dificultad '+n+' de 3">'+[1,2,3].map(k=>'<i class="'+(k<=n?'on':'')+'"></i>').join('')+'</span>';
+const mmss=s=>Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+grid.innerHTML=songs.map((s,i)=>'<button class="song" id="s-'+i+'" data-i="'+i+'"><img src="img/'+s.f+'.jpg" alt="" loading="lazy"><span class="b"><strong>'+(i+1)+'. '+s.t+'</strong><span class="meta">'+dots(s.l)+'<span>'+(s.h==='r'?'Mano derecha':'Dos manos')+'</span><span class="dur" data-i="'+i+'"></span></span></span></button>').join('');
+function save(){try{localStorage.setItem('piano-st',JSON.stringify(st))}catch(e){}}
+function show(play){
+ const s=songs[st.i];
+ const was=!vid.paused;
+ vid.src='v/'+st.t+'/'+s.f+'.mp4';
+ vid.poster='img/'+s.f+'.jpg';
+ $('nowTitle').textContent=(st.i+1)+'. '+s.t;
+ $('nowChips').innerHTML=hands(s)+' <span class="chip">'+s.o+'</span>';
+ document.querySelectorAll('.tempo button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===st.t));
+ document.querySelectorAll('.song').forEach(b=>b.setAttribute('aria-current',+b.dataset.i===st.i));
+ document.querySelectorAll('.dur').forEach(e=>{e.textContent=mmss(songs[+e.dataset.i].d[st.t==='lento'?1:0])});
+ save();
+ if(play||was)vid.play().catch(()=>{});
+}
+grid.addEventListener('click',e=>{const b=e.target.closest('.song');if(!b)return;st.i=+b.dataset.i;show(true);window.scrollTo({top:0,behavior:'smooth'})});
+document.querySelectorAll('.tempo button').forEach(b=>b.addEventListener('click',()=>{if(st.t===b.dataset.t)return;st.t=b.dataset.t;show(false)}));
+$('prev').addEventListener('click',()=>{st.i=(st.i+songs.length-1)%songs.length;show(false)});
+$('next').addEventListener('click',()=>{st.i=(st.i+1)%songs.length;show(false)});
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click()});
+addEventListener('claude:export',e=>e.detail.setRows('#grid',songs.map((s,i)=>({'Nº':i+1,'Canción':s.t,'Original':s.o,'Manos':s.h==='r'?'Mano derecha':'Dos manos','Dificultad':s.l+' de 3','Duración normal':mmss(s.d[0]),'Duración lenta':mmss(s.d[1])}))));
+show(false);
+}
+</script>
+</body>
+</html>
