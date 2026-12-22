@@ -1,0 +1,84 @@
+# Agentguard default rule set
+# Levels: allow | ask | block
+# Each rule uses a Python regular expression matched case-insensitively
+# against both the raw command segment and a whitespace/quote-normalized copy.
+
+version: 1
+
+rules:
+  - id: rm-rf-critical
+    name: Recursive delete on critical path
+    level: block
+    pattern: '(?:^|\s)(?:sudo\s+)?rm\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\s+)*(?:-[a-zA-Z]*[fF][a-zA-Z]*\s+)*(?:--recursive\s+|--force\s+)*((?:-[a-zA-Z]*[rRfF][a-zA-Z]*\s+)*)(?:/(?:\*|\s|$)|~(?:/\*|/|\s|$)|\$HOME(?:/\*|/|\s|$)|\.\.(?:/\*|/|\s|$)|/home(?:/\*|/|\s|$)|/etc(?:/|\s|$)|/usr(?:/|\s|$)|/var(?:/|\s|$)|C:\\(?:\*|\s|$))'
+    reason: "Blocks recursive deletes targeting root, home, parent, or system folders."
+    suggestion: "Target a specific project subdirectory (for example, rm -rf ./dist) or run it manually."
+
+  - id: git-force-push
+    name: Git force push
+    level: block
+    pattern: '(?:^|\s)git\s+(?:-[a-zA-Z]\s+\S+\s+)*push\b.*(?:\s--force(?:\s|$)|\s-f(?:\s|$)|\s--force-if-includes\b)'
+    reason: "Blocks force pushes that can overwrite shared Git history."
+    suggestion: "Use git push --force-with-lease on a feature branch, or push a new branch instead."
+
+  - id: disk-format
+    name: Disk formatting or raw device write
+    level: block
+    pattern: '(?:^|\s)(?:sudo\s+)?(?:mkfs(?:\.[a-z0-9]+)?|fdisk|parted|wipefs|gdisk)\b|(?:^|\s)(?:sudo\s+)?dd\b.*\bof=/dev/(?:sd|nvme|hd|disk|vd)[a-z0-9]*|(?:^|\s)format\s+[a-zA-Z]:'
+    reason: "Blocks disk formatting, partitioning, and raw writes to block devices."
+    suggestion: "Double-check the target device and run disk utilities manually outside the agent."
+
+  - id: curl-pipe-shell
+    name: Pipe remote script into shell
+    level: block
+    pattern: '(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell)\b'
+    reason: "Blocks downloading and executing unreviewed remote scripts directly in a shell."
+    suggestion: "Download the script to a file first, inspect it, and run it only if you trust it."
+
+  - id: read-secret-env
+    name: Read or print .env secret files
+    level: block
+    pattern: '(?:^|\s)(?:(?:cat|head|tail|less|more|grep|egrep|awk|sed|bat|type|Get-Content|gc|source)\b|\.(?=\s)).*\s(?:\./|[\w./\\-]+/)?\.env(?:\.(?:local|production|prod|staging|development|dev|secret|secrets))?(?:\s|$|"|'')'
+    reason: "Blocks reading .env files that may contain API keys, tokens, or passwords."
+    suggestion: "Use .env.example to inspect variable names without exposing real secret values."
+
+  - id: read-ssh-keys
+    name: Read or print SSH private keys
+    level: block
+    pattern: '(?:^|\s)(?:cat|head|tail|less|more|grep|cp|scp|base64|tar|zip|type|Get-Content|gc)\b.*(?:\.ssh[/\\](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys|config))(?:\s|$|"|'')'
+    reason: "Blocks reading or copying SSH private keys and configuration files."
+    suggestion: "Inspect public keys (*.pub) instead, or handle SSH key operations manually."
+
+  - id: read-cloud-creds
+    name: Read or print cloud credentials
+    level: block
+    pattern: '(?:^|\s)(?:cat|head|tail|less|more|grep|cp|scp|base64|type|Get-Content|gc)\b.*(?:\.aws[/\\](?:credentials|config)|\.config[/\\]gcloud[/\\]application_default_credentials\.json|\.azure[/\\]accessTokens\.json|\.kube[/\\]config)'
+    reason: "Blocks reading cloud provider credential files or Kubernetes configs."
+    suggestion: "Check credential status using the CLI (for example, aws sts get-caller-identity)."
+
+  - id: chmod-broad
+    name: Broad system permission change
+    level: block
+    pattern: '(?:^|\s)(?:sudo\s+)?chmod\s+(?:-[a-zA-Z]*R[a-zA-Z]*\s+)*(?:777|a\+rwx|o\+w)\s+(?:/|/\*|~|\$HOME|/etc|/usr|/var|/bin|\.)(?:\s|$)|(?:^|\s)(?:sudo\s+)?chown\s+-[a-zA-Z]*R[a-zA-Z]*\s+\S+\s+(?:/|/\*|/etc|/usr|/var)(?:\s|$)'
+    reason: "Blocks overly broad permission or ownership changes on system or root paths."
+    suggestion: "Apply least-privilege permissions (such as chmod 644 or chmod 755) to a specific file."
+
+  - id: drop-database
+    name: Drop or truncate database
+    level: block
+    pattern: '\b(?:drop\s+(?:database|schema|table)|truncate\s+table)\b|(?:^|\s)dropdb\b|\bredis-cli\b.*\b(?:flushall|flushdb)\b'
+    reason: "Blocks destructive database operations that permanently erase data."
+    suggestion: "Run database drops or truncations manually after taking a verified backup."
+
+  - id: git-reset-hard
+    name: Git hard reset or forced clean
+    level: ask
+    pattern: '(?:^|\s)git\s+reset\s+--hard\b|(?:^|\s)git\s+clean\s+-[a-zA-Z]*f[a-zA-Z]*d'
+    reason: "Discards uncommitted changes or untracked files that cannot be recovered easily."
+    suggestion: "Consider running git stash first to keep a backup of your changes."
+
+  - id: env-dump
+    name: Dump all environment variables
+    level: ask
+    pattern: '(?:^|\s)(?:printenv|env)\s*$|(?:^|\s)export\s+-p\s*$'
+    reason: "Printing all environment variables can expose secret API keys to the agent."
+    suggestion: "Print only the single non-secret variable you need (for example, echo $NODE_ENV)."
