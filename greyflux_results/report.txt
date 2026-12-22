@@ -1,0 +1,185 @@
+[internet] --offline: reusing the last downloaded real data.
+
+============================================================================================
+GREYFLUX - AWECGM electricity forecasting for Oriental Mindoro
+============================================================================================
+[data] PSA population counts recorded for the study context: PSA OpenSTAT census counts fetched from the internet {2010: 785602.0, 2015: 844059.0, 2020: 908339.0, 2024: 919504.0}
+[check] doe_2023_energy_consumption_mwh: 365720.576
+[check] ddp_2022_energy_sales_mwh: 330689.0
+Data: annual, 2000-01-01 -> 2022-01-01  (23 periods), unit MWh
+Note: data end before 2027; the years in between are forecast too (needed to reach 2027-2029).
+
+============================================================================================
+RQ1  Historical trend
+============================================================================================
+      Total (MWh)  Complete year  YoY growth (%)
+2000     75,017.0           True             NaN
+2001     87,199.0           True            16.2
+2002     95,524.0           True             9.5
+2003    105,944.0           True            10.9
+2004    113,948.0           True             7.6
+2005    124,879.0           True             9.6
+2006    113,846.0           True            -8.8
+2007    125,245.0           True            10.0
+2008    128,306.0           True             2.4
+2009    138,575.0           True             8.0
+2010    153,115.0           True            10.5
+2011    157,191.0           True             2.7
+2012    171,671.0           True             9.2
+2013    187,367.0           True             9.1
+2014    204,740.0           True             9.3
+2015    224,371.0           True             9.6
+2016    243,288.0           True             8.4
+2017    265,477.0           True             9.1
+2018    301,015.0           True            13.4
+2019    326,979.0           True             8.6
+2020    327,690.0           True             0.2
+2021    352,214.0           True             7.5
+2022    385,401.0           True             9.4
+
+CAGR of complete years 2000-2022: 7.72% per year;  linear trend: 13,305 MWh per year
+[check] 2013 total 187,367 MWh vs 187,367 MWh quoted in Chapter 1 of the thesis: +0.0%
+[check] 2020 total 327,690 MWh vs 327,690 MWh quoted in Chapter 1 of the thesis: +0.0%
+
+============================================================================================
+RQ2 / RQ4  Back-test: train on first 20 periods, test on the last 3
+============================================================================================
+(hyper-parameters and ARIMA orders are chosen on the training part only)
+  AWECGM                       lam=0.9, m0=4, anchor=first, AR(1) residual correction (needs >= 5 residuals)
+  GM(1,1)                      lam=1, m0=24, anchor=first
+  ARIMA                        ARIMA(2, 2, 2), trend='n', AIC=380.3
+  GM + adaptive weights        lam=0.9, m0=24, anchor=first
+
+A) Hold-out: one multi-step forecast over the whole test window (same task as the 2027-2029 forecast)
+               MAE       RMSE  MAPE (%)  sMAPE (%)  NRMSE (%)     R2  Bias (pred-actual)  MASE
+Model                                                                                         
+AWECGM  22,538.488 22,654.054     6.409      6.206      6.380  0.082          22,538.488 1.563
+GM(1,1)  2,726.651  3,015.681     0.786      0.782      0.849  0.984           2,008.471 0.189
+ARIMA   24,610.179 24,836.417     7.003      6.759      6.994 -0.103          24,610.179 1.706
+
+B) Rolling-origin: one-step-ahead forecasts, models updated with each new observation
+               MAE       RMSE  MAPE (%)  sMAPE (%)  NRMSE (%)    R2  Bias (pred-actual)  MASE
+Model                                                                                        
+AWECGM  10,194.016 13,998.097     3.025      2.942      3.942 0.650           7,121.337 0.707
+GM(1,1)  3,486.451  3,806.202     0.965      0.966      1.072 0.974            -236.464 0.242
+ARIMA   18,788.601 20,564.849     5.457      5.446      5.791 0.244          -1,857.081 1.303
+
+Ablation (what each AWECGM component adds; hold-out / rolling RMSE)
+                       Hold-out RMSE  Rolling RMSE  Hold-out MAE  Rolling MAE
+Model                                                                        
+GM(1,1)                     3,015.68      3,806.20      2,726.65     3,486.45
+GM + adaptive weights       4,096.00      6,354.95      3,772.58     5,723.47
+AWECGM                     22,654.05     13,998.10     22,538.49    10,194.02
+
+Diebold-Mariano test on rolling one-step errors (squared-error loss, negative = AWECGM more accurate)
+           DM statistic  p-value                        Verdict (5%)
+AWECGM vs                                                           
+GM(1,1)             NaN      NaN  not computed (too few test points)
+ARIMA               NaN      NaN  not computed (too few test points)
+
+Lowest RMSE -> hold-out: GM(1,1);  rolling one-step: GM(1,1)
+
+============================================================================================
+RQ3  Final models fitted on all 23 periods -> forecasts to 2029
+============================================================================================
+[tune] AWECGM: lam=1 is at the edge of the search grid 0.4-1 (n=23); consider widening default_grid().
+  AWECGM                       lam=1, m0=4, anchor=first, AR(1) residual correction (needs >= 5 residuals)
+  GM(1,1)                      lam=1, m0=24, anchor=first
+  ARIMA                        ARIMA(1, 2, 2), trend='n', AIC=452.9
+[tune] GM + adaptive weights: lam=1 is at the edge of the search grid 0.4-1 (n=23); consider widening default_grid().
+  GM + adaptive weights        lam=1, m0=24, anchor=first
+
+AWECGM fitted parameters on the full data (deseasonalised):
+  forgetting factor lam = 1
+  development coefficient a = -0.07419  (negative = growing series),  grey input b = +0.37319
+  training window: residual start m0 = 4, history = 23 periods
+  AR(1) residual model on 19 out-of-sample one-step grey errors: c = +2,638.58, phi = +0.616, last residual r_o = +5,584.4 MWh (long-run mean c/(1-phi) = +6,879.8)
+
+AWECGM decomposition over 2027-2029:  Final = Grey prediction + Predicted error correction
+  grey prediction total  = 1,783,204 MWh;  predicted correction total = +20,409 MWh (+1.14% of the grey prediction)
+
+Annual totals (MWh); last complete actual year 2022 = 385,401
+      AWECGM  GM(1,1)   ARIMA     Basis
+2023 415,506  409,424 409,653  Forecast
+2024 447,344  440,956 434,745  Forecast
+2025 481,493  474,917 459,254  Forecast
+2026 518,185  511,493 484,168  Forecast
+2027 557,650  550,885 508,800  Forecast
+2028 600,121  593,312 533,628  Forecast
+2029 645,842  639,006 558,320  Forecast
+
+Year-on-year growth (%)
+      AWECGM YoY (%)  GM(1,1) YoY (%)  ARIMA YoY (%)
+2023            7.81             6.23           6.29
+2024            7.66             7.70           6.13
+2025            7.63             7.70           5.64
+2026            7.62             7.70           5.42
+2027            7.62             7.70           5.09
+2028            7.62             7.70           4.88
+2029            7.62             7.70           4.63
+
+Target window 2027-2029 summary
+         2027-2029 total (MWh)  CAGR 2026->2029 (%)  2029 vs 2022 (%)
+AWECGM            1,803,613.08                 7.62             67.58
+GM(1,1)           1,783,203.92                 7.70             65.80
+ARIMA             1,600,748.03                 4.86             44.87
+
+============================================================================================
+RQ2.3 / RQ4.3  Sensitivity analysis
+============================================================================================
+A) AWECGM one-parameter-at-a-time, relative to the tuned setting (negative dRMSE = the change would have helped)
+                              Parameter                                                                             Setting  Holdout RMSE  dRMSE (%)  dMAE (%)  dForecast (%)
+0                                  BASE  tuned: lam=1, m0=4, anchor=first, AR(1) residual correction (needs >= 5 residuals)     22,654.05       0.00      0.00           0.00
+1               forgetting factor (lam)                                                                                -0.2     17,288.73     -23.68    -23.64           1.07
+2               forgetting factor (lam)                                                                                -0.1     22,590.98      -0.28     -0.13          -0.01
+3               forgetting factor (lam)                                                                               -0.05     21,288.37      -6.03     -5.86           0.06
+4               forgetting factor (lam)                                                                               +0.05     24,688.76       8.98      8.91           0.00
+5               forgetting factor (lam)                                                                                +0.1     25,914.89      14.39     14.16           0.00
+6               AR(1) coefficient (phi)                                                                                -0.1     18,116.13     -20.03    -21.01          -0.22
+7               AR(1) coefficient (phi)                                                                               -0.05     20,287.52     -10.45    -10.89          -0.12
+8               AR(1) coefficient (phi)                                                                               +0.05     25,230.65      11.37     11.68           0.15
+9               AR(1) coefficient (phi)                                                                                +0.1     28,032.11      23.74     24.19           0.33
+10                     grey parameter a                                                                                x0.9     19,133.88     -15.54    -16.73          -8.14
+11                     grey parameter b                                                                                x0.9     25,717.53      13.52     13.82          -4.46
+12                     grey parameter a                                                                               x0.95     23,849.47       5.28      5.39          -6.13
+13                     grey parameter b                                                                               x0.95     24,071.18       6.26      6.38          -2.48
+14                     grey parameter a                                                                               x1.05     29,488.29      30.17     30.46           8.31
+15                     grey parameter b                                                                               x1.05     21,963.20      -3.05     -2.93           2.73
+16                     grey parameter a                                                                                x1.1     53,578.41     136.51    135.64          11.48
+17                     grey parameter b                                                                                x1.1     22,976.01       1.42      1.82           5.46
+18  training window (residual start m0)                                                                                  -2     22,404.59      -1.10     -1.15          -0.13
+19  training window (residual start m0)                                                                                  -1     22,404.59      -1.10     -1.15          -0.13
+20  training window (residual start m0)                                                                                  +1     22,604.56      -0.22     -0.22           0.03
+21  training window (residual start m0)                                                                                  +2     22,710.53       0.25      0.31           0.59
+22       training window (history used)                                                             from 2015 (paper scope)     48,523.77     114.19    111.08          -2.16
+23       training window (history used)                                                                       last 10 years     42,598.43      88.04     86.00           0.21
+24       training window (history used)                                                                        last 8 years     48,523.77     114.19    111.08          -2.16
+   Largest single-parameter swing in the 2027-2029 forecast: 11.48% (moderately sensitive)
+
+B) Input scenarios, same perturbation for every model (% change of the 2027-2029 total forecast)
+                                            AWECGM  GM(1,1)  ARIMA
+Scenario                                                          
+Latest year -10% (data revision/shock)       -6.02    -4.09 -28.83
+Latest year -5% (data revision/shock)        -2.79    -2.05 -13.85
+Latest year +5% (data revision/shock)         2.53     2.06  12.95
+Latest year +10% (data revision/shock)        4.89     4.12  26.41
+Oldest 1 year(s) removed (shorter history)    0.61     0.52  -5.98
+Oldest 2 year(s) removed (shorter history)    1.84     1.25   2.68
+Oldest 3 year(s) removed (shorter history)    2.61     2.36  13.78
+   Smaller absolute change = the model is less shaken by that input change.
+
+C) Monte-Carlo: 30 draws of 2.0% multiplicative noise on the observed data (hyper-parameters/orders fixed)
+         Mean total (MWh)  SD total (MWh)  P5 total (MWh)  P95 total (MWh)  Mean holdout RMSE  SD holdout RMSE  CV total (%)
+Model                                                                                                                       
+AWECGM       1,802,761.24       32,286.61    1,741,889.16     1,848,908.83          20,828.84         9,028.13          1.79
+GM(1,1)      1,782,717.97       30,144.67    1,726,841.83     1,829,220.04           4,697.80         2,233.72          1.69
+ARIMA        1,559,550.59       76,446.50    1,431,408.27     1,670,667.89          29,230.03        17,184.51          4.90
+   Lower CV / smaller RMSE spread = the model is more robust to noisy or revised input data.
+
+Runtime (computational efficiency)
+                       Selection/tuning (s)  Fit+forecast (s)  Back-test prepare (s)
+Model                                                                               
+AWECGM                                0.002             0.001                  0.002
+GM(1,1)                               0.000             0.000                  0.000
+ARIMA                                 0.803             0.052                  2.157
+GM + adaptive weights                 0.002             0.000                  0.002
