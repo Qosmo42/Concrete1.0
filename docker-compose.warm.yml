@@ -1,0 +1,54 @@
+services:
+  llama-server:
+    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-intel}
+    container_name: ugos-custom-llama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WARM_BIND_PORT:-18080}:8080"
+    volumes:
+      - ${MODEL_STORAGE_DIR:-./models}:/models:ro
+      - ./scripts/container-start.sh:/usr/local/bin/container-start.sh:ro
+    devices:
+      - /dev/dri:/dev/dri
+      # Optional Intel NPU device (uncomment if required by your runtime):
+      # - /dev/accel:/dev/accel
+    group_add:
+      - "${RENDER_GID:-105}"
+      - "${VIDEO_GID:-44}"
+    environment:
+      - ONEAPI_DEVICE_SELECTOR=level_zero:0
+      - ZES_ENABLE_SYSMAN=1
+      # Required for large MoE models + unified KV on Intel SYCL (avoid SYCL_CACHE_PERSISTENT=1, which can SIGSEGV)
+      - UR_L0_ENABLE_RELAXED_ALLOCATION_LIMITS=1
+      - MODEL_FILE=${MODEL_FILE:-Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf}
+      - PLE_FILE=${PLE_FILE:-}
+      - MMPROJ_FILE=${MMPROJ_FILE:-mmproj-F16.gguf}
+      - SERVED_MODEL_ALIAS=${SERVED_MODEL_ALIAS:-Qwen3.5-35B-A3B-GGUF/Qwen3.5-35B-A3B-GGUF}
+      - PARALLEL_SLOTS=${PARALLEL_SLOTS:-7}
+      - CTX_SIZE=${CTX_SIZE:-65536}
+      - CTX_CHECKPOINTS=${CTX_CHECKPOINTS:-32}
+      - CACHE_RAM_MIB=${CACHE_RAM_MIB:-8192}
+      - GPU_LAYERS=${GPU_LAYERS:-999}
+      - THREADS=${THREADS:-8}
+      - THREADS_BATCH=${THREADS_BATCH:-12}
+      - BATCH_SIZE=${BATCH_SIZE:-2048}
+      - UBATCH_SIZE=${UBATCH_SIZE:-1024}
+      - FLASH_ATTN_FLAG=${FLASH_ATTN_FLAG:-off}
+      - KV_CACHE_TYPE=${KV_CACHE_TYPE:-f16}
+      - LLAMA_DEVICE_FLAG=${LLAMA_DEVICE_FLAG:-SYCL0}
+      - TEMP=${TEMP:-0.7}
+      - TOP_P=${TOP_P:-0.8}
+      - TOP_K=${TOP_K:-20}
+      - MIN_P=${MIN_P:-0.0}
+      - REASONING_BUDGET=${REASONING_BUDGET:-}
+      - EXTRA_LLAMA_ARGS=${EXTRA_LLAMA_ARGS:-}
+    ulimits:
+      memlock: -1
+    mem_limit: ${MEM_LIMIT:-32g}
+    entrypoint: ["/bin/sh", "/usr/local/bin/container-start.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
