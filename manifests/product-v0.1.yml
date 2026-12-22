@@ -1,0 +1,69 @@
+# Draft input only. Independent reviews do not constitute a compatible SDK.
+schema_version: 1
+product: CoreInt-Lite
+version: v0.1
+status: draft
+joint_validation: pending
+release_eligible: false
+reviewed_revisions:
+  hardware: {repo: CoreIntuition/CoreIntNPU, sha: faab982c2ed9fd9b2bd1c742eccfa1d7d0356de2}
+  compiler: {repo: CoreIntuition/CoreIntNPU-Compiler, sha: 73420ffc8a5dc13b184207eb4679d9a143ed7d84}
+  simulator: {repo: CoreIntuition/CoreIntNPU-MPACT, sha: 391b2efc8410edb92f182ef502cedee9fb36e480}
+# gitlinks at the reviewed commits. Paths are relative to the indicated root.
+gitlinks:
+  compiler:
+    third_party/coreintnpu: 2877b354e6abe2b8222e6c6172457a99502d23b7
+    third_party/coreintnpu/third_party/coreintnpu_mpact: 8883352a1611a2f841b7eaa98e58105d93a1cf5b
+    third_party/iree: 89ece87b89852100c0a4ac3d515e14842d090967
+    third_party/llvm-project: 32d702efa29d0fdd02cff7b79dea8fdbbcf059d4
+  hardware:
+    third_party/coreintnpu_mpact: 8883352a1611a2f841b7eaa98e58105d93a1cf5b
+simulator_source_defaults:
+  config: runtime/sim/CMakeLists.txt
+  mpact_sim: de9982fbec0e116ccd4e9cd88f5dfddc7fcdebb3
+  mpact_riscv: 3351913edacf2d1d0255190b00b9902a9552debe
+  patches:
+    - path: mpact-riscv-0001-round-vector-fp-to-int-converts.patch
+      sha256: 5ffe0b511bb59b4b063c0620623f9ee47abf1c2fa32ef681d997b04fdc941915
+    - path: mpact-riscv-0002-zvt-bf16-rounding.patch
+      sha256: 10557188f9c7bc3ff3293f4edfb67450b9c9d7689b82717f81c6ad8e051692d2
+    - path: mpact-riscv-0003-zvt-i16-matmul.patch
+      sha256: 58341ffe86eb37dd999fc68b47a342f665400c043bf0c58c1bb075184fc549b9
+    - path: mpact-riscv-0004-speed-up-emulation.patch
+      sha256: 5fc145a4819505ad06cae56f11bac56796234f27da280991ef37f5b9eba82cab
+    - path: coreintnpu-mpact-0001-vme-m4-and-dma.patch
+      sha256: 72923dbec67c0d84f943539cd5292b6ddab40b74c07fd8a6f2d3c954be61e930
+models:
+  - repo_key: hardware
+    path: tests/cocotb/tutorial/tfmicro/models/mobilenet_v1_0.25_224_int8_dummy.tflite
+    sha256: 7ed91e83b0c7892de252109e7dd6045ee2632f25dd80523cbefebabcb86e36d1
+    scope: dummy_regression
+  - repo_key: compiler
+    path: examples/yolo-tflite-aot/yolov8n_160.tflite
+    sha256: d4a103289b8d1cc00fb86dea7a9318b60a3d7090e0a4ecabc1af5e80d8624252
+    scope: fp32_graph_import_only
+baseline: {pe: 64, vlen_bits: 128, te: 16, itcm_kib: 8, dtcm_kib: 32}
+targets:
+  process_nm: 12
+  cores: 1
+  vlen_bits: 256
+  te: 32
+  precisions: [INT8, BF16]
+  workpoints:
+    A: {pe: 256, clock_mhz: 800, role: design_target}
+    B: {pe: 256, clock_mhz: 1000, role: design_target}
+    C: {pe: 512, clock_mhz: 800, role: evaluation}
+    D: {pe: 512, clock_mhz: 1000, role: evaluation}
+  acceptance: [H1, H2, H3, P1, P2, C1, C2, J1, J2]
+# Resolve every null before joint validation. Keep output evidence in a separate report.
+candidate:
+  recursive_checkout_lock_sha256: null
+  compiler_patch_series_sha256: null
+  simulator_build_mode: null  # source or prebuilt
+  simulator_library_sha256: null
+  toolchain_version: null
+  sdk_image_digest: null
+  build_options_sha256: null
+  tcm_layout_by_workpoint: null
+  test_suite_sha256: null
+  golden_vectors_sha256: null
