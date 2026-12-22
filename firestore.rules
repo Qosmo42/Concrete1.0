@@ -1,0 +1,320 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'lethanhngoc5129@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isTeacher() {
+      return isBootstrapAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid)));
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'xp', 'streak', 'totalCompleted', 'correctCount'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'className', 'photoURL', 'xp', 'streak', 'lastActiveDate', 'totalCompleted', 'correctCount', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidString(data.email, 200)
+        && isValidString(data.displayName, 100) && data.displayName.size() >= 1
+        && data.role in ['student', 'teacher']
+        && isValidOptionalString(data, 'className', 40)
+        && isValidOptionalString(data, 'photoURL', 500)
+        && isValidOptionalString(data, 'lastActiveDate', 20)
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && data.totalCompleted is number && data.totalCompleted >= 0 && data.totalCompleted <= 100000
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 100000;
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'xp', 'streak', 'totalCompleted', 'correctCount'])
+        && data.keys().hasOnly(['uid', 'displayName', 'className', 'xp', 'streak', 'totalCompleted', 'correctCount', 'updatedAt'])
+        && data.uid == userId
+        && isValidString(data.displayName, 100) && data.displayName.size() >= 1
+        && isValidOptionalString(data, 'className', 40)
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && data.totalCompleted is number && data.totalCompleted >= 0 && data.totalCompleted <= 100000
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 100000;
+    }
+
+    function isValidTeacherRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'role'])
+        && data.keys().hasOnly(['uid', 'role', 'grantedBy', 'createdAt'])
+        && data.uid == userId
+        && data.role == 'teacher'
+        && isValidOptionalString(data, 'grantedBy', 128);
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['id', 'topic', 'difficulty', 'scope', 'prompt', 'options', 'correctIndex', 'explanation'])
+        && data.keys().hasOnly(['id', 'stageId', 'topic', 'difficulty', 'scope', 'prompt', 'codeSnippet', 'options', 'correctIndex', 'explanation', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.topic, 100)
+        && data.difficulty in ['nhan_biet', 'thong_hieu', 'van_dung']
+        && data.scope in ['practice', 'exam']
+        && isValidString(data.prompt, 1200) && data.prompt.size() >= 3
+        && isValidOptionalString(data, 'codeSnippet', 1000)
+        && data.options is list && data.options.size() == 4
+        && data.options[0] is string && data.options[0].size() <= 400
+        && data.options[1] is string && data.options[1].size() <= 400
+        && data.options[2] is string && data.options[2].size() <= 400
+        && data.options[3] is string && data.options[3].size() <= 400
+        && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
+        && isValidString(data.explanation, 1200)
+        && isValidOptionalString(data, 'createdBy', 128);
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll(['id', 'title', 'durationMinutes', 'maxAttempts', 'shuffleQuestions', 'shuffleOptions', 'showResultMode', 'questionIds', 'teacherId'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'durationMinutes', 'maxAttempts', 'shuffleQuestions', 'shuffleOptions', 'showResultMode', 'questionIds', 'teacherId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 160) && data.title.size() >= 2
+        && isValidOptionalString(data, 'description', 600)
+        && data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 240
+        && data.maxAttempts is number && data.maxAttempts >= 1 && data.maxAttempts <= 20
+        && data.shuffleQuestions is bool
+        && data.shuffleOptions is bool
+        && data.showResultMode in ['hidden', 'score_only', 'score_and_review']
+        && data.questionIds is list && data.questionIds.size() <= 100
+        && isValidString(data.teacherId, 128);
+    }
+
+    function isValidExamAnswerKey(data) {
+      return data.keys().hasAll(['examId', 'keys'])
+        && data.keys().hasOnly(['examId', 'keys', 'updatedAt'])
+        && isValidId(data.examId)
+        && data.keys is map;
+    }
+
+    function isValidExamRoom(data) {
+      return data.keys().hasAll(['id', 'code', 'examId', 'examTitle', 'teacherId', 'status', 'startTime', 'endTime', 'durationMinutes', 'maxAttempts', 'questionCount'])
+        && data.keys().hasOnly(['id', 'code', 'examId', 'examTitle', 'teacherId', 'status', 'startTime', 'endTime', 'durationMinutes', 'maxAttempts', 'shuffleQuestions', 'shuffleOptions', 'showResultMode', 'questionCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 3 && data.code.size() <= 20 && data.code.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.examId)
+        && isValidString(data.examTitle, 160)
+        && isValidString(data.teacherId, 128)
+        && data.status in ['open', 'closed']
+        && isValidString(data.startTime, 50)
+        && isValidString(data.endTime, 50)
+        && data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 240
+        && data.maxAttempts is number && data.maxAttempts >= 1 && data.maxAttempts <= 20
+        && data.questionCount is number && data.questionCount >= 0 && data.questionCount <= 100;
+    }
+
+    function isValidParticipant(data) {
+      return data.keys().hasAll(['roomId', 'userId', 'studentName', 'status'])
+        && data.keys().hasOnly(['roomId', 'userId', 'studentName', 'className', 'status', 'attemptCount', 'bestScore', 'latestAttemptId', 'updatedAt'])
+        && isValidId(data.roomId)
+        && isValidId(data.userId)
+        && isValidString(data.studentName, 100)
+        && isValidOptionalString(data, 'className', 40)
+        && data.status in ['joined', 'in_progress', 'submitted']
+        && isValidOptionalString(data, 'latestAttemptId', 128);
+    }
+
+    function isValidAttempt(data) {
+      return data.keys().hasAll(['id', 'roomId', 'examId', 'userId', 'studentName', 'status', 'attemptNumber', 'totalQuestions'])
+        && data.keys().hasOnly(['id', 'roomId', 'roomCode', 'examId', 'examTitle', 'userId', 'studentName', 'status', 'attemptNumber', 'startedAt', 'expiresAt', 'submittedAt', 'score', 'correctCount', 'totalQuestions', 'timeSpentSeconds', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.roomId)
+        && isValidOptionalString(data, 'roomCode', 20)
+        && isValidId(data.examId)
+        && isValidOptionalString(data, 'examTitle', 160)
+        && isValidId(data.userId)
+        && isValidString(data.studentName, 100)
+        && data.status in ['in_progress', 'submitted', 'expired']
+        && data.attemptNumber is number && data.attemptNumber >= 1 && data.attemptNumber <= 50
+        && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 200;
+    }
+
+    function isValidAnswerRecord(data) {
+      return data.keys().hasAll(['questionId', 'userId', 'flagged'])
+        && data.keys().hasOnly(['questionId', 'userId', 'selectedIndex', 'flagged', 'updatedAt'])
+        && isValidId(data.questionId)
+        && isValidId(data.userId)
+        && data.flagged is bool
+        && (!('selectedIndex' in data) || (data.selectedIndex is number && data.selectedIndex >= -1 && data.selectedIndex <= 3));
+    }
+
+    function isValidProgress(data, userId) {
+      return data.keys().hasAll(['userId', 'completedStages', 'wrongQuestionIds', 'answeredQuestionIds', 'correctQuestionIds'])
+        && data.keys().hasOnly(['userId', 'completedStages', 'stageScores', 'wrongQuestionIds', 'answeredQuestionIds', 'correctQuestionIds', 'topicStats', 'updatedAt'])
+        && data.userId == userId
+        && data.completedStages is list && data.completedStages.size() <= 50
+        && data.wrongQuestionIds is list && data.wrongQuestionIds.size() <= 200
+        && data.answeredQuestionIds is list && data.answeredQuestionIds.size() <= 500
+        && data.correctQuestionIds is list && data.correctQuestionIds.size() <= 500;
+    }
+
+    function isValidAchievement(data, userId) {
+      return data.keys().hasAll(['badgeId', 'userId', 'title'])
+        && data.keys().hasOnly(['badgeId', 'userId', 'title', 'unlockedAt'])
+        && isValidId(data.badgeId)
+        && data.userId == userId
+        && isValidString(data.title, 100);
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTeacher());
+      allow list: if isTeacher();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && (incoming().role == 'student' || isBootstrapAdmin());
+      allow update: if isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && (
+          isBootstrapAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().uid == existing().uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'className', 'photoURL', 'xp', 'streak', 'lastActiveDate', 'totalCompleted', 'correctCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isBootstrapAdmin();
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidLeaderboard(incoming(), userId);
+      allow update: if isValidId(userId) && isValidLeaderboard(incoming(), userId) && (
+        isBootstrapAdmin()
+        || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'className', 'xp', 'streak', 'totalCompleted', 'correctCount', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isBootstrapAdmin();
+    }
+
+    match /teachers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId) && isBootstrapAdmin() && isValidTeacherRecord(incoming(), userId);
+      allow update: if isValidId(userId) && isBootstrapAdmin() && isValidTeacherRecord(incoming(), userId);
+      allow delete: if isValidId(userId) && isBootstrapAdmin();
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && (isTeacher() || (isSignedIn() && existing().scope == 'practice'));
+      allow list: if isTeacher() || (isSignedIn() && resource.data.scope == 'practice');
+      allow create: if isValidId(questionId) && isTeacher() && isValidQuestion(incoming());
+      allow update: if isValidId(questionId) && isTeacher() && isValidQuestion(incoming());
+      allow delete: if isValidId(questionId) && isTeacher();
+    }
+
+    match /exams/{examId} {
+      allow get: if isValidId(examId) && isTeacher();
+      allow list: if isTeacher();
+      allow create: if isValidId(examId) && isTeacher() && isValidExam(incoming());
+      allow update: if isValidId(examId) && isTeacher() && isValidExam(incoming());
+      allow delete: if isValidId(examId) && isTeacher();
+
+      match /answerKeys/{keyId} {
+        allow get, list: if isTeacher();
+        allow create, update: if isValidId(examId) && isValidId(keyId) && isTeacher() && isValidExamAnswerKey(incoming());
+        allow delete: if isTeacher();
+      }
+    }
+
+    match /examRooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(roomId) && isTeacher() && isValidExamRoom(incoming());
+      allow update: if isValidId(roomId) && isTeacher() && isValidExamRoom(incoming());
+      allow delete: if isValidId(roomId) && isTeacher();
+    }
+
+    match /roomParticipants/{participantId} {
+      allow get: if isValidId(participantId) && (isTeacher() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTeacher() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(participantId) && isSignedIn() && isValidParticipant(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isValidId(participantId) && isSignedIn() && isValidParticipant(incoming()) && (
+        isTeacher()
+        || (existing().userId == request.auth.uid && incoming().userId == existing().userId && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'className', 'status', 'attemptCount', 'bestScore', 'latestAttemptId', 'updatedAt']))
+      );
+      allow delete: if isValidId(participantId) && isTeacher();
+    }
+
+    match /examAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (isTeacher() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTeacher() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(attemptId) && isSignedIn() && isValidAttempt(incoming()) && incoming().userId == request.auth.uid && incoming().status == 'in_progress';
+      allow update: if isValidId(attemptId) && isSignedIn() && isValidAttempt(incoming()) && (
+        isTeacher()
+        || (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && existing().status == 'in_progress'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'submittedAt', 'score', 'correctCount', 'timeSpentSeconds', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(attemptId) && isTeacher();
+    }
+
+    match /attemptAnswers/{attemptId}/items/{questionId} {
+      allow get: if isValidId(attemptId) && isValidId(questionId) && (isTeacher() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTeacher() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update: if isValidId(attemptId) && isValidId(questionId) && isSignedIn() && isValidAnswerRecord(incoming()) && incoming().userId == request.auth.uid;
+      allow delete: if isTeacher();
+    }
+
+    match /learningProgress/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTeacher());
+      allow list: if isTeacher();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidProgress(incoming(), userId);
+      allow update: if isValidId(userId) && isValidProgress(incoming(), userId) && (
+        isTeacher()
+        || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['completedStages', 'stageScores', 'wrongQuestionIds', 'answeredQuestionIds', 'correctQuestionIds', 'topicStats', 'updatedAt']))
+      );
+      allow delete: if isBootstrapAdmin();
+    }
+
+    match /achievements/{userId}/badges/{badgeId} {
+      allow get: if isValidId(userId) && isValidId(badgeId) && isSignedIn();
+      allow list: if isSignedIn() && isOwner(userId);
+      allow create, update: if isValidId(userId) && isValidId(badgeId) && isOwner(userId) && isValidAchievement(incoming(), userId);
+      allow delete: if isBootstrapAdmin();
+    }
+  }
+}

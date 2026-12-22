@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Hồ sơ người dùng bao gồm vai trò phân quyền, thông tin cá nhân và chỉ số học tập.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "className": { "type": "string", "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "xp": { "type": "number" },
+        "streak": { "type": "number" },
+        "lastActiveDate": { "type": "string", "maxLength": 20 },
+        "totalCompleted": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "xp", "streak", "totalCompleted", "correctCount"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Bản ghi bảng xếp hạng công khai không chứa email hay dữ liệu nhạy cảm.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "className": { "type": "string", "maxLength": 40 },
+        "xp": { "type": "number" },
+        "streak": { "type": "number" },
+        "totalCompleted": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "xp", "streak", "totalCompleted", "correctCount"]
+    },
+    "TeacherRecord": {
+      "title": "TeacherRecord",
+      "description": "Bảng phân quyền giáo viên được bảo vệ nghiêm ngặt, học sinh không thể tự ghi.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["teacher"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Câu hỏi trắc nghiệm Tin học 12 Học kỳ I.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stageId": { "type": "number" },
+        "topic": { "type": "string", "maxLength": 100 },
+        "difficulty": { "type": "string", "enum": ["nhan_biet", "thong_hieu", "van_dung"] },
+        "scope": { "type": "string", "enum": ["practice", "exam"] },
+        "prompt": { "type": "string", "maxLength": 1200 },
+        "codeSnippet": { "type": "string", "maxLength": 1000 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 1200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "topic", "difficulty", "scope", "prompt", "options", "correctIndex", "explanation"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Đề thi do giáo viên tạo và quản lý.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "durationMinutes": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "shuffleQuestions": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "showResultMode": { "type": "string", "enum": ["hidden", "score_only", "score_and_review"] },
+        "questionIds": { "type": "array" },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "durationMinutes", "maxAttempts", "shuffleQuestions", "shuffleOptions", "showResultMode", "questionIds", "teacherId"]
+    },
+    "ExamAnswerKey": {
+      "title": "ExamAnswerKey",
+      "description": "Đáp án đúng riêng biệt chỉ giáo viên mới có quyền đọc.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "maxLength": 128 },
+        "keys": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "keys"]
+    },
+    "ExamRoom": {
+      "title": "ExamRoom",
+      "description": "Phòng thi trực tuyến kèm mã phòng duy nhất và câu hỏi đã ẩn đáp án.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 20, "pattern": "^[A-Z0-9\\-]+$" },
+        "examId": { "type": "string", "maxLength": 128 },
+        "examTitle": { "type": "string", "maxLength": 160 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "durationMinutes": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "shuffleQuestions": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "showResultMode": { "type": "string", "enum": ["hidden", "score_only", "score_and_review"] },
+        "questionCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "examId", "examTitle", "teacherId", "status", "startTime", "endTime", "durationMinutes", "maxAttempts", "questionCount"]
+    },
+    "RoomParticipant": {
+      "title": "RoomParticipant",
+      "description": "Trạng thái học sinh tham gia phòng thi theo thời gian thực.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 100 },
+        "className": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["joined", "in_progress", "submitted"] },
+        "attemptCount": { "type": "number" },
+        "bestScore": { "type": "number" },
+        "latestAttemptId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "userId", "studentName", "status"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Lượt làm bài thi của học sinh với khóa trạng thái khi đã nộp.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "roomCode": { "type": "string", "maxLength": 20 },
+        "examId": { "type": "string", "maxLength": 128 },
+        "examTitle": { "type": "string", "maxLength": 160 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "expired"] },
+        "attemptNumber": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "score": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "timeSpentSeconds": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "examId", "userId", "studentName", "status", "attemptNumber", "totalQuestions"]
+    },
+    "AnswerRecord": {
+      "title": "AnswerRecord",
+      "description": "Chi tiết đáp án từng câu trong một lượt thi.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "selectedIndex": { "type": "number" },
+        "flagged": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionId", "userId", "flagged"]
+    },
+    "LearningProgress": {
+      "title": "LearningProgress",
+      "description": "Tiến độ ôn tập 6 chặng, danh sách câu sai và thống kê theo chủ đề.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "completedStages": { "type": "array" },
+        "stageScores": { "type": "object" },
+        "wrongQuestionIds": { "type": "array" },
+        "answeredQuestionIds": { "type": "array" },
+        "correctQuestionIds": { "type": "array" },
+        "topicStats": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "completedStages", "wrongQuestionIds", "answeredQuestionIds", "correctQuestionIds"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Huy hiệu thành tích học sinh đã mở khóa.",
+      "type": "object",
+      "properties": {
+        "badgeId": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["badgeId", "userId", "title"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Hồ sơ cá nhân có chứa email (chỉ chủ tài khoản và giáo viên đọc được)."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Bảng xếp hạng XP và chuỗi học tập không chứa PII."
+    },
+    "/teachers/{userId}": {
+      "schema": { "$ref": "#/entities/TeacherRecord" },
+      "description": "Danh sách UID giáo viên được cấp quyền (chỉ admin đọc/ghi)."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Ngân hàng câu hỏi ôn tập (scope=practice) và đề thi (scope=exam)."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Cấu hình đề thi do giáo viên quản lý."
+    },
+    "/exams/{examId}/answerKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ExamAnswerKey" },
+      "description": "Đáp án đúng riêng biệt, chỉ giáo viên đọc và ghi."
+    },
+    "/examRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ExamRoom" },
+      "description": "Phòng thi trực tuyến và mã QR."
+    },
+    "/roomParticipants/{participantId}": {
+      "schema": { "$ref": "#/entities/RoomParticipant" },
+      "description": "Danh sách học sinh tham gia phòng thi."
+    },
+    "/examAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttempt" },
+      "description": "Lượt thi và kết quả làm bài."
+    },
+    "/attemptAnswers/{attemptId}/items/{questionId}": {
+      "schema": { "$ref": "#/entities/AnswerRecord" },
+      "description": "Câu trả lời từng câu trong lượt thi."
+    },
+    "/learningProgress/{userId}": {
+      "schema": { "$ref": "#/entities/LearningProgress" },
+      "description": "Tiến độ ôn tập tự động theo học sinh."
+    },
+    "/achievements/{userId}/badges/{badgeId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Huy hiệu thành tích theo học sinh."
+    }
+  }
+}
