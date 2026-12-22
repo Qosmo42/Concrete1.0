@@ -1,0 +1,34 @@
+name: Build and verify Model Radar
+
+# CI only - builds the static catalogue and runs the security scan.
+# This workflow does NOT deploy anywhere: the only live site is served by the
+# model-radar repository (https://radar.revai.dev/).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUILD_INTERVAL_MINUTES: "30"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Export static catalogue and site
+        run: node scripts/export-static.mjs
+
+      - name: Security checks
+        run: node security-check.mjs && node scripts/security-check.mjs
