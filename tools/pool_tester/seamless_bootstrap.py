@@ -1,0 +1,84 @@
+"""无感换号与 429 自动换号服务启动与配置同步。"""
+from __future__ import annotations
+
+import platform
+from typing import Callable
+
+from api.client import ApiClient
+
+LogFn = Callable[[str], None]
+
+
+def resolve_seamless_key() -> str:
+    sys_name = platform.system()
+    if sys_name == 'Windows':
+        return 'windows'
+    if sys_name == 'Darwin':
+        arch = platform.machine().lower()
+        return 'mac_arm' if 'arm' in arch else 'mac_intel'
+    return 'linux'
+
+
+def wire_seamless_server(api: ApiClient, on_switch: Callable[[str], None] | None = None) -> str | None:
+    """启动本地无感换号 HTTP 服务并注册自动换号回调。"""
+    from core.seamless_server import (
+        load_auto_switch_pref,
+        set_api_client,
+        set_on_switch_callback,
+        start_server,
+    )
+
+    set_api_client(api)
+    if on_switch:
+        set_on_switch_callback(on_switch)
+    load_auto_switch_pref()
+    return start_server()
+
+
+def sync_seamless_config(api: ApiClient, log: LogFn | None = None) -> None:
+    """同步服务端自动换号开关、用量阈值等配置。"""
+    from core.seamless_server import (
+        set_auto_switch_server_allowed,
+        set_seamless_disabled,
+        set_usage_limit_pct,
+    )
+
+    seamless_on = True
+    try:
+        cfg = api.get_seamless_switch_config()
+        key = resolve_seamless_key()
+        val = cfg.get(key, True)
+        if isinstance(val, str):
+            seamless_on = val.lower() not in ('false', '0', '')
+        else:
+            seamless_on = bool(val)
+    except Exception:
+        seamless_on = True
+    set_seamless_disabled(not seamless_on)
+
+    allowed = True
+    try:
+        cfg = api.get_auto_switch_config()
+        key = resolve_seamless_key()
+        val = cfg.get(key, True)
+        if isinstance(val, str):
+            allowed = val.lower() not in ('false', '0', '')
+        else:
+            allowed = bool(val)
+    except Exception:
+        allowed = True
+    set_auto_switch_server_allowed(allowed)
+
+    try:
+        pct = api.get_auto_switch_percent()
+        if pct is not None:
+            set_usage_limit_pct(pct)
+    except Exception:
+        pass
+
+    # 尊重用户本地偏好（由 wire_seamless_server → load_auto_switch_pref 已加载），
+    # 仅同步服务端总开关，不强制 set_auto_switch_enabled(True)。
+
+    if log:
+        state = '开启' if allowed and seamless_on else '受限'
+        log(f'【自动换号】已同步主程序配置（注入+服务端允许时，429/限流走 seamless 自动换号）: {state}')
