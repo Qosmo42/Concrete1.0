@@ -1,0 +1,12 @@
+import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+const dir = path.resolve(process.argv[2]);
+const SRC = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')), '..', 'src');
+const store = new Map();
+globalThis.sessionStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+globalThis.fetch = async (url) => { const f = path.join(dir, String(url).split('/').pop()); if (!fs.existsSync(f)) return { ok: false, text: async () => '', arrayBuffer: async () => new ArrayBuffer(0), json: async () => ({}) }; const b = fs.readFileSync(f); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), json: async () => JSON.parse(b.toString('utf8')), text: async () => b.toString('utf8') }; };
+globalThis.setInterval = () => 1; globalThis.clearInterval = () => {};
+const erp = await import(pathToFileURL(path.join(SRC, 'erp.js'))); const pl = await import(pathToFileURL(path.join(SRC, 'planner.js')));
+erp.init(await erp.loadData());
+const a = pl.analyze();
+a.plan.orders.forEach((o) => console.log(o.id, erp.db.workOrders[o.id].customer.padEnd(24), 'bitiş', erp.clock(o.end), 'termin', erp.clock(o.due), o.late > 0 ? `GEÇ ${Math.round(o.late)} dk` : 'ok'));
+console.log('people', erp.db.people.map((p) => `${p.name}/${p.role}/${p.dept}${p.machine ? '/' + p.machine : ''}`).join(', '));
