@@ -1,0 +1,1436 @@
+diff --git a/debian/changelog b/debian/changelog
+index c38222b..0421723 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++nemo (6.6.3+zena+transfergraph3) zena; urgency=medium
++
++  * Resizable transfer details with measured rates and Cairo speed history.
++
++ -- Nemo Transfer Graph Development <nemo-transfer-graph@localhost>  Fri, 18 Dec 2026 20:00:00 +0000
++
+ nemo (6.6.3) zena; urgency=medium
+ 
+   [ Michael Webster ]
+diff --git a/debian/rules b/debian/rules
+index 6c68fb9..f52cff7 100755
+--- a/debian/rules
++++ b/debian/rules
+@@ -21,8 +21,9 @@ override_dh_auto_configure:
+ 	dh_auto_configure -- $(CONFIGURE_EXTRA_FLAGS)
+ 
+ override_dh_auto_test:
+-	# Disabled
+-	:
++	# Upstream interactive tests need a display and command-line fixtures.
++	# The transfer model/API tests run without a display or session bus.
++	meson test -C obj-$(DEB_HOST_GNU_TYPE) 'Transfer telemetry' --print-errorlogs
+ 
+ override_dh_strip:
+ 	dh_strip --dbg-package=nemo-dbg
+diff --git a/libnemo-private/nemo-file-operations.c b/libnemo-private/nemo-file-operations.c
+index 9c33094..b1a8d3d 100644
+--- a/libnemo-private/nemo-file-operations.c
++++ b/libnemo-private/nemo-file-operations.c
+@@ -3263,6 +3263,11 @@ report_copy_progress (CopyMoveJob *copy_job,
+ 
+ 	is_move = copy_job->is_move;
+ 
++    /* Publish every GIO byte update, independently of text throttling. */
++    nemo_progress_info_set_transfer (job->progress, transfer_info->num_bytes,
++                                    MAX (source_info->num_bytes, transfer_info->num_bytes),
++                                    MAX (transfer_info->num_files, 0), MAX (source_info->num_files, 0));
++
+ 	now = g_get_monotonic_time ();
+ 
+ 	if (transfer_info->last_report_time != 0 &&
+@@ -4539,6 +4544,7 @@ copy_move_file (CopyMoveJob *copy_job,
+ 		flags |= G_FILE_COPY_TARGET_DEFAULT_PERMS;
+ 	}
+ 
++	nemo_progress_info_set_transfer_location (job->progress, src, dest, copy_job->is_move);
+ 	pdata.job = copy_job;
+ 	pdata.last_size = 0;
+ 	pdata.source_info = source_info;
+diff --git a/libnemo-private/nemo-progress-info-manager.c b/libnemo-private/nemo-progress-info-manager.c
+index a8738ae..cae1bad 100644
+--- a/libnemo-private/nemo-progress-info-manager.c
++++ b/libnemo-private/nemo-progress-info-manager.c
+@@ -107,8 +107,13 @@ static void
+ progress_info_finished_cb (NemoProgressInfo *info,
+ 			   NemoProgressInfoManager *self)
+ {
+-	self->priv->progress_infos =
+-		g_list_remove (self->priv->progress_infos, info);
++    GList *link = g_list_find (self->priv->progress_infos, info);
++    if (link != NULL) {
++        self->priv->progress_infos = g_list_delete_link (self->priv->progress_infos, link);
++        /* Balance the reference acquired by add_new_info. The signal emitter
++         * retains info while the remaining finished handlers run. */
++        g_object_unref (info);
++    }
+ }
+ 
+ NemoProgressInfoManager *
+@@ -129,8 +134,8 @@ nemo_progress_info_manager_add_new_info (NemoProgressInfoManager *self,
+ 	self->priv->progress_infos =
+ 		g_list_prepend (self->priv->progress_infos, g_object_ref (info));
+ 
+-	g_signal_connect (info, "finished",
+-			  G_CALLBACK (progress_info_finished_cb), self);
++	g_signal_connect_object (info, "finished",
++                             G_CALLBACK (progress_info_finished_cb), self, 0);
+ 
+ 	g_signal_emit (self, signals[NEW_PROGRESS_INFO], 0, info);
+ }
+diff --git a/libnemo-private/nemo-progress-info.c b/libnemo-private/nemo-progress-info.c
+index e3a5f70..d0176bb 100644
+--- a/libnemo-private/nemo-progress-info.c
++++ b/libnemo-private/nemo-progress-info.c
+@@ -29,6 +29,7 @@
+ #include <eel/eel-glib-extensions.h>
+ #include "nemo-progress-info.h"
+ #include "nemo-progress-info-manager.h"
++#include "nemo-transfer-rate.h"
+ 
+ enum {
+   CHANGED,
+@@ -52,6 +53,14 @@ struct _NemoProgressInfo
+     GMutex info_lock;
+     GTimer *time;
+ 
++	gboolean transfer_available;
++    guint64 transfer_bytes, transfer_total, transfer_files_left;
++    char *transfer_filename, *transfer_source, *transfer_destination;
++    guint64 transfer_files_done, transfer_total_files;
++    double transfer_observed_elapsed;
++    NemoTransferRate transfer_rate;
++    gboolean transfer_is_move, transfer_reset_rate;
++
+ 	char *status;
+ 	char *details;
+     char *initial_details;
+@@ -86,11 +95,16 @@ nemo_progress_info_finalize (GObject *object)
+ 	
+ 	info = NEMO_PROGRESS_INFO (object);
+ 
++	g_free (info->transfer_filename);
++    g_free (info->transfer_source);
++    g_free (info->transfer_destination);
+ 	g_free (info->status);
+ 	g_free (info->details);
+     g_free (info->initial_details);
+ 	g_object_unref (info->cancellable);
+     g_timer_destroy (info->time);
++    g_cond_free (info->cond);
++    g_mutex_clear (&info->info_lock);
+ 	
+ 	if (G_OBJECT_CLASS (nemo_progress_info_parent_class)->finalize) {
+ 		(*G_OBJECT_CLASS (nemo_progress_info_parent_class)->finalize) (object);
+@@ -468,6 +482,7 @@ nemo_progress_info_pause (NemoProgressInfo *info)
+ 
+ 	if (!info->paused) {
+ 		info->paused = TRUE;
++        info->transfer_reset_rate = TRUE;
+         g_timer_stop (info->time);
+ 	}
+ 
+@@ -481,6 +496,7 @@ nemo_progress_info_resume (NemoProgressInfo *info)
+ 
+ 	if (info->paused) {
+ 		info->paused = FALSE;
++        info->transfer_reset_rate = TRUE;
+         if (!g_timer_is_active (info->time)) {
+             g_timer_continue (info->time);
+         }
+@@ -683,4 +699,111 @@ nemo_progress_info_get_elapsed_time (NemoProgressInfo *info)
+     g_mutex_unlock (&info->info_lock);
+ 
+     return elapsed;
+-}
+\ No newline at end of file
++}
++/* Observations are timestamped under the same lock as counters and timer. */
++void
++nemo_progress_info_set_transfer (NemoProgressInfo *info, guint64 bytes,
++                                 guint64 total, guint64 files_done, guint64 total_files)
++{
++    double elapsed;
++    g_mutex_lock (&info->info_lock);
++    elapsed = info->started ? g_timer_elapsed (info->time, NULL) : 0;
++    info->transfer_available = TRUE;
++    info->transfer_bytes = bytes;
++    info->transfer_total = MAX (total, bytes);
++    info->transfer_files_done = files_done;
++    info->transfer_total_files = MAX (total_files, files_done);
++    info->transfer_files_left = info->transfer_total_files - files_done;
++    info->transfer_observed_elapsed = elapsed;
++    if (info->paused || info->transfer_reset_rate) {
++        nemo_transfer_rate_reset (&info->transfer_rate, bytes, elapsed);
++        info->transfer_reset_rate = FALSE;
++    } else {
++        nemo_transfer_rate_observe (&info->transfer_rate, bytes, elapsed);
++    }
++    g_mutex_unlock (&info->info_lock);
++}
++
++void
++nemo_progress_info_set_transfer_file (NemoProgressInfo *info, GFile *file)
++{
++    char *name = g_file_get_basename (file);
++    char *display = name ? g_utf8_make_valid (name, -1) : NULL;
++    g_free (name);
++    g_mutex_lock (&info->info_lock);
++    g_free (info->transfer_filename);
++    info->transfer_filename = display;
++    g_mutex_unlock (&info->info_lock);
++}
++
++static char *
++transfer_parent_name (GFile *file)
++{
++    GFile *parent = file ? g_file_get_parent (file) : NULL;
++    char *name = parent ? g_file_get_parse_name (parent) : NULL;
++    g_clear_object (&parent);
++    return name;
++}
++
++void
++nemo_progress_info_set_transfer_location (NemoProgressInfo *info, GFile *source,
++                                         GFile *destination, gboolean is_move)
++{
++    char *from = transfer_parent_name (source);
++    char *to = transfer_parent_name (destination);
++    char *raw = g_file_get_basename (source);
++    char *name = raw ? g_utf8_make_valid (raw, -1) : NULL;
++    g_free (raw);
++    g_mutex_lock (&info->info_lock);
++    g_free (info->transfer_filename);
++    info->transfer_filename = name;
++    g_free (info->transfer_source);
++    g_free (info->transfer_destination);
++    info->transfer_source = from;
++    info->transfer_destination = to;
++    info->transfer_is_move = is_move;
++    g_mutex_unlock (&info->info_lock);
++}
++
++void
++nemo_progress_info_get_transfer (NemoProgressInfo *info, NemoTransferSnapshot *s)
++{
++    guint last;
++    g_mutex_lock (&info->info_lock);
++    *s = (NemoTransferSnapshot) { 0 };
++    s->available = info->transfer_available;
++    s->started = info->started;
++    s->paused = info->paused;
++    s->finished = info->finished;
++    s->cancelled = g_cancellable_is_cancelled (info->cancellable);
++    s->is_move = info->transfer_is_move;
++    s->bytes = info->transfer_bytes;
++    s->total_bytes = info->transfer_total;
++    s->files_left = info->transfer_files_left;
++    s->files_done = info->transfer_files_done;
++    s->total_files = info->transfer_total_files;
++    s->elapsed = info->started ? g_timer_elapsed (info->time, NULL) : 0;
++    s->observed_elapsed = info->transfer_observed_elapsed;
++    s->rate_sequence = info->transfer_rate.sequence;
++    s->rate_known = info->transfer_rate.known && !info->transfer_reset_rate;
++    s->speed = info->transfer_rate.speed;
++    s->average = s->elapsed > 0 ? s->bytes / s->elapsed : 0;
++    s->peak = info->transfer_rate.peak;
++    s->report_interval = info->transfer_rate.interval;
++    last = (info->transfer_rate.first + MAX (info->transfer_rate.count, 1) - 1) % NEMO_RATE_CAPACITY;
++    s->rate_elapsed = info->transfer_rate.times[last];
++    /* Silence is NOT an observed zero. Never extrapolate unreported bytes. */
++    s->waiting = s->elapsed - s->observed_elapsed > MAX (3.0, 2 * s->report_interval);
++    s->filename = g_strdup (info->transfer_filename);
++    s->source = g_strdup (info->transfer_source);
++    s->destination = g_strdup (info->transfer_destination);
++    g_mutex_unlock (&info->info_lock);
++}
++
++void
++nemo_transfer_snapshot_clear (NemoTransferSnapshot *s)
++{
++    g_clear_pointer (&s->filename, g_free);
++    g_clear_pointer (&s->source, g_free);
++    g_clear_pointer (&s->destination, g_free);
++}
+diff --git a/libnemo-private/nemo-progress-info.h b/libnemo-private/nemo-progress-info.h
+index 9032600..89b714a 100644
+--- a/libnemo-private/nemo-progress-info.h
++++ b/libnemo-private/nemo-progress-info.h
+@@ -52,6 +52,23 @@ GType nemo_progress_info_get_type (void) G_GNUC_CONST;
+ 
+ NemoProgressInfo *nemo_progress_info_new (void);
+ 
++/* Private snapshot. Caller clears strings with nemo_transfer_snapshot_clear(). */
++typedef struct {
++    gboolean available, started, paused, finished, cancelled, is_move;
++    gboolean rate_known, waiting;
++    guint64 bytes, total_bytes, files_left, files_done, total_files, rate_sequence;
++    double elapsed, observed_elapsed, rate_elapsed, speed, average, peak, report_interval;
++    char *filename, *source, *destination;
++} NemoTransferSnapshot;
++
++void nemo_progress_info_set_transfer (NemoProgressInfo *info, guint64 bytes,
++                                     guint64 total, guint64 files_done, guint64 total_files);
++void nemo_progress_info_set_transfer_file (NemoProgressInfo *info, GFile *file);
++void nemo_progress_info_set_transfer_location (NemoProgressInfo *info, GFile *source,
++                                             GFile *destination, gboolean is_move);
++void nemo_progress_info_get_transfer (NemoProgressInfo *info, NemoTransferSnapshot *snapshot);
++void nemo_transfer_snapshot_clear (NemoTransferSnapshot *snapshot);
++
+ GList *       nemo_get_all_progress_info (void);
+ 
+ char *        nemo_progress_info_get_status      (NemoProgressInfo *info);
+diff --git a/libnemo-private/nemo-transfer-rate.h b/libnemo-private/nemo-transfer-rate.h
+new file mode 100644
+index 0000000..5665134
+--- /dev/null
++++ b/libnemo-private/nemo-transfer-rate.h
+@@ -0,0 +1,69 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Bounded throughput estimator, fed ONLY by timestamped progress observations.
++ * All times are active, monotonic seconds. No wall clock or UI polling deltas.
++ */
++#ifndef NEMO_TRANSFER_RATE_H
++#define NEMO_TRANSFER_RATE_H
++#include <glib.h>
++#define NEMO_RATE_CAPACITY 32
++#define NEMO_RATE_WINDOW 4.0
++
++typedef struct {
++    guint64 bytes[NEMO_RATE_CAPACITY];
++    double times[NEMO_RATE_CAPACITY];
++    guint first, count;
++    guint64 sequence;
++    double speed, peak, interval;
++    gboolean known;
++} NemoTransferRate;
++
++static inline void
++nemo_transfer_rate_reset (NemoTransferRate *r, guint64 bytes, double time)
++{
++    r->first = 0;
++    r->count = 1;
++    r->bytes[0] = bytes;
++    r->times[0] = time;
++    r->known = FALSE;
++    r->speed = 0;
++    r->interval = 0;
++    r->sequence++;
++}
++
++static inline void
++nemo_transfer_rate_observe (NemoTransferRate *r, guint64 bytes, double time)
++{
++    guint last, index;
++    double dt;
++    if (!r->count) {
++        nemo_transfer_rate_reset (r, bytes, time);
++        return;
++    }
++    last = (r->first + r->count - 1) % NEMO_RATE_CAPACITY;
++    dt = time - r->times[last];
++    if (dt < 0 || bytes < r->bytes[last]) {
++        nemo_transfer_rate_reset (r, bytes, time);
++        return;
++    }
++    /* Bound observer work for very frequent small-file/GIO callbacks. */
++    if (dt < 0.25)
++        return;
++    if (r->count == NEMO_RATE_CAPACITY) {
++        r->first = (r->first + 1) % NEMO_RATE_CAPACITY;
++        r->count--;
++    }
++    index = (r->first + r->count++) % NEMO_RATE_CAPACITY;
++    r->bytes[index] = bytes;
++    r->times[index] = time;
++    /* Retain the observation immediately before the four-second boundary. */
++    while (r->count > 2 && r->times[(r->first + 1) % NEMO_RATE_CAPACITY] <= time - NEMO_RATE_WINDOW) {
++        r->first = (r->first + 1) % NEMO_RATE_CAPACITY;
++        r->count--;
++    }
++    r->speed = (bytes - r->bytes[r->first]) / (time - r->times[r->first]);
++    r->peak = MAX (r->peak, r->speed);
++    r->interval = dt;
++    r->known = TRUE;
++    r->sequence++;
++}
++#endif
+diff --git a/src/nemo-progress-info-widget.c b/src/nemo-progress-info-widget.c
+index 30c4ae4..4d16c73 100644
+--- a/src/nemo-progress-info-widget.c
++++ b/src/nemo-progress-info-widget.c
+@@ -26,6 +26,7 @@
+ 
+ #include <config.h>
+ #include <glib/gi18n.h>
++#include <math.h>
+ 
+ #include "nemo-progress-info-widget.h"
+ #include "nemo-job-queue.h"
+@@ -44,6 +45,250 @@ static GParamSpec *properties[NUM_PROPERTIES] = { NULL };
+ G_DEFINE_TYPE (NemoProgressInfoWidget, nemo_progress_info_widget,
+                GTK_TYPE_BOX);
+ 
++/* Native theme colors, device-independent dimensions and observed samples only. */
++static void
++plot_text (GtkWidget *widget, cairo_t *cr, const char *text, double x, double y,
++           gboolean right)
++{
++    PangoLayout *layout = gtk_widget_create_pango_layout (widget, text);
++    int width;
++    pango_layout_get_pixel_size (layout, &width, NULL);
++    cairo_move_to (cr, right ? x - width : x, y);
++    pango_cairo_show_layout (cr, layout);
++    g_object_unref (layout);
++}
++
++static char *
++format_speed (double speed)
++{
++    char *size = g_format_size ((guint64) CLAMP (speed, 0, (double) G_MAXINT64));
++    char *text = g_strdup_printf (_("%s/s"), size);
++    g_free (size);
++    return text;
++}
++
++static char *
++format_duration (double seconds)
++{
++    guint64 time = (guint64) CLAMP (seconds, 0, (double) G_MAXINT64);
++    if (time >= 3600)
++        return g_strdup_printf (_("%" G_GUINT64_FORMAT " h %" G_GUINT64_FORMAT " min"), time / 3600, time % 3600 / 60);
++    if (time >= 60)
++        return g_strdup_printf (_("%" G_GUINT64_FORMAT " min %" G_GUINT64_FORMAT " s"), time / 60, time % 60);
++    return g_strdup_printf (ngettext ("%" G_GUINT64_FORMAT " second", "%" G_GUINT64_FORMAT " seconds", time), time);
++}
++
++static gboolean
++transfer_draw (GtkWidget *widget, cairo_t *cr, gpointer data)
++{
++    NemoProgressInfoWidgetPriv *p = NEMO_PROGRESS_INFO_WIDGET (data)->priv;
++    GtkStyleContext *context = gtk_widget_get_style_context (widget);
++    GdkRGBA fg, accent;
++    double w = gtk_widget_get_allocated_width (widget), h = gtk_widget_get_allocated_height (widget);
++    double max = 1024 * 1024, ceiling, magnitude, start = MAX (0, p->graph_time - NEMO_TRANSFER_HISTORY_SECONDS);
++    double span = MAX (1, p->graph_time - start), left, top = 10, bottom, width, height;
++    guint first = (p->history.sample_next + NEMO_TRANSFER_SAMPLES - p->history.sample_count) % NEMO_TRANSFER_SAMPLES, i;
++    int text_width, text_height;
++    char *text;
++    PangoLayout *layout;
++    cairo_pattern_t *fill;
++
++    gtk_render_background (context, cr, 0, 0, w, h);
++    gtk_style_context_get_color (context, gtk_style_context_get_state (context), &fg);
++    if (!gtk_style_context_lookup_color (context, "theme_selected_bg_color", &accent))
++        accent = fg;
++    for (i = 0; i < p->history.sample_count; i++) {
++        guint index = (first + i) % NEMO_TRANSFER_SAMPLES;
++        if (p->history.times[index] >= start)
++            max = MAX (max, p->history.samples[index]);
++    }
++    magnitude = pow (10, floor (log10 (max * 1.12)));
++    ceiling = max * 1.12 / magnitude;
++    ceiling = (ceiling <= 1.5 ? 1.5 : ceiling <= 2 ? 2 : ceiling <= 2.5 ? 2.5 : ceiling <= 5 ? 5 : 10) * magnitude;
++    text_width = text_height = 0;
++    for (i = 0; i <= 4; i++) {
++        int label_width, label_height;
++        text = format_speed (ceiling * i / 4);
++        layout = gtk_widget_create_pango_layout (widget, text);
++        pango_layout_get_pixel_size (layout, &label_width, &label_height);
++        text_width = MAX (text_width, label_width);
++        text_height = MAX (text_height, label_height);
++        g_object_unref (layout);
++        g_free (text);
++    }
++    left = text_width + 12;
++    bottom = h - text_height - 12;
++    width = MAX (1, w - left - 12);
++    height = MAX (1, bottom - top);
++    if (w < left + 30 || height < 30)
++        return FALSE;
++    cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
++    cairo_set_line_width (cr, 1);
++    for (i = 0; i <= 4; i++) {
++        double y = top + height * i / 4;
++        cairo_set_source_rgba (cr, fg.red, fg.green, fg.blue, 0.10);
++        cairo_move_to (cr, left, floor (y) + 0.5);
++        cairo_line_to (cr, left + width, floor (y) + 0.5);
++        cairo_stroke (cr);
++        text = format_speed (ceiling * (4 - i) / 4);
++        gdk_cairo_set_source_rgba (cr, &fg);
++        plot_text (widget, cr, text, left - 10, y - text_height / 2, TRUE);
++        g_free (text);
++    }
++    for (i = 0; i <= 4; i++) {
++        double x = left + width * i / 4;
++        cairo_set_source_rgba (cr, fg.red, fg.green, fg.blue, 0.07);
++        cairo_move_to (cr, floor (x) + 0.5, top);
++        cairo_line_to (cr, floor (x) + 0.5, bottom);
++        cairo_stroke (cr);
++    }
++    gdk_cairo_set_source_rgba (cr, &fg);
++    text = g_strdup_printf (_("%.0f s ago"), span);
++    plot_text (widget, cr, text, left, bottom + 8, FALSE);
++    g_free (text);
++    plot_text (widget, cr, _("Now"), left + width, bottom + 8, TRUE);
++    fill = cairo_pattern_create_linear (0, top, 0, bottom);
++    cairo_pattern_add_color_stop_rgba (fill, 0, accent.red, accent.green, accent.blue, 0.22);
++    cairo_pattern_add_color_stop_rgba (fill, 1, accent.red, accent.green, accent.blue, 0.04);
++    cairo_save (cr);
++    cairo_rectangle (cr, left, top, width, height);
++    cairo_clip (cr);
++    for (i = 1; i < p->history.sample_count; i++) {
++        guint a = (first + i - 1) % NEMO_TRANSFER_SAMPLES, b = (first + i) % NEMO_TRANSFER_SAMPLES;
++        double x1, x2, y1, y2;
++        if (p->history.times[b] < start || p->history.times[b] - p->history.times[a] > MAX (3, 2 * p->report_interval))
++            continue; /* No extrapolation across unknown telemetry gaps. */
++        x1 = left + width * (p->history.times[a] - start) / span;
++        x2 = left + width * (p->history.times[b] - start) / span;
++        y1 = bottom - height * p->history.samples[a] / ceiling;
++        y2 = bottom - height * p->history.samples[b] / ceiling;
++        cairo_move_to (cr, x1, bottom);
++        cairo_line_to (cr, x1, y1);
++        cairo_line_to (cr, x2, y2);
++        cairo_line_to (cr, x2, bottom);
++        cairo_close_path (cr);
++        cairo_set_source (cr, fill);
++        cairo_fill (cr);
++        cairo_move_to (cr, x1, y1);
++        cairo_line_to (cr, x2, y2);
++        gdk_cairo_set_source_rgba (cr, &accent);
++        cairo_set_line_width (cr, 2);
++        cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
++        cairo_stroke (cr);
++    }
++    cairo_restore (cr);
++    cairo_pattern_destroy (fill);
++    return FALSE;
++}
++
++static void
++set_label (GtkWidget *widget, const char *text)
++{
++    gtk_label_set_text (GTK_LABEL (widget), text ? text : "—");
++}
++
++static gboolean
++transfer_tick (gpointer data)
++{
++    NemoProgressInfoWidgetPriv *p = NEMO_PROGRESS_INFO_WIDGET (data)->priv;
++    NemoTransferSnapshot s;
++    char *text, *done, *total;
++    nemo_progress_info_get_transfer (p->info, &s);
++    p->byte_transfer = s.available;
++    gtk_widget_set_visible (p->transfer_expander, s.available);
++    gtk_widget_set_visible (p->details, !s.available);
++    if (!s.available || !s.started || s.finished || s.cancelled) {
++        gboolean terminal = s.finished || s.cancelled;
++        nemo_transfer_snapshot_clear (&s);
++        if (terminal) {
++            p->sample_source = 0;
++            return G_SOURCE_REMOVE;
++        }
++        return G_SOURCE_CONTINUE;
++    }
++    {
++        double fraction = s.total_bytes ? (double) s.bytes / s.total_bytes : 0;
++        gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (p->progress_bar), CLAMP (fraction, 0, 1));
++        text = g_strdup_printf (_("%.0f%%"), CLAMP (fraction, 0, 1) * 100);
++        set_label (p->percentage, text); g_free (text);
++    }
++    set_label (p->status, s.is_move ? _("Moving files") : _("Copying files"));
++    nemo_transfer_history_sample (&p->history, &s);
++    p->graph_time = s.elapsed;
++    p->report_interval = s.report_interval;
++    text = s.paused ? g_strdup (_("Paused")) : s.waiting ? g_strdup (_("Waiting for progress reports…")) :
++           s.rate_known ? format_speed (s.speed) : g_strdup (_("Measuring…"));
++    set_label (p->speed, text);
++    g_free (text);
++    if (s.paused) text = g_strdup (_("Transfer paused"));
++    else if (s.waiting) text = g_strdup (_("No recent progress report · time remaining unavailable"));
++    else if (s.rate_known && s.speed > 0 && s.total_bytes >= s.bytes) {
++        char *duration = format_duration ((s.total_bytes - s.bytes) / s.speed);
++        text = g_strdup_printf (_("About %s remaining"), duration);
++        g_free (duration);
++    } else text = g_strdup (_("Calculating time remaining…"));
++    set_label (p->summary, text); g_free (text);
++    text = format_speed (s.average); set_label (p->average, text); g_free (text);
++    text = s.peak > 0 ? format_speed (s.peak) : g_strdup ("—"); set_label (p->peak, text); g_free (text);
++    done = g_format_size (s.bytes); total = g_format_size (s.total_bytes);
++    text = g_strdup_printf (_("%s of %s"), done, total);
++    set_label (p->transferred, text); g_free (text); g_free (done); g_free (total);
++    text = g_format_size (s.total_bytes - MIN (s.bytes, s.total_bytes));
++    set_label (p->remaining, text); g_free (text);
++    text = g_strdup_printf (ngettext ("%" G_GUINT64_FORMAT " of %" G_GUINT64_FORMAT " · %" G_GUINT64_FORMAT " item remaining",
++                                     "%" G_GUINT64_FORMAT " of %" G_GUINT64_FORMAT " · %" G_GUINT64_FORMAT " items remaining", s.files_left),
++                            s.files_done, s.total_files, s.files_left);
++    set_label (p->items, text); g_free (text);
++    text = format_duration (s.elapsed); set_label (p->elapsed, text); g_free (text);
++    set_label (p->transfer_file, s.filename);
++    set_label (p->source, s.source); gtk_widget_set_tooltip_text (p->source, s.source);
++    set_label (p->destination, s.destination); gtk_widget_set_tooltip_text (p->destination, s.destination);
++    gtk_image_set_from_icon_name (GTK_IMAGE (gtk_button_get_image (GTK_BUTTON (p->pause_button))),
++                                 s.paused ? START_ICON : PAUSE_ICON, GTK_ICON_SIZE_BUTTON);
++    gtk_widget_set_tooltip_text (p->pause_button, s.paused ? _("Resume transfer") : _("Pause transfer"));
++    if (gtk_expander_get_expanded (GTK_EXPANDER (p->transfer_expander)))
++        gtk_widget_queue_draw (p->graph);
++    nemo_transfer_snapshot_clear (&s);
++    return G_SOURCE_CONTINUE;
++}
++
++static void
++transfer_stop (NemoProgressInfoWidget *self)
++{
++    if (self->priv->sample_source) {
++        g_source_remove (self->priv->sample_source);
++        self->priv->sample_source = 0;
++    }
++    if (self->priv->info)
++        g_signal_handlers_disconnect_by_data (self->priv->info, self);
++}
++
++static GtkWidget *
++metric_row (GtkWidget *grid, int row, const char *caption)
++{
++    GtkWidget *key = gtk_label_new (caption), *value = gtk_label_new ("—");
++    gtk_style_context_add_class (gtk_widget_get_style_context (key), "dim-label");
++    gtk_widget_set_halign (key, GTK_ALIGN_START);
++    gtk_widget_set_valign (key, GTK_ALIGN_START);
++    gtk_label_set_xalign (GTK_LABEL (value), 0);
++    gtk_label_set_ellipsize (GTK_LABEL (value), PANGO_ELLIPSIZE_MIDDLE);
++    gtk_label_set_width_chars (GTK_LABEL (value), 12);
++    gtk_widget_set_hexpand (value, TRUE);
++    gtk_grid_attach (GTK_GRID (grid), key, 0, row, 1, 1);
++    gtk_grid_attach (GTK_GRID (grid), value, 1, row, 1, 1);
++    return value;
++}
++
++static void
++label_scale (GtkWidget *widget, double scale)
++{
++    PangoAttrList *attrs = pango_attr_list_new ();
++    pango_attr_list_insert (attrs, pango_attr_scale_new (scale));
++    pango_attr_list_insert (attrs, pango_attr_weight_new (PANGO_WEIGHT_SEMIBOLD));
++    gtk_label_set_attributes (GTK_LABEL (widget), attrs);
++    pango_attr_list_unref (attrs);
++}
++
+ static void
+ update_data (NemoProgressInfoWidget *self)
+ {
+@@ -51,7 +296,12 @@ update_data (NemoProgressInfoWidget *self)
+ 	char *markup;
+ 
+ 	status = nemo_progress_info_get_status (self->priv->info);
+-	gtk_label_set_text (GTK_LABEL (self->priv->status), status);
++    NemoTransferSnapshot snapshot;
++    nemo_progress_info_get_transfer (self->priv->info, &snapshot);
++    gtk_label_set_text (GTK_LABEL (self->priv->status), snapshot.available ?
++                        (snapshot.is_move ? _("Moving files") : _("Copying files")) : status);
++    gtk_widget_set_visible (self->priv->details, !snapshot.available);
++    nemo_transfer_snapshot_clear (&snapshot);
+ 	g_free (status);
+ 
+ 	details = nemo_progress_info_get_details (self->priv->info);
+@@ -65,12 +315,20 @@ static void
+ update_progress (NemoProgressInfoWidget *self)
+ {
+ 	double progress;
++    if (self->priv->byte_transfer) {
++        return; /* All visible byte-transfer values come from one snapshot. */
++    }
+ 
+ 	progress = nemo_progress_info_get_progress (self->priv->info);
+ 	if (progress < 0) {
+ 		gtk_progress_bar_pulse (GTK_PROGRESS_BAR (self->priv->progress_bar));
+ 	} else {
+ 		gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (self->priv->progress_bar), progress);
++        if (self->priv->percentage) {
++            char *text = g_strdup_printf (_("%.0f%%"), CLAMP (progress, 0, 1) * 100);
++            set_label (self->priv->percentage, text);
++            g_free (text);
++        }
+ 	}
+ }
+ 
+@@ -118,7 +376,7 @@ start_pause_clicked (GtkWidget *button,
+ static void
+ nemo_progress_info_widget_constructed (GObject *obj)
+ {
+-	GtkWidget *label, *progress_bar, *hbox, *vbox, *button, *view, *bb, *main_box;
++	GtkWidget *label, *hbox, *vbox, *button, *view, *bb, *main_box;
+ 	NemoProgressInfoWidget *self = NEMO_PROGRESS_INFO_WIDGET (obj);
+     NemoProgressInfoWidgetPriv *priv = NEMO_PROGRESS_INFO_WIDGET (obj)->priv;
+ 
+@@ -126,6 +384,7 @@ nemo_progress_info_widget_constructed (GObject *obj)
+ 
+     main_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+     gtk_container_add (GTK_CONTAINER (self), main_box);
++    gtk_container_set_border_width (GTK_CONTAINER (main_box), 18);
+ 
+     priv->separator = gtk_separator_new (GTK_ORIENTATION_HORIZONTAL);
+     gtk_box_pack_start (GTK_BOX (main_box), priv->separator, FALSE, FALSE, 5);
+@@ -133,7 +392,8 @@ nemo_progress_info_widget_constructed (GObject *obj)
+     priv->stack = gtk_stack_new ();
+     gtk_stack_set_transition_type (GTK_STACK (priv->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+     gtk_stack_set_transition_duration (GTK_STACK (priv->stack), 200);
+-    gtk_box_pack_start (GTK_BOX (main_box), priv->stack, FALSE, FALSE, 0);
++    gtk_stack_set_homogeneous (GTK_STACK (priv->stack), FALSE);
++    gtk_box_pack_start (GTK_BOX (main_box), priv->stack, TRUE, TRUE, 0);
+ 
+     gtk_widget_show_all (main_box);
+ 
+@@ -182,54 +442,91 @@ nemo_progress_info_widget_constructed (GObject *obj)
+ 
+     gtk_widget_show_all (view);
+ 
+-    /* construct normal in-progress stack page */
+-
+-    view = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++    /* One responsive operation card. Queued controls above remain upstream's. */
++    view = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+     gtk_stack_add_named (GTK_STACK (priv->stack), view, "running");
+-
+-    hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+-    gtk_box_pack_start (GTK_BOX (view), hbox, TRUE, TRUE, 0);
+-
++    priv->status = gtk_label_new (NULL);
++    gtk_label_set_xalign (GTK_LABEL (priv->status), 0);
++    gtk_label_set_ellipsize (GTK_LABEL (priv->status), PANGO_ELLIPSIZE_END);
++    gtk_box_pack_start (GTK_BOX (view), priv->status, FALSE, FALSE, 0);
++    hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
++    gtk_box_pack_start (GTK_BOX (view), hbox, FALSE, FALSE, 0);
+     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+     gtk_box_pack_start (GTK_BOX (hbox), vbox, TRUE, TRUE, 0);
+-
+-	label = gtk_label_new ("status");
+-	gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
+-	gtk_label_set_line_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
+-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+-    gtk_label_set_max_width_chars (GTK_LABEL (label), 40);
+-	gtk_box_pack_start (GTK_BOX (vbox), label, TRUE, FALSE, 2);
+-	priv->status = label;
+-
+-	progress_bar = gtk_progress_bar_new ();
+-	priv->progress_bar = progress_bar;
+-	gtk_progress_bar_set_pulse_step (GTK_PROGRESS_BAR (progress_bar), 0.05);
+-	gtk_box_pack_start(GTK_BOX (vbox), progress_bar, TRUE, FALSE, 2);
+-
+-    label = gtk_label_new ("details");
+-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+-    gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
+-    gtk_label_set_max_width_chars (GTK_LABEL (label), 50);
+-
+-    gtk_box_pack_start (GTK_BOX (vbox), label, TRUE, FALSE, 2);
+-    priv->details = label;
+-
+-    bb = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+-    gtk_widget_set_halign (bb, GTK_ALIGN_START);
++    priv->percentage = gtk_label_new ("0%");
++    label_scale (priv->percentage, 2.2);
++    gtk_label_set_xalign (GTK_LABEL (priv->percentage), 0);
++    gtk_box_pack_start (GTK_BOX (vbox), priv->percentage, FALSE, FALSE, 0);
++    priv->summary = gtk_label_new (NULL);
++    gtk_label_set_xalign (GTK_LABEL (priv->summary), 0);
++    gtk_label_set_ellipsize (GTK_LABEL (priv->summary), PANGO_ELLIPSIZE_END);
++    gtk_style_context_add_class (gtk_widget_get_style_context (priv->summary), "dim-label");
++    gtk_box_pack_start (GTK_BOX (vbox), priv->summary, FALSE, FALSE, 0);
++    bb = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+     gtk_widget_set_valign (bb, GTK_ALIGN_CENTER);
+     gtk_box_pack_end (GTK_BOX (hbox), bb, FALSE, FALSE, 0);
+-
+     button = gtk_button_new_from_icon_name (PAUSE_ICON, GTK_ICON_SIZE_BUTTON);
+-    gtk_button_set_relief (GTK_BUTTON (button), GTK_RELIEF_NONE);
+-    gtk_box_pack_start (GTK_BOX (bb), button, FALSE, FALSE, 2);
++    priv->pause_button = button;
++    gtk_widget_set_tooltip_text (button, _("Pause transfer"));
++    gtk_box_pack_start (GTK_BOX (bb), button, FALSE, FALSE, 0);
+     g_signal_connect (button, "clicked", G_CALLBACK (start_pause_clicked), self);
+-
+-	button = gtk_button_new_from_icon_name (STOP_ICON, GTK_ICON_SIZE_BUTTON);
+-    gtk_button_set_relief (GTK_BUTTON (button), GTK_RELIEF_NONE);
+-    gtk_box_pack_start (GTK_BOX (bb), button, FALSE, FALSE, 2);
++    button = gtk_button_new_from_icon_name ("process-stop-symbolic", GTK_ICON_SIZE_BUTTON);
++    gtk_widget_set_tooltip_text (button, _("Cancel transfer"));
++    gtk_box_pack_start (GTK_BOX (bb), button, FALSE, FALSE, 0);
+     g_signal_connect (button, "clicked", G_CALLBACK (cancel_clicked), self);
+-
++    priv->progress_bar = gtk_progress_bar_new ();
++    gtk_progress_bar_set_pulse_step (GTK_PROGRESS_BAR (priv->progress_bar), 0.05);
++    gtk_box_pack_start (GTK_BOX (view), priv->progress_bar, FALSE, FALSE, 0);
++    priv->details = gtk_label_new (NULL); /* Legacy text, only for non-byte jobs. */
++    gtk_label_set_xalign (GTK_LABEL (priv->details), 0);
++    gtk_label_set_line_wrap (GTK_LABEL (priv->details), TRUE);
++    gtk_box_pack_start (GTK_BOX (view), priv->details, FALSE, FALSE, 0);
++    priv->transfer_expander = gtk_expander_new (_("Details"));
++    gtk_expander_set_expanded (GTK_EXPANDER (priv->transfer_expander), TRUE);
++    gtk_widget_set_vexpand (priv->transfer_expander, TRUE);
++    gtk_box_pack_start (GTK_BOX (view), priv->transfer_expander, TRUE, TRUE, 0);
++    {
++        GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
++        GtkWidget *speed_row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
++        GtkWidget *grid = gtk_grid_new ();
++        gtk_container_add (GTK_CONTAINER (priv->transfer_expander), box);
++        gtk_widget_set_margin_top (box, 12);
++        label = gtk_label_new (_("Transfer speed"));
++        gtk_style_context_add_class (gtk_widget_get_style_context (label), "dim-label");
++        gtk_box_pack_start (GTK_BOX (speed_row), label, FALSE, FALSE, 0);
++        priv->speed = gtk_label_new (_("Measuring…"));
++        label_scale (priv->speed, 1.15);
++        gtk_label_set_ellipsize (GTK_LABEL (priv->speed), PANGO_ELLIPSIZE_END);
++        gtk_box_pack_end (GTK_BOX (speed_row), priv->speed, TRUE, TRUE, 0);
++        gtk_label_set_xalign (GTK_LABEL (priv->speed), 1);
++        gtk_widget_set_tooltip_text (speed_row, _("Observed throughput over approximately four seconds; logical GIO bytes, not device writeback."));
++        gtk_box_pack_start (GTK_BOX (box), speed_row, FALSE, FALSE, 0);
++        priv->graph = gtk_drawing_area_new ();
++        gtk_widget_set_size_request (priv->graph, -1, 170);
++        gtk_widget_set_hexpand (priv->graph, TRUE);
++        gtk_widget_set_vexpand (priv->graph, TRUE);
++        gtk_widget_set_tooltip_text (priv->graph, _("Measured rolling throughput · last 60 active seconds. Gaps mean missing reports, not zero speed."));
++        g_signal_connect (priv->graph, "draw", G_CALLBACK (transfer_draw), self);
++        gtk_box_pack_start (GTK_BOX (box), priv->graph, TRUE, TRUE, 0);
++        gtk_grid_set_row_spacing (GTK_GRID (grid), 7);
++        gtk_grid_set_column_spacing (GTK_GRID (grid), 24);
++        priv->transfer_file = metric_row (grid, 0, _("Name"));
++        priv->source = metric_row (grid, 1, _("From"));
++        priv->destination = metric_row (grid, 2, _("To"));
++        priv->transferred = metric_row (grid, 3, _("Transferred"));
++        priv->remaining = metric_row (grid, 4, _("Remaining"));
++        priv->items = metric_row (grid, 5, _("Items"));
++        priv->average = metric_row (grid, 6, _("Average speed"));
++        priv->peak = metric_row (grid, 7, _("Peak speed"));
++        priv->elapsed = metric_row (grid, 8, _("Elapsed"));
++        gtk_box_pack_start (GTK_BOX (box), grid, FALSE, FALSE, 0);
++    }
+     gtk_widget_show_all (view);
++    gtk_widget_set_no_show_all (priv->details, TRUE);
++    gtk_widget_set_no_show_all (priv->transfer_expander, TRUE);
++    if (transfer_tick (self) == G_SOURCE_CONTINUE)
++        priv->sample_source = g_timeout_add (500, transfer_tick, self);
++    g_signal_connect (self, "destroy", G_CALLBACK (transfer_stop), NULL);
+ 
+ 	update_data (self);
+ 	update_progress (self);
+@@ -249,6 +546,7 @@ nemo_progress_info_widget_dispose (GObject *obj)
+ {
+ 	NemoProgressInfoWidget *self = NEMO_PROGRESS_INFO_WIDGET (obj);
+ 
++	transfer_stop (self);
+ 	g_clear_object (&self->priv->info);
+ 
+ 	G_OBJECT_CLASS (nemo_progress_info_widget_parent_class)->dispose (obj);
+diff --git a/src/nemo-progress-info-widget.h b/src/nemo-progress-info-widget.h
+index de09cea..8ed709d 100644
+--- a/src/nemo-progress-info-widget.h
++++ b/src/nemo-progress-info-widget.h
+@@ -56,6 +56,8 @@ typedef struct {
+ 	GtkBoxClass parent_class;
+ } NemoProgressInfoWidgetClass;
+ 
++#include "nemo-transfer-history.h"
++
+ struct _NemoProgressInfoWidgetPriv {
+     NemoProgressInfo *info;
+ 
+@@ -68,6 +70,13 @@ struct _NemoProgressInfoWidgetPriv {
+     GtkWidget *status; /* GtkLabel */
+     GtkWidget *details; /* GtkLabel */
+     GtkWidget *progress_bar;
++    GtkWidget *transfer_expander, *graph, *transfer_file, *percentage;
++    GtkWidget *speed, *summary, *average, *peak, *transferred, *remaining;
++    GtkWidget *items, *elapsed, *source, *destination, *pause_button;
++    double graph_time, report_interval;
++    gboolean byte_transfer;
++    guint sample_source;
++    NemoTransferHistory history;
+ };
+ 
+ GType nemo_progress_info_widget_get_type (void);
+diff --git a/src/nemo-progress-ui-handler.c b/src/nemo-progress-ui-handler.c
+index 05d21a2..7ac7cc4 100644
+--- a/src/nemo-progress-ui-handler.c
++++ b/src/nemo-progress-ui-handler.c
+@@ -52,6 +52,8 @@ struct _NemoProgressUIHandlerPriv {
+ 
+ 	guint active_infos;
+     guint active_percent;
++    int normal_width, expanded_height;
++    guint geometry_source;
+ 	GList *infos;
+ 
+ 	XAppStatusIcon *status_icon;
+@@ -187,6 +189,95 @@ progress_ui_handler_sort_by_active (NemoProgressUIHandler *self)
+     g_list_free (l);
+ }
+ 
++static gboolean
++transfer_any_expanded (NemoProgressUIHandler *self)
++{
++    GList *children = gtk_container_get_children (GTK_CONTAINER (self->priv->list)), *l;
++    gboolean expanded = FALSE;
++    for (l = children; l; l = l->next) {
++        NemoProgressInfoWidgetPriv *p = NEMO_PROGRESS_INFO_WIDGET (l->data)->priv;
++        if (p->transfer_expander && gtk_widget_get_visible (p->transfer_expander) &&
++            gtk_expander_get_expanded (GTK_EXPANDER (p->transfer_expander)))
++            expanded = TRUE;
++    }
++    g_list_free (children);
++    return expanded;
++}
++
++static gboolean
++transfer_save_geometry (gpointer data)
++{
++    NemoProgressUIHandler *self = data;
++    GKeyFile *file = g_key_file_new ();
++    char *dir = g_build_filename (g_get_user_config_dir (), "nemo", NULL);
++    char *path = g_build_filename (dir, "transfer-window.ini", NULL);
++    char *contents;
++    gsize size;
++    g_key_file_set_integer (file, "Window", "width", self->priv->normal_width);
++    g_key_file_set_integer (file, "Window", "height", self->priv->expanded_height);
++    contents = g_key_file_to_data (file, &size, NULL);
++    if (g_mkdir_with_parents (dir, 0700) == 0)
++        g_file_set_contents (path, contents, size, NULL);
++    g_key_file_unref (file);
++    g_free (contents); g_free (path); g_free (dir);
++    self->priv->geometry_source = 0;
++    return G_SOURCE_REMOVE;
++}
++
++static gboolean
++transfer_configured (GtkWidget *widget, GdkEventConfigure *event, gpointer data)
++{
++    NemoProgressUIHandler *self = data;
++    GdkWindow *window = gtk_widget_get_window (widget);
++    if (!window || gdk_window_get_state (window) & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_ICONIFIED))
++        return FALSE;
++    self->priv->normal_width = event->width;
++    if (transfer_any_expanded (self))
++        self->priv->expanded_height = event->height;
++    if (self->priv->geometry_source)
++        g_source_remove (self->priv->geometry_source);
++    self->priv->geometry_source = g_timeout_add (750, transfer_save_geometry, self);
++    return FALSE;
++}
++
++static void
++transfer_expansion_changed (GtkExpander *expander, GParamSpec *pspec, gpointer data)
++{
++    NemoProgressUIHandler *self = data;
++    GdkWindow *window = gtk_widget_get_window (self->priv->progress_window);
++    if (window && gdk_window_get_state (window) & GDK_WINDOW_STATE_MAXIMIZED)
++        return;
++    gtk_window_resize (GTK_WINDOW (self->priv->progress_window), self->priv->normal_width,
++                       transfer_any_expanded (self) ? self->priv->expanded_height : 230);
++}
++
++static void
++transfer_load_geometry (NemoProgressUIHandler *self)
++{
++    GKeyFile *file = g_key_file_new ();
++    char *path = g_build_filename (g_get_user_config_dir (), "nemo", "transfer-window.ini", NULL);
++    self->priv->normal_width = 680;
++    self->priv->expanded_height = 700;
++    if (g_key_file_load_from_file (file, path, G_KEY_FILE_NONE, NULL)) {
++        int width = g_key_file_get_integer (file, "Window", "width", NULL);
++        int height = g_key_file_get_integer (file, "Window", "height", NULL);
++        self->priv->normal_width = CLAMP (width, 480, 2400);
++        self->priv->expanded_height = CLAMP (height, 300, 1800);
++    }
++    {
++        GdkMonitor *monitor = gdk_display_get_primary_monitor (gdk_display_get_default ());
++        GdkRectangle area;
++        if (!monitor)
++            monitor = gdk_display_get_monitor (gdk_display_get_default (), 0);
++        if (monitor) {
++            gdk_monitor_get_workarea (monitor, &area);
++            self->priv->normal_width = MIN (self->priv->normal_width, area.width);
++            self->priv->expanded_height = MIN (self->priv->expanded_height, area.height);
++        }
++    }
++    g_key_file_unref (file); g_free (path);
++}
++
+ static void
+ progress_ui_handler_ensure_window (NemoProgressUIHandler *self)
+ {
+@@ -202,9 +293,15 @@ progress_ui_handler_ensure_window (NemoProgressUIHandler *self)
+ 	progress_window = xapp_gtk_window_new (GTK_WINDOW_TOPLEVEL);
+ 	self->priv->progress_window = progress_window;
+ 
+-    gtk_window_set_type_hint (GTK_WINDOW (progress_window), GDK_WINDOW_TYPE_HINT_DIALOG);
+-    gtk_window_set_resizable (GTK_WINDOW (progress_window), FALSE);
+-    gtk_window_set_default_size (GTK_WINDOW (progress_window), 500, -1);
++    gtk_window_set_type_hint (GTK_WINDOW (progress_window), GDK_WINDOW_TYPE_HINT_NORMAL);
++    gtk_window_set_resizable (GTK_WINDOW (progress_window), TRUE);
++    transfer_load_geometry (self);
++    gtk_window_set_default_size (GTK_WINDOW (progress_window), priv->normal_width, priv->expanded_height);
++    {
++        GdkGeometry geometry = { .min_width = 480, .min_height = 200 };
++        gtk_window_set_geometry_hints (GTK_WINDOW (progress_window), NULL, &geometry, GDK_HINT_MIN_SIZE);
++    }
++    g_signal_connect (progress_window, "configure-event", G_CALLBACK (transfer_configured), self);
+ 
+ 	gtk_window_set_title (GTK_WINDOW (progress_window),
+ 			      _("File Operations"));
+@@ -234,7 +331,13 @@ progress_ui_handler_ensure_window (NemoProgressUIHandler *self)
+                   "margin-bottom", 5,
+                   NULL);
+ 
+-    gtk_box_pack_start (GTK_BOX (main_box), frame, FALSE, FALSE, 0);
++    {
++        GtkWidget *scroller = gtk_scrolled_window_new (NULL, NULL);
++        gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
++        gtk_container_add (GTK_CONTAINER (scroller), frame);
++        gtk_widget_set_vexpand (scroller, TRUE);
++        gtk_box_pack_start (GTK_BOX (main_box), scroller, TRUE, TRUE, 0);
++    }
+     gtk_widget_show_all (main_box);
+ 
+ 	g_signal_connect (progress_window,
+@@ -252,7 +355,9 @@ progress_ui_handler_add_to_window (NemoProgressUIHandler *self,
+ 
+ 	progress_ui_handler_ensure_window (self);
+ 
+-    gtk_box_pack_start (GTK_BOX (self->priv->list), progress, FALSE, FALSE, 0);
++    gtk_box_pack_start (GTK_BOX (self->priv->list), progress, TRUE, TRUE, 0);
++    g_signal_connect (NEMO_PROGRESS_INFO_WIDGET (progress)->priv->transfer_expander, "notify::expanded",
++                      G_CALLBACK (transfer_expansion_changed), self);
+     gtk_widget_show (progress);
+ 
+     ensure_first_separator_hidden (self);
+@@ -308,9 +413,7 @@ progress_info_changed_cb (NemoProgressInfo *info,
+ 			   NemoProgressUIHandler *self)
+ {	
+ 	if (g_list_length(self->priv->infos) > 0) {
+-        NemoProgressInfo *first_info = (NemoProgressInfo *) g_list_first(self->priv->infos)->data;
+         GList *l;
+-        g_autofree gchar *status = nemo_progress_info_get_status (first_info);
+         double progress = 0.0;
+         int i = 0;
+         for (l = self->priv->infos; l != NULL; l = l->next) {
+@@ -321,7 +424,7 @@ progress_info_changed_cb (NemoProgressInfo *info,
+         }
+         if (progress > 0) {
+             int iprogress = progress * 100;
+-            gchar *str = g_strdup_printf (_("%d%% %s"), iprogress, status);
++            gchar *str = g_strdup_printf (_("File Operations — %d%%"), iprogress);
+             gtk_window_set_title (GTK_WINDOW (self->priv->progress_window), str);
+             xapp_gtk_window_set_progress (XAPP_GTK_WINDOW (self->priv->progress_window), iprogress);
+             g_free (str);
+@@ -331,7 +434,7 @@ progress_info_changed_cb (NemoProgressInfo *info,
+             }
+         }
+         else {
+-            gtk_window_set_title (GTK_WINDOW (self->priv->progress_window), status);
++            gtk_window_set_title (GTK_WINDOW (self->priv->progress_window), _("File Operations"));
+             xapp_gtk_window_set_progress (XAPP_GTK_WINDOW (self->priv->progress_window), 0);
+         }
+     } 
+@@ -366,7 +469,7 @@ handle_new_progress_info (NemoProgressUIHandler *self,
+ 		progress_ui_handler_add_to_window (self, info);
+         gtk_window_present (GTK_WINDOW (self->priv->progress_window));
+         gchar *details = nemo_progress_info_get_details (info);
+-		gtk_window_set_title (GTK_WINDOW (self->priv->progress_window), details);
++		gtk_window_set_title (GTK_WINDOW (self->priv->progress_window), _("File Operations"));
+         g_free (details);
+         xapp_gtk_window_set_icon_name (XAPP_GTK_WINDOW (self->priv->progress_window), "system-run");
+ 	} else {
+@@ -473,6 +576,10 @@ nemo_progress_ui_handler_dispose (GObject *obj)
+ {
+ 	NemoProgressUIHandler *self = NEMO_PROGRESS_UI_HANDLER (obj);
+ 
++    if (self->priv->geometry_source) {
++        g_source_remove (self->priv->geometry_source);
++        transfer_save_geometry (self);
++    }
+ 	g_clear_object (&self->priv->manager);
+ 
+ 	G_OBJECT_CLASS (nemo_progress_ui_handler_parent_class)->dispose (obj);
+diff --git a/src/nemo-transfer-history.h b/src/nemo-transfer-history.h
+new file mode 100644
+index 0000000..ebc11ce
+--- /dev/null
++++ b/src/nemo-transfer-history.h
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef NEMO_TRANSFER_HISTORY_H
++#define NEMO_TRANSFER_HISTORY_H
++#include <libnemo-private/nemo-progress-info.h>
++#define NEMO_TRANSFER_SAMPLES 120
++#define NEMO_TRANSFER_HISTORY_SECONDS 60.0
++
++typedef struct {
++    double samples[NEMO_TRANSFER_SAMPLES], times[NEMO_TRANSFER_SAMPLES];
++    guint sample_next, sample_count;
++    guint64 sequence;
++} NemoTransferHistory;
++
++static inline double
++nemo_transfer_history_sample (NemoTransferHistory *h, const NemoTransferSnapshot *s)
++{
++    if (!s->available || !s->started || s->finished || s->cancelled || s->paused)
++        return 0;
++    if (s->rate_known && s->rate_sequence != h->sequence) {
++        h->samples[h->sample_next] = s->speed;
++        h->times[h->sample_next] = s->rate_elapsed;
++        h->sample_next = (h->sample_next + 1) % NEMO_TRANSFER_SAMPLES;
++        h->sample_count = MIN (h->sample_count + 1, NEMO_TRANSFER_SAMPLES);
++        h->sequence = s->rate_sequence;
++    }
++    return s->speed;
++}
++#endif
+diff --git a/test/benchmark-transfer-rate.c b/test/benchmark-transfer-rate.c
+new file mode 100644
+index 0000000..6e8a269
+--- /dev/null
++++ b/test/benchmark-transfer-rate.c
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Model microbenchmark only: not a transfer/GUI benchmark or screenshot source.
++ */
++#include <glib.h>
++#include <stdio.h>
++#include <libnemo-private/nemo-transfer-rate.h>
++#include "../src/nemo-transfer-history.h"
++int main (void)
++{
++    NemoTransferRate r = { 0 };
++    guint i, n = 5000000;
++    gint64 start = g_get_monotonic_time ();
++    for (i = 0; i < n; i++)
++        nemo_transfer_rate_observe (&r, (guint64) i * 1024, i * 0.25);
++    printf ("{\"iterations\": %u, \"elapsed_us\": %" G_GINT64_FORMAT ", \"rate_state_bytes\": %zu, \"history_bytes\": %zu, \"last_speed\": %.0f}\n",
++            n, g_get_monotonic_time () - start, sizeof r, sizeof (NemoTransferHistory), r.speed);
++    return 0;
++}
+diff --git a/test/meson.build b/test/meson.build
+index f13e573..1d8335b 100644
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -26,3 +26,21 @@ test('Copy test',
+   ),
+   args: []
+ )
++
++test('Transfer telemetry', executable('test-transfer-telemetry',
++  'test-transfer-telemetry.c',
++  include_directories: [rootInclude],
++  dependencies: [gtk, nemo_private],
++))
++
++transfer_widget_test = executable('test-transfer-widget',
++  'test-transfer-widget.c',
++  include_directories: [rootInclude, include_directories('../libnemo-private')],
++  dependencies: [gtk, nemo_private],
++  c_args: nemo_definitions,
++)
++# Requires a private X11 display (run under xvfb-run).
++test('Transfer widget', transfer_widget_test)
++
++executable('benchmark-transfer-rate', 'benchmark-transfer-rate.c',
++  include_directories: [rootInclude], dependencies: [gtk, nemo_private])
+diff --git a/test/test-transfer-telemetry.c b/test/test-transfer-telemetry.c
+new file mode 100644
+index 0000000..96e1e5d
+--- /dev/null
++++ b/test/test-transfer-telemetry.c
+@@ -0,0 +1,214 @@
++#include <glib.h>
++#include <glib/gstdio.h>
++#include "../src/nemo-transfer-history.h"
++#include <libnemo-private/nemo-transfer-rate.h>
++#include <libnemo-private/nemo-progress-info-manager.h>
++#include <libnemo-private/nemo-progress-info.h>
++
++static void snapshot_test (void)
++{
++    NemoProgressInfoManager *manager = nemo_progress_info_manager_new ();
++    NemoProgressInfo *info = nemo_progress_info_new ();
++    NemoTransferSnapshot s;
++    GFile *file = g_file_new_for_path ("/tmp/example");
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_false (s.available);
++    nemo_transfer_snapshot_clear (&s);
++    nemo_progress_info_start (info);
++    nemo_progress_info_set_transfer_file (info, file);
++    nemo_progress_info_set_transfer (info, 1024, 4096, 0, 3);
++    nemo_progress_info_pause (info);
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_true (s.available);
++    g_assert_true (s.paused);
++    g_assert_cmpuint (s.bytes, ==, 1024);
++    g_assert_cmpuint (s.total_bytes, ==, 4096);
++    g_assert_cmpuint (s.files_left, ==, 3);
++    g_assert_cmpstr (s.filename, ==, "example");
++    nemo_transfer_snapshot_clear (&s);
++    nemo_progress_info_cancel (info);
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_true (s.cancelled);
++    g_assert_false (s.paused);
++    nemo_transfer_snapshot_clear (&s);
++    nemo_progress_info_finish (info);
++    while (g_main_context_iteration (NULL, FALSE));
++    g_object_unref (file);
++    g_object_unref (info);
++    g_object_unref (manager);
++}
++static void history_test (void)
++{
++    NemoTransferHistory h = { 0 };
++    NemoTransferSnapshot s = { .available = TRUE, .started = TRUE, .rate_known = TRUE, .speed = 2048 };
++    guint i, next;
++    for (i = 1; i <= 150; i++) {
++        s.rate_elapsed = i * 0.5;
++        s.rate_sequence = i;
++        g_assert_cmpfloat (nemo_transfer_history_sample (&h, &s), ==, 2048);
++    }
++    g_assert_cmpuint (h.sample_count, ==, NEMO_TRANSFER_SAMPLES);
++    g_assert_cmpuint (h.sample_next, ==, 30);
++    next = h.sample_next;
++    /* UI ticks with no observation must not invent zero points. */
++    for (i = 0; i < 10; i++) nemo_transfer_history_sample (&h, &s);
++    g_assert_cmpuint (h.sample_next, ==, next);
++    s.paused = TRUE; s.rate_sequence++;
++    g_assert_cmpfloat (nemo_transfer_history_sample (&h, &s), ==, 0);
++    g_assert_cmpuint (h.sample_next, ==, next);
++    s.paused = FALSE; s.finished = TRUE;
++    nemo_transfer_history_sample (&h, &s);
++    g_assert_cmpuint (h.sample_next, ==, next);
++    s.finished = FALSE; s.cancelled = TRUE;
++    nemo_transfer_history_sample (&h, &s);
++    g_assert_cmpuint (h.sample_next, ==, next);
++}
++
++static void sparse_rate_test (void)
++{
++    NemoTransferRate r = { 0 };
++    guint i;
++    const guint64 chunk = G_GUINT64_CONSTANT (2147483648);
++    nemo_transfer_rate_observe (&r, 0, 0);
++    for (i = 1; i <= 8; i++) {
++        nemo_transfer_rate_observe (&r, i * chunk, i * 2.0);
++        g_assert_cmpfloat (r.speed, ==, chunk / 2.0);
++        g_assert_cmpfloat (r.peak, ==, chunk / 2.0);
++    }
++    /* Explicit unchanged counter observations describe observed byte inactivity. */
++    for (i = 1; i <= 4; i++) nemo_transfer_rate_observe (&r, 8 * chunk, 16 + i);
++    g_assert_cmpfloat (r.speed, ==, 0);
++    nemo_transfer_rate_reset (&r, 8 * chunk, 20);
++    g_assert_false (r.known);
++    nemo_transfer_rate_observe (&r, 9 * chunk, 22);
++    g_assert_cmpfloat (r.speed, ==, chunk / 2.0);
++    nemo_transfer_rate_observe (&r, 1, 23); /* Retry or counter regression. */
++    g_assert_false (r.known);
++    for (i = 1; i < 1000; i++) nemo_transfer_rate_observe (&r, i * 1000, 23 + i * 0.01);
++    g_assert_cmpuint (r.count, <=, NEMO_RATE_CAPACITY);
++}
++
++static void copy_progress (goffset current, goffset total, gpointer data)
++{
++    nemo_progress_info_set_transfer (data, current, total, current == total ? 1 : 0, 1);
++}
++
++static void real_copy_test (void)
++{
++    NemoProgressInfoManager *manager = nemo_progress_info_manager_new ();
++    NemoProgressInfo *info = nemo_progress_info_new ();
++    NemoProgressInfo *other = nemo_progress_info_new ();
++    GError *error = NULL;
++    char *dir = g_dir_make_tmp ("nemo-telemetry-XXXXXX", &error);
++    char *src_path, *dst_path, *readback = NULL;
++    gsize length;
++    char *contents = g_malloc0 (4 * 1024 * 1024);
++    GFile *src, *dst;
++    NemoTransferSnapshot s;
++    g_assert_no_error (error);
++    src_path = g_build_filename (dir, "source", NULL);
++    dst_path = g_build_filename (dir, "destination", NULL);
++    memset (contents, 0xa7, 4 * 1024 * 1024);
++    g_assert_true (g_file_set_contents (src_path, contents, 4 * 1024 * 1024, &error));
++    g_assert_no_error (error);
++    src = g_file_new_for_path (src_path);
++    dst = g_file_new_for_path (dst_path);
++    nemo_progress_info_start (info);
++    nemo_progress_info_set_transfer_file (info, src);
++    g_assert_true (g_file_copy (src, dst, G_FILE_COPY_NONE, NULL, copy_progress, info, &error));
++    g_assert_no_error (error);
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_true (s.available);
++    g_assert_cmpuint (s.bytes, ==, 4 * 1024 * 1024);
++    g_assert_cmpuint (s.total_bytes, ==, s.bytes);
++    g_assert_cmpstr (s.filename, ==, "source");
++    nemo_transfer_snapshot_clear (&s);
++    nemo_progress_info_get_transfer (other, &s);
++    g_assert_false (s.available);
++    nemo_transfer_snapshot_clear (&s);
++    g_assert_true (g_file_get_contents (dst_path, &readback, &length, &error));
++    g_assert_no_error (error);
++    g_assert_cmpmem (contents, 4 * 1024 * 1024, readback, length);
++    nemo_progress_info_finish (info);
++    nemo_progress_info_finish (other);
++    while (g_main_context_iteration (NULL, FALSE));
++    g_object_unref (src); g_object_unref (dst);
++    g_object_unref (info); g_object_unref (other); g_object_unref (manager);
++    g_remove (src_path); g_remove (dst_path); g_rmdir (dir);
++    g_free (src_path); g_free (dst_path); g_free (dir);
++    g_free (contents); g_free (readback);
++}
++
++static gpointer telemetry_writer (gpointer data)
++{
++    guint i;
++    for (i = 0; i < 10000; i++)
++        nemo_progress_info_set_transfer (data, i, i + 100, i, 10000);
++    return NULL;
++}
++
++static void concurrent_test (void)
++{
++    NemoProgressInfoManager *manager = nemo_progress_info_manager_new ();
++    NemoProgressInfo *info = nemo_progress_info_new ();
++    GThread *thread;
++    guint i;
++    NemoTransferSnapshot s;
++    nemo_progress_info_start (info);
++    thread = g_thread_new ("telemetry-writer", telemetry_writer, info);
++    for (i = 0; i < 10000; i++) {
++        nemo_progress_info_get_transfer (info, &s);
++        if (s.available) {
++            g_assert_cmpuint (s.total_bytes, ==, s.bytes + 100);
++            g_assert_cmpuint (s.files_left + s.bytes, ==, 10000);
++        }
++        nemo_transfer_snapshot_clear (&s);
++    }
++    g_thread_join (thread);
++    nemo_progress_info_pause (info);
++    nemo_progress_info_get_transfer (info, &s);
++    {
++        double elapsed = s.elapsed;
++        nemo_transfer_snapshot_clear (&s);
++        nemo_progress_info_get_transfer (info, &s);
++        g_assert_cmpfloat (s.elapsed, ==, elapsed);
++        nemo_transfer_snapshot_clear (&s);
++    }
++    nemo_progress_info_resume (info);
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_false (s.paused);
++    nemo_transfer_snapshot_clear (&s);
++    nemo_progress_info_finish (info);
++    nemo_progress_info_get_transfer (info, &s);
++    g_assert_true (s.finished);
++    nemo_transfer_snapshot_clear (&s);
++    while (g_main_context_iteration (NULL, FALSE));
++    g_object_unref (info);
++    g_object_unref (manager);
++}
++
++static void finished_lifetime_test (void)
++{
++    NemoProgressInfoManager *manager = nemo_progress_info_manager_new ();
++    NemoProgressInfo *info = nemo_progress_info_new ();
++    gpointer weak = info;
++    g_object_add_weak_pointer (G_OBJECT (info), &weak);
++    nemo_progress_info_start (info);
++    nemo_progress_info_finish (info);
++    while (g_main_context_iteration (NULL, FALSE));
++    g_object_unref (info);
++    g_assert_null (weak);
++    g_object_unref (manager);
++}
++
++int main (int argc, char **argv)
++{
++    g_test_init (&argc, &argv, NULL);
++    g_test_add_func ("/transfer/snapshot-pause-cancel", snapshot_test);
++    g_test_add_func ("/transfer/history-ring-pause-stall-reset-terminal", history_test);
++    g_test_add_func ("/transfer/real-gio-copy", real_copy_test);
++    g_test_add_func ("/transfer/concurrent-snapshot-resume-finish", concurrent_test);
++    g_test_add_func ("/transfer/sparse-callback-window-and-reset", sparse_rate_test);
++    g_test_add_func ("/transfer/finished-info-lifetime", finished_lifetime_test);
++    return g_test_run ();
++}
+diff --git a/test/test-transfer-widget.c b/test/test-transfer-widget.c
+new file mode 100644
+index 0000000..ccf527f
+--- /dev/null
++++ b/test/test-transfer-widget.c
+@@ -0,0 +1,71 @@
++/* Unit tests use controlled counters; production always reads GIO telemetry. */
++#include "../src/nemo-progress-info-widget.c"
++#include <libnemo-private/nemo-progress-info-manager.h>
++
++static void widget_test (void)
++{
++    NemoProgressInfoManager *manager = nemo_progress_info_manager_new ();
++    NemoProgressInfo *info = nemo_progress_info_new ();
++    NemoProgressInfo *other = nemo_progress_info_new ();
++    GtkWidget *window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
++    GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++    GtkWidget *widget = nemo_progress_info_widget_new (info);
++    GtkWidget *second = nemo_progress_info_widget_new (other);
++    NemoProgressInfoWidgetPriv *p = NEMO_PROGRESS_INFO_WIDGET (widget)->priv;
++    guint i;
++    cairo_surface_t *surface;
++    cairo_t *cr;
++
++    g_assert_true (gtk_expander_get_expanded (GTK_EXPANDER (p->transfer_expander)));
++    gtk_container_add (GTK_CONTAINER (window), box);
++    gtk_container_add (GTK_CONTAINER (box), widget);
++    gtk_container_add (GTK_CONTAINER (box), second);
++    nemo_progress_info_start (info);
++    nemo_progress_info_set_transfer (info, 0, 1000000, 0, 2);
++    transfer_tick (widget);
++    gtk_widget_show_all (window);
++    gtk_expander_set_expanded (GTK_EXPANDER (p->transfer_expander), TRUE);
++    {
++        NemoTransferSnapshot observation = { .available = TRUE, .started = TRUE, .rate_known = TRUE, .speed = 2048 };
++        for (i = 1; i <= 130; i++) {
++            observation.rate_elapsed = i * 0.5;
++            observation.rate_sequence = i;
++            nemo_transfer_history_sample (&p->history, &observation);
++        }
++    }
++    g_assert_cmpuint (p->history.sample_count, ==, 120);
++    g_assert_cmpuint (NEMO_PROGRESS_INFO_WIDGET (second)->priv->history.sample_count, ==, 0);
++    nemo_progress_info_pause (info);
++    i = p->history.sample_next;
++    transfer_tick (widget);
++    g_assert_cmpuint (p->history.sample_next, ==, i);
++    g_assert_nonnull (strstr (gtk_label_get_text (GTK_LABEL (p->summary)), "paused"));
++    nemo_progress_info_resume (info);
++    transfer_tick (widget);
++    g_assert_cmpuint (p->history.sample_next, ==, i);
++    while (g_main_context_iteration (NULL, FALSE));
++    surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 400, 120);
++    cr = cairo_create (surface);
++    transfer_draw (p->graph, cr, widget);
++    g_assert_cmpint (cairo_status (cr), ==, CAIRO_STATUS_SUCCESS);
++    cairo_destroy (cr);
++    cairo_surface_destroy (surface);
++    gtk_expander_set_expanded (GTK_EXPANDER (p->transfer_expander), FALSE);
++    nemo_progress_info_cancel (info);
++    /* Invoke through the source, as the main loop would. */
++    while (g_main_context_iteration (NULL, FALSE));
++    nemo_progress_info_finish (info);
++    nemo_progress_info_finish (other);
++    while (g_main_context_iteration (NULL, FALSE));
++    gtk_widget_destroy (window);
++    g_object_unref (info);
++    g_object_unref (other);
++    g_object_unref (manager);
++}
++
++int main (int argc, char **argv)
++{
++    gtk_test_init (&argc, &argv, NULL);
++    g_test_add_func ("/transfer/widget-ring-pause-stall-draw-destroy", widget_test);
++    return g_test_run ();
++}
