@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#151923">
+  <link rel="icon" type="image/png" href="/logo.png">
+  <title>Antigravity Pixel Office · 像素研发公司</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <button type="button" id="collapseBtn" class="dot-btn" title="实时连接状态" aria-label="缩小成公司图标">
+          <span class="dot" id="liveDot" aria-hidden="true"></span>
+        </button>
+        <span class="drag-grip widget-only hidden" id="dragGrip" title="按住拖拽移动悬浮窗">⋮⋮</span>
+        <strong class="brand-title">Pixel Office</strong>
+        <div class="mode-badges" id="modeBadges"></div>
+      </div>
+
+      <div class="controls" role="toolbar" aria-label="办公室控制栏">
+        <select id="viewMode" class="ctrl-select" aria-label="视角模式">
+          <option value="live_resident">📡 当前会话</option>
+          <option value="live_multi">🏢 多会话平层</option>
+        </select>
+
+        <button type="button" id="popoutWidgetBtn" class="ctrl-btn sidecar-only hidden" title="打开/关闭无边框悬浮小窗">🪟<span class="btn-lbl"> 浮窗</span></button>
+        <button type="button" id="snapTopBtn" class="ctrl-btn widget-only hidden" title="吸附到屏幕正上方">⬆️</button>
+        <button type="button" id="snapRightBtn" class="ctrl-btn widget-only hidden" title="吸附到屏幕右上角">↗️</button>
+        <button type="button" id="pinBtn" class="ctrl-btn widget-only hidden" aria-pressed="true" title="窗口置顶悬浮开关">📌</button>
+        <button type="button" id="followBtn" class="ctrl-btn" aria-pressed="false" title="自动聚焦到当前活跃干活的 Agent">🎯<span class="btn-lbl"> 聚焦</span></button>
+        <button type="button" id="privacyBtn" class="ctrl-btn" aria-pressed="false" title="录屏/直播隐私脱敏模式">🔒<span class="btn-lbl"> 隐私</span></button>
+        <button type="button" id="moodBtn" class="ctrl-btn" title="切换昼夜窗景 (自动/白天/夕阳/深夜)"><span id="moodIcon">☀️</span><span class="btn-lbl" id="moodLbl"> 昼夜</span></button>
+        <button type="button" id="resetCamBtn" class="ctrl-btn" title="重置视角居中">⌖<span class="btn-lbl"> 居中</span></button>
+        <button type="button" id="widgetCloseBtn" class="ctrl-btn widget-close-btn widget-only hidden" title="关闭悬浮窗">✕</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap" id="stageWrap">
+      <canvas id="officeCanvas" aria-label="2.5D 像素研发公司实时画布"></canvas>
+
+      <div class="zoom-bar" role="group" aria-label="画面缩放控制">
+        <button type="button" id="zoomOutBtn" class="zoom-btn" title="缩小画布">−</button>
+        <button type="button" id="zoomPctBtn" class="zoom-pct" title="点击恢复默认缩放">100%</button>
+        <button type="button" id="zoomInBtn" class="zoom-btn" title="放大画布">+</button>
+      </div>
+
+      <div class="status-toast hidden" id="statusToast" role="status"></div>
+      <div class="resize-grip widget-only hidden" id="resizeGrip" title="拖拽缩放窗口大小" aria-hidden="true"></div>
+
+      <aside class="inspector hidden" id="inspector" aria-label="员工工位档案">
+        <div class="insp-head">
+          <img id="inspAvatar" class="insp-avatar" alt="">
+          <div class="insp-titles">
+            <div class="insp-name-row">
+              <strong id="inspName"></strong>
+              <span class="pill" id="inspBadge"></span>
+            </div>
+            <div class="insp-sub" id="inspModel"></div>
+          </div>
+          <button type="button" id="inspClose" class="icon-close" aria-label="关闭档案">✕</button>
+        </div>
+
+        <div class="insp-body">
+          <div class="insp-stat" id="inspActivity"></div>
+          <div class="insp-thinking hidden" id="inspThinking"></div>
+          <div class="insp-meta" id="inspTokens"></div>
+        </div>
+
+        <div class="insp-actions">
+          <button type="button" id="pokeBtn" class="act-btn primary">☕ 请喝咖啡 / 拍肩</button>
+          <button type="button" id="openConvBtn" class="act-btn hidden">💬 打开子对话</button>
+          <button type="button" id="openFileBtn" class="act-btn hidden">📄 查看代码文件</button>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="telemetry" id="telemetryBar" aria-label="Token 与缓存实时监控">
+      <div class="tele-group tele-tokens">
+        <span class="tele-label">TOKEN</span>
+        <strong class="tele-val" id="tokTotal">0</strong>
+        <span class="tele-sub" id="tokSplit">↑0 · ↓0</span>
+      </div>
+      <div class="tele-group tele-cache" id="cacheGroup">
+        <span class="tele-label">CACHE</span>
+        <div class="cache-bar-track" aria-hidden="true">
+          <div class="cache-bar-fill" id="cacheBarFill"></div>
+        </div>
+        <strong class="tele-val cache-pct" id="cachePct">0%</strong>
+        <span class="tele-saved" id="cacheSaved">省 0</span>
+      </div>
+    </footer>
+  </div>
+
+  <button type="button" id="miniOrb" class="mini-orb hidden" title="点击展开 Pixel Office（按住可拖动）" aria-label="展开 Pixel Office">
+    <img src="/logo.png" class="mini-orb-logo" alt="" draggable="false">
+    <span class="mini-orb-dot idle" id="miniOrbDot" aria-hidden="true"></span>
+  </button>
+
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>
