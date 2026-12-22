@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/logo.png">
+<title>QuotaPulse — Multi-Provider Quota Watcher & Resumable Downloader</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #162032;
+    --panel-alt: #1e293b;
+    --border: #2d3d54;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #3b82f6;
+    --success: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --cyan: #06b6d4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px 20px;
+    user-select: none;
+    overflow-y: auto;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(6, 182, 212, 0.28);
+    flex-shrink: 0;
+  }
+  .title-block h1 {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .count-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #22d3ee;
+    background: rgba(6, 182, 212, 0.14);
+    border: 1px solid rgba(6, 182, 212, 0.32);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  .title-block p {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .actions {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  button {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 7px 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+    background: var(--panel-alt);
+  }
+  button:hover:not(:disabled) { filter: brightness(1.14); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); }
+  .btn-cyan { background: #0891b2; }
+  .btn-success { background: #059669; }
+  .btn-danger { background: #dc2626; }
+  .btn-outline { background: var(--panel); border-color: var(--border); }
+  .btn-icon { padding: 7px 9px; }
+
+  .drawer-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    display: none;
+  }
+  .drawer-card.open { display: block; }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 190px;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  input[type="text"], input[type="number"], textarea {
+    width: 100%;
+    background: #070c17;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 11px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    user-select: text;
+  }
+  input:focus, textarea:focus { border-color: var(--primary); }
+  .input-group { display: flex; gap: 6px; }
+  textarea {
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    resize: vertical;
+    min-height: 74px;
+  }
+  .hint {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 5px;
+    line-height: 1.45;
+  }
+
+  .summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    background: rgba(22, 32, 50, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 13px;
+    margin-bottom: 12px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .pill-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+  .pill-none { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+
+  .slots-container {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 14px;
+  }
+  .slot-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+    transition: border-color 0.2s;
+  }
+  .slot-card.status-downloading { border-color: var(--cyan); }
+  .slot-card.status-completed { border-color: var(--success); }
+  .slot-card.status-waiting_quota { border-color: rgba(245, 158, 11, 0.65); }
+  .slot-card.status-error { border-color: rgba(239, 68, 68, 0.7); }
+
+  .slot-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .slot-num {
+    background: #070c17;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 11.5px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    white-space: nowrap;
+    min-width: 84px;
+    text-align: center;
+  }
+  .slot-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .prov-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .prov-gdrive { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .prov-mega { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+  .prov-dropbox { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.38); }
+  .prov-gofile { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+  .prov-mediafire { background: rgba(14, 165, 233, 0.2); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.38); }
+  .prov-onedrive { background: rgba(99, 102, 241, 0.2); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.38); }
+  .prov-direct { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 11.5px;
+  }
+  .badge-idle { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+  .badge-checking { background: rgba(59, 130, 246, 0.22); color: #60a5fa; }
+  .badge-waiting_quota { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+  .badge-downloading { background: rgba(6, 182, 212, 0.22); color: #22d3ee; }
+  .badge-completed { background: rgba(16, 185, 129, 0.22); color: #34d399; }
+  .badge-stopped { background: rgba(148, 163, 184, 0.18); color: #94a3b8; }
+  .badge-error { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+  .file-info {
+    color: #e2e8f0;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 470px;
+  }
+  .stats-right {
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .progress-wrap {
+    margin-top: 8px;
+    background: #070c17;
+    border-radius: 999px;
+    height: 7px;
+    overflow: hidden;
+    display: none;
+  }
+  .progress-wrap.visible { display: block; }
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #06b6d4, #3b82f6);
+    width: 0%;
+    transition: width 0.25s ease;
+  }
+  .progress-bar.done { background: var(--success); }
+
+  .log-panel {
+    background: #070c17;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .log-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .log-list {
+    height: 130px;
+    overflow-y: auto;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    user-select: text;
+  }
+  .log-item { padding: 1px 0; }
+  .log-time { color: #64748b; margin-right: 6px; }
+  .log-slot { color: #93c5fd; font-weight: 600; margin-right: 6px; }
+  .log-info { color: #cbd5e1; }
+  .log-warn { color: #fbbf24; }
+  .log-error { color: #f87171; }
+  .log-success { color: #34d399; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="brand-wrap">
+    <img src="/logo.png" alt="QuotaPulse Logo" class="brand-logo">
+    <div class="title-block">
+      <h1>QuotaPulse <span id="pollerCountBadge" class="count-badge">5 Pollers</span></h1>
+      <p>Quota-Resilient File Polling Downloader — Google Drive · MEGA · Dropbox · GoFile · MediaFire · OneDrive · HTTP</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn-cyan" onclick="addPollerSlot()" title="Add another concurrent poller slot">+ Add Poller</button>
+    <button class="btn-outline" onclick="toggleDrawer('bulkDrawer')" title="Paste multiple links at once">📋 Bulk Import</button>
+    <button class="btn-success" onclick="startAll()">▶ Start All</button>
+    <button class="btn-danger" onclick="stopAll()">⏹ Pause All</button>
+    <button class="btn-outline" onclick="openOutputFolder()">📂 Open Folder</button>
+    <button class="btn-outline" onclick="toggleDrawer('settingsDrawer')">⚙ Settings</button>
+  </div>
+</div>
+
+<div class="summary-bar">
+  <div>
+    📁 Output: <strong id="sumDir" style="color:#e2e8f0;">...</strong>
+    &nbsp;|&nbsp; ⏱ Poll Interval: <strong id="sumInterval" style="color:#e2e8f0;">60s</strong> (+0–8s random jitter)
+  </div>
+  <div>
+    <span id="cookiePill" class="pill pill-none">🍪 No Cookies Loaded (Public Links Mode)</span>
+  </div>
+</div>
+
+<div id="bulkDrawer" class="drawer-card">
+  <label>Bulk Import Download URLs (One URL per line — empty slots are filled first, extra slots are added automatically)</label>
+  <textarea id="bulkTextarea" placeholder="https://drive.google.com/file/d/.../view&#10;https://mega.nz/file/...#...&#10;https://www.dropbox.com/scl/fi/...&#10;https://gofile.io/d/..."></textarea>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+    <button class="btn-outline" onclick="toggleDrawer('bulkDrawer')">Cancel</button>
+    <button class="btn-primary" onclick="submitBulkImport()">➕ Import Links</button>
+  </div>
+</div>
+
+<div id="settingsDrawer" class="drawer-card">
+  <div class="settings-grid">
+    <div>
+      <label>Download Output Directory</label>
+      <div class="input-group">
+        <input type="text" id="cfgOutputDir" placeholder="C:\Users\...\Downloads\QuotaPulse">
+        <button class="btn-outline" onclick="pickFolder()">Browse...</button>
+      </div>
+    </div>
+    <div>
+      <label>Poll Interval (sec, min 15s)</label>
+      <input type="number" id="cfgInterval" min="15" max="3600" value="60">
+    </div>
+  </div>
+  <div style="margin-bottom: 10px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+      <label style="margin-bottom:0;">Optional Cookies (For restricted University/Workspace Google Drive, private Dropbox, or GoFile accounts)</label>
+      <button class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="pickCookieFile()">📄 Import cookies.txt</button>
+    </div>
+    <textarea id="cfgCookies" placeholder="Paste Netscape cookies.txt content (exported via 'Get cookies.txt LOCALLY') OR a raw Cookie header string (SID=...; __Secure-1PSID=...; accountToken=...)"></textarea>
+    <div class="hint">💡 Zero Headless Browser overhead: Pure Go HTTP + CookieJar + AES-CTR streaming uses under 20 MB RAM across all concurrent pollers and resumes interrupted .part files automatically.</div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;">
+    <button class="btn-outline" onclick="toggleDrawer('settingsDrawer')">Close</button>
+    <button class="btn-primary" onclick="saveSettings()">💾 Save Settings</button>
+  </div>
+</div>
+
+<div id="slotsContainer" class="slots-container"></div>
+
+<div class="log-panel">
+  <div class="log-header">
+    <span>📋 Live Activity Log</span>
+    <span id="clockNow"></span>
+  </div>
+  <div id="logList" class="log-list"></div>
+</div>
+
+<script>
+  let lastLogCount = 0;
+  let latestSlots = [];
+  let renderedSlotIDsKey = '';
+  let settingsInitialized = false;
+
+  function toggleDrawer(id) {
+    const target = document.getElementById(id);
+    const isOpen = target.classList.contains('open');
+    document.querySelectorAll('.drawer-card').forEach(el => el.classList.remove('open'));
+    if (!isOpen) target.classList.add('open');
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let idx = 0;
+    let val = bytes;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx++;
+    }
+    return val.toFixed(idx >= 2 ? 2 : 0) + ' ' + units[idx];
+  }
+
+  async function api(path, body) {
+    const opts = body !== undefined
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : { method: 'GET' };
+    const res = await fetch(path, opts);
+    const data = await res.json();
+    if (!res.ok && data.error) {
+      alert(data.error);
+      throw new Error(data.error);
+    }
+    return data;
+  }
+
+  function ensureSlotsDOM(slots) {
+    const key = slots.map(s => s.id).join(',');
+    if (key === renderedSlotIDsKey) return;
+    renderedSlotIDsKey = key;
+
+    const container = document.getElementById('slotsContainer');
+    const canRemove = slots.length > 1;
+    container.innerHTML = slots.map((s, idx) => `
+      <div class="slot-card" id="slotCard-${s.id}">
+        <div class="slot-top">
+          <span class="slot-num" id="slotNum-${s.id}">POLLER #${idx + 1}</span>
+          <input type="text" id="slotInput-${s.id}" value="${escapeAttr(s.inputUrl || '')}"
+            placeholder="Paste Google Drive, MEGA, Dropbox, GoFile, MediaFire, OneDrive, or Direct URL..."
+            onchange="onUrlEdited(${s.id})">
+          <button class="btn-primary" id="btnToggle-${s.id}" onclick="toggleSlot(${s.id})" style="min-width:96px;justify-content:center;">▶ Poll</button>
+          <button class="btn-outline btn-icon" id="btnClear-${s.id}" onclick="clearSlot(${s.id})" title="Clear URL">✕</button>
+          <button class="btn-outline btn-icon" id="btnRemove-${s.id}" onclick="removePollerSlot(${s.id})" title="Remove this poller slot" ${canRemove ? '' : 'disabled'}>🗑</button>
+        </div>
+        <div class="progress-wrap" id="progWrap-${s.id}">
+          <div class="progress-bar" id="progBar-${s.id}"></div>
+        </div>
+        <div class="slot-meta">
+          <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+            <span id="provTag-${s.id}" style="display:none;"></span>
+            <span class="badge badge-idle" id="slotBadge-${s.id}">Idle</span>
+            <span class="file-info" id="slotFile-${s.id}"></span>
+          </div>
+          <div class="stats-right">
+            <span id="slotSpeed-${s.id}"></span>
+            <span id="slotSize-${s.id}"></span>
+            <span id="slotAttempts-${s.id}">Polls: 0</span>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function addPollerSlot() {
+    await api('/api/slot/add', { url: '' });
+    refreshState(false);
+  }
+
+  async function removePollerSlot(slotId) {
+    await api('/api/slot/remove', { id: slotId });
+    refreshState(false);
+  }
+
+  async function submitBulkImport() {
+    const raw = document.getElementById('bulkTextarea').value;
+    const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) {
+      alert('Please paste at least one URL.');
+      return;
+    }
+    await api('/api/bulk-import', { urls: lines });
+    document.getElementById('bulkTextarea').value = '';
+    document.getElementById('bulkDrawer').classList.remove('open');
+    refreshState(false);
+  }
+
+  async function saveSettings() {
+    const outputDir = document.getElementById('cfgOutputDir').value;
+    const pollIntervalSec = parseInt(document.getElementById('cfgInterval').value || '60', 10);
+    const cookies = document.getElementById('cfgCookies').value;
+    await api('/api/settings', { outputDir, pollIntervalSec, cookies });
+    document.getElementById('settingsDrawer').classList.remove('open');
+    refreshState(false);
+  }
+
+  async function pickFolder() {
+    const res = await api('/api/pick-folder', {});
+    if (res.path) document.getElementById('cfgOutputDir').value = res.path;
+  }
+
+  async function pickCookieFile() {
+    const res = await api('/api/pick-cookie-file', {});
+    if (res.content) document.getElementById('cfgCookies').value = res.content;
+  }
+
+  async function openOutputFolder() {
+    await api('/api/open-folder', {});
+  }
+
+  async function onUrlEdited(slotId) {
+    const inp = document.getElementById(`slotInput-${slotId}`);
+    if (!inp) return;
+    try {
+      await api('/api/slot/url', { id: slotId, url: inp.value });
+    } catch (_) {}
+    refreshState(false);
+  }
+
+  async function toggleSlot(slotId) {
+    const slot = latestSlots.find(x => x.id === slotId);
+    if (slot && slot.running) {
+      await api('/api/slot/stop', { id: slotId });
+    } else {
+      const inp = document.getElementById(`slotInput-${slotId}`);
+      const url = inp ? inp.value.trim() : '';
+      if (!url) {
+        alert('Please paste a download URL into this poller slot first.');
+        return;
+      }
+      await api('/api/slot/start', { id: slotId, url });
+    }
+    refreshState(false);
+  }
+
+  async function clearSlot(slotId) {
+    const slot = latestSlots.find(x => x.id === slotId);
+    if (slot && slot.running) {
+      await api('/api/slot/stop', { id: slotId });
+    }
+    const inp = document.getElementById(`slotInput-${slotId}`);
+    if (inp) inp.value = '';
+    await api('/api/slot/url', { id: slotId, url: '' });
+    refreshState(false);
+  }
+
+  async function startAll() {
+    const inputs = latestSlots.map(s => {
+      const el = document.getElementById(`slotInput-${s.id}`);
+      return { id: s.id, url: el ? el.value.trim() : s.inputUrl };
+    });
+    await api('/api/start-all', { slots: inputs });
+    refreshState(false);
+  }
+
+  async function stopAll() {
+    await api('/api/stop-all', {});
+    refreshState(false);
+  }
+
+  async function refreshState(includeCookies) {
+    try {
+      const snap = await api(includeCookies ? '/api/state?cookies=1' : '/api/state');
+      document.getElementById('sumDir').textContent = snap.outputDir;
+      document.getElementById('sumInterval').textContent = snap.pollIntervalSec + 's';
+
+      const activeCount = snap.slots.filter(s => s.running).length;
+      document.getElementById('pollerCountBadge').textContent =
+        activeCount > 0 ? `${activeCount} / ${snap.slots.length} Active Pollers` : `${snap.slots.length} Poller Slots`;
+
+      const pill = document.getElementById('cookiePill');
+      if (snap.hasCookies) {
+        pill.className = 'pill pill-ok';
+        pill.textContent = `🍪 ${snap.cookieCount} Cookie(s) Active`;
+      } else {
+        pill.className = 'pill pill-none';
+        pill.textContent = '🍪 No Cookies Loaded (Public Links Mode)';
+      }
+
+      if (!settingsInitialized && includeCookies) {
+        document.getElementById('cfgOutputDir').value = snap.outputDir;
+        document.getElementById('cfgInterval').value = snap.pollIntervalSec;
+        document.getElementById('cfgCookies').value = snap.cookies || '';
+        settingsInitialized = true;
+      }
+
+      latestSlots = snap.slots || [];
+      ensureSlotsDOM(latestSlots);
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const canRemove = latestSlots.length > 1;
+
+      latestSlots.forEach((s, idx) => {
+        const card = document.getElementById(`slotCard-${s.id}`);
+        const numEl = document.getElementById(`slotNum-${s.id}`);
+        const inp = document.getElementById(`slotInput-${s.id}`);
+        const btn = document.getElementById(`btnToggle-${s.id}`);
+        const clearBtn = document.getElementById(`btnClear-${s.id}`);
+        const remBtn = document.getElementById(`btnRemove-${s.id}`);
+        const provTag = document.getElementById(`provTag-${s.id}`);
+        const badge = document.getElementById(`slotBadge-${s.id}`);
+        const fileEl = document.getElementById(`slotFile-${s.id}`);
+        const speedEl = document.getElementById(`slotSpeed-${s.id}`);
+        const sizeEl = document.getElementById(`slotSize-${s.id}`);
+        const attEl = document.getElementById(`slotAttempts-${s.id}`);
+        const progWrap = document.getElementById(`progWrap-${s.id}`);
+        const progBar = document.getElementById(`progBar-${s.id}`);
+
+        if (!card) return;
+        numEl.textContent = `POLLER #${idx + 1}`;
+        card.className = `slot-card status-${s.status}`;
+
+        if (document.activeElement !== inp) {
+          inp.value = s.inputUrl || '';
+        }
+        inp.disabled = s.running;
+        clearBtn.disabled = s.running;
+        remBtn.disabled = !canRemove;
+
+        if (s.running) {
+          btn.className = 'btn-danger';
+          btn.textContent = '⏹ Pause';
+        } else {
+          btn.className = 'btn-primary';
+          btn.textContent = s.status === 'completed' ? '↻ Redownload' : '▶ Poll';
+        }
+
+        if (s.provider && s.providerLabel) {
+          provTag.style.display = 'inline-flex';
+          provTag.className = `prov-tag prov-${s.provider}`;
+          provTag.textContent = s.providerLabel;
+        } else {
+          provTag.style.display = 'none';
+        }
+
+        badge.className = `badge badge-${s.status}`;
+        let statusLabel = s.statusText || 'Idle';
+        if (s.status === 'waiting_quota' && s.nextRetryUnix > nowSec) {
+          statusLabel = `⏳ Quota Exceeded — Next poll in ${s.nextRetryUnix - nowSec}s`;
+        }
+        badge.textContent = statusLabel;
+
+        if (s.fileName) {
+          fileEl.textContent = `📄 ${s.fileName}`;
+          fileEl.title = s.fileName;
+        } else if (s.resourceId) {
+          fileEl.textContent = `ID: ${s.resourceId}`;
+          fileEl.title = s.resourceId;
+        } else {
+          fileEl.textContent = '';
+        }
+
+        speedEl.textContent = s.status === 'downloading' && s.speedBps > 0
+          ? `⚡ ${formatBytes(s.speedBps)}/s`
+          : '';
+
+        if (s.downloadedBytes > 0 || s.status === 'downloading') {
+          sizeEl.textContent = s.totalBytes > 0
+            ? `${formatBytes(s.downloadedBytes)} / ${formatBytes(s.totalBytes)}`
+            : formatBytes(s.downloadedBytes);
+        } else {
+          sizeEl.textContent = '';
+        }
+
+        attEl.textContent = `Polls: ${s.attempts}`;
+
+        if (s.status === 'downloading' || s.status === 'completed') {
+          progWrap.classList.add('visible');
+          const pct = s.totalBytes > 0
+            ? Math.min(100, (s.downloadedBytes * 100) / s.totalBytes)
+            : (s.status === 'completed' ? 100 : 35);
+          progBar.style.width = pct.toFixed(1) + '%';
+          progBar.className = s.status === 'completed' ? 'progress-bar done' : 'progress-bar';
+        } else {
+          progWrap.classList.remove('visible');
+          progBar.style.width = '0%';
+        }
+      });
+
+      if (snap.logs && snap.logs.length !== lastLogCount) {
+        lastLogCount = snap.logs.length;
+        const logList = document.getElementById('logList');
+        logList.innerHTML = snap.logs.map(l => {
+          const slotTag = l.slotId > 0 ? `[Poller #${l.slotId}]` : `[System]`;
+          return `<div class="log-item"><span class="log-time">${l.time}</span><span class="log-slot">${slotTag}</span><span class="log-${l.level}">${escapeHtml(l.message)}</span></div>`;
+        }).join('');
+        logList.scrollTop = logList.scrollHeight;
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+  function escapeAttr(s) {
+    return escapeHtml(s);
+  }
+
+  refreshState(true);
+  setInterval(() => {
+    refreshState(false);
+    document.getElementById('clockNow').textContent = new Date().toLocaleTimeString('en-US', { hour12: false });
+  }, 800);
+</script>
+</body>
+</html>
