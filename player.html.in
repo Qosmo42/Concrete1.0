@@ -1,0 +1,59 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Genesis Lite • Motion lab</title>
+<style>
+body{margin:3vh auto;padding:0 15px;max-width:920px;background:#091726;color:#e6f0fc;font:16px system-ui}
+header,nav,aside{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,aside{justify-content:space-between}small{letter-spacing:2px;color:#60eac3}h1{margin:6px 0;font-size:30px}
+button,select{background:#203750;color:inherit;padding:10px 14px;border:1px solid #476178;border-radius:10px;font:inherit;cursor:pointer}
+button:hover{border-color:#79f5d1}#play{background:#72e4c1;color:#092c34;min-width:90px}
+svg{background:#13283e;border-radius:18px;width:100%;max-height:48vh;margin:12px 0}
+input{accent-color:#72e4c1}#bar{width:100%;margin:18px 0}aside{font:16px monospace;color:#ffd192}p{color:#b6c7de;line-height:1.6}
+</style>
+<header><div><small>GENESIS LITE　 /　 LAB 05</small><h1>Down the ramp</h1></div><select id="mode" aria-label="Experiment"></select></header>
+<svg viewBox="0 260 1000 680" aria-label="Ball rolling over the photographed ramp">
+<defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" stroke="#36516a" fill="none"/></pattern></defs>
+<rect width="1000" height="1200" fill="url(#grid)"/><image id="photo" opacity=".36"/>
+<polyline id="floor" stroke="#61c7ff" stroke-width="8" fill="none"/>
+<polyline id="slope" stroke="#ff915a" stroke-width="8"/>
+<polyline id="trail" stroke="white" stroke-width="5" stroke-dasharray="4 12" fill="none"/>
+<g id="ball"><circle id="disk" fill="#6eeacc" stroke="#123e45" stroke-width="4"/><path id="spoke" stroke="#19444c" stroke-width="10"/><circle r="10" fill="#19444c"/></g>
+</svg>
+<aside><span id="clock"></span><span id="velocity"></span><span id="spin"></span></aside>
+<input type="range" id="bar" min="0" step=".0001" aria-label="Simulation time">
+<nav><button id="play">Pause</button><button id="reset">Reset</button><button id="impact">First contact</button>
+<select id="speed" aria-label="Playback speed"><option value=".05">0.05×</option><option selected value=".2">0.2×</option><option value="1">1×</option></select>
+<label><input type="checkbox" id="trace" checked> Trail</label><label>Photo <input id="fade" type="range" value="36"></label></nav>
+<p id="facts"></p><p>The dark spoke shows rotation. The faint ink circle stays on the original paper. Drag Photo to zero to isolate the simulation. Playback loops at the end of the track.</p>
+<script>
+const data=MODEL_DATA, s=data.scene, $=id=>document.getElementById(id);
+const attr=(id,key,v)=>$(id).setAttribute(key,v);
+const px=([x,y])=>[s.origin_px[0]+x*s.pixels_per_m,s.origin_px[1]-y*s.pixels_per_m];
+attr('photo','href',data.src);attr('photo','width',data.size[0]);attr('photo','height',data.size[1]);
+attr('floor','points',s.ground_m.map(px).join(' '));attr('slope','points',s.ramp_m.map(px).join(' '));
+const radius=s.ball.radius_m*s.pixels_per_m;
+attr('disk','r',radius);attr('spoke','d','M0 0 V-'+radius);
+for(const key of Object.keys(data.runs))$('mode').add(new Option(key,key));
+let run,t=0,last=0,playing=true,end;
+function paint(){
+ const f=run.frames,i=Math.min(f.length-2,Math.floor(t/f[1][0])),a=f[i],b=f[i+1];
+ const v=a.map((n,j)=>n+(b[j]-n)*(t-a[0])/(b[0]-a[0]));
+ const [x,y]=px(v.slice(1));
+ attr('ball','transform','translate('+x+' '+y+') rotate('+(-v[3]*180/Math.PI)+')');
+ attr('trail','points',$('trace').checked?f.slice(0,i+1).map(q=>px(q.slice(1,3))).join(' '):'');
+ $('clock').textContent=(1000*t).toFixed(1)+' ms';
+ $('velocity').textContent=(v[4]*100).toFixed(1)+' cm/s';
+ $('spin').textContent=v[5].toFixed(1)+' rad/s';
+ $('bar').value=t;
+}
+function seek(time,on=false){t=time;playing=on;$('play').textContent=on?'Pause':'Play';paint()}
+function choose(){
+ run=data.runs[$('mode').value];end=run.frames.at(-1)[0];$('bar').max=end;
+ $('facts').textContent='Gravity '+run.g+' m/s²   ·   Friction '+run.mu+'   ·   Elasticity '+run.e+'   ·   First ramp contact '+(run.events.ramp*1000).toFixed(1)+' ms';
+ seek(0,true);
+}
+$('mode').onchange=choose;$('play').onclick=()=>seek(t,!playing);$('reset').onclick=()=>seek(0);
+$('impact').onclick=()=>seek(run.events.ramp);$('bar').oninput=()=>seek(+$('bar').value);
+$('fade').oninput=()=>attr('photo','opacity',$('fade').value/100);$('trace').onchange=paint;
+function tick(now){if(playing){t+=Math.min(50,now-last)*.001*Number($('speed').value);if(t>end)t=0;paint()}last=now;requestAnimationFrame(tick)}
+choose();requestAnimationFrame(tick);
+</script>

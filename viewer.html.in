@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Genesis Lite · Scene lab</title>
+<style>
+body{background:#101b26;color:#ecf4fa;font:16px/1.55 system-ui;margin:4vh auto;width:min(95%,1060px)}
+main{display:grid;grid-template-columns:3fr 2fr;gap:28px}small,b{color:#7ee2c5}h1{font-size:36px;margin:5px 0 16px}
+svg{display:block;width:100%;background:#192c3e;border-radius:16px}
+section{background:#192c3e;padding:20px;border-radius:16px;align-self:start}
+select,button{background:#26425a;color:white;font:inherit;padding:8px;border:1px solid #56718a;border-radius:8px}
+label{display:inline-block;margin:10px 8px 10px 0}input{accent-color:#7ee2c5;vertical-align:middle}
+p{color:#c3d7e5}output{color:#ffd58d}pre{font:15px/1.8 monospace;white-space:pre-wrap}
+@media(max-width:800px){main{display:block}}
+</style>
+<small>GENESIS LITE　 /　 LAB 04</small><h1>Where will the ball land?</h1>
+<main><div><svg id="plot" aria-label="Reconstructed drawing with the ramp foot as origin"></svg>
+<label>Photo opacity <input id="fade" type="range" value="45"></label>
+<label><input id="axes" type="checkbox" checked> Axes</label>
+<label><input id="hit" type="checkbox" checked> First contact</label>
+<p>Orange ramp · Blue ground · Green ball · Gold contact point</p></div>
+<section><select id="pick" aria-label="Photo"></select>
+<p id="info"></p><b>Explore coordinates</b>
+<p>Tap the drawing to convert any pixel to centimetres. The ramp foot is (0, 0).</p>
+<output id="read"></output><pre id="coords"></pre>
+<p id="lesson"></p></section></main>
+<script>
+const cards=CARDS_HERE, $=id=>document.getElementById(id), plot=$('plot');
+cards.forEach((c,i)=>$('pick').add(new Option(c.name,i)));
+$('pick').value=Math.max(0,cards.findIndex(c=>c.scene.ball));
+const fmt=p=>p.map(x=>(100*x).toFixed(2)).join(', ');
+function draw(){
+ const {scene:s,raw,src}=cards[+$('pick').value], [w,h]=raw.size_wh,[x,y]=s.origin_px,k=s.pixels_per_m;
+ const px=([a,b])=>[x+a*k,y-b*k], [a,b]=raw.ramp;
+ plot.setAttribute('viewBox',[0,0,w,h].join(' '));
+ let html='<image href="'+src+'" width="'+w+'" height="'+h+'" opacity="'+$('fade').value/100+'"/>';
+ const line=(p,q,c,d='')=>html+='<polyline points="'+p+' '+q+'" fill="none" stroke="'+c+'" stroke-width="5" stroke-dasharray="'+d+'"/>';
+ const circle=([u,v],r,c,d='')=>html+='<circle cx="'+u+'" cy="'+v+'" r="'+r+'" fill="none" stroke="'+c+'" stroke-width="5" stroke-dasharray="'+d+'"/>';
+ if($('axes').checked){line([0,y],[w,y],'#bdd6ef','6 14');line([x,0],[x,h],'#bdd6ef','6 14')}
+ line(a,b,'#ff934c');
+ if(s.ground_m){let g=s.ground_m.map(px);line(g[0],b,'#50c6ff');line(b,g[2],'#50c6ff')}
+ circle(b,9,'white');
+ $('info').textContent='Assumed ramp '+(100*Math.hypot(...s.ramp_m[0])).toFixed(2)+' cm · '+(k/100).toFixed(2)+' px/cm';
+ $('coords').textContent='A (cm)  '+fmt(s.ramp_m[0])+'\nB (cm)  0, 0\nAngle   '+s.angle_deg.toFixed(2)+'°';
+ $('lesson').textContent='Ramp only. No ball was detected.';
+ $('hit').disabled=s.contact?.status!=='face';
+ if(s.ball){
+ const c=px(s.ball.center_m), r=s.ball.radius_m*k,t=s.contact;
+ circle(c,r,'#56ffc9');circle(c,4,'#56ffc9');
+ $('coords').textContent+='\nBall    '+fmt(s.ball.center_m)+'\nRadius  '+(100*s.ball.radius_m).toFixed(2)+' cm';
+ $('lesson').textContent='No valid vertical drop to the ramp face.';
+ if(t.status==='face'){
+ $('lesson').textContent='From rest under Earth gravity, the centre drops '+(100*t.drop_m).toFixed(2)+' cm in '+(1000*t.seconds).toFixed(1)+' ms. The shortest initial gap is '+(100*t.gap_m).toFixed(2)+' cm. The dashed circle marks first contact.';
+ if($('hit').checked){const q=px(t.center_m),p=px(t.point_m);circle(q,r,'#ffd58d','10 7');line(c,q,'white');line(q,p,'#ffd58d');circle(p,8,'#ffd58d');
+ line(c,[c[0]+(p[0]-q[0])*(1+t.gap_m/s.ball.radius_m),c[1]+(p[1]-q[1])*(1+t.gap_m/s.ball.radius_m)],'#56ffc9','6 7')}
+ }}
+ plot.innerHTML=html;
+ function show(u,v){$('read').textContent='('+Math.round(u)+', '+Math.round(v)+') px → ('+fmt([(u-x)/k,(y-v)/k])+') cm'}
+ show(x,y);
+ plot.onclick=e=>{let p=new DOMPoint(e.clientX,e.clientY).matrixTransform(plot.getScreenCTM().inverse());show(p.x,p.y)}
+}
+for(let id of ['pick','axes','hit'])$(id).onchange=draw;
+$('fade').oninput=()=>plot.firstElementChild.setAttribute('opacity',$('fade').value/100);
+draw();
+</script></html>
