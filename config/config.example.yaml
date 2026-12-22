@@ -1,0 +1,79 @@
+# ai-router configuration
+#
+# Copy this file to config/config.yaml and edit it. config.yaml is
+# git-ignored so your real settings never get committed.
+#
+# Usage: ai-router config/config.yaml
+
+port: 8787
+logLevel: info # fatal | error | warn | info | debug | trace
+
+# One entry per backend you want to be able to route to. "id" is your own
+# label, referenced from routes.targets below -- it doesn't have to match
+# the provider's own product name.
+providers:
+  - id: anthropic
+    kind: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+    # baseUrl: https://api.anthropic.com   # default, override for a proxy
+
+  - id: openai
+    kind: openai
+    apiKeyEnv: OPENAI_API_KEY
+    # baseUrl: https://api.openai.com      # default
+
+  # Any other OpenAI-compatible provider works the same way -- just point
+  # baseUrl at it. A few common ones:
+  - id: groq
+    kind: openai
+    apiKeyEnv: GROQ_API_KEY
+    baseUrl: https://api.groq.com/openai
+
+  - id: together
+    kind: openai
+    apiKeyEnv: TOGETHER_API_KEY
+    baseUrl: https://api.together.xyz
+
+  - id: local
+    kind: ollama
+    baseUrl: http://localhost:11434
+    timeoutMs: 120000 # local models can be slower to first token
+
+# Routes match on the model name the CALLER asks for (e.g. what Claude Code
+# or your IDE plugin sends), in order, first match wins. "*" at the end of
+# a pattern is a prefix wildcard; a bare "*" matches anything and should
+# usually be last, as a catch-all.
+#
+# Each route has an ordered list of targets to try. If the first target's
+# provider errors with a retryable status (429, 5xx, timeout), the router
+# falls through to the next target in the list -- e.g. "try Claude, and if
+# Anthropic is rate-limited, fall back to a local model so you're never
+# fully blocked."
+routes:
+  - match: 'claude-*'
+    targets:
+      - { provider: anthropic, model: 'claude-sonnet-4-5' }
+
+  - match: 'gpt-*'
+    targets:
+      - { provider: openai, model: 'gpt-4.1' }
+      - { provider: groq, model: 'llama-3.3-70b-versatile' } # fallback if OpenAI is down/rate-limited
+
+  - match: 'fast'
+    targets:
+      - { provider: groq, model: 'llama-3.3-70b-versatile' }
+
+  - match: 'local'
+    targets:
+      - { provider: local, model: 'qwen2.5-coder:14b' }
+
+  # Catch-all: anything not matched above goes to Claude, then falls back
+  # to a local model so a down upstream API never fully blocks you.
+  - match: '*'
+    targets:
+      - { provider: anthropic, model: 'claude-sonnet-4-5' }
+      - { provider: local, model: 'qwen2.5-coder:14b' }
+
+retry:
+  maxAttemptsPerTarget: 2
+  backoffMs: 500
