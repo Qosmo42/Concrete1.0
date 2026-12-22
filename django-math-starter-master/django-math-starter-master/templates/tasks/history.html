@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+
+{% block title %}История вычислений{% endblock %}
+
+{% block content %}
+
+<section class="hero">
+    <h1>История вычислений</h1>
+    <p>Здесь хранятся результаты выполненных математических расчётов.</p>
+</section>
+
+<h2>Сохранённые записи</h2>
+
+{% if records %}
+
+    {% for record in records %}
+
+        <div class="history-card">
+
+            <h3>{{ record.task }}</h3>
+
+            <p>
+                <strong>Дата:</strong>
+                {{ record.created_at|date:"d.m.Y H:i" }}
+            </p>
+
+            <p><strong>Введённые данные:</strong></p>
+
+            {% for key, value in record.input_data.items %}
+                <p>{{ key }}: {{ value }}</p>
+            {% endfor %}
+
+            <p><strong>Результат:</strong></p>
+
+            {% for item in record.result %}
+                <p>
+                    <strong>{{ item.label }}:</strong>
+                    {{ item.value }}
+                </p>
+            {% endfor %}
+
+            <form method="post"
+                  action="{% url 'delete_history' record.id %}">
+                {% csrf_token %}
+                <button type="submit">Удалить запись</button>
+            </form>
+
+        </div>
+
+    {% endfor %}
+
+{% else %}
+
+    <div class="calculator">
+        <p>История пока пуста.</p>
+        <p>Выполните первое вычисление, и оно появится здесь.</p>
+    </div>
+
+{% endif %}
+
+<a href="{% url 'home' %}" class="back-button">
+    ← Вернуться на главную
+</a>
+
+{% endblock %}

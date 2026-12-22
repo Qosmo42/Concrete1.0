@@ -1,0 +1,176 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ task.title }}{% endblock %}
+
+{% block content %}
+
+<section class="hero">
+    <h1>{{ task.title }}</h1>
+    <p>{{ task.description }}</p>
+</section>
+
+<section class="calculator">
+    <h2>Выполнение вычислений</h2>
+
+    <form method="POST">
+        {% csrf_token %}
+
+        {% if slug == 'algebra' %}
+            <h3>Квадратное уравнение</h3>
+            <p>Введите коэффициенты уравнения ax² + bx + c = 0.</p>
+
+            <div class="cards">
+                <input type="number" step="any" name="a" placeholder="Коэффициент a" required>
+                <input type="number" step="any" name="b" placeholder="Коэффициент b" required>
+                <input type="number" step="any" name="c" placeholder="Коэффициент c" required>
+            </div>
+
+        {% elif slug == 'statistics' %}
+            <h3>Статистические вычисления</h3>
+            <p>Введите числа через пробел.</p>
+
+            <textarea name="numbers" placeholder="Например: 2 5 7 8 10" required></textarea>
+
+        {% elif slug == 'graphs' %}
+            <h3>Построение графика функции</h3>
+            <p>Введите коэффициенты функции y = ax² + bx + c.</p>
+
+            <div class="cards">
+                <input type="number" step="any" name="a" placeholder="Коэффициент a" required>
+                <input type="number" step="any" name="b" placeholder="Коэффициент b" required>
+                <input type="number" step="any" name="c" placeholder="Коэффициент c" required>
+            </div>
+
+        {% elif slug == 'matrices' %}
+            <h3>Матричные вычисления</h3>
+            <p>Введите элементы двух матриц размером 2 × 2.</p>
+
+            <h4>Первая матрица</h4>
+            <div class="cards">
+                <input type="number" step="any" name="a11" placeholder="a11" required>
+                <input type="number" step="any" name="a12" placeholder="a12" required>
+                <input type="number" step="any" name="a21" placeholder="a21" required>
+                <input type="number" step="any" name="a22" placeholder="a22" required>
+            </div>
+
+            <h4>Вторая матрица</h4>
+            <div class="cards">
+                <input type="number" step="any" name="b11" placeholder="b11" required>
+                <input type="number" step="any" name="b12" placeholder="b12" required>
+                <input type="number" step="any" name="b21" placeholder="b21" required>
+                <input type="number" step="any" name="b22" placeholder="b22" required>
+            </div>
+
+            <select name="operation">
+                <option value="add">Сложение</option>
+                <option value="subtract">Вычитание</option>
+                <option value="multiply">Умножение</option>
+            </select>
+        {% endif %}
+
+        <button type="submit">Выполнить</button>
+    </form>
+
+    {% if error %}
+        <div class="error">
+            {{ error }}
+        </div>
+    {% endif %}
+
+    {% if result %}
+        <div class="result">
+            <h3>Результат</h3>
+
+            {% for item in result %}
+                <p>
+                    <strong>{{ item.label }}:</strong>
+                    {{ item.value }}
+                </p>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {% if slug == 'graphs' %}
+        <div class="result">
+            <h3>График функции</h3>
+
+            {% if graph_data %}
+                <div style="width: 100%; height: 400px;">
+                    <canvas id="functionChart"></canvas>
+                </div>
+            {% else %}
+                <p>Введите коэффициенты и нажмите «Выполнить», чтобы построить график.</p>
+            {% endif %}
+        </div>
+    {% endif %}
+</section>
+
+<a href="{% url 'home' %}" class="back-link">← Вернуться на главную</a>
+
+{% if slug == 'graphs' and graph_data %}
+    {{ graph_data|json_script:"graph-data" }}
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const dataElement = document.getElementById('graph-data');
+            const canvas = document.getElementById('functionChart');
+
+            if (!dataElement || !canvas) {
+                return;
+            }
+
+            const graphData = JSON.parse(dataElement.textContent);
+
+            const ctx = canvas.getContext('2d');
+
+            new Chart(ctx, {
+                type: 'line',
+
+                data: {
+                    labels: graphData.labels,
+
+                    datasets: [{
+                        label: 'y = ax² + bx + c',
+                        data: graphData.values,
+                        borderColor: '#315b9a',
+                        backgroundColor: 'rgba(49, 91, 154, 0.12)',
+                        borderWidth: 3,
+                        pointRadius: 0,
+                        tension: 0
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            display: true
+                        }
+                    },
+
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Ось X'
+                            }
+                        },
+
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Ось Y'
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    </script>
+{% endif %}
+
+{% endblock %}
