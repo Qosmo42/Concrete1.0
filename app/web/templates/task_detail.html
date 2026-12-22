@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block title %}Task #{{ task.id }}{% endblock %}
+{% block head %}{% if active %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<h1>Task #{{ task.id }} <span class="status">· {{ STATUS_LABEL[task.status] }}</span></h1>
+{% set verdict = result.verdict if result else none %}
+{% if task.status in (m.QUEUED, m.RUNNING) %}<div class="verdict working">⏳ Working on it…</div>
+{% elif verdict == 'yes' %}<div class="verdict yes">✅ In network</div>
+{% elif verdict == 'no' %}<div class="verdict no">❌ Not in network</div>
+{% elif verdict == 'unclear' %}<div class="verdict unclear">⚠️ Unclear — see below</div>{% endif %}
+{% if result and result.summary %}<p>{{ result.summary }}</p>{% endif %}
+
+{% if approval %}
+<div class="card"><strong>Needs your approval:</strong> {{ approval.action }}
+  <a class="btn" href="/approvals/{{ approval.id }}" style="display:block;text-align:center">Review</a></div>
+{% endif %}
+{% if task.status == m.WAITING_HUMAN and handoff %}
+<div class="card"><strong>{{ settings.agent_name }} needs you:</strong><p>{{ handoff.what_i_need }}</p>
+  {% if handoff.script %}<pre>{{ handoff.script }}</pre>{% endif %}</div>
+{% endif %}
+
+{% if evidence %}<h2>Evidence</h2>
+{% for e in evidence %}<div class="card"><strong>{{ {'yes':'✅','no':'❌','unclear':'⚠️'}[e.verdict] }} {{ e.claim }}</strong>
+  <div class="status">{{ e.source_kind.replace('_',' ') }} · {{ e.source_detail }} · {{ e.observed_at }}</div>
+  {% if e.quote %}<pre>{{ e.quote }}</pre>{% endif %}</div>{% endfor %}{% endif %}
+
+{% if uploads %}<h2>Attachments</h2>{% for u in uploads %}<div><a href="/uploads/{{ u.id }}">{{ u.original_name }}</a></div>{% endfor %}{% endif %}
+
+{% if can_reply %}
+<h2>Tell {{ settings.agent_name }} something</h2>
+<form method="post" action="/tasks/{{ task.id }}/reply"><textarea name="text" rows="3" required placeholder="What happened / what to do next"></textarea><button type="submit">Send</button></form>
+{% endif %}
+
+<details><summary>What {{ settings.agent_name }} did ({{ steps|length }} steps)</summary>
+{% for x in steps %}<div class="step"><strong>{{ x.step.type }}</strong> · {{ x.step.created_at.strftime('%H:%M') }}<pre>{{ x.payload }}</pre></div>{% endfor %}
+</details>
+
+<div class="row">
+  <form method="post" action="/tasks/{{ task.id }}/approve_all"><button class="secondary">{{ 'Approve everything: ON' if task.approve_all else 'Approve everything: off' }}</button></form>
+  {% if active %}<form method="post" action="/tasks/{{ task.id }}/cancel"><button class="secondary">Cancel</button></form>
+  <form method="post" action="/tasks/{{ task.id }}/done"><button class="secondary">Mark done</button></form>{% endif %}
+</div>
+<form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this task and its files?')"><button class="danger">Delete</button></form>
+{% endblock %}

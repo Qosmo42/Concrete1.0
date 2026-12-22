@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+<h2>Are you reachable right now?</h2>
+<form method="post" action="/settings/availability" class="card">
+  <select name="state"><option value="available" {% if availability.state=='available' %}selected{% endif %}>Available — transfer calls to me</option>
+    <option value="busy" {% if availability.state=='busy' %}selected{% endif %}>Busy — take a callback</option></select>
+  <input name="phone" placeholder="Your phone" value="{{ availability.phone }}">
+  <input name="until" type="time" value="{{ availability.until_ts.strftime('%H:%M') if availability.until_ts else '' }}">
+  <button type="submit">Save</button>
+</form>
+
+<h2>Household members</h2>
+{% macro member_fields(mem) %}
+  <input name="name" placeholder="Name" value="{{ mem.name if mem else '' }}" required>
+  <div class="row"><input name="dob" placeholder="DOB YYYY-MM-DD" value="{{ mem.dob if mem else '' }}"><input name="phone" placeholder="Phone" value="{{ mem.phone if mem else '' }}"></div>
+  <div class="row"><input name="member_id" placeholder="Member ID" value="{{ mem.member_id if mem else '' }}"><input name="group_id" placeholder="Group ID" value="{{ mem.group_id if mem else '' }}"></div>
+  <select name="is_primary"><option value="0" {% if not (mem and mem.is_primary) %}selected{% endif %}>Not the primary member</option>
+    <option value="1" {% if mem and mem.is_primary %}selected{% endif %}>Primary member</option></select>
+{% endmacro %}
+{% for mem in members %}
+<form method="post" action="/settings/members" class="card">
+  <input type="hidden" name="id" value="{{ mem.id }}">
+  {{ member_fields(mem) }}
+  <button class="secondary" type="submit">Save</button>
+</form>
+{% endfor %}
+<form method="post" action="/settings/members" class="card">
+  <p class="status">Add a member</p>
+  {{ member_fields(none) }}
+  <button class="secondary" type="submit">Add</button>
+</form>
+
+<h2>Plan facts</h2>
+<p class="status">What {{ settings.agent_name }} knows about the plan. Fill <code>network_type</code>, <code>payer_id</code>, <code>phcs_provider_line</code>, <code>member_services_line</code>, <code>card_logos</code>, <code>verify_script</code> after the member-services call.</p>
+{% for f in facts %}
+<div class="card"><strong>{{ f.key }}</strong>: {{ f.value }}<div class="status">{{ f.source }} · {{ f.updated_at.strftime('%Y-%m-%d') }}</div>
+  <form method="post" action="/settings/plan_facts/delete"><input type="hidden" name="key" value="{{ f.key }}"><button class="danger">Remove</button></form></div>
+{% endfor %}
+<form method="post" action="/settings/plan_facts" class="card">
+  <input name="key" placeholder="key (e.g. network_type)" required>
+  <input name="value" placeholder="value">
+  <input name="source" placeholder="where this came from (who said it, when)">
+  <button class="secondary" type="submit">Save fact</button>
+</form>
+
+<h2>Provider offices {{ settings.agent_name }} knows</h2>
+{% for c in contacts %}<div class="card"><strong>{{ c.name }}</strong> {% if c.npi %}· NPI {{ c.npi }}{% endif %}<div class="status">{{ c.phone }} {{ c.address }} {{ c.last_outcome }}</div></div>{% else %}<p class="status">None yet.</p>{% endfor %}
+
+<form method="post" action="/logout"><button class="secondary">Sign out</button></form>
+{% endblock %}
