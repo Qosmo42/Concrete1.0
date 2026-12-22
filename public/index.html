@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#e6d7b8">
+  <title>Novai Engine — Живой перекрёсток</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="paper-noise"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Novai Engine">
+        <span class="brand-mark">N</span>
+        <span><strong>NOVAI ENGINE</strong><small>ЖИВОЙ МИР · MVP 0.1</small></span>
+      </a>
+      <div class="topbar-status">
+        <div class="world-clock"><span class="sun-symbol">✦</span><span id="worldTime">08:00</span><small>УТРО</small></div>
+        <div class="status-pill" id="aiStatus"><span class="status-dot"></span><span>Подключение…</span></div>
+      </div>
+    </header>
+
+    <main class="game-layout">
+      <section class="world-panel">
+        <div class="panel-heading">
+          <div><span class="eyebrow">ЧАНК 0 : 0 · 16 × 16</span><h1>Старый перекрёсток</h1></div>
+          <span class="weather">Ясно <span>·</span> Лёгкий ветер</span>
+        </div>
+        <div class="map-frame" id="mapFrame">
+          <div class="canvas-wrap">
+            <canvas id="world" width="768" height="768" aria-label="Игровая карта. WASD или стрелки для движения, клик для перемещения."></canvas>
+            <div class="pawn-layer" id="pawnLayer" aria-label="Персонажи на карте"></div>
+          </div>
+          <div class="map-coordinate" id="coordinate">x 07 · y 11</div>
+          <div class="map-corner corner-nw"></div><div class="map-corner corner-ne"></div>
+          <div class="map-corner corner-sw"></div><div class="map-corner corner-se"></div>
+        </div>
+        <div class="map-footer">
+          <div class="legend"><span><i class="legend-player"></i>Вы</span><span><i class="legend-npc"></i>NPC</span><span><i class="legend-road"></i>Дорога</span></div>
+          <div class="controls-hint"><span class="key-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> движение <span class="divider">·</span> клик по клетке — путь</div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="inspect-card" id="inspectCard">
+          <div class="inspect-empty">
+            <span class="inspect-icon">⌖</span>
+            <div><strong>Взгляд на мир</strong><p>Нажмите на NPC, чтобы узнать о нём больше или оставить заметку.</p></div>
+          </div>
+        </section>
+
+        <section class="inventory-card">
+          <span class="eyebrow">СУМКА ИГРОКА</span>
+          <div class="inventory-items" id="inventory"><span class="inventory-empty">Пусто</span></div>
+        </section>
+
+        <section class="chat-panel">
+          <nav class="chat-tabs" role="tablist" aria-label="Окна сессии">
+            <button class="chat-tab active" type="button" role="tab" aria-selected="true" aria-controls="worldTab" data-tab="worldTab">Мир</button>
+            <button class="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="adminTab" data-tab="adminTab">Админ</button>
+            <button class="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="logsTab" data-tab="logsTab">Логи <span id="logCount">0</span></button>
+            <button class="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="questsTab" data-tab="questsTab">Квесты</button>
+          </nav>
+          <div class="tab-pane active" id="worldTab" role="tabpanel">
+          <div class="chat-heading">
+            <div><span class="eyebrow">ЖИВОЙ ДИАЛОГ</span><h2>Разговор</h2></div>
+            <span class="hearing-badge" id="hearingBadge">6 клеток</span>
+          </div>
+          <div class="dialogue-group" id="dialogueGroup" hidden><span>Группа диалога</span><div class="dialogue-members"></div><div class="dialogue-context"></div></div>
+          <div class="messages" id="messages" aria-live="polite"></div>
+          <div class="thinking" id="thinking" hidden><span class="thinking-dots"><i></i><i></i><i></i></span><span></span></div>
+          <div class="composer">
+            <div class="volume-row">
+              <div class="volume-switch" role="group" aria-label="Громкость речи">
+                <button type="button" data-volume="whisper"><span>≈</span>Шёпот</button>
+                <button type="button" data-volume="normal" class="active"><span>◖</span>Речь</button>
+                <button type="button" data-volume="shout"><span>◁</span>Крик</button>
+              </div>
+              <span class="timeout-status" id="timeoutStatus"></span>
+            </div>
+            <div class="input-wrap">
+              <textarea id="chatInput" rows="2" maxlength="500" placeholder="Скажите что-нибудь вслух…" aria-label="Сообщение"></textarea>
+              <button class="send-button" id="sendButton" type="button" aria-label="Отправить сообщение">↑</button>
+            </div>
+            <div class="composer-hint"><span>Enter — отправить · Shift + Enter — новая строка</span><span id="charCount">0 / 500</span></div>
+          </div>
+          </div>
+          <div class="tab-pane" id="adminTab" role="tabpanel" hidden>
+            <section class="admin-panel">
+              <div class="admin-heading"><div><span class="eyebrow">ОКНО АДМИНА</span><p class="tab-description">Команды управления текущей сессией</p></div><button id="adminSend" type="button">Выполнить</button></div>
+              <div id="adminHistory" class="admin-history" aria-live="polite"></div>
+              <div id="adminThinking" class="admin-thinking" hidden><span class="thinking-dots"><i></i><i></i><i></i></span><span>AI-администратор думает…</span></div>
+              <div id="adminConfirmation" class="admin-confirmation" hidden><span class="eyebrow">ТРЕБУЕТСЯ ПОДТВЕРЖДЕНИЕ</span><p id="adminConfirmationText"></p><textarea id="adminFeedback" rows="2" maxlength="500" placeholder="Если нужно изменить параметры, напишите замечание…"></textarea><div><button id="adminConfirmNo" type="button">Отмена</button><button id="adminRegenerate" type="button">Перегенерировать</button><button id="adminConfirmYes" type="button">Подтвердить</button></div></div>
+              <div class="admin-input-wrap"><textarea id="adminInput" rows="2" maxlength="500" placeholder="Создай 5 случайных НПС…" aria-label="Админ-команда"></textarea><button class="send-button" id="adminSend" type="button" aria-label="Отправить админскую команду">↑</button></div>
+            </section>
+          </div>
+          <div class="tab-pane" id="logsTab" role="tabpanel" hidden>
+            <section class="log-panel">
+              <div class="admin-heading"><div><span class="eyebrow">ЛОГ ТЕКУЩЕЙ СЕССИИ</span><p class="tab-description">События с момента запуска мира</p></div><button id="copyLogs" type="button">Копировать</button></div>
+              <div class="session-logs" id="sessionLogs"></div>
+            </section>
+          </div>
+          <div class="tab-pane" id="questsTab" role="tabpanel" hidden>
+            <section class="quests-panel">
+              <div class="admin-heading"><div><span class="eyebrow">ЗАДАЧИ И КВЕСТЫ</span><p class="tab-description">Активные цели текущей сессии</p></div></div>
+              <div id="questsList" class="quests-list"></div>
+            </section>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <footer class="app-footer"><span><i id="connectionDot"></i><span id="connectionText">Связь с миром…</span></span><span>Каждое слово может оставить след</span></footer>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="/js/client/app.js"></script>
+</body>
+</html>
