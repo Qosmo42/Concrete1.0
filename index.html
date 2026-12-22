@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transfer lab · QA sandbox</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 system-ui,sans-serif;color:#102f32;background:#eff5f2}
+body{margin:0}
+main{width:min(930px,92%);margin:clamp(16px,6vh,80px) auto}
+header,.brand,.field,.action,.summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin:0 0 24px}
+.brand{font-size:1.2rem;font-weight:750;letter-spacing:-.04em}
+.brand svg{background:#123d39;border-radius:10px;padding:7px;width:37px;height:37px}
+button,input{font:inherit;color:inherit}
+button{font-weight:650;cursor:pointer;border:none}
+#lang{padding:7px 15px;border:1px solid #adc6c0;background:white;border-radius:24px}
+section{display:grid;grid-template-columns:40% 1fr;border-radius:24px;overflow:hidden;background:white;box-shadow:0 18px 46px #193e3310}
+aside,form{padding:clamp(22px,4vw,44px)}
+aside{color:white;background:#103b39;display:flex;flex-direction:column;position:relative;isolation:isolate;overflow:hidden}
+aside:after{content:"";width:320px;height:320px;position:absolute;right:-170px;bottom:-180px;border:1px solid #9cf2cc48;border-radius:50%;box-shadow:0 0 0 28px #103b39,0 0 0 29px #9cf2cc38,0 0 0 56px #103b39,0 0 0 57px #9cf2cc28,0 0 0 84px #103b39,0 0 0 85px #9cf2cc18;z-index:-1}
+.tag{font-size:.72rem;letter-spacing:.16em;color:#a1edc6;text-transform:uppercase;font-weight:700}
+h1{font-size:clamp(2rem,4vw,2.75rem);line-height:1.12;margin:24px 0 14px;letter-spacing:-.05em}
+p{margin:0;color:#c2ddd4}
+dl{margin:36px 0 auto}
+dt,small{font-size:.86rem}
+dt{color:#b8d3cc}
+dd{margin:3px 0 20px;font-size:1.13rem;font-weight:650}
+h2{margin:0 0 24px;font-size:1.4rem;letter-spacing:-.03em}
+label{display:block;font-size:.9rem;font-weight:650;margin:17px 0 6px}
+input{width:100%;min-width:0;border:1px solid #bfd1cd;border-radius:11px;padding:12px 15px;background:#fcfdfc}
+input::placeholder{color:#637b77}
+input:focus-visible,button:focus-visible{outline:3px solid #3aad96;outline-offset:2px}
+.field{position:relative}
+.field span{position:absolute;right:14px;font-weight:650;color:#44645e;font-size:.84rem}
+#amount{padding-right:70px}
+small{color:#536d6a}
+.action{background:#096249;color:white;width:100%;padding:14px 19px;border-radius:11px;margin-top:24px}
+.action:hover{background:#064635}
+.action:disabled{opacity:.6;cursor:progress}
+#result:not(:empty){margin-top:16px;padding:13px 15px;border-radius:10px;background:#fff0e5;color:#863916;font-size:.94rem;overflow-wrap:anywhere}
+#result[data-status="accepted"]{background:#e4f7ee;color:#0c5942}
+@media(max-width:700px){section{grid-template-columns:1fr}dl{margin:16px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}dd{margin-bottom:0}h1{margin-top:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#9bedc7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h17l-5-5M21 16H4l5 5"/></svg>Transfer lab</div>
+<button id="lang" type="button" lang="fr">FR</button>
+</header>
+<section>
+<aside>
+<div class="tag" data-i="tag">QA sandbox</div>
+<h1 data-i="title">Test a transfer</h1>
+<p data-i="info">Use fictional data only. No money moves.</p>
+<dl>
+<div><dt data-i="allowed">Allowed recipient</dt><dd>Amina</dd></div>
+<div><dt data-i="range">Amount range</dt><dd data-i="limits">1–50,000 XAF</dd></div>
+</dl>
+</aside>
+<form novalidate autocomplete="off">
+<h2 data-i="details">Transfer details</h2>
+<label for="recipient" data-i="recipient">Recipient</label>
+<input type="text" id="recipient" placeholder="Amina" required>
+<label for="amount" data-i="amount">Amount</label>
+<div class="field"><input type="number" id="amount" inputmode="numeric" min="1" max="50000" step="1" placeholder="5000" required><span>XAF</span></div>
+<label for="reference" data-i="reference">Reference</label>
+<input type="text" id="reference" placeholder="TX-001" required aria-describedby="hint">
+<small id="hint" data-i="hint">Use a unique reference for each transfer.</small>
+<button class="action" id="submit" type="submit"><span data-i="action">Simulate transfer</span><span aria-hidden="true">→</span></button>
+<div id="result" role="status" aria-live="polite"></div>
+</form>
+</section>
+</main>
+<script>
+'use strict';
+const form=document.querySelector('form');
+const byId=id=>document.getElementById(id);
+const lang=byId('lang'), result=byId('result'), submit=byId('submit');
+const labels=[...document.querySelectorAll('[data-i]')];
+const en=Object.fromEntries(labels.map(el=>[el.dataset.i,el.textContent]));
+const fr={tag:'Environnement de test',title:'Tester un virement',info:'Utilisez uniquement des données fictives. Aucun fonds ne sera transféré.',allowed:'Bénéficiaire autorisée',range:'Montant autorisé',limits:'1 à 50 000 XAF',details:'Détails du virement',recipient:'Bénéficiaire',amount:'Montant',reference:'Référence',hint:'Utilisez une référence unique pour chaque virement.',action:'Simuler le virement'};
+const notices={
+  en:{pending:'Checking transfer…',accepted:'Transfer accepted.',duplicate:'Duplicate reference. No new transfer was created.',invalid:'Invalid transfer. Check the recipient, whole amount and reference.',error:'Unable to confirm the result. Check the local server before retrying.'},
+  fr:{pending:'Vérification en cours…',accepted:'Virement accepté.',duplicate:'Référence déjà utilisée. Aucun nouveau virement créé.',invalid:'Virement invalide. Vérifiez le bénéficiaire, le montant entier et la référence.',error:'Résultat non confirmé. Vérifiez le serveur local avant de réessayer.'}
+};
+let locale='en',statusKey='',detail='';
+function display(key,extra=''){
+  statusKey=key;
+  detail=extra;
+  result.dataset.status=key;
+  result.textContent=key?notices[locale][key]+extra:'';
+}
+lang.addEventListener('click',()=>{
+  locale=locale==='en'?'fr':'en';
+  document.documentElement.lang=locale;
+  lang.lang=locale==='fr'?'en':'fr';
+  lang.textContent=lang.lang.toUpperCase();
+  document.title=locale==='fr'?'Transfer lab · Environnement de test':'Transfer lab · QA sandbox';
+  for(const el of labels)el.textContent=(locale==='fr'?fr:en)[el.dataset.i];
+  display(statusKey,detail);
+});
+form.addEventListener('input',()=>{if(!submit.disabled)display('')});
+form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(submit.disabled)return;
+  const payload={recipient:byId('recipient').value.trim(),amount:byId('amount').valueAsNumber,reference:byId('reference').value.trim()};
+  submit.disabled=true;
+  display('pending');
+  try{
+    const response=await fetch('/api/transfers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if(response.status===201){
+      const receipt=await response.json();
+      display('accepted',' '+receipt.reference+' · '+receipt.amount+' XAF');
+    }else display(response.status===409?'duplicate':response.status===400?'invalid':'error');
+  }catch{display('error')}
+  finally{submit.disabled=false}
+});
+</script>
+</body>
+</html>
