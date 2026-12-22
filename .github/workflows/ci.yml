@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, "18.0", "19.0", "20.0"]
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run pure-Python mcp_core and JSON-2 bridge tests
+        run: python -m unittest discover -s btwidea_mcp_server/tests -p "test_*_unit.py" -v
+
+  odoo-integration:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: odoo
+          POSTGRES_PASSWORD: odoo
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect Odoo major version from btwidea_mcp_server/__manifest__.py
+        id: ver
+        run: |
+          python3 - <<'EOF'
+          import ast, os
+          m = ast.literal_eval(open("btwidea_mcp_server/__manifest__.py", encoding="utf-8").read())
+          major = m["version"].split(".")[0]
+          demo_flag = "--without-demo=all" if int(major) <= 18 else "--without-demo=True"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"major={major}\n")
+              fh.write(f"demo_flag={demo_flag}\n")
+          EOF
+      - name: Run Odoo install and HttpCase integration tests
+        run: |
+          docker run --rm --network host \
+            -v "$PWD:/mnt/extra-addons:ro" \
+            -e HOST=127.0.0.1 -e USER=odoo -e PASSWORD=odoo \
+            "odoo:${{ steps.ver.outputs.major }}.0" \
+            odoo --db_host=127.0.0.1 --db_user=odoo --db_password=odoo \
+            --http-interface=127.0.0.1 \
+            -d test_mcp_ci --init=btwidea_mcp_server \
+            --test-enable --test-tags=/btwidea_mcp_server \
+            --stop-after-init "${{ steps.ver.outputs.demo_flag }}"
