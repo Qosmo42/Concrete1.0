@@ -1,0 +1,651 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures
+    // synced from the Node.js Express backend (server/firebaseSync.ts)
+    // and accessed by authenticated mobile/web clients:
+    //
+    // Collection: leads
+    // Document ID: {leadId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - name: string (required, 1..200 chars)
+    //   - company: string (optional, <= 200 chars)
+    //   - phone: string (required, 1..40 chars)
+    //   - whatsapp: string (optional, <= 40 chars)
+    //   - email: string (optional, empty or valid email, <= 200 chars)
+    //   - address: string (optional, <= 500 chars)
+    //   - city: string (optional, <= 100 chars)
+    //   - lat: number | null (optional, -90..90)
+    //   - lng: number | null (optional, -180..180)
+    //   - status: string (required, enum: New|Contacted|Qualified|Proposal Sent|Negotiation|Won|Lost)
+    //   - priority: string (required, enum: Hot|Warm|Cold)
+    //   - source: string (optional, <= 100 chars)
+    //   - serviceInterest: string (optional, <= 200 chars)
+    //   - estimatedValue: number (required, >= 0)
+    //   - notes: string (optional, <= 5000 chars)
+    //   - nextFollowUp: string (optional, <= 50 chars)
+    //   - lastContactedAt: string (optional, <= 50 chars)
+    //   - googleMapsUrl: string (optional, empty or valid URL, <= 1000 chars)
+    //   - preparedWebsiteUrl: string (optional, empty or valid URL, <= 1000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - updatedAt: string (required, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: activities
+    // Document ID: {activityId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - leadId: string (required, immutable, 1..128 chars)
+    //   - type: string (required, enum: call|whatsapp|note|status_change|meeting|created)
+    //   - summary: string (required, 1..500 chars)
+    //   - details: string (optional, <= 5000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: attendance
+    // Document ID: {attendanceId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - employeeName: string (required, 1..200 chars)
+    //   - date: string (required, 1..20 chars)
+    //   - status: string (required, enum: Present|WFH|Half Day|Leave|Absent)
+    //   - checkInTime: string (optional, <= 50 chars)
+    //   - checkOutTime: string (optional, <= 50 chars)
+    //   - notes: string (optional, <= 2000 chars)
+    //   - location: string (optional, <= 500 chars)
+    //   - lat: number | null (optional, -90..90)
+    //   - lng: number | null (optional, -180..180)
+    //   - selfieUrl: string (optional, <= 2000 chars)
+    //   - shopId: string (optional, <= 128 chars)
+    //   - shopName: string (optional, <= 200 chars)
+    //   - distanceMeters: number | null (optional, >= 0)
+    //   - employeeId: string (optional, immutable on update, <= 128 chars)
+    //   - visitEarning: number (optional, >= 0)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - updatedAt: string (required, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: paid_clients
+    // Document ID: {clientId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - sourceRow: int | null (optional)
+    //   - businessName: string (required, 1..200 chars)
+    //   - contactName: string (optional, <= 200 chars)
+    //   - phone: string (required, 1..40 chars)
+    //   - whatsapp: string (optional, <= 40 chars)
+    //   - websiteUrl: string (optional, empty or valid URL, <= 1000 chars)
+    //   - monthlyFee: number (required, >= 0)
+    //   - billingDay: int (required, 1..31)
+    //   - status: string (required, enum: Active|Paused)
+    //   - notes: string (optional, <= 5000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - updatedAt: string (required, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: client_payments
+    // Document ID: {paymentId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - clientId: string (required, immutable, 1..128 chars)
+    //   - amount: number (required, >= 0)
+    //   - paymentDate: string (required, 1..50 chars)
+    //   - paymentMonth: string (required, 1..30 chars)
+    //   - paymentMode: string (optional, <= 50 chars)
+    //   - notes: string (optional, <= 2000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: courses
+    // Document ID: {courseId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - title: string (required, 1..200 chars)
+    //   - category: string (required, 1..100 chars)
+    //   - description: string (optional, <= 5000 chars)
+    //   - instructor: string (optional, <= 200 chars)
+    //   - level: string (optional, <= 100 chars)
+    //   - published: int | bool (required, 0/1 or bool)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - updatedAt: string (required, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: course_modules
+    // Document ID: {moduleId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - courseId: string (required, immutable, 1..128 chars)
+    //   - title: string (required, 1..200 chars)
+    //   - sortOrder: int (required, >= 0)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: course_lessons
+    // Document ID: {lessonId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - moduleId: string (required, immutable, 1..128 chars)
+    //   - courseId: string (required, immutable, 1..128 chars)
+    //   - title: string (required, 1..200 chars)
+    //   - description: string (optional, <= 5000 chars)
+    //   - videoUrl: string (optional, empty or valid URL, <= 1000 chars)
+    //   - duration: string (optional, <= 50 chars)
+    //   - sortOrder: int (required, >= 0)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: employees (PII & RBAC protected)
+    // Document ID: {employeeId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - name: string (required, 1..200 chars)
+    //   - email: string (required, valid email, <= 200 chars)
+    //   - avatarUrl: string (optional, empty or valid URL, <= 1000 chars)
+    //   - role: string (required, enum: employee|admin)
+    //   - googleSub: string (optional, <= 128 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: employee_sales
+    // Document ID: {saleId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - employeeId: string (required, immutable, 1..128 chars)
+    //   - employeeName: string (required, 1..200 chars)
+    //   - leadId: string (optional, <= 128 chars)
+    //   - shopName: string (required, 1..200 chars)
+    //   - packageName: string (optional, <= 200 chars)
+    //   - saleAmount: number (required, >= 0)
+    //   - commissionAmount: number (required, >= 0)
+    //   - saleDate: string (required, 1..50 chars)
+    //   - notes: string (optional, <= 2000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: employee_payouts
+    // Document ID: {payoutId}
+    // Fields:
+    //   - id: string (required, immutable, 1..128 chars)
+    //   - employeeId: string (required, immutable, 1..128 chars)
+    //   - employeeName: string (required, 1..200 chars)
+    //   - amount: number (required, >= 0)
+    //   - paidDate: string (required, 1..50 chars)
+    //   - notes: string (optional, <= 2000 chars)
+    //   - createdAt: string (required, immutable, <= 50 chars)
+    //   - syncedAt: string (optional, <= 50 chars)
+    //
+    // Collection: app_settings (Admin-only; contains API keys, PINs, tokens)
+    // Document ID: global
+    //
+    // Collection: app_meta (Read-only for clients; written only by Service Account)
+    // Document ID: sync_summary
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        (
+          request.auth.token.email != null &&
+          request.auth.token.email == 'bigbossdigitalbusiness@gmail.com' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 200 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 1000 &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidOptionalUrlOrEmpty(field) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         (request.resource.data[field] == '' || isValidUrl(request.resource.data[field])));
+    }
+
+    function isValidOptionalLat(data) {
+      return !('lat' in data) || data.lat == null ||
+        (data.lat is number && data.lat >= -90 && data.lat <= 90);
+    }
+
+    function isValidOptionalLng(data) {
+      return !('lng' in data) || data.lng == null ||
+        (data.lng is number && data.lng >= -180 && data.lng <= 180);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidLead(data) {
+      return hasOnlyAllowedFields([
+          'id', 'name', 'company', 'phone', 'whatsapp', 'email', 'address',
+          'city', 'lat', 'lng', 'status', 'priority', 'source',
+          'serviceInterest', 'estimatedValue', 'notes', 'nextFollowUp',
+          'lastContactedAt', 'googleMapsUrl', 'preparedWebsiteUrl',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'name', 'phone', 'status', 'priority', 'estimatedValue', 'createdAt', 'updatedAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('name', 1, 200) &&
+        isValidOptionalString('company', 0, 200) &&
+        validStringLength('phone', 1, 40) &&
+        isValidOptionalString('whatsapp', 0, 40) &&
+        (!( 'email' in data ) || (data.email is string && (data.email == '' || isValidEmail(data.email)))) &&
+        isValidOptionalString('address', 0, 500) &&
+        isValidOptionalString('city', 0, 100) &&
+        isValidOptionalLat(data) &&
+        isValidOptionalLng(data) &&
+        data.status in ['New', 'Contacted', 'Qualified', 'Proposal Sent', 'Negotiation', 'Won', 'Lost'] &&
+        data.priority in ['Hot', 'Warm', 'Cold'] &&
+        isValidOptionalString('source', 0, 100) &&
+        isValidOptionalString('serviceInterest', 0, 200) &&
+        data.estimatedValue is number && data.estimatedValue >= 0 &&
+        isValidOptionalString('notes', 0, 5000) &&
+        isValidOptionalString('nextFollowUp', 0, 50) &&
+        isValidOptionalString('lastContactedAt', 0, 50) &&
+        isValidOptionalUrlOrEmpty('googleMapsUrl') &&
+        isValidOptionalUrlOrEmpty('preparedWebsiteUrl') &&
+        validStringLength('createdAt', 1, 50) &&
+        validStringLength('updatedAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidActivity(data) {
+      return hasOnlyAllowedFields(['id', 'leadId', 'type', 'summary', 'details', 'createdAt', 'syncedAt']) &&
+        hasRequiredFields(['id', 'leadId', 'type', 'summary', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('leadId', 1, 128) &&
+        data.type in ['call', 'whatsapp', 'note', 'status_change', 'meeting', 'created'] &&
+        validStringLength('summary', 1, 500) &&
+        isValidOptionalString('details', 0, 5000) &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidAttendance(data) {
+      return hasOnlyAllowedFields([
+          'id', 'employeeName', 'date', 'status', 'checkInTime', 'checkOutTime',
+          'notes', 'location', 'lat', 'lng', 'selfieUrl', 'shopId', 'shopName',
+          'distanceMeters', 'employeeId', 'visitEarning', 'createdAt', 'updatedAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'employeeName', 'date', 'status', 'createdAt', 'updatedAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('employeeName', 1, 200) &&
+        validStringLength('date', 1, 20) &&
+        data.status in ['Present', 'WFH', 'Half Day', 'Leave', 'Absent'] &&
+        isValidOptionalString('checkInTime', 0, 50) &&
+        isValidOptionalString('checkOutTime', 0, 50) &&
+        isValidOptionalString('notes', 0, 2000) &&
+        isValidOptionalString('location', 0, 500) &&
+        isValidOptionalLat(data) &&
+        isValidOptionalLng(data) &&
+        isValidOptionalString('selfieUrl', 0, 2000) &&
+        isValidOptionalString('shopId', 0, 128) &&
+        isValidOptionalString('shopName', 0, 200) &&
+        (!('distanceMeters' in data) || data.distanceMeters == null || (data.distanceMeters is number && data.distanceMeters >= 0)) &&
+        isValidOptionalString('employeeId', 0, 128) &&
+        (!('visitEarning' in data) || (data.visitEarning is number && data.visitEarning >= 0)) &&
+        validStringLength('createdAt', 1, 50) &&
+        validStringLength('updatedAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidPaidClient(data) {
+      return hasOnlyAllowedFields([
+          'id', 'sourceRow', 'businessName', 'contactName', 'phone', 'whatsapp',
+          'websiteUrl', 'monthlyFee', 'billingDay', 'status', 'notes',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'businessName', 'phone', 'monthlyFee', 'billingDay', 'status', 'createdAt', 'updatedAt']) &&
+        validStringLength('id', 1, 128) &&
+        (!('sourceRow' in data) || data.sourceRow == null || data.sourceRow is int) &&
+        validStringLength('businessName', 1, 200) &&
+        isValidOptionalString('contactName', 0, 200) &&
+        validStringLength('phone', 1, 40) &&
+        isValidOptionalString('whatsapp', 0, 40) &&
+        isValidOptionalUrlOrEmpty('websiteUrl') &&
+        data.monthlyFee is number && data.monthlyFee >= 0 &&
+        data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31 &&
+        data.status in ['Active', 'Paused'] &&
+        isValidOptionalString('notes', 0, 5000) &&
+        validStringLength('createdAt', 1, 50) &&
+        validStringLength('updatedAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidClientPayment(data) {
+      return hasOnlyAllowedFields([
+          'id', 'clientId', 'amount', 'paymentDate', 'paymentMonth',
+          'paymentMode', 'notes', 'createdAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'clientId', 'amount', 'paymentDate', 'paymentMonth', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('clientId', 1, 128) &&
+        data.amount is number && data.amount >= 0 &&
+        validStringLength('paymentDate', 1, 50) &&
+        validStringLength('paymentMonth', 1, 30) &&
+        isValidOptionalString('paymentMode', 0, 50) &&
+        isValidOptionalString('notes', 0, 2000) &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidCourse(data) {
+      return hasOnlyAllowedFields([
+          'id', 'title', 'category', 'description', 'instructor',
+          'level', 'published', 'createdAt', 'updatedAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'title', 'category', 'published', 'createdAt', 'updatedAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('title', 1, 200) &&
+        validStringLength('category', 1, 100) &&
+        isValidOptionalString('description', 0, 5000) &&
+        isValidOptionalString('instructor', 0, 200) &&
+        isValidOptionalString('level', 0, 100) &&
+        (data.published is bool || (data.published is int && data.published in [0, 1])) &&
+        validStringLength('createdAt', 1, 50) &&
+        validStringLength('updatedAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidCourseModule(data) {
+      return hasOnlyAllowedFields(['id', 'courseId', 'title', 'sortOrder', 'createdAt', 'syncedAt']) &&
+        hasRequiredFields(['id', 'courseId', 'title', 'sortOrder', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('courseId', 1, 128) &&
+        validStringLength('title', 1, 200) &&
+        data.sortOrder is int && data.sortOrder >= 0 &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidCourseLesson(data) {
+      return hasOnlyAllowedFields([
+          'id', 'moduleId', 'courseId', 'title', 'description',
+          'videoUrl', 'duration', 'sortOrder', 'createdAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'moduleId', 'courseId', 'title', 'sortOrder', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('moduleId', 1, 128) &&
+        validStringLength('courseId', 1, 128) &&
+        validStringLength('title', 1, 200) &&
+        isValidOptionalString('description', 0, 5000) &&
+        isValidOptionalUrlOrEmpty('videoUrl') &&
+        isValidOptionalString('duration', 0, 50) &&
+        data.sortOrder is int && data.sortOrder >= 0 &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidEmployee(data) {
+      return hasOnlyAllowedFields(['id', 'name', 'email', 'avatarUrl', 'role', 'googleSub', 'createdAt', 'syncedAt']) &&
+        hasRequiredFields(['id', 'name', 'email', 'role', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('name', 1, 200) &&
+        isValidEmail(data.email) &&
+        isValidOptionalUrlOrEmpty('avatarUrl') &&
+        data.role in ['employee', 'admin'] &&
+        isValidOptionalString('googleSub', 0, 128) &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidEmployeeSale(data) {
+      return hasOnlyAllowedFields([
+          'id', 'employeeId', 'employeeName', 'leadId', 'shopName',
+          'packageName', 'saleAmount', 'commissionAmount', 'saleDate',
+          'notes', 'createdAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'employeeId', 'employeeName', 'shopName',
+          'saleAmount', 'commissionAmount', 'saleDate', 'createdAt'
+        ]) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('employeeId', 1, 128) &&
+        validStringLength('employeeName', 1, 200) &&
+        isValidOptionalString('leadId', 0, 128) &&
+        validStringLength('shopName', 1, 200) &&
+        isValidOptionalString('packageName', 0, 200) &&
+        data.saleAmount is number && data.saleAmount >= 0 &&
+        data.commissionAmount is number && data.commissionAmount >= 0 &&
+        validStringLength('saleDate', 1, 50) &&
+        isValidOptionalString('notes', 0, 2000) &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidEmployeePayout(data) {
+      return hasOnlyAllowedFields([
+          'id', 'employeeId', 'employeeName', 'amount', 'paidDate',
+          'notes', 'createdAt', 'syncedAt'
+        ]) &&
+        hasRequiredFields(['id', 'employeeId', 'employeeName', 'amount', 'paidDate', 'createdAt']) &&
+        validStringLength('id', 1, 128) &&
+        validStringLength('employeeId', 1, 128) &&
+        validStringLength('employeeName', 1, 200) &&
+        data.amount is number && data.amount >= 0 &&
+        validStringLength('paidDate', 1, 50) &&
+        isValidOptionalString('notes', 0, 2000) &&
+        validStringLength('createdAt', 1, 50) &&
+        isValidOptionalString('syncedAt', 0, 50);
+    }
+
+    function isValidAppSettings(data) {
+      return hasOnlyAllowedFields([
+          'agencyName', 'logoUrl', 'googleMapsApiKey', 'whatsappTemplate',
+          'defaultCountryCode', 'googleSheetId', 'googleSheetAutoSync',
+          'lastSheetSyncAt', 'adminPin', 'googleClientId', 'helplineNumber',
+          'whatsappPhoneNumberId', 'whatsappAccessToken', 'adminEmails', 'updatedAt'
+        ]) &&
+        isValidOptionalString('agencyName', 1, 200) &&
+        isValidOptionalString('logoUrl', 0, 1000) &&
+        isValidOptionalString('googleMapsApiKey', 0, 500) &&
+        isValidOptionalString('whatsappTemplate', 0, 2000) &&
+        isValidOptionalString('defaultCountryCode', 1, 10) &&
+        isValidOptionalString('googleSheetId', 0, 200) &&
+        isValidOptionalString('googleSheetAutoSync', 0, 10) &&
+        isValidOptionalString('lastSheetSyncAt', 0, 50) &&
+        isValidOptionalString('adminPin', 4, 20) &&
+        isValidOptionalString('googleClientId', 0, 500) &&
+        isValidOptionalString('helplineNumber', 0, 40) &&
+        isValidOptionalString('whatsappPhoneNumberId', 0, 128) &&
+        isValidOptionalString('whatsappAccessToken', 0, 1000) &&
+        isValidOptionalString('adminEmails', 0, 1000) &&
+        isValidOptionalString('updatedAt', 0, 50);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /leads/{leadId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidLead(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidLead(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /activities/{activityId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidActivity(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidActivity(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'leadId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        (resource.data.employeeId == request.auth.uid ||
+         (request.auth.token.email != null && resource.data.employeeId == request.auth.token.email))
+      );
+      allow create: if isAuthenticated() &&
+        isValidAttendance(request.resource.data) &&
+        (isAdmin() || request.resource.data.employeeId == request.auth.uid);
+      allow update: if isAuthenticated() &&
+        isValidAttendance(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'employeeId', 'createdAt']) &&
+        (isAdmin() || resource.data.employeeId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /paid_clients/{clientId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidPaidClient(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidPaidClient(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /client_payments/{paymentId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidClientPayment(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidClientPayment(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'clientId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /courses/{courseId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidCourse(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidCourse(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /course_modules/{moduleId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidCourseModule(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidCourseModule(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'courseId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /course_lessons/{lessonId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidCourseLesson(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidCourseLesson(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'moduleId', 'courseId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /employees/{employeeId} {
+      // Strictly protect employee PII (email, googleSub, role)
+      allow read: if isAdmin() ||
+        isOwner(employeeId) ||
+        (isAuthenticated() &&
+         request.auth.token.email != null &&
+         request.auth.token.email_verified == true &&
+         resource.data.email == request.auth.token.email);
+      allow create: if isAdmin() && isValidEmployee(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidEmployee(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /employee_sales/{saleId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.employeeId == request.auth.uid
+      );
+      allow create: if isAdmin() && isValidEmployeeSale(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidEmployeeSale(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'employeeId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /employee_payouts/{payoutId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.employeeId == request.auth.uid
+      );
+      allow create: if isAdmin() && isValidEmployeePayout(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidEmployeePayout(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'employeeId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /app_settings/{settingId} {
+      // Sensitive config (adminPin, API keys, WhatsApp tokens): Admin-only
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidAppSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /app_meta/{metaId} {
+      // Sync metadata: readable by authenticated users, writable only by backend Service Account
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Default deny for any unmatched path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
