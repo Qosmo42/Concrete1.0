@@ -1,0 +1,52 @@
+services:
+  # Default GPU service (requires NVIDIA GPU + NVIDIA Container Toolkit / Docker Desktop WSL2 GPU)
+  speech:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: buildwise-speech:gpu
+    container_name: buildwise-speech
+    ports:
+      - "${PORT:-8090}:8090"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - HF_HOME=/models
+      - DOWNLOAD_ROOT=/models
+    volumes:
+      - whisper_models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # CPU fallback for laptops without an NVIDIA GPU:
+  #   docker compose --profile cpu up --build speech-cpu
+  speech-cpu:
+    profiles: ["cpu"]
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    image: buildwise-speech:cpu
+    container_name: buildwise-speech-cpu
+    ports:
+      - "${PORT:-8090}:8090"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - HF_HOME=/models
+      - DOWNLOAD_ROOT=/models
+      - WHISPER_DEVICE=cpu
+      - WHISPER_COMPUTE_TYPE=int8
+    volumes:
+      - whisper_models:/models
+    restart: unless-stopped
+
+volumes:
+  whisper_models:
