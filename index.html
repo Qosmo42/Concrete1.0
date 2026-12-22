@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hedge the vault — an illustrative gold hedging game</title>
+  <meta name="description" content="Illustrative game: protect a jeweller's gold from price swings with a short futures hedge." />
+  <!-- Only our own files; no trackers, no third-party scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./src/style.css" />
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <main>
+    <section class="app" aria-labelledby="sim-title">
+      <header class="app-head pad">
+        <svg class="ingot" viewBox="0 0 64 40" aria-hidden="true">
+          <defs>
+            <linearGradient id="ingot-top" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#FFF1B8" /><stop offset=".5" stop-color="#F2C94C" /><stop offset="1" stop-color="#C8961E" />
+            </linearGradient>
+            <linearGradient id="ingot-side" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#D9A93A" /><stop offset="1" stop-color="#8A6210" />
+            </linearGradient>
+          </defs>
+          <path d="M14 6h36l10 24H4z" fill="url(#ingot-top)" />
+          <path d="M4 30h56l-4 6H8z" fill="url(#ingot-side)" />
+          <path d="M18 10h28" stroke="#FFF8DA" stroke-width="2" stroke-linecap="round" opacity=".8" />
+        </svg>
+        <div>
+          <span class="badge">Illustrative game</span>
+          <h1 id="sim-title">Hedge the vault</h1>
+        </div>
+      </header>
+
+      <!-- Start -->
+      <div id="intro" class="pad">
+        <div class="vault-card">
+          <p class="eyebrow">Your company’s vault</p>
+          <p class="vault-big"><span id="intro-vault"></span> of gold</p>
+          <p class="vault-sub">worth <strong id="intro-value"></strong> at <strong id="intro-price"></strong> per gram</p>
+        </div>
+        <p class="lead">If gold falls, your gold loses value. Protect it by <strong>selling MCX gold futures</strong>. At the close of the day MCX settles them in cash (<strong>MTM</strong>): you pay MCX if gold closed higher, and MCX pays you if it closed lower.</p>
+        <ol class="rules">
+          <li><span class="dot">1</span>Choose how many lots to sell: GOLD (1 kg) or GOLD Mini (100 g).</li>
+          <li><span class="dot">2</span>Watch the trading day. At the close, MCX settles your futures (MTM).</li>
+          <li><span class="dot">3</span>Stay within the maximum loss allowed by the board to score. Fewer lots score more, but risk more.</li>
+        </ol>
+        <button id="start" type="button" class="btn-gold">Start the game</button>
+      </div>
+
+      <!-- The day -->
+      <div id="round" hidden>
+        <div class="pad">
+          <h2 class="h2" id="m-name"></h2>
+          <p class="muted" id="m-brief"></p>
+          <dl class="facts">
+            <div><dt id="m-value-k">Your gold is worth</dt><dd id="m-value"></dd></div>
+            <div><dt>Gold could move today</dt><dd id="m-range"></dd></div>
+            <div><dt>Maximum loss allowed by board</dt><dd id="m-limit" class="gold-text"></dd></div>
+          </dl>
+
+          <div id="choose">
+            <p class="label" id="lots-label">Sell MCX gold futures <span class="unit" id="m-price"></span></p>
+            <div class="lots" role="group" aria-labelledby="lots-label">
+              <div class="lot">
+                <div class="lot-name"><strong>GOLD</strong><span>1 kg a lot</span></div>
+                <div class="stepper">
+                  <button id="gold-minus" type="button" aria-label="One GOLD lot fewer">−</button>
+                  <output id="gold-n" aria-live="polite"></output>
+                  <button id="gold-plus" type="button" aria-label="One GOLD lot more">+</button>
+                </div>
+              </div>
+              <div class="lot">
+                <div class="lot-name"><strong>GOLD Mini</strong><span>100 g a lot</span></div>
+                <div class="stepper">
+                  <button id="mini-minus" type="button" aria-label="One GOLD Mini lot fewer">−</button>
+                  <output id="mini-n" aria-live="polite"></output>
+                  <button id="mini-plus" type="button" aria-label="One GOLD Mini lot more">+</button>
+                </div>
+              </div>
+            </div>
+            <div class="hedged">
+              <span>Hedged: <strong id="g-hedged"></strong></span>
+              <div class="meter" aria-hidden="true"><b id="g-meter"></b></div>
+            </div>
+
+            <p id="p-status" class="status" aria-live="polite"></p>
+
+            <button id="lock" type="button" class="btn-gold">Sell the futures and start trading</button>
+          </div>
+
+          <div id="reveal" class="reveal" hidden>
+            <p class="move-line" id="t-line"></p>
+            <figure class="chart">
+              <svg id="chart" viewBox="0 0 600 210" role="img" aria-labelledby="chart-cap"></svg>
+              <figcaption id="chart-cap" class="legend"><span><i class="sw line"></i>Gold price through the day</span><span><i class="sw base"></i>Opening price</span></figcaption>
+            </figure>
+            <p class="day-line" id="t-day"></p>
+            <div class="sum" role="group" aria-label="Today's result">
+              <div><span class="k">Your gold</span><span class="v" id="v-inv"></span></div>
+              <span class="op" aria-hidden="true">+</span>
+              <div><span class="k">MTM settled with MCX</span><span class="v" id="v-hedge"></span></div>
+              <span class="op" aria-hidden="true">=</span>
+              <div class="net"><span class="k">Net result</span><span class="v" id="v-net"></span></div>
+            </div>
+            <p class="mtm-line small" id="v-mtm"></p>
+            <div id="verdict" class="verdict" role="status"></div>
+            <p id="lesson" class="muted small"></p>
+            <button id="next" type="button" class="btn-gold"></button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="foot pad">
+        <p><strong>Illustrative only, not investment advice.</strong> Prices are simulated. Futures are assumed to move exactly with gold;
+          margin, costs and basis risk are ignored. Gold values are unrealised, and points are not money.</p>
+      </footer>
+    </section>
+  </main>
+  <noscript><p class="foot">This game needs JavaScript.</p></noscript>
+</body>
+</html>
