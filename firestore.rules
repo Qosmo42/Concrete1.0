@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection /conversations/{conversationId}:
+//    - ownerId, title, createdAt, updatedAt
+// 2. Collection /messages/{messageId}:
+//    - ownerId, conversationId, role, content, createdAt, optional model, optional toolCalls
+// 3. Collection /learned_cards/{cardId}:
+//    - ownerId, bankName, cardName, optional sourceUrl, summary, createdAt
+// 4. Collection /user_profiles/{userId}:
+//    - ownerId (== userId == request.auth.uid), homeAirports, holdings, existingLoyaltyBalances, preferences, updatedAt
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidConversation(data) {
+      return hasRequiredFields(['ownerId', 'title', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'title', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMessage(data) {
+      return hasRequiredFields(['ownerId', 'conversationId', 'role', 'content', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'conversationId', 'role', 'content', 'createdAt', 'model', 'toolCalls'])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.conversationId is string && data.conversationId.size() > 0 && data.conversationId.size() <= 128
+        && data.role is string && (data.role == 'user' || data.role == 'assistant')
+        && data.content is string && data.content.size() > 0 && data.content.size() <= 30000
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    function isValidLearnedCard(data) {
+      return hasRequiredFields(['ownerId', 'bankName', 'cardName', 'summary', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'bankName', 'cardName', 'sourceUrl', 'summary', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.bankName is string && data.bankName.size() > 0 && data.bankName.size() <= 100
+        && data.cardName is string && data.cardName.size() > 0 && data.cardName.size() <= 120
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000))
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 20000
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    match /conversations/{conversationId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidConversation(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidConversation(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /messages/{messageId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidMessage(request.resource.data);
+      allow update: if false;
+    }
+
+    match /learned_cards/{cardId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidLearnedCard(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidLearnedCard(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /user_profiles/{userId} {
+      allow get, create, update, delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+  }
+}
