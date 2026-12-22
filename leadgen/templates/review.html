@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not lead %}
+  <div class="rounded-2xl border border-dashed border-line bg-card p-12 text-center">
+    <h2 class="font-display text-3xl text-ink">Review queue is clear.</h2>
+    <p class="mt-2 text-sm text-muted">Discover and crawl more leads, or open Leads to review approved/contacted prospects.</p>
+    <a href="/leads?campaign_id={{ campaign.id }}" class="mt-4 inline-block rounded-xl bg-forest px-4 py-2.5 text-sm font-semibold text-paper">Open Leads</a>
+  </div>
+{% else %}
+<div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+  <div>
+    <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+      <span class="rounded-full bg-mint px-2.5 py-0.5 font-semibold text-forest">Score {{ lead.total_score }}/100</span>
+      <span class="rounded-full bg-paper px-2.5 py-0.5 font-medium text-ink">{{ lead.stage }}</span>
+      {% if lead.flagged %}<span class="rounded-full bg-amber-soft px-2.5 py-0.5 font-semibold text-amber">Flagged</span>{% endif %}
+    </div>
+    <h1 class="mt-2 font-display text-4xl leading-tight text-ink">{{ lead.name }}</h1>
+    <div class="mt-1 text-xs text-muted">
+      {% if lead.website %}<a href="{{ lead.website }}" target="_blank" class="font-medium text-forest hover:underline">{{ lead.website }}</a> · {% endif %}
+      {{ lead.address }}
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="post" action="/leads/{{ lead.id }}/flag">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <input type="hidden" name="next_url" value="/review?campaign_id={{ campaign.id }}&lead_id={{ lead.id }}">
+      <button type="submit" id="btn-flag" class="rounded-xl border border-line px-3.5 py-2 text-xs font-semibold {% if lead.flagged %}bg-amber-soft text-amber{% else %}bg-card text-muted hover:text-amber{% endif %}">⚑ {% if lead.flagged %}Flagged{% else %}Flag (F){% endif %}</button>
+    </form>
+    <form method="post" action="/review/{{ lead.id }}/stage" class="flex gap-1.5">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <button name="stage" value="contacted" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-mint/40">Sent / Contacted</button>
+      <button name="stage" value="replied" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-mint/40">Replied</button>
+      <button name="stage" value="lost" id="btn-skip" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-muted hover:bg-rose-soft hover:text-rose">Skip (S)</button>
+    </form>
+    {% if next_id %}<a id="btn-next" href="/review?campaign_id={{ campaign.id }}&lead_id={{ next_id }}" class="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-paper">Next →</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <!-- Left Column: Evidence & Intelligence -->
+  <div class="space-y-4">
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display text-2xl text-ink">Reachable Contacts</h3>
+        {% if primary_email and draft and draft.final_text %}
+          <a href="mailto:{{ primary_email | urlencode }}?subject={{ (campaign.offer[:60] ~ ' — ' ~ lead.name) | urlencode }}&body={{ draft.final_text | urlencode }}" class="rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-paper">Open Mail App</a>
+        {% endif %}
+      </div>
+      <div class="mt-3 space-y-1.5 text-xs">
+        {% for c in contacts %}
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-paper/40 px-3 py-2">
+            <div class="min-w-0 truncate"><span class="rounded bg-mint px-1.5 py-0.5 font-semibold text-forest">{{ c.kind }}</span> <span class="ml-1.5 text-ink">{{ c.value }}</span></div>
+            <button type="button" onclick="copyRaw('{{ c.value | replace("'", "\\'") }}', 'Copied {{ c.kind }}!')" class="shrink-0 font-semibold text-forest hover:underline">Copy</button>
+          </div>
+        {% else %}
+          <p class="text-muted">No contacts stored.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <h3 class="font-display text-2xl text-ink">AI Enrichment</h3>
+      {% if enrichment %}
+        <div class="mt-1 text-xs text-muted">{{ enrichment.provider }} / {{ enrichment.model }} · Fit: <strong class="text-forest">{{ enrichment.fit_verdict }}</strong></div>
+        <p class="mt-2 font-serif text-base leading-relaxed text-ink">{{ enrichment.summary }}</p>
+        {% if enrichment.pain_angles %}<ul class="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">{% for a in enrichment.pain_angles %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+        <div class="mt-3 flex items-start justify-between gap-2 rounded-xl bg-paper/60 p-3 text-xs">
+          <div><strong class="text-ink">Email hook:</strong> {{ enrichment.email_hook }}</div>
+          <button type="button" onclick="copyRaw('{{ enrichment.email_hook | replace("'", "\\'") }}', 'Copied hook!')" class="shrink-0 font-semibold text-forest">Copy</button>
+        </div>
+        <div class="mt-2 flex items-start justify-between gap-2 rounded-xl bg-paper/60 p-3 text-xs">
+          <div><strong class="text-ink">Call opener:</strong> {{ enrichment.call_opener }}</div>
+          <button type="button" onclick="copyRaw('{{ enrichment.call_opener | replace("'", "\\'") }}', 'Copied opener!')" class="shrink-0 font-semibold text-forest">Copy</button>
+        </div>
+      {% else %}
+        <p class="mt-2 text-xs text-muted">Not AI-enriched yet. Send to <a href="/chatbot?campaign_id={{ campaign.id }}&ids={{ lead.id }}" class="font-semibold text-forest underline">Chatbot Bridge</a>.</p>
+      {% endif %}
+    </div>
+
+    <details class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <summary class="flex items-center justify-between font-display text-2xl text-ink">
+        <span>Extracted Site Signals &amp; Copy</span>
+        <span class="font-sans text-xs font-normal text-muted">Expand ▾</span>
+      </summary>
+      <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+        {% for t in (signals.cms or []) + (signals.tools or []) %}<span class="rounded bg-paper px-2 py-0.5 text-muted">{{ t }}</span>{% endfor %}
+        {% if signals.has_client_portal %}<span class="rounded bg-mint px-2 py-0.5 font-medium text-forest">Client Portal</span>{% endif %}
+        {% if signals.has_careers_page %}<span class="rounded bg-mint px-2 py-0.5 font-medium text-forest">Careers</span>{% endif %}
+        {% if signals.pdf_count %}<span class="rounded bg-amber-soft px-2 py-0.5 font-medium text-amber">{{ signals.pdf_count }} PDFs</span>{% endif %}
+      </div>
+      <pre class="mt-3 max-h-60 overflow-auto rounded-xl border border-line bg-paper/60 p-3 font-mono text-[11px] leading-relaxed text-ink whitespace-pre-wrap">{{ distilled_text or "[No site copy extracted]" }}</pre>
+    </details>
+  </div>
+
+  <!-- Right Column: Draft & Collapsible Notes -->
+  <div class="space-y-4">
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <h3 class="font-display text-2xl text-ink">Outreach Draft &amp; Approval</h3>
+      <form method="post" action="/review/{{ lead.id }}/approve" class="mt-3 space-y-3">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        <textarea name="draft_text" rows="11" class="w-full rounded-xl border border-line bg-white p-3 text-sm leading-relaxed text-ink">{{ draft_text }}</textarea>
+        {% if claims %}
+          <div class="rounded-xl border border-amber/30 bg-amber-soft/50 p-3 text-xs">
+            <div class="mb-1.5 font-semibold text-amber">Verify claims (unchecked sentences are stripped):</div>
+            {% for cl in claims %}
+              <label class="flex items-start gap-2 py-0.5"><input type="checkbox" name="verified_claims" value="{{ cl }}" class="mt-0.5"><span>{{ cl }}</span></label>
+            {% endfor %}
+          </div>
+        {% endif %}
+        <button type="submit" class="w-full rounded-xl bg-forest px-4 py-3 text-sm font-semibold text-paper hover:bg-forest-dark">Approve Draft &amp; Move Next</button>
+      </form>
+      {% if draft and draft.final_text %}
+        <div class="mt-4 rounded-xl border border-forest/25 bg-mint/40 p-3">
+          <div class="mb-1 flex items-center justify-between text-[11px] font-semibold text-forest">
+            <span>Approved ({{ draft.approved_at }})</span>
+            <button type="button" onclick="copyText('final-approved-text', 'Approved email copied!')" class="underline">Copy Final Text</button>
+          </div>
+          <pre id="final-approved-text" class="whitespace-pre-wrap font-sans text-xs text-ink">{{ draft.final_text }}</pre>
+        </div>
+      {% endif %}
+    </div>
+
+    <details class="rounded-2xl border border-amber/30 bg-amber-soft/35 p-5" {% if lead.notes or lead.tags or lead.outcome_note %}open{% endif %}>
+      <summary class="flex items-center justify-between text-xs font-semibold text-ink">
+        <span>Personal Tags, Notes &amp; Reply Outcome</span>
+        <span class="text-muted">▾</span>
+      </summary>
+      <form method="post" action="/review/{{ lead.id }}/notes" class="mt-3 space-y-2.5">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        <div class="flex flex-wrap gap-1.5">
+          {% for tg in preset_tags %}
+            <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-xs text-ink">
+              <input type="checkbox" name="tags" value="{{ tg }}" {% if tg in lead.tags %}checked{% endif %}> {{ tg }}
+            </label>
+          {% endfor %}
+        </div>
+        <textarea name="notes" rows="2" placeholder="Personal note / who to ask for…" class="w-full rounded-xl border border-line bg-white p-2.5 text-xs text-ink">{{ lead.notes }}</textarea>
+        <input name="outcome_note" value="{{ lead.outcome_note }}" placeholder="Reply / objection / call outcome (optional)" class="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink">
+        <button type="submit" class="rounded-lg bg-clay px-3 py-1.5 text-xs font-semibold text-white">Save Notes</button>
+      </form>
+    </details>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("keydown", function (e) {
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) return;
+    if (e.key.toLowerCase() === "f") { e.preventDefault(); var b = document.getElementById("btn-flag"); if (b) b.click(); }
+    else if (e.key.toLowerCase() === "s") { e.preventDefault(); var s = document.getElementById("btn-skip"); if (s) s.click(); }
+    else if (e.key === "ArrowRight") { var n = document.getElementById("btn-next"); if (n) window.location.href = n.href; }
+  });
+</script>
+{% endblock %}

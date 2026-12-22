@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8">
+  <p class="text-xs font-medium text-forest">Configuration &amp; Health · {{ campaign.id }}</p>
+  <h1 class="mt-1 font-display text-5xl leading-[0.98] text-ink">Campaign settings.</h1>
+  <p class="mt-2 max-w-xl text-sm text-muted">Everything lives here cleanly so the Pipeline workspace stays uncluttered.</p>
+</div>
+
+<div class="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-start">
+  <form method="post" action="/campaign/save" class="space-y-6">
+    <!-- 01 · Targeting -->
+    <div class="rounded-2xl border border-line bg-card p-6 shadow-card">
+      <p class="text-xs font-medium text-forest">01 · Niche &amp; Offer</p>
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <label class="text-xs font-medium text-muted">Campaign ID <input name="campaign_id" value="{{ campaign.id }}" required class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Niche <input name="niche" value="{{ campaign.niche }}" list="preset-list" required class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <datalist id="preset-list">{% for k in presets %}<option value="{{ k }}">{% endfor %}</datalist>
+        <label class="text-xs font-medium text-muted">Country <input name="country" value="{{ campaign.country.value }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <label class="sm:col-span-2 text-xs font-medium text-muted">Region <input name="region" value="{{ campaign.region }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Radius (km) <input type="number" step="1" name="radius_km" value="{{ campaign.radius_km }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+      <label class="mt-4 block text-xs font-medium text-muted">Offer Pitch <textarea name="offer" rows="2" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">{{ campaign.offer }}</textarea></label>
+      <label class="mt-4 block text-xs font-medium text-muted">Target Signals (comma-separated keywords matched during crawl &amp; scoring)
+        <input name="target_signals" value="{{ campaign.target_signals | join(', ') }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
+      </label>
+    </div>
+
+    <!-- 02 · Discovery Filters & Limits (Nested Collapsible) -->
+    <details class="rounded-2xl border border-line bg-card p-6 shadow-card" open>
+      <summary class="flex items-center justify-between">
+        <div>
+          <p class="text-xs font-medium text-forest">02 · Query Overrides, Exclusions &amp; Caps</p>
+          <p class="mt-0.5 text-xs text-muted">Custom multi-neighborhood queries, excluded domains/chains, and caps.</p>
+        </div>
+        <span class="text-xs text-muted">▾</span>
+      </summary>
+      <div class="mt-4 space-y-4 border-t border-line pt-4">
+        <label class="block text-xs font-medium text-muted">Custom Search Query (separate multiple queries with <code>;</code> for Google Maps)
+          <input name="google_query" value="{{ campaign.google_query }}" placeholder="accounting firm West Loop Chicago; bookkeeper Lincoln Park Chicago" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
+        </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="text-xs font-medium text-muted">Exclude Domains (comma-separated) <input name="exclude_domains" value="{{ campaign.exclude_domains | join(', ') }}" placeholder="hrblock.com, yelp.com" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+          <label class="text-xs font-medium text-muted">Exclude Name Keywords <input name="exclude_name_keywords" value="{{ campaign.exclude_name_keywords | join(', ') }}" placeholder="franchise, staffing" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="text-xs font-medium text-muted">Max Businesses / Discovery <input type="number" name="max_businesses" value="{{ campaign.max_businesses }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+          <label class="text-xs font-medium text-muted">Max AI Calls / Run <input type="number" name="max_ai_calls" value="{{ campaign.max_ai_calls }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        </div>
+      </div>
+    </details>
+
+    <!-- 03 · Sender & Compliance -->
+    <details class="rounded-2xl border border-line bg-card p-6 shadow-card">
+      <summary class="flex items-center justify-between">
+        <div>
+          <p class="text-xs font-medium text-forest">03 · Sender Identity &amp; Footer</p>
+          <p class="mt-0.5 text-xs text-muted">Appended automatically when approving outreach drafts.</p>
+        </div>
+        <span class="text-xs text-muted">▾</span>
+      </summary>
+      <div class="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+        <label class="text-xs font-medium text-muted">Sender Name <input name="sender_name" value="{{ campaign.sender.name }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Sender Business <input name="sender_business" value="{{ campaign.sender.business }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Sender Email <input name="sender_email" value="{{ campaign.sender.email }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Postal Address (required for approval) <input name="sender_postal" value="{{ campaign.sender.postal_address }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+    </details>
+
+    <div>
+      <button type="submit" class="rounded-xl bg-forest px-6 py-3 text-sm font-semibold text-paper hover:bg-forest-dark">Save Settings</button>
+    </div>
+  </form>
+
+  <!-- Right Rail: System Health, Cache & Danger Zone -->
+  <aside class="space-y-4">
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <div class="text-xs font-semibold text-ink">AI Provider Health</div>
+      <div class="mt-3 space-y-2 text-xs">
+        {% for name, st in providers.items() %}
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-ink">{{ name }}</span>
+            <span class="{% if st[0] %}text-forest{% else %}text-muted{% endif %}">{{ 'ready' if st[0] else st[1] }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <div class="text-xs font-semibold text-ink">Cache Maintenance</div>
+      <p class="mt-1 text-xs text-muted">HTTP: <strong class="text-ink">{{ cache.http }}</strong> · AI: <strong class="text-ink">{{ cache.ai }}</strong></p>
+      <form method="post" action="/cache/clear" class="mt-3 flex gap-2">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        <button name="kind" value="http" type="submit" class="flex-1 rounded-xl border border-line bg-white py-2 text-xs font-medium text-ink hover:bg-mint/40">Clear HTTP</button>
+        <button name="kind" value="ai" type="submit" class="flex-1 rounded-xl border border-line bg-white py-2 text-xs font-medium text-ink hover:bg-mint/40">Clear AI</button>
+      </form>
+    </div>
+
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <div class="text-xs font-semibold text-ink">Re-score Existing Leads</div>
+      <p class="mt-1 text-xs text-muted">Apply new Target Signals to already-crawled leads instantly without network calls.</p>
+      <form method="post" action="/campaign/rescore" class="mt-3">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        <button type="submit" class="w-full rounded-xl border border-line bg-white py-2 text-xs font-semibold text-forest hover:bg-mint/40">Re-score Stored Leads</button>
+      </form>
+    </div>
+
+    <form method="post" action="/campaign/delete" onsubmit="return confirm('Delete campaign {{ campaign.id }} and all its leads?');" class="rounded-2xl border border-rose/25 bg-rose-soft/40 p-5">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <div class="text-xs font-semibold text-rose">Delete Campaign</div>
+      <p class="mt-1 text-[11px] text-muted">Removes this campaign and its leads permanently from SQLite.</p>
+      <button type="submit" class="mt-3 rounded-xl bg-rose px-3.5 py-2 text-xs font-semibold text-white">Delete Campaign</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}
