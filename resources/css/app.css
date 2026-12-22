@@ -1,0 +1,1202 @@
+@layer theme, base, components, utilities, member;
+@import 'tailwindcss' source(none);
+@import './tokens.css';
+@import './member.css';
+@import './admin.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../views';
+@source '../js';
+
+@theme {
+    --font-sans: var(--hai-font-family);
+}
+
+@layer base {
+    * {
+        box-sizing: border-box;
+    }
+
+    [hidden] {
+        display: none !important;
+    }
+
+    html {
+        background: var(--hai-gradient-backdrop);
+        background-attachment: fixed;
+        color: var(--hai-color-text-primary);
+    }
+
+    body {
+        margin: 0;
+        font: var(--hai-font-body);
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+    }
+
+    a,
+    button,
+    summary {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: var(--hai-color-surface-selected);
+    }
+
+    a,
+    button:not(:disabled),
+    summary {
+        cursor: pointer;
+    }
+
+    button:disabled {
+        cursor: not-allowed;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 2px;
+    }
+
+    :where(h1, h2, p) {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+    h1 {
+        font: var(--hai-font-heading-1);
+        text-wrap: balance;
+    }
+
+    h2 {
+        font: var(--hai-font-heading-3);
+        text-wrap: balance;
+    }
+
+    p {
+        color: var(--hai-color-text-secondary);
+    }
+
+    a {
+        color: var(--hai-color-action-primary);
+    }
+
+    a:hover {
+        color: var(--hai-color-action-hover);
+    }
+
+    a:active {
+        color: var(--hai-color-action-pressed);
+    }
+}
+
+@layer components {
+    .registration-page {
+        padding-block: 0 var(--hai-space-32);
+    }
+
+    .registration-page .auth-banner {
+        min-height: 256px;
+        padding: 48px 24px 24px;
+    }
+
+    .registration-page h1 {
+        margin-top: 28px;
+    }
+
+    .registration-page .auth-content {
+        padding: 0 var(--hai-member-gutter);
+        gap: var(--hai-space-16);
+    }
+
+    .registration-page .auth-privacy {
+        margin-inline: 0;
+    }
+
+    .registration-page .cohort-banner {
+        padding: var(--hai-space-16);
+        background: var(--hai-gradient-peach);
+        border-radius: var(--hai-radius-card);
+        border: 1px solid var(--hai-color-border-subtle);
+    }
+
+    .registration-page .feature-form > .button {
+        width: 100%;
+        min-height: 52px;
+        border-radius: 14px;
+        font-size: 15px;
+    }
+
+    .registration-page > p,
+    .registration-page .field > p {
+        color: var(--hai-color-text-primary);
+    }
+
+    .registration-page .privacy-note {
+        color: var(--hai-color-text-primary);
+        background: var(--hai-color-surface-subtle);
+    }
+
+    .registration-entry {
+        margin: var(--hai-space-16);
+        width: calc(100% - 2 * var(--hai-space-16));
+        min-height: 48px;
+        border-radius: 14px;
+    }
+
+    .flow-toast {
+        position: fixed;
+        z-index: 50;
+        right: max(var(--hai-space-16), env(safe-area-inset-right));
+        bottom: max(var(--hai-space-16), env(safe-area-inset-bottom));
+        width: min(360px, calc(100% - 32px));
+        padding: var(--hai-space-16);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-color-surface-card);
+        box-shadow: 0 4px 16px #422b2324;
+    }
+
+    .flow-toast--error {
+        border-color: var(--hai-color-status-error-text);
+    }
+
+    .flow-toast p {
+        color: var(--hai-color-text-primary);
+    }
+
+    .flow-toast .button {
+        margin-top: var(--hai-space-8);
+    }
+
+    .stack {
+        display: flex;
+        flex-direction: column;
+        gap: var(--hai-space-16);
+        min-width: 0;
+    }
+
+    .panel {
+        padding: var(--hai-space-20);
+        background: var(--hai-color-surface-card);
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: var(--hai-radius-card);
+        min-width: 0;
+    }
+
+    .panel h3,
+    .list-row h3 {
+        margin: 0;
+        font: var(--hai-font-title);
+        overflow-wrap: anywhere;
+    }
+
+    .list-row {
+        padding-block: var(--hai-space-16);
+        border-bottom: 1px solid var(--hai-color-border-subtle);
+    }
+
+    .list-row:last-child {
+        border-bottom: 0;
+    }
+
+    .feature-form {
+        display: grid;
+        gap: var(--hai-space-16);
+        min-width: 0;
+    }
+
+    .feature-form > .button {
+        justify-self: start;
+    }
+
+    .field select,
+    .field textarea {
+        width: 100%;
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-color-surface-card);
+        color: var(--hai-color-text-primary);
+        font-size: 1rem;
+    }
+
+    /* Native select arrow otherwise sits flush against the border with no breathing room; this draws
+       its own, matching the manual chevron in .select-trigger-chevron, with room reserved for it. */
+    .field select {
+        appearance: none;
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        padding-right: 40px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M1 3.5L5 7.5L9 3.5' fill='none' stroke='%236b5248' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 14px center;
+    }
+
+    .field textarea {
+        min-height: calc(var(--hai-size-control) * 2);
+        resize: vertical;
+    }
+
+    .select-trigger {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        width: 100%;
+        min-height: 40px;
+        padding: 8px 12px;
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: 12px;
+        background: var(--hai-color-surface-card);
+        color: var(--hai-color-text-primary);
+    }
+
+    .select-trigger > .icon,
+    .select-trigger-chevron {
+        flex: 0 0 20px;
+        width: 20px;
+        height: 20px;
+        color: var(--hai-color-text-secondary);
+        pointer-events: none;
+    }
+
+    .select-trigger-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+        pointer-events: none;
+    }
+
+    .select-trigger-chevron {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .select-trigger-chevron::after {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-right: 2px solid currentColor;
+        border-bottom: 2px solid currentColor;
+        transform: rotate(45deg);
+    }
+
+    .field .select-trigger > select {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        opacity: 0;
+        cursor: pointer;
+        font-size: 13px;
+    }
+
+    .select-trigger:focus-within {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 2px;
+    }
+
+    .select-trigger > select:focus-visible {
+        outline: none;
+    }
+
+    .field input[type='file'] {
+        display: flex;
+        align-items: center;
+        white-space: normal;
+        max-width: 100%;
+        overflow: hidden;
+    }
+
+    /* A proper file-picker button (not the bare text the field's bordered box otherwise leaves it as). */
+    .field input[type='file']::file-selector-button {
+        margin-right: var(--hai-space-12);
+        padding: var(--hai-space-8) var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: 999px;
+        background: var(--hai-color-surface-subtle);
+        color: var(--hai-color-text-primary);
+        font: var(--hai-font-button);
+        cursor: pointer;
+    }
+
+    .field input[type='file']::file-selector-button:hover {
+        background: var(--hai-color-surface-selected);
+    }
+
+    .field :is(input, select, textarea)[aria-invalid] {
+        border-color: var(--hai-color-status-error-text);
+    }
+
+    .check-field {
+        display: flex;
+        align-items: center;
+        gap: var(--hai-space-12);
+        min-height: var(--hai-size-target);
+        cursor: pointer;
+    }
+
+    .field .check-field input {
+        width: var(--hai-space-20);
+        min-height: var(--hai-space-20);
+        height: var(--hai-space-20);
+        flex: none;
+        accent-color: var(--hai-color-action-primary);
+    }
+
+    .check-field span {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .feature-disclosure {
+        min-width: 0;
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-color-surface-card);
+    }
+
+    .feature-disclosure > summary {
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12) var(--hai-space-16);
+        font: var(--hai-font-button);
+        overflow-wrap: anywhere;
+    }
+
+    .feature-disclosure > summary:hover {
+        background: var(--hai-color-surface-subtle);
+    }
+
+    .feature-disclosure > .stack {
+        padding: 0 var(--hai-space-16) var(--hai-space-16);
+    }
+
+    .feature-disclosure:not([open]) > .stack {
+        display: none;
+    }
+
+    .program-switcher {
+        display: flex;
+        align-items: end;
+        flex-wrap: wrap;
+        gap: var(--hai-space-12);
+    }
+
+    .program-switcher .field {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .member-shell .program-switcher .field {
+        flex-basis: 100%;
+    }
+
+    .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--hai-space-8);
+    }
+
+    .tabs [aria-current] {
+        color: var(--hai-color-text-on-primary);
+        background: var(--hai-color-action-primary);
+    }
+
+    .status {
+        display: inline-flex;
+        align-self: start;
+        width: fit-content;
+        padding: var(--hai-space-4) var(--hai-space-8);
+        border-radius: var(--hai-radius-small);
+        font: var(--hai-font-label);
+        background: var(--hai-color-surface-subtle);
+        color: var(--hai-color-text-secondary);
+    }
+
+    .status--approved {
+        color: var(--hai-color-status-approved-text);
+        background: var(--hai-color-status-approved-bg);
+    }
+
+    .status--revision {
+        color: var(--hai-color-status-revision-text);
+        background: var(--hai-color-status-revision-bg);
+    }
+
+    .status--pending {
+        color: var(--hai-color-status-pending-text);
+        background: var(--hai-color-status-pending-bg);
+    }
+
+    .status--error {
+        color: var(--hai-color-status-error-text);
+        background: var(--hai-color-status-error-bg);
+    }
+
+    .status--info {
+        color: var(--hai-role-brand);
+        background: color-mix(in srgb, var(--hai-brand-honey) 35%, var(--hai-neutral-white));
+    }
+
+    .status--muted {
+        color: var(--hai-neutral-text-muted);
+        background: var(--hai-role-highlight);
+    }
+
+    .success-feedback,
+    .privacy-note {
+        padding: var(--hai-space-12);
+        color: var(--hai-color-status-approved-text);
+        background: var(--hai-color-status-approved-bg);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .overdue {
+        color: var(--hai-color-status-error-text);
+    }
+
+    .metric {
+        font: var(--hai-font-heading-1);
+        color: var(--hai-color-text-primary);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .facts {
+        display: grid;
+        gap: var(--hai-space-12);
+        margin: 0;
+    }
+
+    .facts > div {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--hai-space-16);
+        flex-wrap: wrap;
+    }
+
+    .facts dt {
+        color: var(--hai-color-text-secondary);
+    }
+
+    .facts dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+        min-width: 0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .preserve-lines {
+        white-space: pre-wrap;
+    }
+
+    .progress-panel {
+        padding: var(--hai-space-24);
+        border-radius: var(--hai-radius-feature);
+        background: var(--hai-color-action-primary);
+        color: var(--hai-color-text-on-primary);
+    }
+
+    .progress-panel p {
+        color: inherit;
+    }
+
+    .program-day {
+        font: var(--hai-font-display);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .progress-panel progress {
+        width: 100%;
+        height: var(--hai-space-12);
+        accent-color: var(--hai-color-accent-honey);
+    }
+
+    .progress-panel progress::-webkit-progress-bar {
+        background: var(--hai-color-surface-selected);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .progress-panel progress::-webkit-progress-value {
+        background: var(--hai-color-accent-honey);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .progress-panel progress::-moz-progress-bar {
+        background: var(--hai-color-accent-honey);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .week-calendar {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: var(--hai-space-4);
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    .week-calendar li {
+        display: grid;
+        justify-items: center;
+        align-content: start;
+        gap: var(--hai-space-8);
+        min-width: 0;
+        font: var(--hai-font-label);
+        padding-block: var(--hai-space-8);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .week-calendar strong {
+        font: var(--hai-font-title);
+    }
+
+    .week-calendar .checked-day {
+        color: var(--hai-color-text-on-primary);
+        background: var(--hai-color-action-primary);
+    }
+
+    .week-calendar [aria-current] {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 0;
+    }
+
+    .private-image {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: var(--hai-layout-member-max);
+        object-fit: contain;
+        border-radius: var(--hai-radius-control);
+    }
+
+    .weight-chart {
+        width: 100%;
+        height: auto;
+        color: var(--hai-color-action-primary);
+    }
+
+    .weight-chart polyline {
+        stroke: currentColor;
+        stroke-width: 2;
+        fill: none;
+    }
+
+    figure {
+        margin: 0;
+    }
+
+    .table-scroll {
+        overflow: auto;
+        max-width: 100%;
+        min-width: 0;
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: var(--hai-radius-control);
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+    }
+
+    th,
+    td {
+        padding: var(--hai-space-12) var(--hai-space-16);
+        border-bottom: 1px solid var(--hai-color-border-subtle);
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+    }
+
+    th {
+        font: var(--hai-font-label);
+        background: var(--hai-color-surface-subtle);
+    }
+
+    td .feature-disclosure {
+        min-width: calc(var(--hai-space-48) * 5);
+    }
+
+    td .button {
+        white-space: normal;
+    }
+
+    .review-note {
+        background: var(--hai-color-surface-subtle);
+        padding: var(--hai-space-16);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .summary-grid {
+        display: grid;
+        gap: var(--hai-space-16);
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hai-layout-admin-sidebar)), 1fr));
+    }
+
+    :is(input, select, textarea, summary, .button) {
+        scroll-margin-block: var(--hai-layout-member-nav);
+    }
+}
+
+@layer components {
+    .skip-link {
+        position: fixed;
+        z-index: 10;
+        top: var(--hai-space-8);
+        left: var(--hai-space-8);
+        transform: translateY(-200%);
+        background: var(--hai-color-surface-card);
+        padding: var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-small);
+    }
+
+    .skip-link:focus {
+        transform: none;
+    }
+
+    .brand {
+        color: var(--hai-color-action-primary);
+        font: var(--hai-font-heading-2);
+        white-space: nowrap;
+    }
+
+    .brand--large {
+        font: var(--hai-font-display);
+    }
+
+    .icon {
+        width: var(--hai-size-icon);
+        height: var(--hai-size-icon);
+        flex: none;
+    }
+
+    .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--hai-space-8);
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12) var(--hai-space-20);
+        border: 1px solid transparent;
+        border-radius: var(--hai-radius-control);
+        font: var(--hai-font-button);
+        text-align: center;
+        text-decoration: none;
+    }
+
+    .button--primary {
+        background: var(--hai-gradient-primary);
+        color: var(--hai-color-text-on-primary);
+        box-shadow: 0 2px 8px rgb(130 59 34 / 16%);
+    }
+
+    .button--primary:hover {
+        background: var(--hai-gradient-primary-hover);
+        color: var(--hai-color-text-on-primary);
+    }
+
+    .button--primary:active {
+        background: var(--hai-color-action-pressed);
+    }
+
+    .button--secondary {
+        color: var(--hai-color-action-primary);
+        background: var(--hai-color-surface-card);
+        border-color: var(--hai-color-border-control);
+    }
+
+    .button--secondary:hover,
+    .button--text:hover {
+        color: var(--hai-color-action-hover);
+        background: var(--hai-color-surface-selected);
+    }
+
+    .button--secondary:active,
+    .button--text:active {
+        color: var(--hai-color-action-pressed);
+        background: var(--hai-color-surface-outer);
+    }
+
+    .button--text {
+        color: var(--hai-color-action-primary);
+        padding: var(--hai-space-8);
+        min-height: var(--hai-size-target);
+    }
+
+    .button--danger {
+        background: var(--hai-color-status-error-text);
+        color: var(--hai-color-text-on-primary);
+    }
+
+    .button--danger:hover {
+        background: color-mix(in srgb, var(--hai-color-status-error-text) 85%, black);
+    }
+
+    .button--danger:active {
+        background: color-mix(in srgb, var(--hai-color-status-error-text) 70%, black);
+    }
+
+    .button:disabled {
+        background: var(--hai-color-action-disabled-bg);
+        color: var(--hai-color-text-secondary);
+        border-color: var(--hai-color-border-control);
+    }
+
+    .member-shell {
+        width: 100%;
+        max-width: var(--hai-layout-member-max);
+        margin-inline: auto;
+        min-height: 100svh;
+        background: var(--hai-color-surface-canvas);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .member-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--hai-space-16);
+        padding: var(--hai-space-20) var(--hai-space-16) var(--hai-space-12);
+    }
+
+    .identity {
+        display: grid;
+        gap: var(--hai-space-4);
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .identity span {
+        color: var(--hai-color-text-secondary);
+        font: var(--hai-font-label);
+    }
+
+    .member-shell > .identity {
+        padding: 0 var(--hai-space-16) var(--hai-space-24);
+    }
+
+    .page-content {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--hai-space-24);
+        padding: var(--hai-space-16);
+        min-width: 0;
+        flex: 1;
+    }
+
+    .page-content:focus {
+        outline: none;
+    }
+
+    .page-content:focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: -2px;
+    }
+
+    .member-nav {
+        position: sticky;
+        bottom: 0;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        background: var(--hai-color-surface-card);
+        border-top: 1px solid var(--hai-color-border-subtle);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    }
+
+    .member-nav a {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--hai-space-4);
+        min-height: var(--hai-layout-member-nav);
+        padding: var(--hai-space-8) var(--hai-space-4);
+        border-top: 2px solid transparent;
+        color: var(--hai-color-text-secondary);
+        text-decoration: none;
+        font: var(--hai-font-label);
+        overflow-wrap: anywhere;
+    }
+
+    .member-nav a:hover,
+    .admin-nav a:hover {
+        background: var(--hai-color-surface-subtle);
+        color: var(--hai-color-action-primary);
+    }
+
+    .member-nav a[aria-current] {
+        border-top-color: var(--hai-color-action-primary);
+        color: var(--hai-color-action-primary);
+        background: var(--hai-color-surface-selected);
+    }
+
+    .member-nav a:focus-visible {
+        outline-offset: -4px;
+    }
+
+    .data-state {
+        display: grid;
+        justify-items: start;
+        align-content: start;
+        gap: var(--hai-space-12);
+        padding: var(--hai-space-24);
+        background: var(--hai-color-surface-card);
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: var(--hai-radius-card);
+    }
+
+    .data-state > .icon {
+        color: var(--hai-color-action-primary);
+    }
+
+    .data-state--error {
+        background: var(--hai-color-status-error-bg);
+    }
+
+    .data-state--error > .icon {
+        color: var(--hai-color-status-error-text);
+    }
+
+    .data-state .button {
+        margin-top: var(--hai-space-8);
+    }
+
+    .state-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--hai-space-12);
+    }
+
+    .auth-banner {
+        min-height: var(--hai-layout-auth-banner);
+        padding: var(--hai-space-40) var(--hai-space-20) var(--hai-space-32);
+        background: var(--hai-color-surface-outer);
+        display: grid;
+        align-content: start;
+        gap: var(--hai-space-16);
+    }
+
+    .auth-content {
+        padding: var(--hai-space-24) var(--hai-space-16);
+        display: grid;
+        gap: var(--hai-space-16);
+    }
+
+    .auth-form {
+        display: grid;
+        gap: var(--hai-space-16);
+        padding: var(--hai-space-20);
+        background: var(--hai-color-surface-card);
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: var(--hai-radius-feature);
+    }
+
+    .auth-form > .button--text {
+        justify-self: end;
+    }
+
+    .auth-help {
+        text-align: center;
+    }
+
+    .field {
+        display: grid;
+        gap: var(--hai-space-8);
+        min-width: 0;
+    }
+
+    .field label {
+        font: var(--hai-font-label);
+    }
+
+    .field input {
+        width: 100%;
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-color-surface-card);
+        color: var(--hai-color-text-primary);
+        font-size: 1rem;
+        scroll-margin-block: var(--hai-space-24);
+    }
+
+    .field input[aria-invalid] {
+        border-color: var(--hai-color-status-error-text);
+    }
+
+    /* iOS Safari renders the native date widget at its own intrinsic width,
+       ignoring box-sizing/100% width, and lets it overflow the field. */
+    .field input[type='date'] {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .field-error {
+        color: var(--hai-color-status-error-text);
+    }
+
+    .form-feedback {
+        padding: var(--hai-space-12);
+        color: var(--hai-color-status-error-text);
+        background: var(--hai-color-status-error-bg);
+        border-radius: var(--hai-radius-small);
+        overflow-wrap: anywhere;
+    }
+
+    .recovery-page {
+        padding-top: var(--hai-space-40);
+    }
+
+    .admin-shell {
+        min-height: 100svh;
+        background: var(--hai-color-surface-subtle);
+    }
+
+    .admin-sidebar {
+        padding: var(--hai-space-16);
+        border-bottom: 1px solid var(--hai-color-border-subtle);
+        background: var(--hai-color-surface-card);
+        display: grid;
+        gap: var(--hai-space-16);
+    }
+
+    .admin-brand {
+        display: flex;
+        align-items: center;
+        gap: var(--hai-space-16);
+    }
+
+    .admin-brand > span:last-child {
+        color: var(--hai-color-text-secondary);
+        font: var(--hai-font-label);
+    }
+
+    .admin-menu summary {
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-control);
+        font: var(--hai-font-button);
+    }
+
+    .admin-menu summary:hover {
+        background: var(--hai-color-surface-subtle);
+    }
+
+    .admin-nav {
+        display: grid;
+        gap: var(--hai-space-8);
+        padding-top: var(--hai-space-12);
+    }
+
+    .admin-nav a {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: var(--hai-space-12);
+        min-height: var(--hai-size-control);
+        padding: var(--hai-space-12);
+        border-radius: var(--hai-radius-control);
+        text-decoration: none;
+        color: var(--hai-color-text-secondary);
+        font: var(--hai-font-body);
+        transition:
+            background-color 150ms ease,
+            color 150ms ease;
+    }
+
+    .admin-nav a > .icon {
+        width: 18px;
+        height: 18px;
+        flex: none;
+    }
+
+    .admin-nav a[aria-current] {
+        background: var(--hai-color-surface-selected);
+        color: var(--hai-color-action-primary);
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: var(--hai-space-4);
+    }
+
+    .admin-account {
+        display: flex;
+        justify-content: space-between;
+        align-items: start;
+        gap: var(--hai-space-12);
+    }
+
+    .admin-shell > .page-content {
+        padding: var(--hai-space-24) var(--hai-space-16);
+    }
+
+    .admin-shell .data-state {
+        max-width: 100%;
+    }
+}
+
+@media (min-width: 430px) {
+    :root {
+        --hai-member-gutter: var(--hai-space-20);
+    }
+
+    .member-shell .page-content,
+    .auth-content {
+        padding-inline: var(--hai-space-20);
+    }
+
+    .member-header,
+    .member-shell > .identity {
+        padding-inline: var(--hai-space-20);
+    }
+}
+
+@media (min-width: 768px) {
+    .admin-shell > .page-content {
+        padding: var(--hai-space-24);
+    }
+}
+
+@media (min-width: 1280px) {
+    .admin-shell {
+        display: grid;
+        grid-template-columns: var(--hai-layout-admin-sidebar) minmax(0, 1fr);
+    }
+
+    .admin-sidebar {
+        min-height: 100svh;
+        border-bottom: 0;
+        border-right: 1px solid var(--hai-color-border-subtle);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .admin-brand {
+        padding: var(--hai-space-8) var(--hai-space-12);
+    }
+
+    .admin-menu summary {
+        display: none;
+    }
+
+    .admin-account {
+        margin-top: auto;
+        display: block;
+    }
+
+    .admin-shell > .page-content {
+        padding: var(--hai-space-32);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .button {
+        transition:
+            background-color 120ms ease,
+            color 120ms ease,
+            transform 120ms ease;
+    }
+
+    .button:active:not(:disabled) {
+        transform: translateY(1px);
+    }
+}
+
+@layer components {
+    .skeleton {
+        display: grid;
+        gap: var(--hai-space-12);
+        padding: var(--hai-space-16) 0;
+    }
+
+    .skeleton > .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .skeleton-line {
+        display: block;
+        height: 14px;
+        border-radius: 7px;
+        background: var(--hai-color-segment);
+    }
+
+    .skeleton-line--title {
+        width: 45%;
+        height: 18px;
+    }
+
+    .skeleton-line--short {
+        width: 65%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .skeleton-line {
+            background: linear-gradient(
+                90deg,
+                var(--hai-color-segment) 25%,
+                var(--hai-color-surface-canvas) 50%,
+                var(--hai-color-segment) 75%
+            );
+            background-size: 200% 100%;
+            animation: skeleton-shimmer 1.4s ease-in-out infinite;
+        }
+    }
+}
+
+@keyframes skeleton-shimmer {
+    from {
+        background-position: 100% 0;
+    }
+
+    to {
+        background-position: -100% 0;
+    }
+}
+
+@layer components {
+    .voucher-code {
+        display: inline-block;
+        max-width: 100%;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: var(--hai-color-surface-subtle);
+        border: 1px dashed var(--hai-color-border-subtle);
+        font:
+            600 0.8125rem/1.25rem ui-monospace,
+            'SFMono-Regular',
+            Menlo,
+            Consolas,
+            monospace;
+        letter-spacing: 0.04em;
+        overflow-wrap: anywhere;
+    }
+}
