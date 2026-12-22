@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Commercial roof inspection · Supreme Roofing</title>
+  <link rel="icon" href="/brand/sr-favicon.jpg">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --brick:#8d1203; --ink:#1b2030; --mute:#6b7285; --line:#e4e7ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f3f5f8; color: var(--ink); }
+    .wrap { max-width: 520px; margin: 40px auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+    img { height: 36px; }
+    h1 { font-size: 22px; margin: 16px 0 8px; }
+    p { color: var(--mute); font-size: 14px; line-height: 1.5; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 12px 0 4px; }
+    input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+    button { margin-top: 16px; width: 100%; background: var(--brick); color: #fff; border: 0; border-radius: 8px; padding: 12px; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    .ok { background: #ecfdf5; color: #047857; padding: 12px; border-radius: 8px; }
+    .err { color: #b91c1c; font-size: 13px; }
+    small { display: block; margin-top: 16px; color: var(--mute); font-size: 11px; }
+  </style>
+</head>
+<body>
+  <form class="wrap" id="f">
+    <img src="/brand/sr-logo-official-800.jpg" alt="Supreme Roofing">
+    <h1>Commercial roof inspection</h1>
+    <p>Free inspection with a written photo report. Palatine, Illinois. We will contact you to confirm access. You can ask us to stop contacting you at any time.</p>
+    <label>Your name</label>
+    <input name="name" required>
+    <label>Role</label>
+    <select name="role">
+      <option value="property_manager">Property manager</option>
+      <option value="facility_director">Facility director</option>
+      <option value="owner">Owner of record</option>
+    </select>
+    <label>Building address (the roof)</label>
+    <input name="address" required>
+    <label>City</label>
+    <input name="city" value="Palatine">
+    <label>Phone</label>
+    <input name="phone" placeholder="(847)">
+    <label>Email</label>
+    <input name="email" type="email">
+    <label>How do we reach the roof?</label>
+    <textarea name="access" rows="2" placeholder="Hatch, ladder, lockbox, site contact"></textarea>
+    <label>Preferred window</label>
+    <select name="windowKind">
+      <option value="flexible">Any weekday is fine</option>
+      <option value="fixed">I want a specific time — we'll confirm</option>
+    </select>
+    <p class="err" id="err" hidden></p>
+    <button type="submit">Request inspection</button>
+    <small>Supreme Roofing LLC · IL #104.018326 · (847) 787-7363 · We do not share your details. A do-not-contact request is honored immediately.</small>
+  </form>
+  <script>
+    const f = document.getElementById('f');
+    const err = document.getElementById('err');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const fd = new FormData(f);
+      const body = Object.fromEntries(fd.entries());
+      f.querySelector('button').disabled = true;
+      try {
+        const r = await fetch('/api/crm/forms/inspection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Could not send');
+        f.innerHTML = '<div class="ok"><b>Request received.</b><p>We will contact you to confirm access for ' + (body.address || 'that building') + '. If you asked us not to call, that mark is already on the file.</p></div>';
+      } catch (ex) {
+        err.hidden = false;
+        err.textContent = ex.message;
+        f.querySelector('button').disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
