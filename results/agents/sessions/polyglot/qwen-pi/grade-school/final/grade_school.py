@@ -1,0 +1,29 @@
+class School:
+    def __init__(self):
+        self._students = {}  # name -> grade
+        self._added = []     # results of add_student calls
+
+    def add_student(self, name, grade):
+        if name in self._students:
+            self._added.append(False)
+            return False
+        self._students[name] = grade
+        self._added.append(True)
+        return True
+
+    def roster(self):
+        return [
+            name
+            for grade in sorted(set(self._students.values()))
+            for name in sorted(
+                n for n, g in self._students.items() if g == grade
+            )
+        ]
+
+    def grade(self, grade_number):
+        return sorted(
+            name for name, g in self._students.items() if g == grade_number
+        )
+
+    def added(self):
+        return self._added

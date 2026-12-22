@@ -1,0 +1,46 @@
+--- marlin.py
++++ marlin.py
+@@ -11,6 +11,10 @@
+ )
+ from vllm.model_executor.layers.quantization.utils.quant_utils import QuantKey
+
++from .thor_mlp import (
++    dequantize_w4a16, keep_matching_bf16, project, project_w4a16,
++    retain_prefill_weights,
++)
+ from .base import NvFp4LinearKernel, NvFp4LinearLayerConfig
+
+ logger = init_logger(__name__)
+@@ -44,7 +48,11 @@
+             "will be used leveraging the Marlin kernel. This may degrade "
+             "performance for compute-heavy workloads."
+         )
++        retain_prefill_weights(layer)
++        dense = dequantize_w4a16(layer)
+         prepare_fp4_layer_for_marlin(layer)
++        if dense is not None:
++            keep_matching_bf16(layer, dense)
+
+     def apply_weights(
+         self,
+@@ -52,6 +60,20 @@
+         x: torch.Tensor,
+         bias: torch.Tensor | None = None,
+     ) -> torch.Tensor:
++        if hasattr(layer, "thor_packed"):
++            if bias is not None:
++                raise ValueError("Muse MLP projections must be bias-free")
++            return project(
++                x, layer.weight, layer.weight_scale, layer.weight_global_scale,
++                layer.thor_packed, layer.thor_scales, layer.input_global_scale_inv,
++                layer.alpha,
++            )
++        if hasattr(layer, "thor_bf16"):
++            out = project_w4a16(
++                x, layer.weight, layer.weight_scale, layer.weight_global_scale,
++                layer.thor_bf16,
++            )
++            return out if bias is None else out + bias
+         return apply_fp4_marlin_linear(
+             input=x,
+             weight=layer.weight,

@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Host launcher for a single local ARM64 GPU. No remote downloads at runtime.
+set -euo pipefail
+cd "$(dirname "$0")"
+source runtime.env
+platform=${1:-}
+action=${2:-}
+variant=${MODEL:-stock}
+kernel=${KERNEL:-dual}
+profile=${PROFILE:-short}
+draft=${DRAFT_TOKENS:-15}
+case $draft in 4|7|10|15) ;; *) echo 'DRAFT_TOKENS must be 4, 7, 10 or 15' >&2; exit 2 ;; esac
+port=${PORT:-18003}
+rows=${MARLIN_MAX_ROWS:-64}
+case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; esac
+root=$PWD/.runtime
+# Thor serving defaults to the fastest measured setup: BF16 prefill copies, FA4 FP8 attention
+# and 1,024-token prefill chunks with the dual kernel. Set any switch to 0 to opt out.
+tuned=0
+[[ $platform == thor && $kernel == dual && $action == serve ]] && tuned=1
+bf16=${BF16_PREFILL:-$tuned}
+packed=${PACKED_DECODE:-0}
+fa4_default=$tuned
+[[ $packed == 1 ]] && fa4_default=0
+fa4=${FA4:-$fa4_default}
+case $fa4 in
+ 0) ;;
+ 1)
+  # vLLM selects FA4 only for compute capability 10.x. It runs on Thor (11.0); untested on Spark.
+  [[ $platform == thor && $action == serve ]] || { echo "FA4 requires ./muse thor serve" >&2; exit 2; }
+  [[ $packed == 0 ]] || { echo "FA4 replaces PACKED_DECODE; set only one" >&2; exit 2; }
+  ;;
+ *) echo "FA4 must be 0 or 1" >&2; exit 2 ;;
+esac
+fp8_default=0
+[[ $fa4 == 1 ]] && fp8_default=$fa4_default
+fp8=${FP8_ATTN:-$fp8_default}
+case $fp8 in
+ 0) ;;
+ 1) [[ $fa4 == 1 ]] || { echo "FP8_ATTN requires FA4=1" >&2; exit 2; } ;;
+ *) echo "FP8_ATTN must be 0 or 1" >&2; exit 2 ;;
+esac
+case "$bf16:$packed" in
+ 0:0) ;;
+ 1:0|0:1|1:1)
+  if [[ $platform != thor || $kernel != dual || $action != serve ]]; then
+   echo "BF16_PREFILL and PACKED_DECODE require ./muse thor serve with KERNEL=dual" >&2
+   exit 2
+  fi ;;
+ *) echo "BF16_PREFILL and PACKED_DECODE must be 0 or 1" >&2; exit 2 ;;
+esac
+gpu=()
+case $platform in
+ thor)
+  cc=11.0
+  gpu=(--runtime nvidia -e NVIDIA_DISABLE_REQUIRE=1
+    -e LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/nvidia:/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/nvidia/lib
+    -v /usr/local/cuda-13.0:/usr/local/cuda-13.0:ro -e CUDA_HOME=/usr/local/cuda-13.0)
+  for f in _C_stable_libtorch.abi3.so _moe_C_stable_libtorch.abi3.so vllm_flash_attn/_vllm_fa2_C.abi3.so; do
+   gpu+=(-v "$root/cu130/${f##*/}:$lib/$f:ro")
+  done ;;
+ spark)
+  cc=12.1
+  gpu=(--gpus all) ;;
+ *) echo 'usage: ./muse thor|spark vision|verify|profile|serve' >&2; exit 2 ;;
+esac
+case $variant in
+ stock) id=muse-glimmer-1.5-30b-nvfp4; suffix= ;;
+ abl) id=muse-glimmer-1.5-30b-abl-nvfp4; suffix=-abl ;;
+ *) echo 'MODEL must be stock or abl' >&2; exit 2 ;;
+esac
+model="$root/models/$variant"
+vision=model-00005-of-00005.safetensors
+cmd=(docker run --rm --pull never -e HF_HUB_OFFLINE=1 -e HF_HUB_DISABLE_TELEMETRY=1 -e VLLM_NO_USAGE_STATS=1
+ -v "$model:/model:ro" -v "$PWD:/recipe:ro")
+run() {
+ if [[ ${DRY_RUN:-0} == 1 ]]; then printf '%q ' "$@"; echo; return; fi
+ "$@"
+}
+if [[ $action == vision ]]; then
+ digest=$(python3 -c 'import json,sys;print(next(x["lfs"]["sha256"] for x in json.load(open(sys.argv[1]))["siblings"] if x["rfilename"]==sys.argv[2]))' "$root/manifest$suffix.json" "$vision")
+ run "${cmd[@]}" --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+   -v "$root/overlay:/output" --entrypoint python3 "$image" /recipe/vision.py "$digest"
+ exit
+fi
+case $profile in
+ short) ctx=32768; slots=2; kv=2147483648; mode=(--language-model-only) ;;
+ long|max|parallel)
+  # Only the 13 global-attention layers grow with context: 6 GiB holds ~436K
+  # tokens and 15 GiB ~1.16M (vLLM "GPU KV cache size" on Thor).
+  ctx=409600; slots=1; kv=6442450944
+  [[ $profile == max ]] && { ctx=1048576; kv=16106127360; }
+  [[ $profile == parallel ]] && { ctx=1048576; slots=4; kv=34359738368; }
+  mode=(--limit-mm-per-prompt '{"image":1,"video":0}' --skip-mm-profiling)
+  cmd+=(-v "$root/overlay/$vision:/model/$vision:ro") ;;
+ *) echo 'PROFILE must be short, long, max or parallel' >&2; exit 2 ;;
+esac
+if [[ ${DRY_RUN:-0} != 1 ]]; then
+ test -f "$root/overlay/muse_glimmer.py" && test -s "$model/$vision" && test -s "$root/models/draft/model.safetensors" || {
+  echo "Run ./prepare.sh $platform and python3 fetch.py first" >&2; exit 1; }
+ if [[ $platform == thor ]]; then
+  (cd "$root/cu130" && sha256sum --quiet -c ../../cu130.sha256)
+  test -d /usr/local/cuda-13.0 || { echo "CUDA 13.0 toolkit required" >&2; exit 1; }
+ fi
+ if [[ $profile != short && ! -s "$root/overlay/$vision" ]]; then
+  echo "Run ./muse $platform vision first" >&2; exit 1
+ fi
+fi
+extra=""
+if [[ $bf16 == 1 ]]; then
+ extra+=-bf16
+ cmd+=(-e MUSE_BF16_PREFILL=1)
+fi
+if [[ $packed == 1 ]]; then
+ extra+=-packed
+ for f in overlay/flash_attn.py thor_decode.py; do
+  path="$root/$f"
+  if [[ $f == thor_decode.py ]]; then path="$PWD/$f"; fi
+  cmd+=(-v "$path:$lib/v1/attention/backends/${f##*/}:ro")
+ done
+ cmd+=(-e MUSE_PACKED_DECODE=1)
+fi
+if [[ $fp8 == 1 ]]; then
+ extra+=-fp8
+ cmd+=(-v "$root/overlay/fp8_cute_interface.py:$lib/vllm_flash_attn/cute/interface.py:ro"
+       -v "$root/overlay/fp8_fa_utils.py:$lib/v1/attention/backends/fa_utils.py:ro"
+       -v "$root/overlay/fp8_platform_interface.py:$lib/platforms/interface.py:ro")
+fi
+if [[ -n $extra && ${DRY_RUN:-0} != 1 ]]; then
+ digests=(-)
+ [[ $fp8 == 1 ]] && digests+=(../../fp8.sha256)
+ (cd "$root/overlay" && sha256sum --quiet -c "${digests[@]}" <<'DIGESTS'
+3dd341bd42d4f66877fee62e3f2032d1d6cecba3cfe7284a1e68aec49f2e189a  marlin.py
+56cf40744f2fdd4fccaea3aa89b7842960878676358871197167f320f4aa15b8  flash_attn.py
+DIGESTS
+ ) || { echo "Re-run ./prepare.sh thor for the updated overlays" >&2; exit 1; }
+fi
+cmd+=("${gpu[@]}" --ipc host --ulimit memlock=-1 --ulimit stack=67108864:67108864
+ -e TORCH_CUDA_ARCH_LIST="$cc" -e FLASHINFER_CUDA_ARCH_LIST="${cc}a" -e MAX_JOBS=4
+ -e VLLM_USE_RUST_FRONTEND=0 -e EXPECT_CC="$cc" -e MUSE_MARLIN_MAX_ROWS="$rows"
+ -v "$root/cache/$platform-$kernel-$rows$extra:/root/.cache"
+ -v "$root/overlay/muse_glimmer.py:$lib/model_executor/models/muse_glimmer.py:ro")
+case $kernel in
+ dual) batch=2048; ((tuned)) && batch=1024 ;;
+ marlin) batch=4096 ;;
+ *) echo 'KERNEL must be marlin or dual' >&2; exit 2 ;;
+esac
+batch=${BATCH_TOKENS:-$batch}
+case $batch in 1024|2048|4096) ;; *) echo "BATCH_TOKENS must be 1024, 2048 or 4096" >&2; exit 2 ;; esac
+case ${PREFIX_CACHE:-1} in
+ 1) cache=--enable-prefix-caching ;;
+ 0) cache=--no-enable-prefix-caching ;;
+ *) echo "PREFIX_CACHE must be 0 or 1" >&2; exit 2 ;;
+esac
+case ${KV_GIB:-default} in
+ default) ;;
+ 18)
+    [[ $profile != parallel ]] || { echo "parallel uses 32 GiB of shared KV" >&2; exit 2; }
+    kv=19327352832 ;;
+ *) echo "Use the profile default or KV_GIB=18 for historical runs" >&2; exit 2 ;;
+esac
+graph=$(( slots * (draft + 1) ))
+if (( graph < 32 )); then graph=32; fi
+spec=$(printf '{"method":"dflash","model":"/dflash","num_speculative_tokens":%d}' "$draft")
+verify() {
+ run "${cmd[@]}" --network none --entrypoint python3 "$image" /recipe/profile_linear.py --verify
+}
+case $action in
+ verify) verify; exit ;;
+ profile) run "${cmd[@]}" --network none --entrypoint python3 "$image" /recipe/profile_linear.py; exit ;;
+ serve) ;;
+ *) echo 'Choose vision, verify, profile or serve' >&2; exit 2 ;;
+esac
+fa4_args=()
+[[ $fa4 == 0 ]] || fa4_args=(--attention-config.flash_attn_version=4)
+[[ $fp8 == 0 ]] || fa4_args+=(--kv-cache-dtype fp8 --kv-cache-dtype-skip-layers sliding_window)
+if [[ $kernel == dual ]]; then
+ # Spark uses the same threshold provisionally. Test both kernel paths before loading.
+ if [[ $platform == spark ]]; then verify; fi
+ for f in overlay/marlin.py thor_mlp.py; do
+  source_path="$root/$f"
+  if [[ $f == thor_mlp.py ]]; then source_path="$PWD/$f"; fi
+  cmd+=(-v "$source_path:$lib/model_executor/kernels/linear/nvfp4/${f##*/}:ro")
+ done
+fi
+run "${cmd[@]}" --network host --name "muse15-$platform" -v "$root/models/draft:/dflash:ro" \
+ --entrypoint vllm "$image" serve /model --host 127.0.0.1 --port "$port" --served-model-name "$id" \
+ "${mode[@]}" --reasoning-parser muse_glimmer --tool-call-parser muse_glimmer --enable-auto-tool-choice \
+ --disable-flashinfer-autotune --kernel-config.linear_backend marlin --gpu-memory-utilization 0.19 \
+ --max-model-len "$ctx" --max-num-batched-tokens "$batch" --max-num-seqs "$slots" --kv-cache-memory-bytes "$kv" \
+ --max-cudagraph-capture-size "$graph" "$cache" \
+ --speculative-config "$spec" ${fa4_args[@]+"${fa4_args[@]}"}

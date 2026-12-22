@@ -1,0 +1,32 @@
+--- a/vllm/platforms/interface.py
++++ b/vllm/platforms/interface.py
+@@ -912,6 +912,29 @@
+         padded_pages: list[int] = []
+         if cache_config.kv_cache_dtype_skip_layers:
+             padded_pages.append(per_token_page_bytes(model_config.dtype, "auto"))
++            # DFlash SWA layers also skip quantization. Their KV geometry
++            # can differ from the target's even when their dtype is identical.
++            spec_config = vllm_config.speculative_config
++            if (
++                "sliding_window" in cache_config.kv_cache_dtype_skip_layers
++                and spec_config is not None
++                and spec_config.method == "dflash"
++                and (draft := spec_config.draft_model_config) is not None
++                and not draft.use_mla
++                and draft.get_sliding_window() is not None
++            ):
++                draft_spec = AttentionSpec(
++                    block_size=1,
++                    num_kv_heads=draft.get_num_kv_heads(
++                        spec_config.draft_parallel_config or parallel_config
++                    ),
++                    head_size=draft.get_head_size(),
++                    dtype=model_config.dtype,
++                )
++                with set_current_vllm_config(vllm_config):
++                    padded_pages.append(
++                        backend_cls.customize_spec(draft_spec).page_size_bytes
++                    )
+         # To add the first/last-N sibling:
+         #   padded_pages.append(per_token_page_bytes(<sibling_dtype>, "auto"))
+         if not padded_pages:

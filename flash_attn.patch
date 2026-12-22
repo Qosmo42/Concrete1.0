@@ -1,0 +1,56 @@
+--- flash_attn.py
++++ flash_attn.py
+@@ -5,4 +5,5 @@
+ import copy
+ import functools
++import os
+ from dataclasses import dataclass
+ from typing import Any, ClassVar
+@@ -88,4 +89,7 @@
+
+ logger = init_logger(__name__)
++_MUSE_PACKED = os.getenv("MUSE_PACKED_DECODE") == "1"
++if _MUSE_PACKED:
++    from .thor_decode import packed_decode
+
+ FA4_DENSE_FLOAT_DTYPES = (torch.bfloat16, torch.float16)
+@@ -1494,4 +1498,39 @@
+                 causal = not has_window
+
++            # Only the target model's full-attention FA2 decoder. This
++            # backend revision has no cascade path or cascade metadata.
++            if (
++                _MUSE_PACKED
++                and self.vllm_flash_attn_version == 2
++                and self.attn_type == AttentionType.DECODER
++                and self.sliding_window == (-1, -1)
++                and causal is True and dynamic_causal is None
++                and not getattr(attn_metadata, "use_cascade", False)
++                and mm_mask_mod is None and rswa_mask_mod_fn is None
++                and self.alibi_slopes is None and self.sinks is None
++                and self.logits_soft_cap == 0
++                and (self.num_heads, self.num_kv_heads, self.head_size) == (32, 2, 128)
++                and query.dtype == key_cache.dtype == output.dtype == torch.bfloat16
++                and query.stride(-1) == output.stride(-1) == key_cache.stride(-1) == 1
++                and key_cache.shape[1:] == (256, 2, 128)
++                and value_cache.dtype == key_cache.dtype
++                and value_cache.shape == key_cache.shape
++                and value_cache.stride() == key_cache.stride()
++                and block_table.stride(-1) == 1
++                and block_table.shape[0] >= seqused_k.shape[0]
++                and cu_seqlens_q.shape[0] == seqused_k.shape[0] + 1
++                and cu_seqlens_q.stride(0) == seqused_k.stride(0) == 1
++                and 1 <= max_seqlen_q <= 16
++                and 1 <= seqused_k.shape[0] <= 4
++            ):
++                logger.info_once(
++                    "Muse packed FA2 decode, block size %d, table width %d",
++                    key_cache.shape[1], block_table.shape[1],
++                )
++                return packed_decode(
++                    query, key_cache, value_cache, block_table,
++                    cu_seqlens_q, seqused_k, self.scale, output,
++                )
++
+             _FA4_DENSE_ATTENTION_KERNEL(
+                 q=query[:num_actual_tokens],
