@@ -1,0 +1,1 @@
+CREATE POLICY "Submit private test receipts" ON storage.objects FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'comprovativos-teste' AND (storage.foldername(name))[1] = 'testes' AND lower(storage.extension(name)) IN ('pdf', 'jpg', 'png'));
