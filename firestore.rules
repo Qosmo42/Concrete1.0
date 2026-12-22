@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'vivekchoudhary5606@gmail.com'
+        || (hasUserDoc() && getUserDoc().role == 'super_admin')
+      );
+    }
+
+    function isCafeOwner(cafeId) {
+      return hasUserDoc()
+        && getUserDoc().role == 'cafe_owner'
+        && getUserDoc().cafeId == cafeId;
+    }
+
+    function isOwnerOrAdmin(cafeId) {
+      return isSuperAdmin() || isCafeOwner(cafeId);
+    }
+
+    // Users collection — role & profile separation; new cafe owners start inactive until Admin approves
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isSuperAdmin());
+      allow create: if isSignedIn() && request.auth.uid == userId
+        && (
+          (request.resource.data.role == 'cafe_owner' && request.resource.data.active == false)
+          || request.resource.data.role == 'customer'
+          || (request.resource.data.role == 'super_admin'
+              && request.auth.token.email == 'vivekchoudhary5606@gmail.com')
+        );
+      allow update: if isSignedIn() && (
+        (request.auth.uid == userId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.active == resource.data.active)
+        || isSuperAdmin()
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Cafes — public read required for Direct QR-to-Menu; new cafes strictly start pending & inactive until Admin approves
+    match /cafes/{cafeId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.active == false;
+      allow update: if isSuperAdmin()
+        || (isCafeOwner(cafeId)
+            && request.resource.data.approvalStatus == resource.data.approvalStatus
+            && request.resource.data.active == resource.data.active);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Cafe Settings — public read for tax, delivery, hours, Google review config, min stamp amount
+    match /cafeSettings/{docId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isOwnerOrAdmin(request.resource.data.cafeId);
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Categories — public read for Direct QR Menu
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Menu Items — public read for Direct QR Menu
+    match /menuItems/{itemId} {
+      allow read: if true;
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Review Suggestions — public read so cafeId queries succeed; client displays approved & active only
+    match /reviewSuggestions/{suggestionId} {
+      allow read: if true;
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Orders — guests & returning customers can create & track; owners manage their cafe's orders
+    match /orders/{orderId} {
+      allow read: if true;
+      allow create: if request.resource.data.cafeId is string
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.total >= 0;
+      allow update: if isOwnerOrAdmin(resource.data.cafeId)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt'])
+            && request.resource.data.status == 'Cancelled');
+      allow delete: if isSuperAdmin();
+    }
+
+    // Customers — username-based guest identity (letters + digits, no mobile/login required)
+    match /customers/{customerId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.username is string;
+      allow delete: if isSuperAdmin();
+    }
+
+    // Loyalty Cards — auto-credited when owner approves eligible orders
+    match /loyaltyCards/{cardId} {
+      allow read: if true;
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId)
+        || request.resource.data.cafeId is string;
+      allow update: if isOwnerOrAdmin(resource.data.cafeId);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Stamp Requests — duplicate prevention via deterministic doc ID {cafeId}_{orderId}
+    match /stampRequests/{requestId} {
+      allow read: if true;
+      allow create: if request.resource.data.cafeId is string
+        && request.resource.data.orderId is string
+        && request.resource.data.status == 'pending'
+        && !exists(/databases/$(database)/documents/stampRequests/$(requestId));
+      allow update: if isOwnerOrAdmin(resource.data.cafeId);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Loyalty Rewards — public read so customers can view available gifts
+    match /loyaltyRewards/{rewardId} {
+      allow read: if true;
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Redemptions — completed gift redemption history
+    match /redemptions/{redemptionId} {
+      allow read: if true;
+      allow create, update: if isOwnerOrAdmin(request.resource.data.cafeId);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Gift Redemption Requests — customer sends pending request; owner approves/rejects
+    match /redemptionRequests/{reqId} {
+      allow read: if true;
+      allow create: if request.resource.data.cafeId is string
+        && request.resource.data.status == 'pending';
+      allow update: if isOwnerOrAdmin(resource.data.cafeId);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Cafe-private operational collections (strict cafeId isolation)
+    match /expenses/{docId} {
+      allow read, update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+    }
+
+    match /inventory/{docId} {
+      allow read, update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+    }
+
+    match /suppliers/{docId} {
+      allow read, update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+    }
+
+    match /purchases/{docId} {
+      allow read, update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+    }
+
+    match /staffMembers/{docId} {
+      allow read, update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isOwnerOrAdmin(request.resource.data.cafeId);
+    }
+
+    // Payments — guests record UPI/cash order payment record; owners manage all payments
+    match /payments/{docId} {
+      allow read: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if request.resource.data.cafeId is string;
+      allow update, delete: if isOwnerOrAdmin(resource.data.cafeId);
+    }
+
+    // Subscriptions / Access Duration — owners can read their timer, ONLY Admin can update/extend/expire
+    match /subscriptions/{subId} {
+      allow read: if isOwnerOrAdmin(resource.data.cafeId);
+      allow create: if isSignedIn();
+      allow update: if isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Support Tickets
+    match /supportTickets/{ticketId} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Notifications — guests trigger order & gift alerts; signed-in owners/admin read & mark read
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn();
+      allow create: if isSignedIn() || request.resource.data.cafeId is string;
+      allow delete: if isSuperAdmin();
+    }
+  }
+}
