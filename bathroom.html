@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script src="assets/js/format-time.js?v=1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bathroom check-ins</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html?next=' + encodeURIComponent(location.pathname + location.search);</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <style>
+    /* Long lists: skip rendering work for off-screen rows */
+    .event,.leader-row,.leaderboard {
+      content-visibility: auto;
+      contain-intrinsic-size: 0 60px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 80px 20px 68px;
+      text-align: center;
+      color: #fff;
+      background: linear-gradient(160deg,#0d2c44,#2a78a8);
+    }
+    .hero .eyebrow {
+      color: var(--gold-soft);
+    }
+    .hero h1 {
+      margin: 10px 0;
+      font-size: clamp(2.3rem,7vw,3.7rem);
+      font-weight: 400;
+    }
+    .hero p:last-child {
+      max-width: 54ch;
+      margin: auto;
+      color: #e6f3fc;
+      line-height: 1.6;
+    }
+
+    /* Back link and page shell */
+    .top-bar {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      z-index: 2;
+    }
+    .shell {
+      width: min(820px,100%);
+      margin: -32px auto 60px;
+      padding: 0 18px;
+      position: relative;
+    }
+
+    /* Panels */
+    .panel {
+      margin-top: 16px;
+      padding: clamp(20px,4vw,30px);
+      border: 1px solid white;
+      border-radius: 24px;
+      background: rgba(255,253,247,.97);
+      box-shadow: 0 20px 50px #143f5f22;
+    }
+    .panel h2 {
+      margin: 0;
+      color: #123a58;
+      font-size: 1.55rem;
+    }
+    .intro {
+      margin: 7px 0 18px;
+      color: #5c7c93;
+      line-height: 1.55;
+    }
+
+    /* Where we are: one card per person */
+    .people {
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0,1fr));
+      gap: 14px;
+    }
+    .person {
+      padding: 18px;
+      border: 1px solid #d7e6ef;
+      border-radius: 18px;
+      background: #fff;
+      text-align: center;
+    }
+    .person img {
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid #e7f0f5;
+    }
+    .person h2 {
+      margin: 8px 0 4px;
+    }
+    .person p {
+      min-height: 2.8em;
+      margin: 0 0 12px;
+      color: #5c7c93;
+      line-height: 1.4;
+    }
+    .person .button {
+      border: 1px solid #143f5f;
+      border-radius: 999px;
+      padding: 10px 18px;
+      color: white;
+      background: #143f5f;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .person .button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+
+    /* Break history events */
+    .events {
+      display: grid;
+      gap: 10px;
+    }
+    .event {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 13px;
+      border: 1px solid #e1ecf2;
+      border-radius: 14px;
+      background: #fff;
+      color: #486a83;
+    }
+    .event img {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .event p {
+      margin: 0;
+      line-height: 1.45;
+    }
+    .event time {
+      color: #8a6d2b;
+      font-size: .82rem;
+    }
+
+    /* Status line and empty state */
+    .status {
+      min-height: 1.5em;
+      color: #5c7c93;
+    }
+    .empty {
+      padding: 18px;
+      border: 1px dashed #bfd5e3;
+      border-radius: 15px;
+      text-align: center;
+      color: #5c7c93;
+    }
+    @media (max-width: 520px) {
+      .people {
+        grid-template-columns: 1fr;
+      }
+      .hero {
+        padding-top: 90px;
+      }
+    }
+
+    /* Add a break from earlier */
+    .later-details {
+      margin-top: 16px;
+      border: 1px solid #dce9ef;
+      border-radius: 17px;
+      background: #f5f9fb;
+    }
+    .later-details summary {
+      padding: 14px 16px;
+      color: #315d78;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .later-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      align-items: end;
+      gap: 10px;
+      padding: 0 14px 15px;
+    }
+    .later-form label {
+      display: grid;
+      gap: 5px;
+      color: #607e92;
+      font-size: .84rem;
+      font-weight: 700;
+    }
+    .later-form input,.later-form select {
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid #c8dceb;
+      border-radius: 12px;
+      background: #fff;
+      font: inherit;
+    }
+    .later-status {
+      grid-column: 1/-1;
+      min-height: 1.2em;
+      margin: 0;
+      color: #73591f;
+      font-size: .87rem;
+      font-weight: 700;
+    }
+    .event-later {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      color: #73591f;
+      background: #fff3d6;
+      font-size: .7rem;
+      font-weight: 800;
+    }
+    @media (max-width: 620px) {
+      .later-form {
+        grid-template-columns: 1fr;
+      }
+      .later-status {
+        grid-column: auto;
+      }
+    }
+
+    /* Check-in actions */
+    .bathroom-actions {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .person .button.secondary {
+      color: #315d78;
+      background: #eef7fb;
+      border-color: #cddfe8;
+    }
+
+    /* Leaderboard */
+    .leader-tabs {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin: 0 0 14px;
+    }
+    .leader-tabs button {
+      padding: 8px 13px;
+      border: 1px solid #d4e3eb;
+      border-radius: 999px;
+      color: #315d78;
+      background: #fff;
+      font: inherit;
+      font-size: .85rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .leader-tabs button[aria-pressed="true"] {
+      color: white;
+      background: #174866;
+      border-color: #174866;
+    }
+    .leaderboard {
+      display: grid;
+      gap: 12px;
+    }
+    .leader-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid #e1ecf2;
+      border-radius: 16px;
+      background: #fff;
+    }
+    .leader-row.is-leading {
+      border-color: #e4cc8b;
+      background: linear-gradient(110deg,#fffdf5,#fff);
+    }
+    .leader-rank {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      flex: none;
+      border-radius: 12px;
+      color: #668195;
+      background: #edf4f7;
+      font-size: .8rem;
+      font-weight: 800;
+    }
+    .leader-row.is-leading .leader-rank {
+      color: #775d20;
+      background: #fff0c8;
+    }
+    .leader-row img {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .leader-content {
+      flex: 1;
+      min-width: 0;
+    }
+    .leader-label {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: #315d78;
+    }
+    .leader-label span {
+      color: #6b8799;
+      font-weight: 750;
+    }
+    .leader-track {
+      height: 9px;
+      margin-top: 7px;
+      overflow: hidden;
+      border-radius: 99px;
+      background: #eaf2f6;
+    }
+    .leader-track span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg,#4e99ba,#d5b25c);
+      transition: width .25s ease;
+    }
+    .leader-note {
+      color: #7b8790;
+      font-size: .8rem;
+      line-height: 1.5;
+    }
+
+    /* Break history, grouped by day */
+    .day-group {
+      display: grid;
+      gap: 9px;
+      margin-top: 17px;
+    }
+    .day-group h3 {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 4px 3px;
+      color: #174866;
+      font-size: 1rem;
+    }
+    .day-group h3 span {
+      color: #8297a5;
+      font-size: .82rem;
+      font-weight: 500;
+    }
+    .event-copy {
+      min-width: 0;
+    }
+    .event-copy p {
+      margin: 0;
+      color: #486a83;
+      line-height: 1.4;
+    }
+    .event-copy>span {
+      display: block;
+      margin-top: 3px;
+      color: #7c91a0;
+      font-size: .8rem;
+    }
+    .later-hint {
+      grid-column: 1/-1;
+      margin: 0;
+      color: #768d9c;
+      font-size: .8rem;
+      line-height: 1.45;
+    }
+
+    /* Person blurb height override: must stay after the .person p rule above */
+    .person p {
+      min-height: 3.3em;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+  </div>
+
+  <header class="hero">
+    <p class="eyebrow">A tiny update for us</p>
+    <h1>Bathroom check-ins</h1>
+    <p>We can let each other know when we step away and when we’re back. Our names, profile photos, and check-in times stay here.</p>
+  </header>
+
+  <main class="shell">
+    <section class="panel">
+      <h2>Where we are</h2>
+      <p class="intro">Only each of us can update our own check-in. If a return wasn’t logged, we can mark it when we notice.</p>
+      <div class="people" id="bathroomPeople"></div>
+      <p class="status" id="bathroomStatus" role="status">Loading our check-ins…</p>
+    </section>
+
+    <section class="panel">
+      <h2>Our little leaderboard</h2>
+      <p class="intro">Bathroom breaks we’ve recorded. Choose a period to compare our totals.</p>
+      <div class="leader-tabs" role="group" aria-label="Leaderboard time period">
+        <button type="button" data-leaderboard-period="day" aria-pressed="false">Today</button>
+        <button type="button" data-leaderboard-period="month" aria-pressed="true">This month</button>
+        <button type="button" data-leaderboard-period="year" aria-pressed="false">This year</button>
+        <button type="button" data-leaderboard-period="all" aria-pressed="false">All time</button>
+      </div>
+      <p class="intro" id="leaderboardCaption" role="status" aria-live="polite"></p>
+      <div class="leaderboard" id="bathroomLeaderboard"></div>
+      <p class="leader-note" id="leaderboardNote" hidden>All-time totals start from the events still saved in our old log. Earlier entries may have fallen outside its previous 250-event limit; new totals are saved going forward.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Break history</h2>
+      <p class="intro">Grouped by the day each break started. We can add both times together if we forgot to log it, and tap Edit times on one of our own breaks to fix a wrong time.</p>
+      <details class="later-details">
+        <summary>＋ Add a break from earlier</summary>
+        <form class="later-form" id="bathroomLaterForm">
+          <label>
+            When did we step away?
+            <input type="datetime-local" name="startAt" required>
+          </label>
+          <label>
+            When did we get back?
+            <input type="datetime-local" name="returnAt">
+          </label>
+          <button class="button" type="submit">Save this break</button>
+          <p class="later-hint">Return time is optional if we haven’t recorded when we got back.</p>
+          <p class="later-status" id="bathroomLaterStatus" role="status"></p>
+        </form>
+      </details>
+      <div class="events" id="bathroomEvents"></div>
+    </section>
+  </main>
+
+  <script defer src="assets/js/dialog.js?v=2"></script>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script src="assets/js/bathroom.js?v=3"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script src="assets/js/format-time.js?v=1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Question night</title>
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <style>
+    /* Hero */
+    .hero {
+      padding: 80px 20px 68px;
+      text-align: center;
+      color: #fff;
+      background: linear-gradient(160deg, #0d2c44, #2a78a8);
+    }
+    .hero .eyebrow {
+      color: var(--gold-soft);
+    }
+    .hero h1 {
+      margin: 10px 0;
+      font-size: clamp(2.3rem, 7vw, 3.7rem);
+      font-weight: 400;
+    }
+    .hero p:last-child {
+      max-width: 54ch;
+      margin: auto;
+      color: #e6f3fc;
+      line-height: 1.6;
+    }
+
+    /* Page shell */
+    .top-bar {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      z-index: 2;
+    }
+    .shell {
+      width: min(820px, 100%);
+      margin: -32px auto 60px;
+      padding: 0 18px;
+      position: relative;
+    }
+
+    /* Panels */
+    .panel {
+      margin-top: 16px;
+      padding: clamp(20px, 4vw, 30px);
+      border: 1px solid white;
+      border-radius: 24px;
+      background: rgba(255, 253, 247, .97);
+      box-shadow: 0 20px 50px #143f5f22;
+    }
+    .panel h2 {
+      margin: 0;
+      color: #123a58;
+      font-size: 1.65rem;
+    }
+    .intro {
+      margin: 7px 0 18px;
+      color: #5c7c93;
+      line-height: 1.55;
+    }
+
+    /* Question composer */
+    .composer {
+      display: grid;
+      gap: 10px;
+      padding: 17px;
+      border-radius: 16px;
+      background: #f1f8fc;
+    }
+    .composer input,
+    .composer textarea,
+    .composer select,
+    .answer-form textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #c8dceb;
+      border-radius: 11px;
+      background: white;
+      color: var(--ink);
+      font: inherit;
+    }
+    .composer textarea,
+    .answer-form textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+    .composer .button {
+      justify-self: start;
+    }
+
+    /* Presence */
+    .presence {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin: 18px 0;
+    }
+    .person {
+      padding: 13px 16px;
+      border: 1px solid #d7e6ef;
+      border-radius: 14px;
+      background: white;
+      color: #506e83;
+    }
+    .person.is-online {
+      border-color: #b7d7a5;
+      background: #f0f8eb;
+      color: #3f6a30;
+    }
+    .person strong {
+      display: block;
+      color: #123a58;
+    }
+    .presence-note {
+      padding: 17px;
+      border-radius: 15px;
+      color: #684f1d;
+      background: #fff5d9;
+      line-height: 1.5;
+    }
+    .presence-note.is-open {
+      color: #315d2b;
+      background: #edf7e7;
+    }
+
+    /* Status line */
+    .status {
+      min-height: 1.5em;
+      margin: 12px 0;
+      color: #5c7c93;
+    }
+
+    /* Prompt cards and answers */
+    .prompt-card {
+      margin-top: 12px;
+      padding: 18px;
+      border: 1px solid #d8e6ee;
+      border-radius: 16px;
+      background: white;
+    }
+    .prompt-card h3 {
+      margin: 0 0 10px;
+      color: #123a58;
+      font: 700 1.2rem var(--font-display);
+    }
+    .answers {
+      margin: 10px 0;
+      color: #486a83;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* Actions and small buttons */
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .small {
+      border: 1px solid #d5e3ec;
+      border-radius: 999px;
+      padding: 8px 12px;
+      color: #24516e;
+      background: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .small.danger {
+      color: #754936;
+    }
+    .empty {
+      padding: 20px;
+      border: 1px dashed #bfd5e3;
+      border-radius: 15px;
+      text-align: center;
+      color: #5c7c93;
+    }
+    .count {
+      color: #8a6d2b;
+      font-weight: 700;
+    }
+
+    /* Question bank */
+    .bank-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid #e4edf2;
+      color: #486a83;
+    }
+    .bank-row:last-child {
+      border-bottom: 0;
+    }
+    .bank-row button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+    .question-session {
+      margin-top: 16px;
+    }
+
+    /* History */
+    .history-card {
+      margin: 12px 0;
+      padding: 14px;
+      border: 1px solid #e1ecf2;
+      border-radius: 14px;
+    }
+    .history-card p {
+      white-space: pre-wrap;
+    }
+
+    /* Primary button */
+    .button {
+      border: 1px solid #143f5f;
+      border-radius: 999px;
+      padding: 11px 18px;
+      color: #fff;
+      background: #143f5f;
+      font: inherit;
+      font-weight: 700;
+      line-height: 1.25;
+      box-shadow: 0 7px 20px #143f5f24;
+      cursor: pointer;
+      transition: transform .2s ease, box-shadow .2s ease, background .2s ease;
+    }
+    .button:hover {
+      transform: translateY(-1px);
+      background: #1b5178;
+      box-shadow: 0 10px 24px #143f5f33;
+    }
+    .button:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+    .button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    /* Question counts */
+    .question-counts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 16px 0;
+    }
+    .question-count {
+      padding: 13px;
+      border: 1px solid #d7e6ef;
+      border-radius: 14px;
+      background: #fff;
+      color: #486a83;
+    }
+    .question-count strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #123a58;
+    }
+    .question-count.is-mine {
+      border-color: #b7d7a5;
+      background: #f5faef;
+    }
+    .question-count span {
+      font-size: .88rem;
+    }
+    .bank-row .question-text {
+      flex: 1;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .bank-row {
+      align-items: flex-start;
+    }
+    .answer-meta {
+      color: #8a6d2b;
+      font-size: .8rem;
+    }
+    .history-card p {
+      line-height: 1.6;
+    }
+
+    /* Small screens */
+    @media (max-width: 520px) {
+      .hero {
+        padding-top: 90px;
+      }
+      .presence {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Just us, here together</p>
+    <h1>Question night</h1>
+    <p>Our questions stay tucked away until we’re both here and ready.</p>
+  </header>
+  <main class="shell">
+    <section class="panel">
+      <h2>We open these together</h2>
+      <p class="intro">We can start whenever we want. We both need this page open at the same time, then we each tap ready. Our questions appear only when we’re both online and ready.</p>
+      <div class="presence">
+        <div class="person" id="presence-chloe">
+          <strong>Chloe</strong>
+          <span>Checking…</span>
+        </div>
+        <div class="person" id="presence-alex">
+          <strong>Alex</strong>
+          <span>Checking…</span>
+        </div>
+      </div>
+      <div class="presence-note" id="roomMessage">Connecting to our shared room…</div>
+      <div class="actions">
+        <button class="button" id="readyButton" type="button" disabled>I’m ready</button>
+        <span class="status" id="connectionStatus" role="status"></span>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Our questions for each other</h2>
+      <p class="intro">We write questions for the other person. Each question stays private to its author until we’re both online and ready. We can see each other’s counts, but not the saved question text.</p>
+      <div class="question-counts">
+        <div class="question-count" id="count-chloe">
+          <strong>Chloe → Alex</strong>
+          <span>Loading…</span>
+        </div>
+        <div class="question-count" id="count-alex">
+          <strong>Alex → Chloe</strong>
+          <span>Loading…</span>
+        </div>
+      </div>
+      <form class="composer" id="questionForm">
+        <textarea name="body" maxlength="300" placeholder="What’s one thing we could do together more often?" required></textarea>
+        <button class="button" type="submit">Save to our question night</button>
+      </form>
+      <p class="status" id="bankCount" role="status">Loading our saved questions…</p>
+      <details>
+        <summary>My saved questions</summary>
+        <p class="intro">These stay saved for me to ask later. Removing one won’t erase any saved answers.</p>
+        <div id="questionBank"></div>
+      </details>
+    </section>
+    <section class="panel" id="sessionPanel" hidden>
+      <h2>This question night</h2>
+      <p class="intro">We each ask the questions we wrote, and the other person answers. We start with three questions each and can add more afterward.</p>
+      <div class="actions">
+        <button class="button" id="drawButton" type="button">Start with three each</button>
+        <button class="small" id="drawMoreButton" type="button" hidden>Ask one more each</button>
+      </div>
+      <div id="sessionQuestions"></div>
+    </section>
+    <section class="panel" id="historyPanel">
+      <h2>Our saved questions &amp; answers</h2>
+      <p class="intro">Our question nights stay here by the night they happened, with the date each answer was saved.</p>
+      <div id="questionHistory">Loading our saved question nights…</div>
+    </section>
+  </main>
+  <script defer src="assets/js/dialog.js?v=2"></script>
+  <script defer src="assets/js/avatar.js?v=8"></script>
+  <script>
+    const user = localStorage.getItem('charlotte-user') || 'Unknown';
+    const data = {
+      questionCounts: { Chloe: 0, Alex: 0 },
+      questionItems: [],
+      questionSessions: {},
+      questionResponses: {},
+      historySessions: {},
+      historyResponses: {}
+    };
+    let roomState = { online: [], ready: {}, open: false },
+      socket = null,
+      socketKey = '',
+      reconnectTimer = null,
+      pingTimer = null,
+      currentQuestions = [],
+      loading = false;
+    const enc = value => {
+      const el = document.createElement('span');
+      el.textContent = value || '';
+      return el.innerHTML;
+    };
+    function dateKey(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function roomKey() {
+      return dateKey(new Date());
+    }
+    const questionDraftKey = `charlotte-question-draft:${user}`;
+    const answerDraftKey = (session, id) => `charlotte-answer-draft:${user}:${session}:${id}`;
+    function readDraft(key, fallback = '') {
+      try {
+        return localStorage.getItem(key) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    }
+    function writeDraft(key, value) {
+      try {
+        if (value) localStorage.setItem(key, value);
+        else localStorage.removeItem(key);
+      } catch {}
+    }
+    function showStatus(id, text) {
+      document.getElementById(id).textContent = text;
+    }
+    function answerText(answer) {
+      return typeof answer === 'string' ? answer : (answer?.text || '');
+    }
+    function answerDate(answer) {
+      if (typeof answer !== 'object' || !answer?.answeredAt) return '';
+      const date = new Date(answer.answeredAt);
+      return Number.isNaN(date.getTime()) ? '' : formatDateTime12h(date, { dateStyle: 'medium', timeStyle: 'short' });
+    }
+    function answerDateLabel(answer, session) {
+      const exact = answerDate(answer);
+      if (exact) return `Answered ${exact}`;
+      return answerText(answer) ? `Answered during the question night on ${new Date(session + 'T00:00:00').toLocaleDateString([], { dateStyle: 'medium' })} (exact date not recorded)` : '';
+    }
+    function otherPerson(name) {
+      return name === 'Chloe' ? 'Alex' : 'Chloe';
+    }
+    function renderCounts() {
+      for (const name of ['Chloe', 'Alex']) {
+        const box = document.getElementById('count-' + name.toLowerCase()),
+          count = data.questionCounts[name] || 0;
+        box.classList.toggle('is-mine', name === user);
+        box.querySelector('span').textContent = `${count} question${count === 1 ? '' : 's'} saved for our next night`;
+      }
+      const mine = data.questionCounts[user] || 0;
+      document.getElementById('bankCount').textContent = `We have ${mine} question${mine === 1 ? '' : 's'} saved for me to ask ${otherPerson(user)}.`;
+    }
+    function lockQuestions() {
+      currentQuestions = [];
+      data.questionResponses = {};
+      document.getElementById('sessionQuestions').replaceChildren();
+      document.getElementById('sessionPanel').hidden = true;
+      loadMeta().catch(() => {});
+    }
+    async function loadMeta() {
+      const res = await fetch('/api/question-room?view=meta&user=' + encodeURIComponent(user));
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not load question settings');
+      data.questionCounts = json.questionCounts || { Chloe: 0, Alex: 0 };
+      data.questionItems = json.questionItems || [];
+      data.questionSessions = json.questionSessions || {};
+      renderCounts();
+      renderBank();
+      connectRoom();
+    }
+    async function loadHistory() {
+      const res = await fetch('/api/question-room?view=history');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not load saved answers');
+      data.historySessions = json.questionSessions || {};
+      data.historyResponses = json.questionResponses || {};
+      renderHistory();
+    }
+    function connectRoom(force = false) {
+      if (force && socket) {
+        socket.onclose = null;
+        socket.close();
+        socket = null;
+        socketKey = '';
+      }
+      const key = roomKey();
+      if (socket && socketKey === key && socket.readyState < 2) return;
+      clearTimeout(reconnectTimer);
+      clearInterval(pingTimer);
+      if (socket) {
+        socket.onclose = null;
+        socket.close();
+      }
+      socketKey = key;
+      roomState = { online: [], ready: {}, open: false };
+      renderRoom();
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(`${protocol}//${location.host}/api/question-room?user=${encodeURIComponent(user)}&sessionDate=${encodeURIComponent(key)}`);
+      socket.onopen = () => {
+        showStatus('connectionStatus', 'Live room connected.');
+        pingTimer = setInterval(() => {
+          if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'ping' }));
+        }, 20000);
+      };
+      socket.onmessage = event => {
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (message.type === 'state') {
+          roomState = message;
+          renderRoom();
+          if (message.open) loadQuestions();
+          else lockQuestions();
+        }
+        if (message.type === 'refresh') {
+          Promise.all([loadMeta(), loadHistory()]).then(() => {
+            if (roomState.open) loadQuestions();
+          }).catch(error => showStatus('connectionStatus', error.message));
+        }
+      };
+      socket.onerror = () => showStatus('connectionStatus', 'Trying to reconnect…');
+      socket.onclose = () => {
+        clearInterval(pingTimer);
+        roomState = { online: [], ready: {}, open: false };
+        lockQuestions();
+        renderRoom();
+        showStatus('connectionStatus', 'Room disconnected. Reconnecting…');
+        reconnectTimer = setTimeout(connectRoom, 2500);
+      };
+    }
+    function renderRoom() {
+      for (const name of ['Chloe', 'Alex']) {
+        const box = document.getElementById('presence-' + name.toLowerCase()),
+          online = roomState.online.includes(name);
+        box.classList.toggle('is-online', online);
+        box.querySelector('span').textContent = online ? 'Online' : 'Offline';
+      }
+      const online = roomState.online.length;
+      const note = document.getElementById('roomMessage');
+      note.classList.toggle('is-open', Boolean(roomState.open));
+      if (roomState.open) note.textContent = 'We’re both here and ready. Our questions are open together.';
+      else if (online < 2) note.textContent = 'Waiting for both of us to be online in this room.';
+      else note.textContent = `We’re both here. ${roomState.ready.Chloe ? 'Chloe is ready. ' : 'Chloe still needs to tap ready. '}${roomState.ready.Alex ? 'Alex is ready.' : 'Alex still needs to tap ready.'}`;
+      const btn = document.getElementById('readyButton'),
+        myReady = Boolean(roomState.ready[user]);
+      btn.disabled = !roomState.online.includes(user) || !socket || socket.readyState !== 1;
+      btn.textContent = myReady ? 'I’m ready ✓' : 'I’m ready to begin';
+      if (roomState.open) document.getElementById('sessionPanel').hidden = false;
+    }
+    async function loadQuestions() {
+      if (!roomState.open || loading) return;
+      const session = roomKey();
+      loading = true;
+      try {
+        const res = await fetch('/api/question-room?view=questions&sessionDate=' + encodeURIComponent(session));
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Our questions are still locked');
+        currentQuestions = json.questions || [];
+        data.questionSessions = json.questionSessions || {};
+        data.questionResponses = json.questionResponses || {};
+        renderQuestions(session);
+      } catch (e) {
+        showStatus('connectionStatus', e.message);
+      } finally {
+        loading = false;
+      }
+    }
+    function renderBank() {
+      document.getElementById('questionBank').innerHTML = data.questionItems.length ? data.questionItems.map(item => `<div class="bank-row"><span class="question-text">${enc(item.body)}</span><button class="small danger" data-remove-question="${enc(item.id)}">Remove</button></div>`).join('') : '<div class="empty">I haven’t saved any questions for our next night yet.</div>';
+    }
+    function renderQuestions(session) {
+      const active = document.activeElement,
+        activeForm = active?.matches('.answer-form textarea') ? active.closest('.answer-form') : null,
+        activeId = activeForm?.dataset.id || '';
+      const selection = activeId ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null;
+      const selected = data.questionSessions[session]?.questionIds || [];
+      const snapshots = data.questionSessions[session]?.questions || {};
+      const viewQuestions = selected.map(id => currentQuestions.find(q => q.id === id) || { id, body: snapshots[id] }).filter(q => q.body);
+      const responses = data.questionResponses[session] || {};
+      const counts = data.questionCounts,
+        hasThreeEach = counts.Chloe >= 3 && counts.Alex >= 3;
+      document.getElementById('drawButton').hidden = selected.length > 0;
+      document.getElementById('drawButton').disabled = !hasThreeEach;
+      const used = { Chloe: 0, Alex: 0 };
+      viewQuestions.forEach(q => {
+        if (used[q.author] !== undefined) used[q.author]++;
+      });
+      const hasMore = (counts.Chloe - used.Chloe) > 0 && (counts.Alex - used.Alex) > 0;
+      document.getElementById('drawMoreButton').hidden = !selected.length || !hasMore;
+      document.getElementById('sessionQuestions').innerHTML = viewQuestions.map((q, i) => {
+        const asker = q.author || 'one of us',
+          recipient = otherPerson(asker),
+          pair = responses[q.id] || {},
+          saved = pair[recipient],
+          text = answerText(saved),
+          answered = answerDateLabel(saved, session);
+        const answerBlock = user === recipient ? `<form class="answer-form" data-id="${enc(q.id)}"><textarea name="response" maxlength="1200" placeholder="My answer…" required>${enc(readDraft(answerDraftKey(session, q.id), text))}</textarea><button class="small" type="submit">Save my answer</button></form>` : `<p class="answers">${enc(recipient)} will answer this one.</p>`;
+        const savedBlock = text ? `<p class="answers"><strong>${enc(recipient)}’s answer:</strong> ${enc(text)}${answered ? `<br><span class="answer-meta">${enc(answered)}</span>` : ''}</p>` : '';
+        return `<article class="prompt-card"><p class="count">${enc(asker)} asks ${enc(recipient)}</p><h3>${i + 1}. ${enc(q.body)}</h3>${savedBlock}${answerBlock}</article>`;
+      }).join('') || '<div class="empty">We’re both ready. Start with three questions from each of us.</div>';
+      if (activeId) {
+        const restored = [...document.querySelectorAll('#sessionQuestions .answer-form')].find(form => form.dataset.id === activeId)?.elements.response;
+        if (restored) {
+          restored.focus({ preventScroll: true });
+          if (selection) restored.setSelectionRange(selection.start, selection.end, selection.direction);
+        }
+      }
+      renderHistory();
+    }
+    function renderHistory() {
+      const history = Object.keys(data.historySessions).sort().reverse();
+      document.getElementById('questionHistory').innerHTML = history.map(key => {
+        const archive = data.historySessions[key],
+          answers = data.historyResponses[key] || {};
+        const entries = (archive.questionIds || []).map((id, index) => {
+          const q = archive.questions?.[id] || {},
+            pair = answers[id] || {},
+            asker = q.author || 'one of us',
+            recipient = otherPerson(asker),
+            answer = pair[recipient],
+            text = answerText(answer),
+            answered = answerDateLabel(answer, key);
+          const oldAnswers = ['Chloe', 'Alex'].filter(name => name !== recipient && answerText(pair[name])).map(name => `<br>${enc(name)}’s saved answer: ${enc(answerText(pair[name]))}${answerDateLabel(pair[name], key) ? ` <span class="answer-meta">(${enc(answerDateLabel(pair[name], key))})</span>` : ''}`).join('');
+          return q.body ? `<p><strong>${index + 1}. ${enc(asker)} asks ${enc(recipient)}:</strong> ${enc(q.body)}<br><strong>${enc(recipient)}’s answer:</strong> ${enc(text || 'Not answered yet')}${answered ? `<br><span class="answer-meta">${enc(answered)}</span>` : ''}${oldAnswers}</p>` : '';
+        }).join('');
+        return `<article class="history-card"><h3>${enc(new Date(key + 'T00:00:00').toLocaleDateString([], { dateStyle: 'long' }))}</h3>${entries || '<p>No saved questions for this night.</p>'}</article>`;
+      }).join('') || '<p>No question nights have been saved yet.</p>';
+    }
+    async function postRoom(payload) {
+      const res = await fetch('/api/question-room', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not save');
+      return json;
+    }
+    async function refreshAfterMutation() {
+      await Promise.all([loadMeta(), loadHistory()]);
+      if (roomState.open) await loadQuestions();
+      if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'refresh' }));
+    }
+    const questionForm = document.getElementById('questionForm');
+    questionForm.elements.body.value = readDraft(questionDraftKey);
+    document.addEventListener('input', e => {
+      if (e.target.matches('.answer-form textarea')) writeDraft(answerDraftKey(roomKey(), e.target.closest('.answer-form').dataset.id), e.target.value);
+      else if (e.target.matches('#questionForm textarea')) writeDraft(questionDraftKey, e.target.value);
+    });
+    questionForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await postRoom({ action: 'add', question: new FormData(e.target).get('body'), author: user });
+        e.target.reset();
+        writeDraft(questionDraftKey, '');
+        await refreshAfterMutation();
+        showStatus('bankCount', 'My question is saved privately until we’re both ready.');
+      } catch (error) {
+        showStatus('bankCount', error.message);
+      }
+    });
+    document.getElementById('readyButton').addEventListener('click', () => {
+      if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'ready', ready: !roomState.ready[user] }));
+    });
+    document.getElementById('drawButton').addEventListener('click', async () => {
+      try {
+        await postRoom({ action: 'draw', sessionDate: roomKey() });
+        await loadQuestions();
+        if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'refresh' }));
+      } catch (error) {
+        showStatus('connectionStatus', error.message);
+      }
+    });
+    document.getElementById('drawMoreButton').addEventListener('click', async () => {
+      try {
+        await postRoom({ action: 'draw', sessionDate: roomKey() });
+        await loadQuestions();
+        if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'refresh' }));
+      } catch (error) {
+        showStatus('connectionStatus', error.message);
+      }
+    });
+    document.addEventListener('submit', async e => {
+      const form = e.target.closest('.answer-form');
+      if (!form) return;
+      e.preventDefault();
+      try {
+        const session = roomKey(),
+          id = form.dataset.id;
+        await postRoom({ action: 'answer', sessionDate: session, questionId: id, author: user, response: new FormData(form).get('response') });
+        writeDraft(answerDraftKey(session, id), '');
+        await loadQuestions();
+        await loadHistory();
+        if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'refresh' }));
+      } catch (error) {
+        showStatus('connectionStatus', error.message);
+      }
+    });
+    document.addEventListener('click', async e => {
+      const button = e.target.closest('[data-remove-question]');
+      if (!button) return;
+      if (!await siteDialog.confirm('Remove this question from my saved list?', { title: 'Remove question' })) return;
+      try {
+        await postRoom({ action: 'delete', id: button.dataset.removeQuestion, author: user });
+        await refreshAfterMutation();
+      } catch (error) {
+        showStatus('bankCount', error.message);
+      }
+    });
+    let currentRoomKey = '';
+    setInterval(() => {
+      const key = roomKey();
+      if (key !== currentRoomKey) {
+        currentRoomKey = key;
+        connectRoom();
+      }
+      renderRoom();
+    }, 60000);
+    // The room settings and the saved history are independent reads — fetch
+    // them in parallel instead of one after the other, so the page fills in
+    // after one round trip instead of two.
+    Promise.all([loadMeta(), loadHistory()]).then(() => {
+      currentRoomKey = roomKey();
+    }).catch(error => {
+      showStatus('connectionStatus', error.message);
+    });
+  </script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

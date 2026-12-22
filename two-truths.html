@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Two truths &amp; a lie</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%); color: #10344f; }
+    .top-bar { position: fixed; top: 12px; left: 12px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; }
+    .button { padding: 8px 14px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; border: 0; cursor: pointer; }
+    .button.secondary { background: rgba(255,255,255,.85); color: #123a58; }
+    .hero { padding: 78px 20px 30px; text-align: center; color: #fff; background: linear-gradient(160deg, #0d2c44, #2a78a8); }
+    .hero .eyebrow { color: #ecd7a0; font-size: 1rem; font-family: var(--font-display); font-style: italic; }
+    .hero h1 { margin: 10px 0 8px; font-size: clamp(2rem, 7vw, 3.2rem); font-weight: 400; }
+    .hero p { margin: 0 auto; max-width: 52ch; color: #e6f3fc; line-height: 1.6; }
+    .shell { width: min(620px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 80px; }
+    .panel { padding: clamp(20px, 5vw, 28px); border-radius: 22px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,63,95,.13); text-align: center; margin-bottom: 18px; }
+    .panel h2 { margin: 0; color: #123a58; font-size: 1.5rem; }
+    .intro { margin: 8px 0 18px; color: #5c7c93; line-height: 1.5; }
+    .demo-note { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: #fff7df; border: 1px solid #e9d9b4; color: #73591f; line-height: 1.5; }
+    .score-line { margin: 0; color: #123a58; font-size: 1.15rem; font-weight: 700; }
+    .score-sub { margin: 6px 0 0; color: #5c7c93; font-size: .9rem; }
+    .guess-btns { display: grid; gap: 10px; margin-top: 16px; }
+    .guess-btn { padding: 16px 18px; border-radius: 16px; border: 2px solid #c8dceb; background: #fff; color: #123a58; font: inherit; font-size: 1.05rem; line-height: 1.45; cursor: pointer; text-align: left; }
+    .guess-btn:hover:not(:disabled) { border-color: #2a78a8; background: #eef7fb; }
+    .guess-btn:disabled { cursor: default; opacity: .85; }
+    .guess-btn.is-lie { border-color: #e6a817; background: #fff7df; }
+    .guess-btn.is-right-pick { border-color: #2e9e5b; background: #e6f7ec; }
+    .guess-btn.is-wrong-pick { border-color: #d66; background: #fdeeee; }
+    .guess-result { margin: 14px 0 0; color: #123a58; font-weight: 700; font-size: 1.1rem; }
+    .status { min-height: 1.4em; margin: 16px 0 0; color: #73591f; font-weight: 700; }
+    .btn { border: 1px solid #143f5f; border-radius: 999px; padding: 12px 26px; color: #fff; background: #143f5f; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: 16px; touch-action: manipulation; }
+    .btn:disabled { opacity: .5; cursor: wait; }
+    .write-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; text-align: left; }
+    .write-row input[type="text"] { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid #c8dceb; border-radius: 12px; font: inherit; font-size: 1rem; }
+    .lie-pick { display: flex; align-items: center; gap: 4px; flex: none; color: #5c7c93; font-size: .85rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .lie-pick input { width: 20px; height: 20px; accent-color: #b48a2e; cursor: pointer; }
+    .write-hint { margin: 0 0 14px; color: #5c7c93; font-size: .9rem; }
+    .my-set { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+    .my-set li { padding: 12px 14px; border-radius: 12px; background: #eef7fb; border: 1px solid #cddfe8; color: #315d78; line-height: 1.45; }
+    .my-set li.is-lie { background: #fff7df; border-color: #e9d9b4; color: #73591f; }
+    .my-set-note { margin: 12px 0 0; color: #5c7c93; font-weight: 700; }
+    .rounds { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+    .rounds li { padding: 10px 14px; border-radius: 12px; background: #eef7fb; border: 1px solid #cddfe8; color: #315d78; line-height: 1.45; }
+    .rounds-empty { margin: 12px 0 0; color: #5c7c93; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+    <a class="button secondary" href="games.html">All games</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Can you tell?</p>
+    <h1>Two truths &amp; a lie 🤥</h1>
+    <p>Write two true things and one fib about yourself — then spot the fib in the other person&rsquo;s three. A right guess earns 3 tokens.</p>
+  </header>
+  <main class="shell">
+    <div class="demo-note" id="demoNote" hidden>
+      Preview mode — this game saves on this device only. Write your three, hand the phone over, and let the other person guess. On the live site it syncs between your phones.
+    </div>
+
+    <div class="panel">
+      <h2>Scoreboard 🏆</h2>
+      <p class="score-line" id="scoreLine">Alex 0 · Chloe 0 correct guesses</p>
+      <p class="score-sub">Spot the lie to score — 3 tokens for every right guess.</p>
+    </div>
+
+    <div class="panel" id="guessPanel">
+      <h2 id="guessTitle">Spot their lie 🤥</h2>
+      <p class="intro" id="guessHint">Two of these are true. One is a fib. Which one?</p>
+      <div class="guess-btns" id="guessBtns"></div>
+      <p class="guess-result" id="guessResult" hidden></p>
+    </div>
+
+    <div class="panel" id="writePanel">
+      <h2 id="writeTitle">Write your three ✍️</h2>
+      <form id="writeForm">
+        <p class="write-hint">Two things that are true about you, and one fib. Tap the 🤥 next to the fib — the three get shuffled, so nobody can tell from the order.</p>
+        <div class="write-row">
+          <input type="text" id="statement1" maxlength="140" placeholder="Something about you…" aria-label="First thing about you" autocomplete="off">
+          <label class="lie-pick"><input type="radio" name="lie" value="0"> 🤥 lie</label>
+        </div>
+        <div class="write-row">
+          <input type="text" id="statement2" maxlength="140" placeholder="Something about you…" aria-label="Second thing about you" autocomplete="off">
+          <label class="lie-pick"><input type="radio" name="lie" value="1"> 🤥 lie</label>
+        </div>
+        <div class="write-row">
+          <input type="text" id="statement3" maxlength="140" placeholder="Something about you…" aria-label="Third thing about you" autocomplete="off">
+          <label class="lie-pick"><input type="radio" name="lie" value="2"> 🤥 lie</label>
+        </div>
+        <button class="btn" type="submit">Save my three</button>
+        <div class="status" id="writeStatus" aria-live="polite"></div>
+      </form>
+      <div id="mySetView" hidden>
+        <ul class="my-set" id="mySetList"></ul>
+        <p class="my-set-note" id="mySetNote"></p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Recent rounds 🎲</h2>
+      <ul class="rounds" id="roundsList"></ul>
+      <p class="rounds-empty" id="roundsEmpty">No rounds played yet — write your three and get guessing!</p>
+    </div>
+
+    <p class="status" id="pageStatus" aria-live="polite" style="text-align:center"></p>
+  </main>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/two-truths.js?v=1"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

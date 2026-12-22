@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script src="assets/js/format-time.js?v=1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Discoveries</title>
+  <script>if (!localStorage.getItem('charlotte-user')) window.location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg,#eaf7ff,#c3e6fb 42%,#8ecbeb 100%); color: #10344f; padding: 24px 16px 60px; }
+    .wrap { width: min(900px, 100%); margin: 0 auto; }
+    h1 { font-family: var(--font-display); color: #123a58; font-size: clamp(2rem,5vw,2.8rem); margin: 0 0 6px; }
+    .sub { color: #4a7291; max-width: 60ch; line-height: 1.6; margin: 0 0 20px; }
+    .board { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+    .score { padding: 18px; border-radius: 18px; background: rgba(255,255,255,.8); border: 1px solid rgba(255,255,255,.9); text-align: center; }
+    .score strong { display: block; font-size: 2.4rem; color: #8a6d2b; }
+    .score span { color: #4a7291; font-size: .9rem; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    .button { padding: 10px 16px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .9rem; }
+    .button.secondary { background: #edf4f8; color: #123a58; }
+    .finds { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; }
+    .find { display: grid; place-items: center; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); font-size: 1.3rem; }
+    .find small { font-size: .65rem; color: #4a7291; }
+    .empty { color: #4a7291; padding: 20px; text-align: center; }
+    @media (max-width: 640px) { .board { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="top-bar"><a class="button secondary" href="index.html">← Back to hub</a></div>
+  <div class="wrap">
+    <h1>Discoveries</h1>
+    <p class="sub">Every little thing we find adds tokens. Spend them in the bubble popping game.</p>
+    <div class="board">
+      <div class="score"><strong id="chloeTokens">0</strong><span>Chloe tokens</span></div>
+      <div class="score"><strong id="alexTokens">0</strong><span>Alex tokens</span></div>
+    </div>
+    <div class="actions">
+      <a class="button" href="bubble-pop.html">Play bubble popping</a>
+      <a class="button secondary" href="index.html">Find more</a>
+    </div>
+    <h2 style="font-family:var(--font-display);color:#123a58;">All found</h2>
+    <div class="finds" id="finds"></div>
+    <p class="empty" id="empty">No discoveries yet. Tap the hidden things around the pages.</p>
+  </div>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script>
+    (function () {
+      const user = localStorage.getItem('charlotte-user');
+      function render(state) {
+        document.getElementById('chloeTokens').textContent = (state.tokens && state.tokens.Chloe) || 0;
+        document.getElementById('alexTokens').textContent = (state.tokens && state.tokens.Alex) || 0;
+        const finds = state.finds || [];
+        const box = document.getElementById('finds');
+        box.innerHTML = '';
+        if (!finds.length) { document.getElementById('empty').hidden = false; return; }
+        document.getElementById('empty').hidden = true;
+        finds.slice().reverse().forEach(function (f) {
+          const d = document.createElement('div');
+          d.className = 'find';
+          d.textContent = f.emoji || '✨';
+          d.title = (f.user || '') + ' · ' + (f.rare ? 'rare' : 'found') + ' · ' + formatDateTime12h(f.at, { dateStyle: 'medium', timeStyle: 'short' });
+          box.appendChild(d);
+        });
+      }
+      fetch('/api/question-room?view=playful-state', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(render)
+        .catch(function () {});
+    })();
+  </script>
+<script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

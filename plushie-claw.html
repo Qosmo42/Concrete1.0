@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Plushie claw machine</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%); color: #10344f; }
+    .top-bar { position: fixed; top: 12px; left: 12px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; }
+    .button { padding: 8px 14px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; border: 0; cursor: pointer; }
+    .button.secondary { background: rgba(255,255,255,.85); color: #123a58; }
+    .button:focus-visible, .claw-move:focus-visible, .claw-drop:focus-visible, .claw-machine:focus-visible { outline: 3px solid #123a58; outline-offset: 2px; }
+    .hero { padding: 78px 20px 30px; text-align: center; color: #fff; background: linear-gradient(160deg, #0d2c44, #2a78a8); }
+    .hero .eyebrow { color: #ecd7a0; font-size: 1rem; font-family: var(--font-display); font-style: italic; }
+    .hero h1 { margin: 10px 0 8px; font-size: clamp(2rem, 7vw, 3.2rem); font-weight: 400; }
+    .hero p { margin: 0 auto; max-width: 52ch; color: #e6f3fc; line-height: 1.6; }
+    .shell { width: min(560px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 80px; }
+    .hud { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 18px; }
+    .hud .pill { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.9); color: #123a58; font-weight: 700; font-size: .95rem; box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+    .panel { padding: clamp(16px, 4vw, 24px); border-radius: 22px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,63,95,.13); text-align: center; }
+    .claw-machine { position: relative; height: 360px; border-radius: 18px; overflow: hidden; background: linear-gradient(180deg, #fdf3ff 0%, #ffe3f1 55%, #ffd3e8 100%); border: 3px solid #123a58; box-shadow: inset 0 0 0 4px rgba(255,255,255,.6); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .claw-rail { position: absolute; top: 0; left: 0; right: 0; height: 16px; background: #123a58; }
+    .claw-assembly { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); transition: left .25s ease; display: flex; flex-direction: column; align-items: center; z-index: 6; pointer-events: none; }
+    .claw-carriage { width: 44px; height: 18px; border-radius: 6px; background: #d9a521; border: 2px solid #123a58; }
+    .claw-cable { width: 3px; height: 34px; background: #123a58; transition: height .85s ease; }
+    .claw-head { font-size: 1.7rem; line-height: 1; color: #123a58; }
+    .claw-held { font-size: 2.2rem; line-height: 1.1; opacity: 0; transition: opacity .25s ease; }
+    .claw-pile { position: absolute; inset: 0; }
+    .claw-plushie { position: absolute; font-size: 2.3rem; line-height: 1; transition: opacity .3s ease; filter: drop-shadow(0 3px 3px rgba(18,58,88,.25)); }
+    .claw-plushie.rare { filter: drop-shadow(0 0 7px rgba(217,165,33,.95)); }
+    .claw-chute { position: absolute; left: 10px; bottom: 10px; padding: 5px 10px; border-radius: 10px; background: rgba(18,58,88,.85); color: #fff; font-size: .75rem; font-weight: 700; z-index: 4; }
+    .claw-controls { display: flex; gap: 10px; justify-content: center; align-items: stretch; margin-top: 16px; }
+    .claw-move { flex: 1; min-height: 56px; border: 2px solid #fff; border-radius: 16px; background: linear-gradient(135deg, #e8f6fb, #fffefa); color: #123a58; font: 700 1.4rem var(--font-body); box-shadow: 0 9px 22px rgba(23,72,102,.14); cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    .claw-drop { flex: 1.4; min-height: 56px; border: 0; border-radius: 16px; background: #d9a521; color: #123a58; font: 700 1.15rem var(--font-body); box-shadow: 0 9px 22px rgba(23,72,102,.2); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .claw-drop:disabled, .claw-refill:disabled { opacity: .55; cursor: default; }
+    .status { min-height: 1.4em; margin: 16px 0 0; color: #73591f; font-weight: 700; line-height: 1.5; }
+    .claw-refill { margin-top: 12px; }
+    .claw-shelf-wrap { margin-top: 22px; text-align: left; }
+    .claw-shelf-wrap h2 { margin: 0 0 10px; color: #123a58; font-size: 1.2rem; text-align: center; }
+    .claw-shelf { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 14px 10px; border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,243,214,.9)); border-bottom: 6px solid #c9a35c; }
+    .claw-shelf-empty { margin: 0; color: #5c7c93; font-size: .92rem; }
+    .claw-shelf-item { display: grid; justify-items: center; gap: 1px; min-width: 64px; padding: 8px 6px; border-radius: 14px; background: rgba(255,255,255,.85); box-shadow: 0 4px 12px rgba(23,72,102,.1); }
+    .claw-shelf-item.rare { outline: 2px solid #d9a521; }
+    .claw-shelf-emoji { font-size: 1.8rem; line-height: 1.1; }
+    .claw-shelf-name { color: #486a83; font-size: .72rem; font-weight: 700; text-align: center; }
+    .claw-shelf-count { color: #73591f; font-size: .8rem; font-weight: 700; }
+    .howto { margin-top: 18px; color: #5c7c93; font-size: .9rem; line-height: 1.6; text-align: left; }
+    @media (max-width: 480px) {
+      .claw-machine { height: 320px; }
+      .claw-plushie { font-size: 2rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .claw-assembly, .claw-cable, .claw-held, .claw-plushie { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+    <a class="button secondary" href="games.html">All games</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Play &amp; earn</p>
+    <h1>Plushie claw machine 🧸</h1>
+    <p>Line the claw up over a plushie, drop it, and hope it holds on. Every catch goes on your shelf and earns a token — rare ones earn five. Free plays, as many as you like.</p>
+  </header>
+  <main class="shell">
+    <div class="hud">
+      <span class="pill">🧸 Plushies: <span id="clawTotal">0</span></span>
+      <span class="pill">✨ Kinds: <span id="clawUnique">0 of 12</span></span>
+      <span class="pill">🪙 Tokens: <span id="tokenCount">0</span></span>
+    </div>
+    <div class="panel">
+      <div class="claw-machine" id="clawMachine" tabindex="0" role="application" aria-label="Claw machine. Tap the glass to move the claw.">
+        <div class="claw-rail"></div>
+        <div class="claw-assembly" id="clawAssembly">
+          <div class="claw-carriage"></div>
+          <div class="claw-cable" id="clawCable"></div>
+          <div class="claw-head">🪝</div>
+          <div class="claw-held" id="clawHeld"></div>
+        </div>
+        <div class="claw-pile" id="clawPile"></div>
+        <div class="claw-chute">🎁 prize chute</div>
+      </div>
+      <div class="claw-controls">
+        <button class="claw-move" id="clawLeft" type="button" aria-label="Move claw left">◀</button>
+        <button class="claw-drop" id="clawDrop" type="button">DROP! 🪝</button>
+        <button class="claw-move" id="clawRight" type="button" aria-label="Move claw right">▶</button>
+      </div>
+      <div class="status" id="clawStatus" role="status" aria-live="polite">Hold ◀ or ▶ to move the claw — or tap the glass — then hit DROP!</div>
+      <button class="button secondary claw-refill" id="clawRefill" type="button">↻ Refill the pile</button>
+      <div class="claw-shelf-wrap">
+        <h2>Your plushie shelf</h2>
+        <div class="claw-shelf" id="clawShelf"></div>
+      </div>
+      <p class="howto">How it works: move the claw so it sits right over the middle of a plushie, then drop it. Dead centre always holds on; a glancing grab might slip. Caught plushies land on your shelf and stay there, and the sparkly rare ones — the unicorn and the golden teddy — earn 5 tokens instead of 1. Can you collect all 12 kinds?</p>
+    </div>
+  </main>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/plushie-claw.js?v=1"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

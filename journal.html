@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Journal · Our memories</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <script src="assets/js/format-time.js?v=1"></script>
+  <style>
+    [hidden] { display: none !important; }
+
+    /* Hero and layout */
+    .hero { padding: 78px 20px 66px; text-align: center; color: #fff; background: linear-gradient(160deg, #0d2c44, #2a78a8); }
+    .hero .eyebrow { color: var(--gold-soft); }
+    .hero h1 { margin: 10px 0; font-size: clamp(2.2rem, 7vw, 3.5rem); font-weight: 400; }
+    .hero p:last-child { max-width: 54ch; margin: 0 auto; color: #e6f3fc; line-height: 1.6; }
+    .top-bar { position: absolute; top: 16px; left: 16px; z-index: 2; }
+    .shell { width: min(780px, 100%); margin: -30px auto 60px; padding: 0 18px; position: relative; }
+
+    /* Compose */
+    .compose { padding: 22px; border-radius: 20px; background: rgba(255,255,255,.78); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 8px 24px rgba(29,90,128,.1); margin-bottom: 20px; }
+    .compose h3 { margin: 0 0 12px; font-family: var(--font-display); color: #123a58; }
+    .compose .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .compose input { padding: 9px 12px; border: 1px solid #c8dceb; border-radius: 10px; font: inherit; background: #fff; }
+    .compose input.title { flex: 1; }
+    .compose textarea { width: 100%; min-height: 90px; padding: 10px; border: 1px solid #c8dceb; border-radius: 10px; font: inherit; resize: vertical; box-sizing: border-box; }
+    .compose button { border: 1px solid #143f5f; border-radius: 999px; padding: 9px 18px; color: #fff; background: #143f5f; font: inherit; font-weight: 700; cursor: pointer; }
+
+    /* Entries */
+    .entry { padding: 20px; border-radius: 18px; background: rgba(255,255,255,.78); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 8px 24px rgba(29,90,128,.1); margin-bottom: 16px; }
+    .entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .entry-meta { flex: 1; }
+    .entry-date { color: #8a6d2b; font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .entry-title { font-family: var(--font-display); font-size: 1.15rem; color: #123a58; margin: 2px 0; }
+    .entry-body { color: #4a7291; line-height: 1.65; font-size: .92rem; margin: 8px 0; white-space: pre-wrap; }
+    .entry-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .entry-actions button { border: 1px solid #d5e3ec; border-radius: 999px; padding: 6px 12px; color: #315d78; background: #fff; font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+    .entry-actions button.danger { color: #8a5238; border-color: #e8d4c9; }
+    .status { min-height: 1.4em; margin: 12px 0 0; color: #73591f; font-weight: 700; }
+    .empty { padding: 24px; border: 1px dashed #bfd5e3; border-radius: 16px; text-align: center; color: #5c7c93; }
+  </style>
+</head>
+<body>
+  <div class="top-bar"><a class="button" href="index.html">← Back to hub</a></div>
+  <header class="hero"><p class="eyebrow">Our memories</p><h1>Memory journal</h1><p>A diary of us. Every feeling, every moment, every little thing.</p></header>
+  <main class="shell">
+    <div class="compose">
+      <h3>Write a new entry</h3>
+      <div class="row">
+        <input type="text" id="journalTitle" class="title" placeholder="Title (optional)">
+      </div>
+      <textarea id="journalBody" placeholder="What's on your mind today?"></textarea>
+      <div class="row">
+        <button id="journalSave">Save entry</button>
+      </div>
+      <p class="status" id="journalStatus" role="status"></p>
+    </div>
+    <div id="journalEntries"></div>
+    <p class="empty" id="journalEmpty" hidden>No entries yet. Write your first memory above.</p>
+  </main>
+  <script defer src="assets/js/dialog.js?v=2"></script><script src="assets/js/avatar.js?v=8"></script>
+  <script>
+  (function () {
+    const user = localStorage.getItem('charlotte-user') || 'Unknown';
+    const entriesEl = document.getElementById('journalEntries');
+    const emptyEl = document.getElementById('journalEmpty');
+    const statusEl = document.getElementById('journalStatus');
+    const titleInput = document.getElementById('journalTitle');
+    const bodyInput = document.getElementById('journalBody');
+    const saveBtn = document.getElementById('journalSave');
+    let entries = [];
+
+    // Dates show in 12-hour time, e.g. "27 Nov 2026, 10:41 PM".
+    function formatEntryDate(value) {
+      if (window.formatDateTime12h) return window.formatDateTime12h(value);
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+    }
+
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+    async function postJson(body) {
+      const res = await fetch('/api/journal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not save');
+      return json;
+    }
+
+    async function load() {
+      try {
+        const res = await fetch('/api/journal', { cache: 'no-store' });
+        const json = await res.json();
+        if (json.error) { statusEl.textContent = 'The shared journal could not load — it may need the live site, not this preview.'; }
+        entries = json.entries || [];
+        render();
+      } catch (e) { statusEl.textContent = 'Could not load journal.'; }
+    }
+
+    function entryHtml(entry) {
+      const actions = entry.author === user ? `<div class="entry-actions"><button data-id="${escapeHtml(entry.id)}" class="delete-btn danger">Delete</button></div>` : '';
+      return `<div class="entry">
+          <div class="entry-head">
+            <div class="entry-meta">
+              <div class="entry-date">${escapeHtml(formatEntryDate(entry.createdAt))} · ${escapeHtml(entry.author || 'Unknown')}</div>
+              ${entry.title ? `<div class="entry-title">${escapeHtml(entry.title)}</div>` : ''}
+            </div>
+          </div>
+          <p class="entry-body">${escapeHtml(entry.body)}</p>
+          ${actions}
+        </div>`;
+    }
+
+    function render() {
+      if (!entries.length) { entriesEl.innerHTML = ''; emptyEl.hidden = false; return; }
+      emptyEl.hidden = true;
+      entriesEl.innerHTML = entries.map(entryHtml).join('');
+    }
+
+    entriesEl.addEventListener('click', async (event) => {
+      const btn = event.target.closest('.delete-btn');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (!await window.siteDialog.confirm('Delete this journal entry?')) return;
+      try {
+        const json = await postJson({ action: 'delete', user, id });
+        entries = json.entries || entries.filter((e) => e.id !== id);
+        render();
+        statusEl.textContent = 'Entry deleted.';
+      } catch (err) { statusEl.textContent = err.message; }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      const body = bodyInput.value.trim();
+      if (!body) { statusEl.textContent = 'Write something first.'; return; }
+      const title = titleInput.value.trim();
+      saveBtn.disabled = true; statusEl.textContent = 'Saving…';
+      try {
+        const json = await postJson({ action: 'add', user, entry: { title, body } });
+        entries = json.entries || entries;
+        render();
+        bodyInput.value = '';
+        titleInput.value = '';
+        statusEl.textContent = 'Entry saved.';
+      } catch (e) { statusEl.textContent = e.message; }
+      finally { saveBtn.disabled = false; }
+    });
+
+    load();
+  })();
+  </script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

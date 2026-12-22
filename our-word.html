@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Our Word</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%); color: #10344f; }
+    .top-bar { position: fixed; top: 12px; left: 12px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; }
+    .button { padding: 8px 14px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; border: 0; cursor: pointer; }
+    .button.secondary { background: rgba(255,255,255,.85); color: #123a58; }
+    .hero { padding: 78px 20px 30px; text-align: center; color: #fff; background: linear-gradient(160deg, #0d2c44, #2a78a8); }
+    .hero .eyebrow { color: #ecd7a0; font-size: 1rem; font-family: var(--font-display); font-style: italic; }
+    .hero h1 { margin: 10px 0 8px; font-size: clamp(2rem, 7vw, 3.2rem); font-weight: 400; }
+    .hero p { margin: 0 auto; max-width: 52ch; color: #e6f3fc; line-height: 1.6; }
+    .shell { width: min(560px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 80px; }
+    .hud { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 18px; }
+    .hud .pill { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.9); color: #123a58; font-weight: 700; font-size: .95rem; box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+
+    /* Game panel */
+    .panel { position: relative; padding: clamp(20px, 5vw, 28px); border-radius: 22px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,63,95,.13); text-align: center; overflow: hidden; }
+    .panel h2 { margin: 0; color: #123a58; font-size: 1.5rem; }
+    .intro { margin: 8px 0 18px; color: #5c7c93; line-height: 1.5; }
+    .word-date { margin: 2px 0 0; color: #7a97a9; font-size: 0.9rem; font-weight: 600; }
+    .word-board { display: flex; flex-direction: column; gap: 6px; max-width: 330px; margin: 0 auto 18px; }
+    .word-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .word-row.shake { animation: word-shake .4s ease; }
+    @keyframes word-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+    .word-tile { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border: 2px solid #c8dceb; border-radius: 10px; background: #fff; font-size: clamp(1.4rem, 6vw, 1.9rem); font-weight: 700; color: #123a58; text-transform: uppercase; }
+    .word-tile.filled { border-color: #7fa8bf; animation: word-pop .12s ease; }
+    @keyframes word-pop { 0% { transform: scale(.9); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
+    .word-tile.correct { background: #2e9e5b; border-color: #2e9e5b; color: #fff; }
+    .word-tile.present { background: #d9a521; border-color: #d9a521; color: #fff; }
+    .word-tile.absent { background: #8a9ba8; border-color: #8a9ba8; color: #fff; }
+    .word-keyboard { display: flex; flex-direction: column; gap: 6px; max-width: 480px; margin: 0 auto; }
+    .word-kb-row { display: flex; gap: 5px; justify-content: center; }
+    .word-key { flex: 1 1 0; max-width: 44px; min-height: 52px; border: 0; border-radius: 8px; background: #d7e5ee; color: #123a58; font: inherit; font-weight: 700; font-size: .95rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .word-key.wide { flex: 1.6 1 0; max-width: 68px; font-size: .8rem; }
+    .word-key.correct { background: #2e9e5b; color: #fff; }
+    .word-key.present { background: #d9a521; color: #fff; }
+    .word-key.absent { background: #8a9ba8; color: #fff; }
+    .status { min-height: 1.4em; margin: 16px 0 0; color: #73591f; font-weight: 700; line-height: 1.5; }
+    .btn { border: 1px solid #143f5f; border-radius: 999px; padding: 12px 26px; color: #fff; background: #143f5f; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: 16px; touch-action: manipulation; }
+    .btn.secondary { color: #315d78; background: #eef7fb; border-color: #cddfe8; }
+    .word-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+    .word-confetti span { position: absolute; top: -8%; animation: word-confetti-fall linear forwards; }
+    @keyframes word-confetti-fall { to { transform: translateY(100vh) rotate(540deg); opacity: .9; } }
+
+    /* How-to key */
+    .howto { margin-top: 18px; color: #5c7c93; font-size: .9rem; line-height: 1.6; text-align: left; }
+    .howto .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
+    .swatch-correct { background: #2e9e5b; }
+    .swatch-present { background: #d9a521; }
+    .swatch-absent { background: #8a9ba8; }
+
+    @media (max-width: 480px) {
+      .word-key { min-height: 48px; font-size: .85rem; }
+      .word-key.wide { font-size: .7rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+    <a class="button secondary" href="games.html">All games</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Play &amp; earn</p>
+    <h1>Our Word 🔤</h1>
+    <p>One five-letter word a day, the same for both of you. Six guesses to get it — solve it and earn 5 tokens. Come back tomorrow for a new word.</p>
+  </header>
+  <main class="shell">
+    <div class="hud">
+      <span class="pill">🔥 Streak: <span id="streakCount">0</span></span>
+      <span class="pill">🏆 Best: <span id="bestStreak">0</span></span>
+      <span class="pill">🪙 Tokens: <span id="tokenCount">0</span></span>
+    </div>
+    <div class="panel">
+      <div class="word-confetti" id="wordConfetti" aria-hidden="true"></div>
+      <h2>Today's word</h2>
+      <p class="word-date" id="wordDate"></p>
+      <p class="intro">Guess the five-letter word in six tries. Green means the right letter in the right spot, yellow means it's in the word but in the wrong spot.</p>
+      <p class="intro" id="wordTheirProgress" role="status"></p>
+      <div class="word-board" id="wordBoard" role="grid" aria-label="Our Word board"></div>
+      <div class="word-keyboard" id="wordKeyboard"></div>
+      <div class="status" id="wordStatus">Type or tap a letter to start — you have 6 guesses.</div>
+      <button class="btn secondary" id="wordShare" style="display:none">📋 Share my grid</button>
+      <p class="howto"><span class="swatch swatch-correct"></span> Green — right letter, right spot<br><span class="swatch swatch-present"></span> Yellow — in the word, wrong spot<br><span class="swatch swatch-absent"></span> Grey — not in the word at all<br>Your guesses save for both of you, so you can see each other's progress live — and pick up where you left off.</p>
+    </div>
+  </main>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/our-word.js?v=4"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

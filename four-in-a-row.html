@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Four in a row</title>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <style>
+    /* Base */
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%); color: #10344f; }
+
+    /* Top bar and buttons */
+    .top-bar { position: fixed; top: 12px; left: 12px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; }
+    .button { padding: 8px 14px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; border: 0; cursor: pointer; }
+    .button.secondary { background: rgba(255,255,255,.85); color: #123a58; }
+
+    /* Hero */
+    .hero { padding: 78px 20px 30px; text-align: center; color: #fff; background: linear-gradient(160deg, #0d2c44, #2a78a8); }
+    .hero .eyebrow { color: #ecd7a0; font-size: 1rem; font-family: var(--font-display); font-style: italic; }
+    .hero h1 { margin: 10px 0 8px; font-size: clamp(2rem, 7vw, 3.2rem); font-weight: 400; }
+    .hero p { margin: 0 auto; max-width: 52ch; color: #e6f3fc; line-height: 1.6; }
+
+    /* Shell and score HUD */
+    .shell { width: min(560px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 80px; }
+    .hud { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 18px; }
+    .hud .pill { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.9); color: #123a58; font-weight: 700; font-size: .95rem; box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+
+    /* Game panel */
+    .panel { position: relative; padding: clamp(20px, 5vw, 28px); border-radius: 22px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,63,95,.13); text-align: center; }
+    .panel h2 { margin: 0; color: #123a58; font-size: 1.5rem; }
+    .intro { margin: 8px 0 18px; color: #5c7c93; line-height: 1.5; }
+
+    /* Turn indicator */
+    .turn { font-size: 1.25rem; font-weight: 700; color: #123a58; margin: 0 0 14px; min-height: 1.4em; }
+    .turn.turn-pop { animation: four-turn-pop .35s ease; }
+    @keyframes four-turn-pop {
+      0% { transform: scale(.85); opacity: .4; }
+      60% { transform: scale(1.06); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Drop arrows and colour pickers */
+    .four-drop-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 6px; }
+    .four-drop { border: 0; background: transparent; color: var(--turn-colour, #2a78a8); font-size: 1rem; cursor: pointer; padding: 4px 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .15s ease, color .2s ease; }
+    .four-drop:hover { transform: scale(1.4); }
+    .four-drop:active { transform: scale(1.3); }
+    .four-colours { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin: 0 0 16px; }
+    .four-colour-pick { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #123a58; font-size: .95rem; cursor: pointer; }
+    .four-colour-pick input[type="color"] { width: 44px; height: 44px; padding: 2px; border: 2px solid rgba(18,58,88,.25); border-radius: 50%; background: #fff; cursor: pointer; -webkit-appearance: none; appearance: none; }
+    .four-colour-pick input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+    .four-colour-pick input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+    .four-colour-pick input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+
+    /* Board, cells and discs */
+    .four-board { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 10px; border-radius: 18px; background: linear-gradient(160deg, #0d2c44, #1d5a80); box-shadow: 0 14px 30px rgba(20,63,95,.25); }
+    .four-cell { aspect-ratio: 1; border: 0; border-radius: 50%; background: rgba(255,255,255,.16); box-shadow: inset 0 3px 8px rgba(0,0,0,.35); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .four-cell:active { background: rgba(255,255,255,.28); }
+    .four-cell.four-col-hover { background: rgba(255,255,255,.28); }
+    .four-disc { position: relative; display: flex; align-items: center; justify-content: center; width: 88%; height: 88%; border-radius: 50%; font-size: clamp(1rem, 5vw, 1.5rem); box-shadow: 0 3px 8px rgba(0,0,0,.35); background: radial-gradient(circle at 35% 30%, var(--disc-light, #7cc4f5), var(--disc-base, #2a78a8) 70%); }
+    .four-disc::after { content: ''; position: absolute; top: 10%; left: 16%; width: 30%; height: 22%; border-radius: 50%; background: rgba(255,255,255,.55); filter: blur(1px); pointer-events: none; }
+    .four-disc-falling { position: relative; z-index: 3; will-change: transform; animation: four-fall var(--fall-duration, 450ms) both; }
+    @keyframes four-fall {
+      0% { transform: translateY(var(--drop-from, -320px)); animation-timing-function: cubic-bezier(.55, .06, .68, .19); }
+      72% { transform: translateY(0) scale(1, 1); animation-timing-function: ease-out; }
+      82% { transform: translateY(-14px) scale(1.04, .96); animation-timing-function: ease-in-out; }
+      92% { transform: translateY(0) scale(1.08, .88); animation-timing-function: ease-out; }
+      100% { transform: translateY(0) scale(1, 1); }
+    }
+    .four-ghost { opacity: .45; animation: four-ghost-pulse 1s ease-in-out infinite; }
+    @keyframes four-ghost-pulse {
+      0%, 100% { opacity: .3; }
+      50% { opacity: .6; }
+    }
+
+    /* Confetti */
+    .four-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+    .four-confetti span { position: absolute; top: -8%; animation: four-confetti-fall linear forwards; }
+    @keyframes four-confetti-fall {
+      to { transform: translateY(100vh) rotate(540deg); opacity: .9; }
+    }
+
+    /* Winning discs */
+    .four-cell.four-win { outline: 3px solid #f5c542; outline-offset: 1px; animation: four-win-pulse 1s ease infinite; }
+    @keyframes four-win-pulse {
+      0%, 100% { outline-color: #f5c542; }
+      50% { outline-color: #fff3c4; }
+    }
+
+    /* Status, replay and tally */
+    .status { min-height: 1.4em; margin: 16px 0 0; color: #73591f; font-weight: 700; line-height: 1.5; }
+    .btn { border: 1px solid #143f5f; border-radius: 999px; padding: 12px 26px; color: #fff; background: #143f5f; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: 16px; touch-action: manipulation; }
+    .btn.secondary { color: #315d78; background: #eef7fb; border-color: #cddfe8; }
+    .tally-line { margin-top: 14px; color: #5c7c93; font-size: .9rem; }
+    .tally-line button { border: 0; background: none; color: #2a78a8; font: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+
+    /* Small screens */
+    @media (max-width: 480px) {
+      .four-board { gap: 4px; padding: 8px; }
+      .four-drop-row { gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+    <a class="button secondary" href="games.html">All games</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Play &amp; earn</p>
+    <h1>Four in a row 🔴</h1>
+    <p>A game for two, on two phones. Alex plays 💙, Chloe plays 🩷. Take turns dropping a disc — first to four in a row wins, and the winner earns 5 tokens. Your discs land on both phones at once.</p>
+  </header>
+  <main class="shell">
+    <div class="hud">
+      <span class="pill">💙 Alex: <span id="alexWins">0</span></span>
+      <span class="pill">🩷 Chloe: <span id="chloeWins">0</span></span>
+      <span class="pill">🪙 Tokens: <span id="tokenCount">0</span></span>
+    </div>
+    <div class="panel">
+      <div class="four-confetti" id="fourConfetti" aria-hidden="true"></div>
+      <h2>Drop your disc</h2>
+      <p class="intro">Tap a ▼ arrow — or any spot in a column — to drop your disc there. Four across, down, or diagonal wins the game. Pick your disc colours below — tap a swatch to open the colour picker.</p>
+      <p class="turn" id="fourTurn">💙 Alex — your turn</p>
+      <div class="four-colours">
+        <label class="four-colour-pick">💙 Alex <input type="color" id="fourColourAlex" value="#2a78a8" aria-label="Alex's disc colour"></label>
+        <label class="four-colour-pick">🩷 Chloe <input type="color" id="fourColourChloe" value="#e56b9d" aria-label="Chloe's disc colour"></label>
+      </div>
+      <div class="four-drop-row" id="fourDropRow"></div>
+      <div class="four-board" id="fourBoard" role="grid" aria-label="Four in a row board"></div>
+      <div class="status" id="fourStatus">Tap a column to drop your disc. First to four in a row wins!</div>
+      <button class="btn" id="fourAgain" style="display:none">Play again</button>
+      <p class="tally-line">Wins together — <button type="button" id="fourResetTally">reset the tally</button></p>
+    </div>
+  </main>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/four-in-a-row.js?v=5"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

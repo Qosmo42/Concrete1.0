@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Know me quiz · How well do you know me?</title>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script>try { if (!localStorage.getItem('charlotte-user')) location.href = 'login.html'; } catch (e) {}</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #edf8ff, #badff5 100%); color: #123a58; }
+
+    .hero { padding: 78px 20px 48px; text-align: center; color: #fff; background: linear-gradient(160deg, #0b1e33, #0d2c44 55%, #2a78a8); }
+    .hero h1 { margin: 8px 0; font-size: clamp(2.2rem, 8vw, 3.5rem); }
+    .hero p { margin: 0 auto; max-width: 48ch; opacity: .9; }
+    .shell { width: min(980px, calc(100% - 32px)); margin: -28px auto 70px; }
+    .panel { padding: 18px; border-radius: 20px; background: rgba(255,255,255,.88); border: 1px solid rgba(255,255,255,.95); box-shadow: 0 10px 30px rgba(29,90,128,.12); margin-bottom: 14px; }
+    .panel h2, .panel h3 { font-family: var(--font-display); margin: 0 0 12px; }
+    .top-bar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
+
+    .button { padding: 10px 16px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .9rem; border: 0; cursor: pointer; }
+    .button.secondary { background: #edf4f8; color: #123a58; }
+    .button.small { padding: 7px 12px; font-size: .8rem; }
+    .button:disabled { opacity: .55; cursor: default; }
+
+    .status { min-height: 1.4em; margin: 8px 0 0; color: #73591f; font-weight: 700; }
+    .muted { color: #587186; }
+
+    .token-line { margin: 0 0 14px; font-weight: 700; }
+
+    .quiz-question { border: 0; border-top: 1px solid #d5e3ec; padding: 14px 0 4px; margin: 14px 0 0; min-width: 0; }
+    .quiz-question:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+    .quiz-question h3, .quiz-question legend { font-size: 1.05rem; font-family: var(--font-display); padding: 0; }
+    .options { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .option { padding: 9px 14px; border-radius: 999px; background: #edf4f8; color: #123a58; font: inherit; font-size: .9rem; font-weight: 700; border: 2px solid transparent; cursor: pointer; }
+    .option.selected { background: #123a58; color: #fff; }
+    label.option:has(input:checked) { background: #123a58; color: #fff; }
+    .option input { accent-color: #123a58; }
+
+    .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .score-card { background: #eff5f8; border-radius: 14px; padding: 14px; }
+    .score-who { margin: 0 0 6px; font-size: .8rem; color: #587186; font-weight: 700; }
+    .score-value { margin: 0; font-family: var(--font-display); font-size: 1.6rem; }
+
+    .take-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .add-form input, .add-form select { width: 100%; border: 1px solid #d5e3ec; border-radius: 12px; padding: 10px 12px; font: inherit; box-sizing: border-box; margin-bottom: 8px; }
+    .add-form label { display: block; font-size: .85rem; font-weight: 700; color: #587186; margin: 4px 0; }
+
+    @media (max-width: 720px) {
+      .shell { width: calc(100% - 20px); }
+      .scores { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar"><a class="button secondary" href="games.html">← Back to games</a></div>
+
+  <header class="hero">
+    <p style="text-transform:uppercase;letter-spacing:.12em;font-size:.8rem">Know me quiz</p>
+    <h1>🧠 How well do you know me?</h1>
+    <p>Answer questions about each other — the person a question is about sets the right answer first. A perfect score earns 5 tokens.</p>
+  </header>
+
+  <main class="shell">
+    <section class="panel">
+      <p class="token-line">🪙 Tokens: <span id="quizTokens">—</span></p>
+      <h2>Best scores</h2>
+      <div class="scores" id="quizScores"><p class="muted">Loading scores…</p></div>
+    </section>
+
+    <section class="panel">
+      <h2>Set my answers</h2>
+      <p class="muted">These are the questions about you. Tap your answer to each one — that is what the other person is scored against.</p>
+      <div id="quizMyAnswers"><p class="muted">Loading your questions…</p></div>
+      <p class="status" id="quizMyStatus" role="status"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Add a question about yourself</h2>
+      <form class="add-form" id="quizAddForm">
+        <label for="quizAddText">Your question</label>
+        <input id="quizAddText" placeholder="e.g. What is my dream superpower?" maxlength="200" required>
+        <label for="quizAddOption1">Option 1</label>
+        <input id="quizAddOption1" placeholder="First option" maxlength="80" required>
+        <label for="quizAddOption2">Option 2</label>
+        <input id="quizAddOption2" placeholder="Second option" maxlength="80" required>
+        <label for="quizAddOption3">Option 3</label>
+        <input id="quizAddOption3" placeholder="Third option" maxlength="80" required>
+        <label for="quizAddOption4">Option 4</label>
+        <input id="quizAddOption4" placeholder="Fourth option" maxlength="80" required>
+        <label for="quizAddAnswer">Which one is your answer?</label>
+        <select id="quizAddAnswer">
+          <option value="0">Option 1</option>
+          <option value="1">Option 2</option>
+          <option value="2">Option 3</option>
+          <option value="3">Option 4</option>
+        </select>
+        <button class="button" type="submit">Add my question</button>
+      </form>
+      <p class="status" id="quizAddStatus" role="status"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Take the quiz</h2>
+      <div class="take-buttons" id="quizTakeButtons"><p class="muted">Loading…</p></div>
+    </section>
+
+    <section class="panel" id="quizTake" hidden>
+      <h2 id="quizTakeTitle">How well do you know them?</h2>
+      <p class="muted" id="quizTakeNote"></p>
+      <form id="quizTakeForm" novalidate>
+        <div id="quizTakeQuestions"></div>
+        <button class="button" id="quizTakeSubmit" type="submit">See my score</button>
+      </form>
+      <p class="status" id="quizTakeStatus" role="status"></p>
+      <div id="quizResult" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script src="assets/js/dialog.js?v=2"></script>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/know-me-quiz.js?v=1"></script>
+  <script src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

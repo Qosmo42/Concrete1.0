@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Bubble popping</title>
+  <script>if (!localStorage.getItem('charlotte-user')) window.location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <style>
+    /* Page base */
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-body);
+      background: linear-gradient(160deg,#eaf7ff,#c3e6fb 42%,#8ecbeb 100%);
+      color: #10344f;
+      overflow: hidden;
+    }
+
+    /* Top bar and buttons */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 5;
+    }
+    .button {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #123a58;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: .85rem;
+      border: 0;
+      cursor: pointer;
+    }
+    .button.secondary {
+      background: rgba(255,255,255,.85);
+      color: #123a58;
+    }
+
+    /* HUD pills */
+    .hud {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .hud .pill {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.9);
+      color: #123a58;
+      font-weight: 700;
+      font-size: .9rem;
+      box-shadow: 0 6px 16px rgba(0,0,0,.12);
+    }
+
+    /* Playfield and bubbles */
+    .playfield {
+      position: fixed;
+      inset: 0;
+    }
+    .bubble {
+      position: absolute;
+      border-radius: 50%;
+      cursor: pointer;
+      user-select: none;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.95), rgba(142,203,235,.85));
+      box-shadow: 0 8px 20px rgba(29,90,128,.25), inset -6px -8px 14px rgba(0,0,0,.08);
+      display: grid;
+      place-items: center;
+      font-size: 1.4rem;
+      transition: transform .08s ease;
+      will-change: transform, top, left;
+    }
+    .bubble:active {
+      transform: scale(.9);
+    }
+    .pop {
+      animation: pop .25s ease forwards;
+    }
+    @keyframes pop {
+      0% {
+        transform: scale(1);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1.6);
+        opacity: 0;
+      }
+    }
+
+    /* Power-ups, message toast and end overlay */
+    .powerup {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 5;
+      display: flex;
+      gap: 10px;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+    .message {
+      position: fixed;
+      bottom: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(18,58,88,.9);
+      color: #fff;
+      font-weight: 700;
+      opacity: 0;
+      transition: opacity .2s;
+    }
+    .message.show {
+      opacity: 1;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      background: rgba(18,58,88,.55);
+      display: none;
+      place-items: center;
+    }
+    .overlay.show {
+      display: grid;
+    }
+    .card {
+      background: #fff;
+      padding: 28px;
+      border-radius: 20px;
+      text-align: center;
+      max-width: 360px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      color: #123a58;
+      font-family: var(--font-display);
+    }
+    .card p {
+      color: #4a7291;
+    }
+
+    /* Wide screens */
+    @media (min-width: 900px) {
+      .bubble {
+        font-size: 1.7rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar"><a class="button secondary" href="index.html">← Back to hub</a></div>
+  <div class="hud">
+    <div class="pill">Score: <span id="score">0</span></div>
+    <div class="pill">Time: <span id="time">60</span>s</div>
+    <div class="pill">Tokens: <span id="tokens">0</span></div>
+    <div class="pill">Combo: <span id="combo">0</span></div>
+    <div class="pill">Popped: <span id="popped">0</span></div>
+  </div>
+  <div class="playfield" id="playfield"></div>
+  <div class="powerup">
+    <button class="button" id="frenzyBtn" type="button">5 tokens: Frenzy (2x, 10s)</button>
+    <button class="button" id="timeBtn" type="button">3 tokens: +10s</button>
+  </div>
+  <div class="message" id="message"></div>
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <h2>Time's up!</h2>
+      <p>Final score: <strong id="finalScore">0</strong></p>
+      <p>Bubbles popped: <strong id="finalPopped">0</strong></p>
+      <p>Love tokens earned: <strong id="earned">0</strong></p>
+      <button class="button" id="playAgain" type="button">Play again</button>
+      <a class="button secondary" href="discoveries.html">Discoveries</a>
+      <a class="button secondary" href="love-store.html">Love store</a>
+    </div>
+  </div>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script>
+    (function () {
+      const user = localStorage.getItem('charlotte-user');
+      const field = document.getElementById('playfield');
+      const scoreEl = document.getElementById('score');
+      const timeEl = document.getElementById('time');
+      const tokensEl = document.getElementById('tokens');
+      const comboEl = document.getElementById('combo');
+      const poppedEl = document.getElementById('popped');
+      const messageEl = document.getElementById('message');
+      const overlay = document.getElementById('overlay');
+      const finalScore = document.getElementById('finalScore');
+      const finalPopped = document.getElementById('finalPopped');
+      const earnedEl = document.getElementById('earned');
+      const frenzyBtn = document.getElementById('frenzyBtn');
+      const timeBtn = document.getElementById('timeBtn');
+      const playAgain = document.getElementById('playAgain');
+
+      let score = 0;
+      let combo = 0;
+      let timeLeft = 60;
+      let frenzy = 0;
+      let running = true;
+      let tokenBalance = 0;
+      let poppedCount = 0;
+
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      function tone(freq, dur, type) {
+        try {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = type || 'sine';
+          o.frequency.value = freq;
+          g.gain.value = 0.08;
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start();
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+          o.stop(ctx.currentTime + dur);
+        } catch (e) {}
+      }
+      function popSound(comboLevel) { tone(400 + comboLevel * 30, 0.12, 'triangle'); }
+      function powerSound() {
+        tone(660, 0.18, 'square');
+        setTimeout(function () { tone(880, 0.18, 'square'); }, 120);
+      }
+      function endSound() {
+        tone(330, 0.3, 'sine');
+        setTimeout(function () { tone(220, 0.4, 'sine'); }, 200);
+      }
+
+      function showMessage(text) {
+        messageEl.textContent = text;
+        messageEl.classList.add('show');
+        clearTimeout(messageEl._t);
+        messageEl._t = setTimeout(function () {
+          messageEl.classList.remove('show');
+        }, 1200);
+      }
+
+      function fetchTokens() {
+        if (!user) return;
+        fetch('/api/question-room?view=playful-state', { cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (s) { tokenBalance = (s.tokens && s.tokens[user]) || 0; tokensEl.textContent = tokenBalance; })
+          .catch(function () {});
+      }
+      fetchTokens();
+
+      const bubbles = [];
+      function spawnBubble() {
+        if (!running) return;
+        const b = document.createElement('div');
+        b.className = 'bubble';
+        const size = (window.innerWidth > 900 ? 56 : 44) + Math.random() * (window.innerWidth > 900 ? 56 : 40);
+        b.style.width = size + 'px';
+        b.style.height = size + 'px';
+        b.style.left = (Math.random() * (window.innerWidth - size)) + 'px';
+        b.style.top = (window.innerHeight + 20) + 'px';
+        const emoji = ['🫧','💙','🩵','✨','🩷'][Math.floor(Math.random() * 5)];
+        b.textContent = emoji;
+        const speed = (window.innerWidth > 900 ? 2.4 : 1.6) + Math.random() * (window.innerWidth > 900 ? 2.6 : 2.0);
+        field.appendChild(b);
+        const bubble = {
+          el: b,
+          y: window.innerHeight + 20,
+          x: parseFloat(b.style.left),
+          speed: speed,
+          drift: (Math.random() - 0.5) * 0.8
+        };
+        bubbles.push(bubble);
+
+        b.addEventListener('click', function () {
+          if (!running) return;
+          bubble.dead = true;
+          b.classList.add('pop');
+          const gain = (frenzy > 0 ? 2 : 1) * (1 + Math.floor(combo / 5));
+          score += gain;
+          combo += 1;
+          poppedCount += 1;
+          scoreEl.textContent = score;
+          comboEl.textContent = combo;
+          poppedEl.textContent = poppedCount;
+          popSound(combo);
+          setTimeout(function () { b.remove(); }, 260);
+        });
+      }
+
+      let last = performance.now();
+      function frame(now) {
+        if (!running) return;
+        const dt = Math.min(40, now - last);
+        last = now;
+        for (let i = bubbles.length - 1; i >= 0; i--) {
+          const bb = bubbles[i];
+          if (bb.dead) continue;
+          bb.y -= bb.speed * (dt / 16);
+          bb.x += bb.drift * (dt / 16);
+          bb.el.style.top = bb.y + 'px';
+          bb.el.style.left = bb.x + 'px';
+          if (bb.y < -80) {
+            bb.dead = true;
+            bb.el.remove();
+            combo = 0;
+            comboEl.textContent = combo;
+          }
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+
+      const spawnInterval = setInterval(function () {
+        if (!running) return;
+        spawnBubble();
+        if (window.innerWidth > 900 && Math.random() < 0.5) spawnBubble();
+      }, window.innerWidth > 900 ? 650 : 900);
+
+      const timerInterval = setInterval(function () {
+        if (!running) return;
+        timeLeft -= 1;
+        if (frenzy > 0) frenzy -= 1;
+        timeEl.textContent = timeLeft;
+        if (timeLeft <= 0) {
+          running = false;
+          clearInterval(spawnInterval);
+          clearInterval(timerInterval);
+          endSound();
+          finalScore.textContent = score;
+          finalPopped.textContent = poppedCount;
+          const earned = poppedCount; // one love token per bubble popped
+          earnedEl.textContent = earned;
+          if (user && earned > 0) {
+            fetch('/api/question-room', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'playful-award', user: user, amount: earned })
+            }).then(function (r) { return r.json(); })
+              .then(function (res) { if (res && res.state) { tokenBalance = res.state.tokens[user]; tokensEl.textContent = tokenBalance; } })
+              .catch(function () {});
+          }
+          overlay.classList.add('show');
+        }
+      }, 1000);
+
+      frenzyBtn.addEventListener('click', function () {
+        if (tokenBalance < 5) { showMessage('Need 5 tokens'); return; }
+        if (!user) { showMessage('Sign in first'); return; }
+        fetch('/api/question-room', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'playful-spend', user: user, amount: 5 })
+        }).then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (res && res.ok) {
+              tokenBalance = res.state.tokens[user];
+              tokensEl.textContent = tokenBalance;
+              frenzy = 10;
+              powerSound();
+              showMessage('Frenzy! 2x points for 10s');
+            } else {
+              showMessage(res.error || 'Could not spend');
+            }
+          }).catch(function () { showMessage('Could not spend'); });
+      });
+
+      timeBtn.addEventListener('click', function () {
+        if (tokenBalance < 3) { showMessage('Need 3 tokens'); return; }
+        if (!user) { showMessage('Sign in first'); return; }
+        fetch('/api/question-room', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'playful-spend', user: user, amount: 3 })
+        }).then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (res && res.ok) {
+              tokenBalance = res.state.tokens[user];
+              tokensEl.textContent = tokenBalance;
+              timeLeft += 10;
+              timeEl.textContent = timeLeft;
+              powerSound();
+              showMessage('+10 seconds!');
+            } else {
+              showMessage(res.error || 'Could not spend');
+            }
+          }).catch(function () { showMessage('Could not spend'); });
+      });
+
+      playAgain.addEventListener('click', function () {
+        location.reload();
+      });
+
+      field.addEventListener('click', function (e) {
+        if (e.target === field) { combo = 0; comboEl.textContent = combo; }
+      });
+    })();
+  </script>
+<script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

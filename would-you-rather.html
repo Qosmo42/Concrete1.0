@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Would you rather</title>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <script>if (!localStorage.getItem('charlotte-user')) location.href = 'login.html';</script>
+  <style>
+    /* Page base */
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-body);
+      background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%);
+      color: #10344f;
+    }
+
+    /* Top bar and buttons */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 5;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .button {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #123a58;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: .85rem;
+      border: 0;
+      cursor: pointer;
+    }
+    .button.secondary {
+      background: rgba(255,255,255,.85);
+      color: #123a58;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 78px 20px 30px;
+      text-align: center;
+      color: #fff;
+      background: linear-gradient(160deg, #0d2c44, #2a78a8);
+    }
+    .hero .eyebrow {
+      color: #ecd7a0;
+      font-size: 1rem;
+      font-family: var(--font-display);
+      font-style: italic;
+    }
+    .hero h1 {
+      margin: 10px 0 8px;
+      font-size: clamp(2rem, 7vw, 3.2rem);
+      font-weight: 400;
+    }
+    .hero p {
+      margin: 0 auto;
+      max-width: 52ch;
+      color: #e6f3fc;
+      line-height: 1.6;
+    }
+
+    /* Layout shell and HUD */
+    .shell {
+      width: min(560px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 24px 0 80px;
+    }
+    .hud {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .hud .pill {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.9);
+      color: #123a58;
+      font-weight: 700;
+      font-size: .95rem;
+      box-shadow: 0 6px 16px rgba(0,0,0,.12);
+    }
+
+    /* Question panel */
+    .panel {
+      position: relative;
+      padding: clamp(20px, 5vw, 28px);
+      border-radius: 22px;
+      background: rgba(255,255,255,.75);
+      border: 1px solid rgba(255,255,255,.9);
+      box-shadow: 0 20px 50px rgba(20,63,95,.13);
+      text-align: center;
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      color: #123a58;
+      font-size: 1.5rem;
+    }
+    .wyr-date {
+      margin: 2px 0 0;
+      color: #7a97a9;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .intro {
+      margin: 8px 0 18px;
+      color: #5c7c93;
+      line-height: 1.5;
+    }
+
+    /* Answer options */
+    .wyr-options {
+      display: grid;
+      gap: 12px;
+      margin: 0 auto;
+      max-width: 460px;
+    }
+    .wyr-option {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      align-items: center;
+      gap: 12px;
+      min-height: 76px;
+      padding: 14px 16px;
+      border: 2px solid #fff;
+      border-radius: 20px;
+      color: #174866;
+      background: linear-gradient(135deg, #e8f6fb, #fffefa);
+      text-align: left;
+      font: inherit;
+      box-shadow: 0 9px 22px rgba(23,72,102,.14);
+      cursor: pointer;
+      transition: transform .18s ease, box-shadow .18s ease;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .wyr-option:hover:not(:disabled) {
+      transform: translateY(-3px);
+      box-shadow: 0 15px 28px rgba(23,72,102,.2);
+    }
+    .wyr-option:disabled {
+      cursor: default;
+      opacity: .55;
+    }
+    .wyr-option-letter {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: #fff;
+      font: 700 1.3rem var(--font-display);
+      color: #123a58;
+      box-shadow: 0 4px 12px rgba(23,72,102,.12);
+    }
+    .wyr-option-text {
+      font: 700 1.08rem/1.4 var(--font-body);
+    }
+    .wyr-option.picked {
+      border-color: #d9a521;
+      background: linear-gradient(135deg, #fff0c5, #fffefa);
+      opacity: 1;
+    }
+    .wyr-option.revealed-match {
+      border-color: #2e9e5b;
+      background: linear-gradient(135deg, #dff5e6, #fffefa);
+      opacity: 1;
+    }
+    .wyr-or {
+      margin: 2px 0;
+      color: #8a6d2b;
+      font: 700 .85rem var(--font-body);
+      letter-spacing: .2em;
+    }
+
+    /* Status, reveal and confetti */
+    .status {
+      min-height: 1.4em;
+      margin: 16px 0 0;
+      color: #73591f;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+    .wyr-reveal {
+      display: none;
+      margin-top: 16px;
+      padding: 16px 18px;
+      border: 1px dashed #cfdfdf;
+      border-radius: 18px;
+      background: linear-gradient(145deg, #f1f9fc, #fff6df);
+    }
+    .wyr-reveal-title {
+      margin: 0;
+      color: #123a58;
+      font: 700 1.3rem var(--font-display);
+    }
+    .wyr-reveal-line {
+      margin: 8px 0 0;
+      color: #486a83;
+      line-height: 1.55;
+    }
+    .wyr-confetti {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .wyr-confetti span {
+      position: absolute;
+      top: -8%;
+      animation: wyr-confetti-fall linear forwards;
+    }
+    @keyframes wyr-confetti-fall {
+      to {
+        transform: translateY(100vh) rotate(540deg);
+        opacity: .9;
+      }
+    }
+
+    /* Past questions history */
+    .wyr-history {
+      margin-top: 18px;
+      text-align: left;
+    }
+    .wyr-history h3 {
+      margin: 0 0 10px;
+      color: #123a58;
+      font-size: 1.1rem;
+      text-align: center;
+    }
+    .wyr-history-row {
+      display: flex;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid #fff;
+      border-radius: 16px;
+      background: rgba(255,255,255,.85);
+      box-shadow: 0 6px 16px rgba(23,72,102,.08);
+    }
+    .wyr-history-row + .wyr-history-row {
+      margin-top: 8px;
+    }
+    .wyr-history-mark {
+      flex: none;
+      font-size: 1.2rem;
+    }
+    .wyr-history-body p {
+      margin: 0;
+    }
+    .wyr-history-date {
+      color: #123a58;
+      font-weight: 700;
+      font-size: .88rem;
+    }
+    .wyr-history-q {
+      margin-top: 3px !important;
+      color: #486a83;
+      font-size: .92rem;
+      line-height: 1.45;
+    }
+    .wyr-history-picks {
+      margin-top: 3px !important;
+      color: #7a97a9;
+      font-size: .82rem;
+      line-height: 1.45;
+    }
+    .wyr-history-empty {
+      color: #5c7c93;
+      text-align: center;
+      font-size: .92rem;
+      line-height: 1.5;
+    }
+
+    /* Preview note and how-it-works */
+    .preview-note {
+      display: none;
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      color: #684f1d;
+      background: #fff5d9;
+      font-size: .9rem;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .howto {
+      margin-top: 18px;
+      color: #5c7c93;
+      font-size: .9rem;
+      line-height: 1.6;
+      text-align: left;
+    }
+
+    /* Small screens */
+    @media (max-width: 480px) {
+      .wyr-option {
+        min-height: 68px;
+      }
+      .wyr-option-text {
+        font-size: 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+    <a class="button secondary" href="games.html">All games</a>
+  </div>
+  <header class="hero">
+    <p class="eyebrow">Play &amp; earn</p>
+    <h1>Would you rather 🤔</h1>
+    <p>One silly question a day, the same for both of you. Pick your answer, then see if you matched — a match earns you both 2 tokens. Come back tomorrow for a new one.</p>
+  </header>
+  <main class="shell">
+    <div class="hud">
+      <span class="pill">💛 Matches: <span id="wyrMatches">0</span></span>
+      <span class="pill">🔥 Match streak: <span id="wyrStreak">0</span></span>
+      <span class="pill">🪙 Tokens: <span id="wyrTokens">0</span></span>
+    </div>
+    <div class="panel">
+      <div class="wyr-confetti" id="wyrConfetti" aria-hidden="true"></div>
+      <h2 id="wyrQuestion">Would you rather…</h2>
+      <p class="wyr-date" id="wyrDate"></p>
+      <p class="intro">One pick each, and your pick locks in for the day — choose carefully!</p>
+      <div class="wyr-options">
+        <button class="wyr-option" id="wyrOptionA" type="button"><span class="wyr-option-letter">A</span><span class="wyr-option-text"></span></button>
+        <p class="wyr-or">— OR —</p>
+        <button class="wyr-option" id="wyrOptionB" type="button"><span class="wyr-option-letter">B</span><span class="wyr-option-text"></span></button>
+      </div>
+      <div class="wyr-reveal" id="wyrReveal"></div>
+      <div class="status" id="wyrStatus">Loading today's question…</div>
+      <p class="preview-note" id="previewNote">Preview mode: picks save on this device only — the shared game lives on the live site.</p>
+      <div class="wyr-history">
+        <h3>Past questions</h3>
+        <div id="wyrHistory"></div>
+      </div>
+      <p class="howto">How it works: the same question appears for both of you every day. Pick A or B, then wait for the other one to pick. If you both picked the same thing, it's a match — and you each earn 2 tokens. Your picks save, so you can come back later today and see if the other one has answered yet.</p>
+    </div>
+  </main>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script type="module" src="assets/js/would-you-rather.js?v=3"></script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

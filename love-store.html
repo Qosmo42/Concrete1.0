@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script src="assets/js/format-time.js?v=1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Love store</title>
+  <script>if (!localStorage.getItem('charlotte-user')) window.location.href = 'login.html';</script>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: var(--font-body); background: linear-gradient(160deg, #eaf7ff, #c3e6fb 42%, #8ecbeb 100%); color: #10344f; padding: 24px 16px 60px; }
+    .wrap { width: min(960px, 100%); margin: 0 auto; }
+    h1 { font-family: var(--font-display); color: #123a58; font-size: clamp(2rem, 5vw, 2.8rem); margin: 0 0 6px; }
+    .sub { color: #4a7291; max-width: 70ch; line-height: 1.6; margin: 0 0 20px; }
+    .top-bar { margin-bottom: 16px; }
+
+    .button { padding: 10px 16px; border-radius: 999px; background: #123a58; color: #fff; text-decoration: none; font-weight: 700; font-size: .9rem; border: 0; cursor: pointer; }
+    .button.secondary { background: #edf4f8; color: #123a58; }
+    .button:disabled { opacity: .6; cursor: wait; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .card, .form, .task { padding: 16px; border-radius: 18px; background: rgba(255,255,255,.85); border: 1px solid rgba(255,255,255,.9); }
+    .card h3, .form h3 { margin: 0 0 4px; color: #123a58; font-family: var(--font-display); }
+    .cost { color: #8a6d2b; font-weight: 800; margin: 6px 0; }
+    .card p { color: #4a7291; font-size: .9rem; line-height: 1.5; margin: 0 0 10px; }
+
+
+    .form { margin-bottom: 24px; }
+    .form label { display: grid; gap: 6px; margin-bottom: 12px; color: #486a83; font-weight: 700; font-size: .9rem; }
+    .form input, .form select, .form textarea { padding: 10px 12px; border-radius: 12px; border: 1px solid #c8dceb; font: inherit; }
+
+    .tasks { display: grid; gap: 10px; }
+    .task strong { color: #123a58; }
+    .task .meta { color: #4a7291; font-size: .85rem; margin-top: 4px; }
+
+    .status { margin: 10px 0; color: #73591f; font-weight: 700; min-height: 1.4em; }
+    .balance { font-size: 1.4rem; font-weight: 800; color: #8a6d2b; margin-bottom: 16px; }
+
+    .kiss-banner { padding: 18px 20px; margin: 0 0 22px; border-radius: 18px; border: 1px solid #e6bdca; background: linear-gradient(135deg, #fff8fa, #fff0f4); color: #60394a; }
+    .kiss-banner h2 { margin: 0 0 6px; color: #944d69; font-family: var(--font-display); font-size: 1.3rem; }
+    .kiss-banner p { margin: 0 0 12px; line-height: 1.5; }
+    .kiss-banner[hidden] { display: none; }
+
+  </style>
+</head>
+<body>
+  <div class="top-bar"><a class="button secondary" href="index.html">← Back to hub</a></div>
+
+  <div class="wrap">
+    <h1>Love store</h1>
+
+    <section class="kiss-banner" id="kissBanner" aria-live="polite" hidden>
+      <h2 id="kissBannerTitle">Kisses are welcome again 💛</h2>
+      <p id="kissBannerText">Chloe has marked kisses as welcome. This is a general expression of welcome, not pressure or a promise; either person can say no or change their mind at any time.</p>
+      <p id="kissUpdate" class="status"></p>
+      <div id="chloeControls" hidden>
+        <button class="button secondary" id="kissToggle" type="button">Pause this setting</button>
+        <p class="status" id="kissStatus" role="status"></p>
+      </div>
+
+    </section>
+
+    <p class="sub">Spend love tokens on little promises you can do from school or on your nightly call. When you buy one, your partner has to do it — and it lands on the calendar.</p>
+    <div class="balance">Love tokens: <span id="balance">0</span></div>
+    <div class="grid" id="items"></div>
+
+    <div class="form">
+      <h3>Buy a promise</h3>
+      <label>Item <select id="itemSelect"></select></label>
+      <label>Date <input type="date" id="dueDate"></label>
+      <label>Time <input type="time" id="dueTime" value="18:00"></label>
+      <label>Note (optional) <textarea id="note" rows="2" placeholder="Any details..."></textarea></label>
+      <button class="button" id="buyBtn" type="button">Buy with love tokens</button>
+      <p class="status" id="status" role="status"></p>
+    </div>
+
+
+    <h2 style="font-family:var(--font-display);color:#123a58">Pending promises</h2>
+    <div class="tasks" id="tasks"></div>
+    <p id="empty" style="color:#4a7291;text-align:center">No promises yet.</p>
+  </div>
+
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script>
+    (function () {
+      const user = localStorage.getItem('charlotte-user');
+      const other = user === 'Chloe' ? 'Alex' : 'Chloe';
+
+      const items = [
+        { id: 'wakeupcall', title: 'Wake-up call', cost: 5, desc: 'They call to wake you up.' },
+        { id: 'goodnightcall', title: 'Goodnight call', cost: 5, desc: 'They stay on the phone until you sleep.' },
+        { id: 'hug', title: 'Hug at school', cost: 6, desc: 'A real hug next time you see each other.' },
+        { id: 'holdhands', title: 'Hold hands', cost: 6, desc: 'Hold hands while walking at school.' },
+
+        { id: 'walk', title: 'Walk together', cost: 7, desc: 'Walk together between classes.' },
+        { id: 'lunch', title: 'Sit together at lunch', cost: 8, desc: 'Sit together for the whole lunch.' },
+        { id: 'fullday', title: 'Full day together', cost: 15, desc: 'Hang out together for the whole school day.' },
+        { id: 'compliment', title: 'Compliment of the day', cost: 5, desc: 'One genuine compliment, no take-backs.' },
+        { id: 'voice', title: 'Voice note', cost: 4, desc: 'A short voice note just for you.' },
+        { id: 'song', title: 'Song of the day', cost: 4, desc: 'They send a song that reminds them of you.' }
+      ];
+
+      const itemsBox = document.getElementById('items');
+      const select = document.getElementById('itemSelect');
+      const balance = document.getElementById('balance');
+      const status = document.getElementById('status');
+      const tasksBox = document.getElementById('tasks');
+      const empty = document.getElementById('empty');
+      const kissBanner = document.getElementById('kissBanner');
+      const chloeControls = document.getElementById('chloeControls');
+
+      const kissToggle = document.getElementById('kissToggle');
+      let kissWelcome = false;
+
+      // Store items and the purchase dropdown
+      items.forEach(it => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const heading = document.createElement('h3');
+        heading.textContent = it.title;
+        const cost = document.createElement('div');
+        cost.className = 'cost';
+        cost.textContent = `${it.cost} tokens`;
+        const description = document.createElement('p');
+        description.textContent = it.desc;
+        card.append(heading, cost, description);
+        itemsBox.appendChild(card);
+
+
+        const option = document.createElement('option');
+        option.value = it.id;
+        option.textContent = `${it.title} (${it.cost})`;
+        select.appendChild(option);
+      });
+
+      // Kiss-permission banner
+      function showKissState(state) {
+        kissWelcome = Boolean(state && state.welcome);
+        kissBanner.hidden = false;
+        document.getElementById('kissBannerTitle').textContent = kissWelcome
+          ? 'Kisses are welcome again 💛'
+          : 'Kisses aren’t currently marked as welcome';
+        document.getElementById('kissBannerText').textContent = kissWelcome
+          ? 'Chloe has marked kisses as welcome. This is a general expression of welcome, not pressure or a promise; either person can say no or change their mind at any time.'
+
+          : 'Chloe can update this whenever she wants. Please check in with each other and respect a no or a change of mind.';
+        chloeControls.hidden = user !== 'Chloe';
+        kissToggle.textContent = kissWelcome ? 'Pause this setting' : 'Kisses are welcome again';
+
+        const update = document.getElementById('kissUpdate');
+        update.textContent = state && state.updatedAt
+          ? 'Updated by Chloe · ' + formatDateTime12h(state.updatedAt, { dateStyle: 'medium', timeStyle: 'short' })
+          : '';
+
+        if (user === 'Alex' && kissWelcome && state.updatedAt) {
+          const seenKey = 'charlotte-kiss-welcome-seen-' + state.updatedAt;
+          if (!localStorage.getItem(seenKey)) {
+            document.getElementById('kissBannerTitle').textContent = 'New update from Chloe: kisses are welcome again 💛';
+            localStorage.setItem(seenKey, 'seen');
+          }
+        }
+
+      }
+
+      fetch('/api/kiss-permission?user=' + encodeURIComponent(user), { cache: 'no-store' })
+        .then(r => r.json())
+        .then(data => { if (data.state) showKissState(data.state); })
+        .catch(() => {});
+
+      if (user === 'Chloe') {
+        chloeControls.hidden = false;
+        kissToggle.addEventListener('click', async () => {
+          kissToggle.disabled = true;
+          const kissStatus = document.getElementById('kissStatus');
+          kissStatus.textContent = 'Saving…';
+          try {
+            const response = await fetch('/api/kiss-permission', {
+              method: 'POST',
+
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ user: 'Chloe', welcome: !kissWelcome })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || 'Could not update this setting.');
+            showKissState(result.state);
+            kissStatus.textContent = result.state.welcome
+              ? 'Saved. This stays in place until you change it.'
+              : 'Paused. You can turn it back on whenever you choose.';
+          } catch (error) {
+            kissStatus.textContent = error.message;
+          } finally {
+            kissToggle.disabled = false;
+          }
+        });
+      }
+
+
+      // Token balance
+      function fetchTokens() {
+        fetch('/api/question-room?view=playful-state', { cache: 'no-store' })
+          .then(r => r.json())
+          .then(s => { balance.textContent = (s.tokens && s.tokens[user]) || 0; })
+          .catch(() => {});
+      }
+      fetchTokens();
+
+      // Pending promises
+      function renderTasks() {
+        fetch('/api/question-room?view=love-tasks', { cache: 'no-store' })
+          .then(r => r.json())
+          .then(s => {
+            const tasks = (s.tasks || [])
+
+              .filter(t => !/(^|\b)(morning|goodnight)\s*kiss(\b|$)/i.test(t.item))
+              .slice()
+              .reverse();
+            tasksBox.replaceChildren();
+            if (!tasks.length) {
+              empty.hidden = false;
+              return;
+            }
+            empty.hidden = true;
+
+            tasks.forEach(t => {
+              const card = document.createElement('div');
+              card.className = 'task';
+
+              const line = document.createElement('div');
+              const strong = document.createElement('strong');
+
+              strong.textContent = t.item;
+              line.append(
+                strong,
+                document.createTextNode(' — ' + (t.assignee === user ? 'You owe this' : 'They owe this') + (t.status === 'done' ? ' (done)' : ''))
+              );
+              card.appendChild(line);
+
+              const meta = document.createElement('div');
+              meta.className = 'meta';
+              meta.textContent = `From ${t.buyer} · due ${t.dueDate}${t.dueTime ? ' ' + t.dueTime : ''}${t.note ? ' · ' + t.note : ''}`;
+              card.appendChild(meta);
+
+              if (t.assignee === user && t.status !== 'done') {
+                const button = document.createElement('button');
+                button.className = 'button secondary';
+                button.textContent = 'Mark done';
+
+                button.style.marginTop = '8px';
+                button.addEventListener('click', () =>
+                  fetch('/api/question-room', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ action: 'love-complete', user, id: t.id })
+                  }).then(renderTasks).catch(() => {})
+                );
+                card.appendChild(button);
+              }
+
+              tasksBox.appendChild(card);
+            });
+          })
+          .catch(() => {});
+      }
+
+      renderTasks();
+
+      // Buying a promise
+      document.getElementById('buyBtn').addEventListener('click', () => {
+        const item = items.find(entry => entry.id === select.value);
+        const date = document.getElementById('dueDate').value;
+        const time = document.getElementById('dueTime').value;
+        const note = document.getElementById('note').value.trim();
+
+        if (!item || !date) {
+          status.textContent = 'Choose a date.';
+          return;
+        }
+        status.textContent = 'Buying…';
+
+        fetch('/api/question-room', {
+
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'love-buy', user, item: item.title, cost: item.cost, dueDate: date, dueTime: time, note })
+        })
+          .then(r => r.json())
+          .then(async result => {
+            if (!result || !result.ok) {
+              status.textContent = (result && result.error) || 'Could not buy.';
+              return;
+            }
+            balance.textContent = result.state.tokens[user];
+            try {
+              const response = await fetch('/api/calendar', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+
+                  action: 'add',
+                  date,
+                  event: { title: `Love promise: ${item.title} (for ${other})`, startTime: time, author: user }
+                })
+              });
+              if (!response.ok) throw new Error();
+              status.textContent = `Bought! ${item.title} added to calendar.`;
+            } catch {
+              status.textContent = `Bought ${item.title}, but the calendar event could not be added.`;
+            }
+            renderTasks();
+            fetchTokens();
+          })
+          .catch(() => { status.textContent = 'Could not buy.'; });
+      });
+    })();
+
+  </script>
+  <script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#dfeaf0">
+  <title>Quiet days</title>
+  <script>if (!localStorage.getItem('charlotte-user')) window.location.href = 'login.html';</script>
+  <style>
+    /* ---------- Base ---------- */
+    :root { color-scheme: light; --ink: #21374a; --muted: #607487; --line: #dce5eb; --surface: #fff; --accent: #456b82; --gold: #c7a86a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: var(--ink); background: #eef3f6; font: 16px/1.6 "Trebuchet MS", Arial, sans-serif; transition: background .5s, color .5s; }
+    .top-bar { position: absolute; z-index: 2; top: 20px; left: max(20px, calc((100vw - 1060px) / 2)); }
+    .button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; border: 0; border-radius: 999px; padding: 11px 20px; color: #fff; background: #294d67; font: 700 .95rem inherit; text-decoration: none; cursor: pointer; }
+
+    /* ---------- Hero ---------- */
+    .hero { padding: 94px 20px 72px; text-align: center; color: #fff; background: linear-gradient(145deg, #244f6b, #4f8297); transition: background .6s, padding .6s; }
+    .eyebrow { margin: 0; color: #d5e7ee; font-size: .75rem; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 10px 0; font: 400 clamp(2.6rem, 8vw, 5rem)/1.05 Georgia, serif; }
+    .subtitle { max-width: 48ch; margin: 0 auto; color: #e7f0f3; }
+
+    /* ---------- Cards and status ---------- */
+    .screen { width: min(820px, 100%); margin: 0 auto; padding: 0 20px 64px; display: grid; gap: 20px; }
+    .card { padding: clamp(20px, 4vw, 32px); background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 32px #24445c12; }
+    .status-card { position: relative; z-index: 1; margin-top: -34px; text-align: center; display: grid; justify-items: center; gap: 8px; transition: all .6s; }
+    .status-card h2 { margin: 0; font: 700 clamp(1.6rem, 5vw, 2.4rem)/1.2 Georgia, serif; }
+    .status-card p:not(.eyebrow) { margin: 0; max-width: 50ch; color: var(--muted); }
+    .quiet-day-count { display: none; margin-top: 12px; padding: 8px 15px; border-radius: 999px; color: #5a4a78; background: #f1edfa; border: 1px solid #ddd3ec; font-size: .85rem; font-weight: 700; }
+
+    /* ---------- Composer form ---------- */
+    .composer h2, .section-head h2 { margin: 0; font: 700 1.55rem Georgia, serif; }
+    .form-hint { margin: 5px 0 20px; color: var(--muted); }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    label { display: grid; gap: 7px; margin-bottom: 14px; color: #40596c; font-size: .85rem; font-weight: 700; }
+    input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd9e2; border-radius: 10px; background: #fff; color: #21374a; font: inherit; }
+    input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #c7a86a; outline-offset: 3px; }
+    .form-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .status { color: var(--muted); font-size: .9rem; }
+
+    /* ---------- Marked entries ---------- */
+    .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .section-head span { color: var(--muted); font-size: .8rem; font-weight: 700; }
+    .entries { display: grid; gap: 12px; }
+    .entry { padding: 18px 20px; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 8px 22px #24445c0c; }
+    .entry.is-active { border-color: #cdbb8b; background: #fffdf7; }
+    .entry.is-past { opacity: .72; }
+    .entry-top, .entry-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .chip { padding: 4px 10px; border-radius: 999px; background: #e8eef2; color: #425c6e; font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+    .chip.is-active { background: #eee2c3; color: #59471f; }
+    .chip.is-upcoming { background: #dceef6; color: #315d73; }
+    .range { font: 700 1.15rem Georgia, serif; }
+    .note { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .entry-meta { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+    .entry-meta img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+    .delete-entry { margin-left: auto; padding: 8px 12px; border: 0; border-radius: 8px; background: #f2eee5; color: #62502e; font: 700 .85rem inherit; cursor: pointer; }
+    .empty { padding: 28px; border: 1px dashed #b9c9d3; border-radius: 18px; text-align: center; color: var(--muted); }
+    .empty strong { display: block; color: var(--ink); font: 700 1.2rem Georgia, serif; }
+
+    /* Active quiet days feel calm and supportive, not dark or alarming — but clearly noticeable. */
+    body.quiet-active { color: var(--ink); background: linear-gradient(180deg, #d8c7eb 0%, #e8edf5 40%, #f4f0e6 100%); }
+    body.quiet-active .hero { background: linear-gradient(145deg, #537fa0, #6897ad 55%, #83adbb); box-shadow: inset 0 -40px 80px rgba(255, 255, 255, .08); }
+    body.quiet-active .hero::before { content: "✦     ·       ☾       ·     ✦"; display: block; margin: 0 auto 15px; color: #f7e9b8; font-size: clamp(1.1rem, 3.2vw, 1.7rem); letter-spacing: .45em; opacity: 1; }
+    body.quiet-active .eyebrow { color: #f6e8c2; }
+    body.quiet-active .subtitle { color: #f3f8fa; }
+    body.quiet-active .status-card { min-height: 320px; margin-top: -42px; padding: clamp(30px, 7vw, 54px); overflow: hidden; border: 2px solid rgba(170, 140, 205, .6); border-radius: 28px; background: radial-gradient(circle at 82% 18%, rgba(236, 215, 160, .4), transparent 28%), radial-gradient(circle at 12% 100%, rgba(195, 210, 235, .55), transparent 42%), linear-gradient(145deg, #faf7f1, #eaeef8 58%, #efe8f6); box-shadow: 0 28px 64px rgba(90, 70, 130, .22), inset 0 0 0 1px rgba(255, 255, 255, .75); }
+    body.quiet-active .status-card::after { content: "☾"; position: absolute; right: 5%; top: -.18em; z-index: -1; color: #a87fc7; opacity: .18; font: 400 clamp(8rem, 24vw, 14rem)/1 Georgia, serif; }
+    body.quiet-active .status-card h2 { max-width: 18ch; color: #123a58; font-size: clamp(2rem, 7vw, 3.1rem); }
+    body.quiet-active .status-card p:not(.eyebrow) { color: #3f637e; }
+    body.quiet-active .quiet-day-count { display: inline-flex; color: #443263; background: #e3d7f1; border-color: #c5b2de; box-shadow: 0 4px 14px rgba(111, 82, 160, .15); }
+    body.quiet-active .card:not(.status-card), body.quiet-active .entry { color: var(--ink); border-color: #d4cae4; background: #fffdf9; box-shadow: 0 12px 32px rgba(90, 70, 130, .12); }
+    body.quiet-active .composer h2, body.quiet-active .section-head h2, body.quiet-active .range, body.quiet-active .empty strong { color: var(--ink); }
+    body.quiet-active .form-hint, body.quiet-active label, body.quiet-active .section-head span, body.quiet-active .status, body.quiet-active .entry-meta { color: var(--muted); }
+    body.quiet-active input { color: #21374a; border-color: #c8bddd; background: #fff; }
+    body.quiet-active .entry.is-active { border-color: #c5b2de; background: #f5f0fa; }
+    body.quiet-active .entry-meta { border-color: #ddd5ea; }
+    body.quiet-active .chip { color: #425c6e; background: #e8eef2; }
+    body.quiet-active .chip.is-active { color: #443263; background: #e3d7f1; border: 1px solid #cfc0e6; }
+    body.quiet-active .chip.is-upcoming { color: #315d73; background: #dceef6; }
+    body.quiet-active .empty { color: var(--muted); border-color: #c9bddf; background: #fdfbff; }
+    body.quiet-active .delete-entry { color: #62502e; background: #f2eee5; }
+    body.quiet-active .top-bar .button { color: #fff; border: 0; background: #294d67; }
+
+    @media (max-width: 560px) { .top-bar { top: 12px; left: 12px; } .hero { padding: 82px 18px 62px; } .form-row { grid-template-columns: 1fr; gap: 0; } .status-card { margin-top: -26px; } body.quiet-active .hero { padding-top: 92px; } body.quiet-active .status-card { min-height: 280px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+  </style>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  <link rel="preconnect" href="https://ui-avatars.com" crossorigin>
+
+</head>
+<body>
+  <div class="top-bar"><a class="button" href="index.html">← Back to hub</a></div>
+  <header class="hero"><p class="eyebrow">A little space</p><h1>Quiet days</h1><p class="subtitle">Some days need a little room. Mark them here so we both know, and nobody takes it personally.</p></header>
+  <main class="screen">
+    <section class="card status-card" id="statusCard" aria-live="polite"><p class="eyebrow" id="statusEyebrow">Right now</p><h2 id="statusTitle">No quiet days marked</h2><p id="statusText">When one of us needs a little space, add the days below.</p><span class="quiet-day-count" id="quietDayCount"></span></section>
+    <form class="card composer" id="apartForm"><h2>Mark quiet days</h2><p class="form-hint">Pick the first and last day. Both are included. Only the person who adds them can remove them.</p>
+      <div class="form-row"><label for="fromDate">First day<input id="fromDate" type="date" required></label><label for="untilDate">Last day<input id="untilDate" type="date" required></label></div>
+      <label for="apartNote">A note (optional)<input id="apartNote" maxlength="300" placeholder="A note for us…"></label>
+      <div class="form-actions"><button class="button" id="saveApart" type="submit">Save quiet days</button><span class="status" id="formStatus" role="status"></span></div>
+    </form>
+    <div class="section-head"><h2>Marked days</h2><span id="entryCount"></span></div><div class="entries" id="entries"></div>
+  </main>
+  <script>
+    const form = document.getElementById('apartForm'),
+      fromDate = document.getElementById('fromDate'),
+      untilDate = document.getElementById('untilDate'),
+      apartNote = document.getElementById('apartNote'),
+      saveApart = document.getElementById('saveApart'),
+      formStatus = document.getElementById('formStatus'),
+      entriesEl = document.getElementById('entries'),
+      entryCount = document.getElementById('entryCount'),
+      statusCard = document.getElementById('statusCard'),
+      statusEyebrow = document.getElementById('statusEyebrow'),
+      statusTitle = document.getElementById('statusTitle'),
+      statusText = document.getElementById('statusText'),
+      quietDayCount = document.getElementById('quietDayCount');
+    const currentUser = localStorage.getItem('charlotte-user') || 'Unknown', profilePics = {};
+    let entries = [], currentSha = null, loadError = false;
+
+    function pad(v) { return v < 10 ? '0' + v : String(v); }
+    function todayString() {
+      const n = new Date();
+      return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate());
+    }
+    function toDate(v) {
+      const p = String(v || '').split('-').map(Number);
+      return new Date(p[0], p[1] - 1, p[2]);
+    }
+    function longDate(v) {
+      return toDate(v).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    function longRange(e) {
+      return e.from === e.until ? longDate(e.from) : longDate(e.from) + ' – ' + longDate(e.until);
+    }
+    function statusOf(e) {
+      const t = todayString();
+      return t >= e.from && t <= e.until ? 'active' : t < e.from ? 'upcoming' : 'past';
+    }
+    function escapeHtml(s) {
+      const d = document.createElement('div');
+      d.textContent = s == null ? '' : s;
+      return d.innerHTML;
+    }
+    function fallbackAvatar(n) {
+      return 'https://ui-avatars.com/api/?name=' + encodeURIComponent(n || 'Unknown') + '&background=e8f3fb&color=143f5f&size=96';
+    }
+    async function loadProfilePic(n) {
+      if (!n || n === 'Unknown' || Object.prototype.hasOwnProperty.call(profilePics, n)) return;
+      const k = 'charlotte-avatar-' + n, c = localStorage.getItem(k);
+      if (c) profilePics[n] = c;
+      if (Date.now() - Number(localStorage.getItem(k + '-time') || 0) < 300000) return;
+      try {
+        const r = await fetch('/api/profile?user=' + encodeURIComponent(n)), j = await r.json();
+        if (j.url) {
+          profilePics[n] = j.url;
+          localStorage.setItem(k, j.url);
+          localStorage.setItem(k + '-time', String(Date.now()));
+        }
+      } catch (e) {}
+    }
+    function sortedEntries() {
+      const order = { active: 0, upcoming: 1, past: 2 };
+      return entries.slice().sort((a, b) => order[statusOf(a)] - order[statusOf(b)] || (b.from || '').localeCompare(a.from || ''));
+    }
+    function renderStatus() {
+      if (loadError) {
+        statusCard.classList.remove('is-on');
+        document.body.classList.remove('quiet-active');
+        quietDayCount.textContent = '';
+        statusEyebrow.textContent = 'Having trouble';
+        statusTitle.textContent = 'Quiet days could not load';
+        statusText.textContent = 'Our connection dropped. Refresh and try again.';
+        return;
+      }
+      const active = sortedEntries().find(e => statusOf(e) === 'active'),
+        upcoming = sortedEntries().find(e => statusOf(e) === 'upcoming');
+      statusCard.classList.toggle('is-on', Boolean(active));
+      document.body.classList.toggle('quiet-active', Boolean(active));
+      if (active) {
+        statusEyebrow.textContent = 'Quiet days are on';
+        statusTitle.textContent = (active.author || 'Someone') + ' is taking a little space';
+        statusText.textContent = 'We’re taking a few quiet days until ' + longDate(active.until) + '.';
+        const elapsed = Math.floor((toDate(todayString()) - toDate(active.from)) / 86400000) + 1,
+          total = Math.floor((toDate(active.until) - toDate(active.from)) / 86400000) + 1;
+        quietDayCount.textContent = 'Day ' + elapsed + ' of ' + total + ' · a little breathing room';
+        return;
+      }
+      quietDayCount.textContent = '';
+      if (upcoming) {
+        statusEyebrow.textContent = 'Coming up';
+        statusTitle.textContent = 'Quiet days ahead';
+        statusText.textContent = (upcoming.author || 'Someone') + "'s quiet days start " + longDate(upcoming.from) + '.';
+        return;
+      }
+      statusEyebrow.textContent = 'Right now';
+      statusTitle.textContent = entries.length ? 'No quiet days coming up' : 'No quiet days marked';
+      statusText.textContent = entries.length ? 'Everything is back to normal.' : 'When one of us needs a little space, add the days below.';
+    }
+    function renderEntries() {
+      entriesEl.innerHTML = '';
+      const ordered = sortedEntries();
+      entryCount.textContent = ordered.length === 1 ? '1 set of days' : ordered.length + ' sets of days';
+      if (!ordered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.innerHTML = loadError ? '<strong>Marked days are unavailable</strong>Refresh the page to try again.' : '<strong>Nothing marked yet</strong>Add the first quiet days above.';
+        entriesEl.appendChild(empty);
+        return;
+      }
+      ordered.forEach(entry => {
+        const state = statusOf(entry),
+          author = entry.author || 'Unknown',
+          avatar = profilePics[author] || fallbackAvatar(author),
+          canDelete = !entry.author || entry.author === 'Unknown' || entry.author === currentUser,
+          chip = state === 'active' ? 'On now' : state === 'upcoming' ? 'Upcoming' : 'Past',
+          article = document.createElement('article');
+        article.className = 'entry is-' + state;
+        article.innerHTML = '<div class="entry-top"><span class="chip is-' + state + '">' + chip + '</span><span class="range">' + escapeHtml(longRange(entry)) + '</span></div>' + (entry.note ? '<p class="note">' + escapeHtml(entry.note) + '</p>' : '') + '<div class="entry-meta"><img src="' + escapeHtml(avatar) + '" alt="' + escapeHtml(author) + ' profile picture" loading="lazy"><span>Added by ' + escapeHtml(author) + '</span>' + (canDelete ? '<button class="delete-entry" type="button">Remove</button>' : '') + '</div>';
+        const button = article.querySelector('.delete-entry');
+        if (button) button.addEventListener('click', () => deleteEntry(entry));
+        entriesEl.appendChild(article);
+      });
+    }
+    function render() { renderStatus(); renderEntries(); }
+    async function postApart(body) {
+      const r = await fetch('/api/apart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Something went wrong');
+      if (j.sha) currentSha = j.sha;
+      if (Array.isArray(j.entries)) entries = j.entries;
+      return j;
+    }
+    async function loadEntries() {
+      try {
+        const r = await fetch('/api/apart');
+        if (!r.ok) throw new Error('Could not load quiet days');
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        entries = Array.isArray(j.entries) ? j.entries : [];
+        currentSha = j.sha || null;
+        loadError = false;
+        await Promise.all([...new Set(entries.map(e => e.author || 'Unknown'))].map(loadProfilePic));
+      } catch (e) {
+        entries = [];
+        currentSha = null;
+        loadError = true;
+      }
+      render();
+    }
+    async function deleteEntry(entry) {
+      if (!await siteDialog.confirm('Remove these quiet days?')) return;
+      try {
+        await postApart({ action: 'delete', id: entry.id, currentUser, sha: currentSha });
+        render();
+      } catch (e) { siteDialog.alert(e.message); }
+    }
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const from = fromDate.value, until = untilDate.value;
+      if (!from || !until) { formStatus.textContent = 'Pick both days first'; return; }
+      if (until < from) { formStatus.textContent = 'The last day must be on or after the first'; return; }
+      saveApart.disabled = true;
+      formStatus.textContent = 'Saving…';
+      try {
+        await postApart({ entry: { from, until, note: apartNote.value.trim(), author: currentUser }, sha: currentSha });
+        await loadProfilePic(currentUser);
+        form.reset();
+        fromDate.value = todayString();
+        untilDate.value = todayString();
+        formStatus.textContent = 'Saved 🤍';
+        render();
+      } catch (e) { formStatus.textContent = e.message; }
+      finally { saveApart.disabled = false; }
+    });
+    fromDate.value = todayString();
+    untilDate.value = todayString();
+    loadEntries();
+  </script>
+  <script src="assets/js/avatar.js?v=8"></script><script defer src="assets/js/dialog.js?v=2"></script>
+<script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>

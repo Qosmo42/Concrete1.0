@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d2c44">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Alex &amp; Chloe">
+  <script src="assets/js/site-shell-guard.js?v=2"></script>
+  <script src="assets/js/format-time.js?v=1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar</title>
+  <script>
+    if (!localStorage.getItem('charlotte-user')) {
+      window.location.href = 'login.html';
+    }
+  </script>
+  <style>
+    /* ---------- Page base ---------- */
+    :root { --sky: #a4deff; --deep-blue: #245b85; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Trebuchet MS", Arial, sans-serif;
+      background: linear-gradient(145deg, #c8edff, var(--sky) 55%, #8ccfff);
+      color: var(--deep-blue);
+    }
+    .screen {
+      width: min(1100px, 100%);
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 80px 18px 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+    h1 { margin: 0; color: #fff; font-size: clamp(2rem, 6vw, 3.6rem); text-shadow: 0 3px 14px #428ec080; }
+    .subtitle { margin: 0; color: #fff; font-size: clamp(1rem, 3vw, 1.2rem); text-shadow: 0 2px 8px #428ec080; }
+    .top-bar { position: fixed; top: 16px; left: 16px; z-index: 5; }
+    .top-bar-right { left: auto; right: 80px; }
+    .button {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 22px;
+      background: white;
+      color: #2873a6;
+      font-size: 0.98rem;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: 0 7px 20px #347eac35;
+      cursor: pointer;
+    }
+    /* ---------- Header, countdown and now-line ---------- */
+    .calendar-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      color: #fff;
+      text-shadow: 0 2px 8px #428ec080;
+    }
+    .calendar-header h2 { margin: 0; font-size: clamp(1.4rem, 4vw, 2rem); }
+    .calendar-header .button { padding: 10px 16px; }
+    .now-line {
+      margin: -8px 0 0;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-shadow: 0 2px 8px #428ec080;
+    }
+    .now-line span { opacity: 0.85; font-weight: 600; }
+    .countdown-banner {
+      padding: 12px 22px;
+      border-radius: 999px;
+      background: #fff;
+      color: #245b85;
+      font-size: 1rem;
+      font-weight: 700;
+      box-shadow: 0 7px 20px #347eac35;
+      text-align: center;
+    }
+    .countdown-banner .countdown-when { color: #5c7c93; font-weight: 400; }
+    /* ---------- Month grid ---------- */
+    .calendar-grid {
+      width: min(980px, 94vw);
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 10px;
+    }
+    .weekday {
+      text-align: center;
+      color: #fff;
+      font-weight: 700;
+      text-shadow: 0 1px 6px #428ec080;
+      padding: 6px 0;
+    }
+    .day {
+      background: #ffffffee;
+      border-radius: 14px;
+      box-shadow: 0 10px 24px #347eac25;
+      min-height: 110px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: box-shadow 0.15s ease, background 0.15s ease;
+    }
+    .day:hover { box-shadow: 0 12px 28px #347eac40; }
+    .day.muted { opacity: 0.5; }
+    .day.today {
+      background: #ffffff;
+      box-shadow: 0 0 0 3px #4aa8e0, 0 14px 34px #347eac55;
+    }
+    .day.today .day-number { color: #1f6fa8; }
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .day-number { font-weight: 700; color: #2873a6; }
+    .today-tag {
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #fff;
+      background: #4aa8e0;
+      border-radius: 999px;
+      padding: 2px 8px;
+      text-transform: uppercase;
+    }
+    .add-btn {
+      border: 0;
+      background: transparent;
+      color: #3b7db3;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    /* ---------- Events ---------- */
+    .event {
+      background: #e8f6ff;
+      border-radius: 10px;
+      padding: 6px 8px;
+      font-size: 0.9rem;
+      text-align: left;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .event:hover { background: #d8efff; }
+    .event-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .event-top strong { line-height: 1.2; }
+    .event-clock {
+      flex: none;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #2873a6;
+      background: #ffffffb0;
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+    .event-details { font-size: 0.8rem; color: #3b7db3; }
+    .event-by { font-size: 0.75rem; color: #7fa9c6; }
+    .event-badge {
+      align-self: flex-start;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .event.now { background: #dff7e6; box-shadow: 0 0 0 2px #57c98a inset; }
+    .event.now .event-clock { color: #1f7a4d; background: #ffffffc0; }
+    .event.now .event-badge { background: #35a86b; color: #fff; }
+    .event.soon .event-badge { background: #dff0ff; color: #2873a6; }
+    .event.done { opacity: 0.6; }
+    .event.done .event-badge { background: #eef2f5; color: #7d8a94; }
+    /* ---------- Event modal ---------- */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: #245b8526;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal.active { display: flex; }
+    .modal-card {
+      width: min(420px, 92vw);
+      background: #ffffffee;
+      border-radius: 16px;
+      box-shadow: 0 18px 40px #347eac40;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-title { margin: 0; color: #2873a6; }
+    .modal-card input, .modal-card select, .modal-card textarea {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid #b9dcf5;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.98rem;
+      background: #fff;
+      color: #245b85;
+    }
+    .modal-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 140px;
+      min-width: 0;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #3b7db3;
+    }
+    /* A field's own display:flex beats the hidden attribute, so a
+       hidden modal field needs this rule to actually disappear. */
+    .modal-field[hidden] {
+      display: none;
+    }
+    /* Looks like the old <select>, but opens the site's own popup
+       (siteDialog.choice) instead of the browser's native picker. */
+    .choice-field {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #b9dcf5;
+      background: #fff;
+      color: #245b85;
+      font: inherit;
+      font-size: 0.98rem;
+      text-align: left;
+      cursor: pointer;
+    }
+    .choice-field::after {
+      content: '▾';
+      color: #3b7db3;
+    }
+    .choice-field:focus-visible {
+      outline: none;
+      border-color: #2873a6;
+      box-shadow: 0 0 0 3px #2873a633;
+    }
+    .modal-date {
+      margin-top: -8px;
+      font-size: 0.85rem;
+      color: #3b7db3;
+      font-weight: 700;
+    }
+    .title-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .title-row #eventTitle { flex: 1 1 180px; width: auto; }
+    .title-row #eventStart { flex: 0 0 auto; width: 150px; }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .button.danger {
+      background: #ffe9e9;
+      color: #b53b3b;
+      margin-right: auto;
+    }
+    .modal-hint {
+      display: none;
+      font-size: 0.85rem;
+      color: #3b7db3;
+      background: #e8f6ff;
+      border-radius: 10px;
+      padding: 8px 10px;
+      line-height: 1.35;
+    }
+    .modal-hint.visible { display: block; }
+    /* ---------- Tool cards (sync, calls, roster) ---------- */
+    .calendar-tools {
+      width: min(980px, 94vw);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .tool-card { background: #ffffffed; border-radius: 20px; padding: 18px; box-shadow: 0 10px 24px #347eac25; }
+    .tools-below { margin-top: 14px; }
+    .tool-card h2 { margin: 0 0 8px; font-size: 1.15rem; color: #245b85; }
+    .tool-card p { margin: 0 0 12px; font-size: .88rem; line-height: 1.5; }
+    .tool-actions { display:flex; gap:8px; flex-wrap:wrap; }
+    .tool-actions-spaced { margin-top: 10px; }
+    .tool-actions .button { padding: 9px 13px; font-size: .85rem; }
+    .feed-link { display:none; width:100%; margin-top:10px; padding:9px; border:1px solid #b9dcf5; border-radius:10px; overflow-wrap:anywhere; font-size:.78rem; }
+    .feed-status { margin: 8px 0 0; }
+    .feed-link.visible { display:block; }
+    .call-fields { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .call-fields label { display:flex; flex-direction:column; gap:4px; font-size:.76rem; font-weight:700; }
+    .call-fields input,.call-fields select { min-width:0; width:100%; border-radius:10px; border:1px solid #b9dcf5; padding:9px; font:inherit; color:#245b85; }
+    .call-history { display:grid; gap:5px; max-height:120px; overflow:auto; margin-top:10px; font-size:.78rem; }
+    .call-history div { background:#eff8ff; border-radius:9px; padding:6px 8px; }
+    .roster-status { margin:10px 0 0; font-size:.85rem; color:#3b7db3; }
+    .roster-preview { display:grid; gap:8px; margin-top:12px; }
+    .roster-shift { display:flex; gap:10px; align-items:flex-start; background:#eff8ff; border-radius:10px; padding:9px 10px; font-size:.85rem; line-height:1.45; cursor:pointer; }
+    .roster-shift input { margin-top:3px; flex:none; }
+    .roster-shift strong { display:block; color:#245b85; }
+    .roster-shift small { display:block; color:#3b7db3; }
+    .event.quiet-calendar-event { background:#f1edfa; color:#635080; border:1px solid #e1d8f1; cursor:default; }
+    .event.individual { background:#f2f4f6; color:#5f6f7a; border:1px dashed #c2ccd4; }
+    .event.individual:hover { background:#e9edf0; }
+    .event.individual .event-details { color:#6b7c88; }
+    .event.individual .event-clock { color:#5f6f7a; }
+    .event-for-badge {
+      align-self: flex-start;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      border-radius: 999px;
+      padding: 2px 8px;
+      background: #e3e8ec;
+      color: #54646f;
+    }
+    .day.drag-over { background:rgba(40,115,166,.12); outline:2px dashed #2873a6; }
+    .event.call-event { background:#fff0f4; color:#8a4561; }
+    /* ---------- Narrow screens ---------- */
+    @media(max-width:700px) { .calendar-tools { grid-template-columns:1fr; } }
+  </style>
+  <link rel="stylesheet" href="assets/css/site-bundle.css?v=5" data-site-polish="true" data-site-theme="true">
+  
+</head>
+<body>
+  <div class="top-bar">
+    <a class="button" href="index.html">← Back to hub</a>
+  </div>
+  <div class="top-bar top-bar-right">
+    <a class="button" href="tiktok.html">🎵 TikTok plans</a>
+  </div>
+  <main class="screen">
+    <h1>Calendar</h1>
+    <p class="subtitle">Click a day to add · click an event to edit</p>
+    <div class="countdown-banner" data-next-up="banner" hidden></div>
+    <div class="calendar-header">
+      <button class="button" id="prevMonth">←</button>
+      <h2 id="monthLabel"></h2>
+      <button class="button" id="nextMonth">→</button>
+      <button class="button" id="todayBtn">Today</button>
+    </div>
+    <p class="now-line" id="nowLabel"></p>
+    <div class="calendar-grid" id="weekdayRow"></div>
+    <div class="calendar-grid" id="daysGrid"></div>
+    <details class="fold">
+      <summary>Calendar sync and call log</summary>
+    <section class="calendar-tools">
+      <div class="tool-card">
+        <h2>Sync our calendar</h2>
+        <p>Subscribe from Google Calendar or Apple Calendar. The private link includes our events, birthdays, anniversary, and quiet days. Anyone with the link can view it.</p>
+        <div class="tool-actions">
+          <button class="button" id="googleSync" type="button">Set up Google Calendar</button>
+          <button class="button" id="appleSync" type="button">Subscribe in Apple Calendar</button>
+          <button class="button" id="rotateFeed" type="button">Make a new private link</button>
+        </div>
+        <code class="feed-link" id="feedLink"></code>
+        <p class="feed-status" id="feedStatus" role="status"></p>
+      </div>
+      <div class="tool-card">
+        <h2>Log a WhatsApp call</h2>
+        <p>Add a call here after it happens. Our website can’t automatically read personal WhatsApp call history.</p>
+        <div class="call-fields">
+          <label>Day<input id="callDate" type="date"></label>
+          <label>Time<input id="callTime" type="time"></label>
+          <label>Type<select id="callType"><option value="voice">Voice call</option><option value="video">Video call</option></select></label>
+          <label>Minutes<input id="callDuration" type="number" min="1" max="1440" placeholder="Optional"></label>
+        </div>
+        <div class="tool-actions tool-actions-spaced"><button class="button" id="saveCall" type="button">Save call</button></div>
+        <div class="call-history" id="callHistory" aria-label="Recent WhatsApp calls"></div>
+      </div>
+    </section>
+    </details>
+    <section class="calendar-tools tools-below">
+      <div class="tool-card">
+        <h2>Add shifts from a screenshot</h2>
+        <p>Pick a photo of a roster (like the McDonald’s myJob roster). It’s read on this device only — it’s never uploaded or saved. Check the shifts it finds, then add them to our calendar as your job shifts.</p>
+        <div class="tool-actions">
+          <label class="button" for="rosterFile">Choose a screenshot</label>
+          <input id="rosterFile" type="file" accept="image/*" hidden>
+        </div>
+        <p class="roster-status" id="rosterStatus" role="status"></p>
+        <div class="roster-preview" id="rosterPreview" hidden></div>
+        <div class="tool-actions tool-actions-spaced">
+          <button class="button" id="saveRosterShifts" type="button" hidden>Add to calendar</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="eventModal">
+    <div class="modal-card">
+      <h3 class="modal-title" id="eventModalTitle">Add event</h3>
+      <div class="modal-date" id="eventDateLabel"></div>
+      <div class="modal-hint" id="eventHint"></div>
+      <div class="title-row">
+        <input id="eventTitle" placeholder="Title">
+        <input id="eventDate" type="date" aria-label="Event date" title="Event date">
+      </div>
+      <div class="title-row">
+        <input id="eventStart" type="time" aria-label="Start time" title="Start time">
+        <input id="eventEnd" type="time" aria-label="End time" title="End time">
+      </div>
+      <div class="title-row">
+        <div class="modal-field">For
+          <button class="choice-field" id="eventForButton" type="button">Both of us</button>
+          <input type="hidden" id="eventFor" value="both">
+        </div>
+      </div>
+      <div class="title-row" id="repeatRow">
+        <div class="modal-field">Repeat
+          <button class="choice-field" id="eventRepeatButton" type="button">No repeat</button>
+          <input type="hidden" id="eventRepeat" value="none">
+        </div>
+        <label class="modal-field" id="repeatIntervalField" hidden>Repeat every (days)
+          <input id="eventRepeatInterval" type="number" min="2" max="30" value="2" inputmode="numeric" aria-label="Repeat every this many days">
+        </label>
+        <label class="modal-field" id="repeatUntilField" hidden>Repeat until
+          <input id="eventRepeatUntil" type="date">
+        </label>
+      </div>
+      <textarea id="eventTime" rows="2" placeholder="Details (optional)"></textarea>
+      <div class="modal-actions">
+        <button class="button danger" id="deleteEvent" type="button" style="display:none;">Delete</button>
+        <button class="button" id="cancelEvent" type="button">Cancel</button>
+        <button class="button" id="saveEvent" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/special-dates.js"></script>
+  <script>
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const monthLabel = document.getElementById('monthLabel');
+    const weekdayRow = document.getElementById('weekdayRow');
+    const daysGrid = document.getElementById('daysGrid');
+    const prevMonth = document.getElementById('prevMonth');
+    const nextMonth = document.getElementById('nextMonth');
+    const modal = document.getElementById('eventModal');
+    const eventTitle = document.getElementById('eventTitle');
+    const eventTime = document.getElementById('eventTime');
+    const cancelEvent = document.getElementById('cancelEvent');
+    const saveEvent = document.getElementById('saveEvent');
+    const deleteEvent = document.getElementById('deleteEvent');
+    const modalTitle = document.getElementById('eventModalTitle');
+    const eventHint = document.getElementById('eventHint');
+    const eventStart = document.getElementById('eventStart');
+    const eventEnd = document.getElementById('eventEnd');
+    const eventDate = document.getElementById('eventDate');
+    const eventDateLabel = document.getElementById('eventDateLabel');
+    const eventFor = document.getElementById('eventFor');
+    const eventForButton = document.getElementById('eventForButton');
+    const eventRepeat = document.getElementById('eventRepeat');
+    const eventRepeatButton = document.getElementById('eventRepeatButton');
+    const forLabels = { both: 'Both of us', Alex: 'Just Alex', Chloe: 'Just Chloe' };
+    const repeatLabels = { none: 'No repeat', daily: 'Daily', weekly: 'Weekly', weekdays: 'Weekdays (Mon–Fri)', monthly: 'Monthly', 'every-n-days': 'Every few days…' };
+    function setFor(value) {
+      eventFor.value = (value === 'Alex' || value === 'Chloe') ? value : 'both';
+      eventForButton.textContent = forLabels[eventFor.value];
+    }
+    function updateRepeatFields() {
+      repeatUntilField.hidden = eventRepeat.value === 'none';
+      repeatIntervalField.hidden = eventRepeat.value !== 'every-n-days';
+    }
+    function setRepeat(value) {
+      eventRepeat.value = repeatLabels[value] ? value : 'none';
+      eventRepeatButton.textContent = repeatLabels[eventRepeat.value];
+      updateRepeatFields();
+    }
+    eventForButton.addEventListener('click', async () => {
+      if (!window.siteDialog) return;
+      const chosen = await window.siteDialog.choice('Who is this event for?', {
+        title: 'Who is it for?',
+        choices: [
+          { label: 'Both of us', value: 'both' },
+          { label: 'Just Alex', value: 'Alex' },
+          { label: 'Just Chloe', value: 'Chloe' }
+        ]
+      });
+      if (chosen) setFor(chosen);
+    });
+    eventRepeatButton.addEventListener('click', async () => {
+      if (!window.siteDialog) return;
+      const chosen = await window.siteDialog.choice('How often should it repeat?', {
+        title: 'Repeat',
+        choices: Object.entries(repeatLabels).map(([value, label]) => ({ label, value }))
+      });
+      if (chosen) setRepeat(chosen);
+    });
+    const eventRepeatUntil = document.getElementById('eventRepeatUntil');
+    const eventRepeatInterval = document.getElementById('eventRepeatInterval');
+    const repeatIntervalField = document.getElementById('repeatIntervalField');
+    const repeatRow = document.getElementById('repeatRow');
+    const repeatUntilField = document.getElementById('repeatUntilField');
+    const todayBtn = document.getElementById('todayBtn');
+    const nowLabel = document.getElementById('nowLabel');
+    const feedLink = document.getElementById('feedLink');
+    const feedStatus = document.getElementById('feedStatus');
+    const callHistory = document.getElementById('callHistory');
+
+    let current = new Date();
+    let selectedDate = null;
+    let editing = null;
+    let events = {};
+    let apartEntries = [];
+    let currentSha = null;
+    let lastTickKey = '';
+
+    weekdays.forEach(w => {
+      const el = document.createElement('div');
+      el.className = 'weekday';
+      el.textContent = w;
+      weekdayRow.appendChild(el);
+    });
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function dateKeyOf(date) {
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    }
+
+    function todayKey() {
+      return dateKeyOf(new Date());
+    }
+
+    function minutesOfDay(value) {
+      const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || ''));
+      if (!match) return null;
+      const hours = Number(match[1]);
+      const minutes = Number(match[2]);
+      if (hours > 23 || minutes > 59) return null;
+      return hours * 60 + minutes;
+    }
+
+    function formatClock(value) {
+      // 12-hour with AM/PM — never the device's 24-hour setting.
+      return formatTime12h(value);
+    }
+
+    function formatDayLabel(dateKey) {
+      const date = new Date(dateKey + 'T00:00:00');
+      if (Number.isNaN(date.getTime())) return dateKey;
+      return date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    // 'now' while the event is happening, 'soon' before it starts today, 'done' after it.
+    function eventStatus(dateKey, startTime, endTime) {
+      const startMins = minutesOfDay(startTime);
+      if (startMins === null) return '';
+      const today = todayKey();
+      if (dateKey < today) return 'done';
+      if (dateKey > today) return 'soon';
+
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      if (nowMins < startMins) return 'soon';
+      let endMins = minutesOfDay(endTime);
+      if (endMins === null) endMins = startMins + 90;
+      if (endMins <= startMins) endMins = startMins + 60;
+      if (nowMins < endMins) return 'now';
+      return 'done';
+    }
+
+    function statusLabel(dateKey, startTime, endTime) {
+      const status = eventStatus(dateKey, startTime, endTime);
+      if (status === 'now') return 'Now';
+      if (status === 'done') return dateKey === todayKey() ? 'Done' : '';
+      if (status !== 'soon' || dateKey !== todayKey()) return '';
+
+      const startMins = minutesOfDay(startTime);
+      if (startMins === null) return '';
+      const now = new Date();
+      const diff = startMins - (now.getHours() * 60 + now.getMinutes());
+      if (diff <= 0) return 'Soon';
+      if (diff < 60) return `in ${diff} min`;
+      const hours = Math.floor(diff / 60);
+      const mins = diff % 60;
+      return `in ${hours}h${mins ? ' ' + mins + 'm' : ''}`;
+    }
+
+    function formatNowLine() {
+      const now = new Date();
+      const date = now.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+      const time = formatTime12h(now);
+      return `${date} · ${time}`;
+    }
+
+    function updateNowLine() {
+      nowLabel.innerHTML = `<span>It is</span> ${escapeHtml(formatNowLine())}`;
+    }
+
+    function sortDayEvents(list) {
+      return list
+        .map((event, index) => ({ event, index }))
+        .sort((a, b) => {
+          const am = minutesOfDay(a.event.startTime);
+          const bm = minutesOfDay(b.event.startTime);
+          if (am !== null && bm !== null) return am - bm;
+          if (am !== null) return -1;
+          if (bm !== null) return 1;
+          return a.index - b.index;
+        });
+    }
+
+    function jumpToHash() {
+      const match = /^#(\d{4})-(\d{2})-(\d{2})$/.exec(window.location.hash || '');
+      if (!match) return;
+      const year = Number(match[1]);
+      const month = Number(match[2]) - 1;
+      const day = Number(match[3]);
+      const date = new Date(year, month, day);
+      if (!Number.isNaN(date.getTime())) current = new Date(year, month, 1);
+    }
+
+    async function loadEvents() {
+      try {
+        const res = await fetch('/api/calendar');
+        const json = await res.json();
+        events = json.events || {};
+        currentSha = json.sha || null;
+      } catch (e) {
+        events = {};
+        currentSha = null;
+      }
+      try {
+        const response = await fetch('/api/apart');
+        const json = await response.json();
+        apartEntries = Array.isArray(json.entries) ? json.entries : [];
+      } catch { apartEntries = []; }
+      jumpToHash();
+      updateNowLine();
+      render();
+      refreshCallHistory();
+    }
+
+    window.addEventListener('hashchange', () => {
+      jumpToHash();
+      render();
+    });
+
+    function render() {
+      daysGrid.innerHTML = '';
+      const year = current.getFullYear();
+      const month = current.getMonth();
+      monthLabel.textContent = current.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      const first = new Date(year, month, 1);
+      const last = new Date(year, month + 1, 0);
+      const startDay = first.getDay();
+      const totalDays = last.getDate();
+
+      for (let i = 0; i < startDay; i++) {
+        const pad = new Date(year, month, -(startDay - 1 - i));
+        const el = document.createElement('div');
+        el.className = 'day muted';
+        el.innerHTML = `<div class="day-header"><span class="day-number">${pad.getDate()}</span></div>`;
+        daysGrid.appendChild(el);
+      }
+
+      const today = todayKey();
+
+      for (let d = 1; d <= totalDays; d++) {
+        const dateKey = `${year}-${pad2(month + 1)}-${pad2(d)}`;
+        const isToday = dateKey === today;
+        const el = document.createElement('div');
+        el.className = 'day' + (isToday ? ' today' : '');
+        const todayTag = isToday ? '<span class="today-tag">Today</span>' : '';
+        el.innerHTML = `<div class="day-header"><span class="day-number" data-dow="${new Date(year, month, d).toLocaleDateString(undefined, { weekday: 'short' })}">${d}</span>${todayTag}<button class="add-btn" title="Add event" aria-label="Add event on day ${d}">+</button></div>`;
+        el.title = 'Click to add an event';
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.event') || e.target.closest('.add-btn')) return;
+          openAdd(dateKey);
+        });
+        el.querySelector('.add-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openAdd(dateKey);
+        });
+        el.addEventListener('dragover', (e) => {
+          if (e.dataTransfer.types.includes('text/plain')) { e.preventDefault(); el.classList.add('drag-over'); }
+        });
+        el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+        el.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          el.classList.remove('drag-over');
+          let payload;
+          try { payload = JSON.parse(e.dataTransfer.getData('text/plain')); } catch { return; }
+          if (!payload || !payload.date || !payload.id) return;
+          if (payload.date === dateKey) return;
+          // move event
+          try {
+            const res = await fetch('/api/calendar', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ action:'update', date: payload.date, index: payload.index, id: payload.id, newDate: dateKey, event: (events[payload.date]||[])[payload.index] || {} }) });
+            const json = await res.json();
+            if (!res.ok) throw new Error(json.error || 'Move failed');
+            // update local
+            const list = events[payload.date] || [];
+            const idx = list.findIndex(ev => ev && ev.id === payload.id);
+            if (idx >= 0) {
+              const ev = { ...list[idx] };
+              list.splice(idx,1);
+              if (list.length===0) delete events[payload.date];
+              if (!events[dateKey]) events[dateKey]=[];
+              events[dateKey].push(ev);
+            }
+            currentSha = json.sha || currentSha;
+            render(); refreshCallHistory();
+          } catch (err) { siteDialog.alert(err.message); }
+        });
+
+        const specialEvents = (window.CHLOE_ALEX_SPECIAL_DATES || []).filter(item => item.date === `${pad2(month + 1)}-${pad2(d)}`).map(item => ({
+          title: `${item.icon} ${item.title}`, time: 'Every year · reminder', specialDate: true
+        }));
+        const quietEvents = apartEntries.filter(entry => entry.from <= dateKey && dateKey <= entry.until).map(entry => ({
+          title: '🌙 ' + (entry.author || 'Us') + ' · quiet day',
+          time: entry.note || 'A little space, with care',
+          quietDay: true
+        }));
+        sortDayEvents([...(events[dateKey] || []), ...specialEvents, ...quietEvents]).forEach(({ event: ev, index }) => {
+          const status = eventStatus(dateKey, ev.startTime, ev.endTime);
+          const isIndividual = ev.for === 'Alex' || ev.for === 'Chloe';
+          const evEl = document.createElement('div');
+          evEl.className = 'event' + (status ? ' ' + status : '') + (ev.specialDate ? ' special-date' : '') + (ev.quietDay ? ' quiet-calendar-event' : '') + (ev.kind === 'whatsapp-call' ? ' call-event' : '') + (isIndividual ? ' individual' : '');
+          evEl.title = ev.specialDate ? 'Repeats every year' : ev.quietDay ? 'From Quiet Days' : 'Click to edit · drag to move' + (isIndividual ? ' · ' + (ev.for === 'Alex' ? 'Alex only' : 'Chloe only') : '');
+          if (!ev.specialDate && !ev.quietDay) {
+            evEl.draggable = true;
+            evEl.dataset.evDate = dateKey;
+            evEl.dataset.evIndex = String(index);
+            evEl.dataset.evId = ev.id || '';
+          }
+
+          const top = document.createElement('div');
+          top.className = 'event-top';
+          const strong = document.createElement('strong');
+          strong.textContent = ev.title || '';
+          top.appendChild(strong);
+          if (ev.startTime) {
+            const clock = document.createElement('span');
+            clock.className = 'event-clock';
+            const end = ev.endTime ? ' – ' + formatClock(ev.endTime) : '';
+            clock.textContent = formatClock(ev.startTime) + end;
+            top.appendChild(clock);
+          }
+          evEl.appendChild(top);
+
+          if (ev.time) {
+            const details = document.createElement('div');
+            details.className = 'event-details';
+            details.textContent = ev.time;
+            evEl.appendChild(details);
+          }
+
+          if (isIndividual) {
+            const forBadge = document.createElement('span');
+            forBadge.className = 'event-for-badge';
+            forBadge.textContent = ev.for === 'Alex' ? 'Alex only' : 'Chloe only';
+            evEl.appendChild(forBadge);
+          }
+
+          const label = statusLabel(dateKey, ev.startTime, ev.endTime);
+          if (label) {
+            const badge = document.createElement('span');
+            badge.className = 'event-badge';
+            badge.textContent = label;
+            evEl.appendChild(badge);
+          }
+
+          if (ev.author) {
+            const by = document.createElement('small');
+            by.className = 'event-by';
+            by.textContent = 'By ' + ev.author;
+            evEl.appendChild(by);
+          }
+
+          evEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (ev.specialDate || ev.quietDay) return;
+            const savedIndex = (events[dateKey] || []).findIndex(saved => saved === ev || (saved.id && saved.id === ev.id));
+            if (savedIndex >= 0) openEdit(dateKey, savedIndex);
+          });
+          if (!ev.specialDate && !ev.quietDay) {
+            evEl.addEventListener('dragstart', (e) => {
+              e.dataTransfer.setData('text/plain', JSON.stringify({ date: dateKey, id: ev.id || '', index }));
+              e.dataTransfer.effectAllowed = 'move';
+            });
+          }
+          el.appendChild(evEl);
+        });
+        daysGrid.appendChild(el);
+      }
+    }
+
+    async function getFeedLink(rotate = false) {
+      feedStatus.textContent = 'Getting our private calendar link…';
+      try {
+        const response = await fetch('/api/calendar-sync', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({action:rotate?'rotate':'get'}) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not create link');
+        feedLink.textContent = result.url;
+        feedLink.dataset.webcal = result.webcalUrl;
+        feedLink.classList.add('visible');
+        feedStatus.textContent = 'Private subscription link ready. Keep it between us; anyone who has it can view our calendar.';
+        return result;
+      } catch (error) { feedStatus.textContent = error.message; throw error; }
+    }
+    document.getElementById('googleSync').addEventListener('click', async () => {
+      try {
+        const link = await getFeedLink();
+        await navigator.clipboard?.writeText(link.url);
+        window.open('https://calendar.google.com/calendar/u/0/r/settings/addbyurl', '_blank', 'noopener');
+        feedStatus.textContent = 'Link copied. In Google Calendar, choose “From URL” and paste it. Google subscription can take a while to appear.';
+      } catch {}
+    });
+    document.getElementById('appleSync').addEventListener('click', async () => {
+      try {
+        const link = await getFeedLink();
+        window.location.href = link.webcalUrl;
+      } catch {}
+    });
+    document.getElementById('rotateFeed').addEventListener('click', async () => {
+      if (!await siteDialog.confirm('Make a new calendar link? The old link will stop working.')) return;
+      try { await getFeedLink(true); } catch {}
+    });
+    function refreshCallHistory() {
+      const calls = Object.entries(events).flatMap(([date, list]) => (list || []).filter(event => event.kind === 'whatsapp-call').map(event => ({ date, event }))).sort((a,b) => (b.date + (b.event.startTime||'')).localeCompare(a.date + (a.event.startTime||''))).slice(0,8);
+      callHistory.innerHTML = '';
+      if (!calls.length) { callHistory.textContent = 'No calls logged yet.'; return; }
+      calls.forEach(({date,event}) => {
+        const row = document.createElement('div');
+        row.textContent = `${date} · ${event.callType || 'voice'}${event.startTime ? ' · ' + formatClock(event.startTime) : ''}${event.durationMinutes ? ' · ' + event.durationMinutes + ' min' : ''} · ${event.initiatedBy || event.author || 'Us'}`;
+        callHistory.appendChild(row);
+      });
+    }
+    const callDate = document.getElementById('callDate');
+    callDate.value = todayKey();
+    document.getElementById('saveCall').addEventListener('click', async () => {
+      const date = callDate.value;
+      const duration = Number(document.getElementById('callDuration').value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (duration && (!Number.isInteger(duration) || duration < 1 || duration > 1440))) {
+        siteDialog.alert('Choose a valid day and call duration.'); return;
+      }
+      const author = localStorage.getItem('charlotte-user') || 'Us';
+      const type = document.getElementById('callType').value;
+      const event = { title: `WhatsApp ${type} call`, kind:'whatsapp-call', callType:type, durationMinutes:duration || null, initiatedBy:author, startTime:document.getElementById('callTime').value || '', time:'', author, date:new Date().toISOString() };
+      const button = document.getElementById('saveCall');
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/calendar', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({date,event})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not save call');
+        (events[date] ||= []).push({...event,id:result.id});
+        render();
+        refreshCallHistory();
+        document.getElementById('callDuration').value = '';
+        feedStatus.textContent = 'Call saved to our shared calendar.';
+      } catch(error) { siteDialog.alert(error.message); }
+      finally { button.disabled = false; }
+    });
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function showModal() {
+      modal.classList.add('active');
+      eventTitle.focus();
+    }
+
+    function closeModal() {
+      modal.classList.remove('active');
+      editing = null;
+      selectedDate = null;
+      deleteEvent.style.display = 'none';
+      eventHint.classList.remove('visible');
+    }
+
+    function openAdd(key) {
+      selectedDate = key;
+      editing = null;
+      modalTitle.textContent = 'Add event';
+      eventDateLabel.textContent = formatDayLabel(key);
+      eventTitle.value = '';
+      eventDate.value = key;
+      eventStart.value = '';
+      eventEnd.value = '';
+      eventTime.value = '';
+      setFor('both');
+      setRepeat('none');
+      eventRepeatUntil.value = '';
+      eventRepeatUntil.min = key;
+      eventRepeatInterval.value = '2';
+      repeatIntervalField.hidden = true;
+      repeatUntilField.hidden = true;
+      repeatRow.style.display = '';
+      deleteEvent.style.display = 'none';
+      eventHint.classList.remove('visible');
+      showModal();
+    }
+
+    function openEdit(key, index) {
+      const ev = events[key] && events[key][index];
+      if (!ev) return;
+      selectedDate = key;
+      editing = { date: key, index, id: ev.id || '', event: ev };
+      modalTitle.textContent = 'Edit event';
+      eventDateLabel.textContent = formatDayLabel(key);
+      eventTitle.value = ev.title || '';
+      eventDate.value = key;
+      eventStart.value = ev.startTime || '';
+      eventEnd.value = ev.endTime || '';
+      eventTime.value = ev.time || '';
+      setFor(ev.for);
+      // Editing one instance only ever touches that instance, so the
+      // repeat controls are hidden here.
+      repeatRow.style.display = 'none';
+
+      const isTikTok = ev.source === 'tiktok';
+      deleteEvent.style.display = isTikTok ? 'none' : '';
+      if (isTikTok) {
+        eventHint.textContent = 'This event came from one of our TikTok plans. We can tweak it here, but it will reset if that plan changes. Edit the plan to make a lasting change.';
+        eventHint.classList.add('visible');
+      } else {
+        eventHint.classList.remove('visible');
+      }
+      showModal();
+    }
+
+    updateRepeatFields();
+
+    cancelEvent.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.classList.contains('active')) closeModal();
+    });
+
+    saveEvent.addEventListener('click', async () => {
+      if (!selectedDate && !editing) return;
+      const title = eventTitle.value.trim();
+      if (!title) {
+        eventTitle.focus();
+        return;
+      }
+      const author = localStorage.getItem('charlotte-user') || 'Unknown';
+      const chosenDate = eventDate.value || selectedDate;
+      const forValue = (eventFor.value === 'Alex' || eventFor.value === 'Chloe') ? eventFor.value : 'both';
+      const event = { ...(editing?.event || {}), title, startTime: eventStart.value || '', endTime: eventEnd.value || '', time: eventTime.value.trim(), for: forValue, author, date: new Date().toLocaleString() };
+      // A repeat only applies when adding a new event; the server
+      // expands it into one instance per occurrence.
+      if (!editing) {
+        const frequency = eventRepeat.value;
+        if (frequency && frequency !== 'none') {
+          const until = eventRepeatUntil.value;
+          if (!until) {
+            siteDialog.alert('Choose an "until" date for the repeat.');
+            return;
+          }
+          if (until < chosenDate) {
+            siteDialog.alert('The "until" date is before the event date.');
+            return;
+          }
+          event.repeat = { frequency, until };
+          if (frequency === 'every-n-days') {
+            const interval = Number(eventRepeatInterval.value);
+            if (!Number.isInteger(interval) || interval < 2 || interval > 30) {
+              siteDialog.alert('Repeat every 2 to 30 days — pick a whole number in that range.');
+              return;
+            }
+            event.repeat.interval = interval;
+          }
+        }
+      }
+      saveEvent.disabled = true;
+      try {
+        const target = editing ? { ...editing } : null;
+        const isEdit = !!target;
+        const addDate = chosenDate;
+        const payload = isEdit
+          ? { action: 'update', date: target.date, index: target.index, id: target.id, newDate: chosenDate, event }
+          : { date: addDate, event };
+
+        const res = await fetch('/api/calendar', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Failed to save');
+        currentSha = json.sha || currentSha;
+
+        if (isEdit) {
+          const oldDate = target.date;
+          if (chosenDate !== oldDate) {
+            const list = events[oldDate] || [];
+            const idx = list.findIndex(ev => ev && (ev.id === target.id));
+            if (idx >= 0) {
+              const ev = { ...list[idx], title, startTime: event.startTime, endTime: event.endTime, time: event.time, for: forValue, id: list[idx].id || json.id, editedAt: new Date().toISOString() };
+              list.splice(idx,1);
+              if (list.length === 0) delete events[oldDate];
+              if (!events[chosenDate]) events[chosenDate] = [];
+              events[chosenDate].push(ev);
+            }
+          } else {
+            const list = events[target.date] || [];
+            if (list[target.index]) {
+              list[target.index] = { ...list[target.index], title, startTime: event.startTime, endTime: event.endTime, time: event.time, for: forValue, id: list[target.index].id || json.id, editedAt: new Date().toISOString() };
+            }
+          }
+          closeModal();
+          render(); refreshCallHistory();
+        } else if (json.count && json.count > 1) {
+          // A repeating event made many instances; reload from the
+          // server so every one shows up.
+          closeModal();
+          await loadEvents();
+        } else {
+          if (!events[addDate]) events[addDate] = [];
+          events[addDate].push({ ...event, id: json.id });
+          closeModal();
+          render(); refreshCallHistory();
+        }
+      } catch (e) {
+        siteDialog.alert('Error: ' + e.message);
+      } finally {
+        saveEvent.disabled = false;
+      }
+    });
+
+    deleteEvent.addEventListener('click', async () => {
+      if (!editing) return;
+      const target = { ...editing };
+      const label = target.event.title || 'this event';
+      if (!await siteDialog.confirm('Delete "' + label + '"?')) return;
+      deleteEvent.disabled = true;
+      try {
+        const res = await fetch('/api/calendar', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'delete', date: target.date, index: target.index, id: target.id })
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Failed to delete');
+        currentSha = json.sha || currentSha;
+        const list = events[target.date] || [];
+        list.splice(target.index, 1);
+        if (list.length === 0) delete events[target.date];
+        closeModal();
+        render(); refreshCallHistory();
+      } catch (e) {
+        siteDialog.alert('Error: ' + e.message);
+      } finally {
+        deleteEvent.disabled = false;
+      }
+    });
+
+    function slideMonth(direction) {
+      daysGrid.classList.remove('slide-next', 'slide-prev');
+      void daysGrid.offsetWidth;
+      daysGrid.classList.add(direction > 0 ? 'slide-next' : 'slide-prev');
+    }
+    prevMonth.addEventListener('click', () => { current.setMonth(current.getMonth() - 1); render(); slideMonth(-1); });
+    nextMonth.addEventListener('click', () => { current.setMonth(current.getMonth() + 1); render(); slideMonth(1); });
+    todayBtn.addEventListener('click', () => {
+      current = new Date();
+      render();
+    });
+
+    function tick() {
+      updateNowLine();
+      const now = new Date();
+      const key = dateKeyOf(now) + ' ' + now.getHours() + ':' + now.getMinutes();
+      if (key === lastTickKey) return;
+      lastTickKey = key;
+      if (!modal.classList.contains('active')) render();
+    }
+
+    tick();
+    setInterval(tick, 15000);
+    loadEvents();
+  </script>
+  <script type="module" src="assets/js/roster-scan-ui.js?v=3"></script>
+  <script type="module" src="assets/js/next-up.js?v=7"></script>
+  <script src="assets/js/avatar.js?v=8"></script>
+  <script defer src="assets/js/dialog.js?v=2"></script>
+<script type="module" src="assets/js/back-to-top.js?v=1"></script>
+<script type="module" src="assets/js/journey.js?v=3"></script>
+<script defer src="assets/js/stickers-overlay.js?v=4"></script>
+</body>
+</html>
