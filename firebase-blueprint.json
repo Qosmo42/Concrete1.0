@@ -1,0 +1,308 @@
+{
+  "entities": {
+    "Lead": {
+      "title": "Lead",
+      "description": "Customer inquiry submitted from the AutoVista Motors contact form, aligned with the Leads Google Sheet columns.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "interestedCar": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "budget": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "source": {
+          "type": "string",
+          "enum": ["contact", "finance", "assistant"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Contacted", "Closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time"
+        }
+      },
+      "required": ["id", "date", "name", "email", "notes", "source", "status", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Private test drive booking containing customer PII, aligned with the Bookings Google Sheet columns.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "carId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "carLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Confirmed", "Completed", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time"
+        }
+      },
+      "required": [
+        "id",
+        "slotKey",
+        "carId",
+        "carLabel",
+        "date",
+        "slot",
+        "name",
+        "phone",
+        "email",
+        "status",
+        "createdAt"
+      ]
+    },
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "Public non-PII slot lock preventing double-booking of the same car, date, and time slot.",
+      "type": "object",
+      "properties": {
+        "carId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["carId", "date", "slot", "createdAt"]
+    },
+    "CarImageOverride": {
+      "title": "CarImageOverride",
+      "description": "Verified owner photo URL override for a catalog vehicle, synced live across all showroom views.",
+      "type": "object",
+      "properties": {
+        "carId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "pattern": "^(https://|/src/assets/)[^\\s]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time"
+        }
+      },
+      "required": ["carId", "imageUrl", "updatedAt"]
+    },
+    "InventoryVehicle": {
+      "title": "InventoryVehicle",
+      "description": "Showroom vehicle record synced between Firestore, the AutoVista website, and n8n workflows (exact Google Sheet Inventory columns).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "make": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "integer", "minimum": 1990, "maximum": 2035 },
+        "bodyType": { "type": "string", "enum": ["SUV", "Sedan", "Hatchback", "Coupe", "Electric", "Pickup"] },
+        "price": { "type": "number", "minimum": 0 },
+        "mileage": { "type": "number", "minimum": 0 },
+        "fuel": { "type": "string", "enum": ["Petrol", "Diesel", "Gasoline", "Hybrid", "Electric"] },
+        "transmission": { "type": "string", "enum": ["Automatic", "Manual"] },
+        "color": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Available", "Reserved", "Sold"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "images": { "type": "array", "maxItems": 6, "items": { "type": "string", "maxLength": 500 } },
+        "trim": { "type": "string", "maxLength": 80 },
+        "engine": { "type": "string", "maxLength": 120 },
+        "horsepower": { "type": "number", "minimum": 0 },
+        "drivetrain": { "type": "string", "maxLength": 80 },
+        "seats": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "acceleration": { "type": "string", "maxLength": 40 },
+        "interiorColor": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "features": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 120 } },
+        "featured": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "make",
+        "model",
+        "year",
+        "bodyType",
+        "price",
+        "mileage",
+        "fuel",
+        "transmission",
+        "color",
+        "status",
+        "imageUrl",
+        "updatedAt"
+      ]
+    },
+    "ShowroomInfo": {
+      "title": "ShowroomInfo",
+      "description": "Live showroom profile, hours, contact details, and policies read by the website, AI chatbot, and n8n MCP get_showroom_info tool.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "hoursWeekday": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hoursSunday": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "financingSummary": { "type": "string", "maxLength": 600 },
+        "returnPolicy": { "type": "string", "maxLength": 600 },
+        "inspectionSummary": { "type": "string", "maxLength": 600 },
+        "deliveryPolicy": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "address",
+        "phone",
+        "whatsapp",
+        "email",
+        "hoursWeekday",
+        "hoursSunday",
+        "financingSummary",
+        "returnPolicy",
+        "inspectionSummary",
+        "deliveryPolicy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Customer inquiries submitted via Contact form. Public create with strict validation; admin-only read/list/update/delete."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private test drive reservations containing PII. Public atomic create paired with booked_slots; admin-only read/list/update/delete."
+    },
+    "/booked_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Non-PII calendar slot locks for live availability checking. Public read/list and create; admin-only delete."
+    },
+    "/car_images/{carId}": {
+      "schema": { "$ref": "#/entities/CarImageOverride" },
+      "description": "Public zero-PII vehicle photo URL overrides editable exclusively by the verified showroom owner."
+    },
+    "/inventory/{carId}": {
+      "schema": { "$ref": "#/entities/InventoryVehicle" },
+      "description": "Public zero-PII showroom vehicle inventory synced with Google Sheets and n8n; owner-only create/update/delete."
+    },
+    "/showroom_info/{docId}": {
+      "schema": { "$ref": "#/entities/ShowroomInfo" },
+      "description": "Public zero-PII showroom hours, location, contact info, and policy knowledge base read by the website, chatbot, and n8n MCP server."
+    }
+  }
+}

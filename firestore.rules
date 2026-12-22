@@ -1,0 +1,264 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'mustafajamalshabqadar@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // 3. Entity Validation Blueprints (called on BOTH create & update)
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'id', 'date', 'name', 'phone', 'email', 'interestedCar', 'budget', 'notes', 'source', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'name', 'phone', 'email', 'interestedCar', 'budget', 'notes', 'source', 'status', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.interestedCar is string && data.interestedCar.size() <= 180
+        && data.budget is string && data.budget.size() <= 80
+        && data.notes is string && data.notes.size() >= 3 && data.notes.size() <= 2000
+        && data.source in ['contact', 'finance', 'assistant']
+        && data.status in ['New', 'Contacted', 'Closed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'id', 'slotKey', 'carId', 'carLabel', 'date', 'slot', 'name', 'phone', 'email', 'notes', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slotKey', 'carId', 'carLabel', 'date', 'slot', 'name', 'phone', 'email', 'notes', 'status', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.slotKey is string && data.slotKey.size() >= 5 && data.slotKey.size() <= 80 && data.slotKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.carId is string && data.carId.size() >= 2 && data.carId.size() <= 32 && data.carId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.carLabel is string && data.carLabel.size() >= 2 && data.carLabel.size() <= 160
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.slot is string && data.slot.size() >= 4 && data.slot.size() <= 20
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 30
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.notes is string && data.notes.size() <= 600
+        && data.status in ['Confirmed', 'Completed', 'Cancelled']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBookedSlot(data) {
+      return data.keys().hasAll(['carId', 'date', 'slot', 'createdAt'])
+        && data.keys().hasOnly(['carId', 'date', 'slot', 'createdAt'])
+        && data.carId is string && data.carId.size() >= 2 && data.carId.size() <= 32 && data.carId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.slot is string && data.slot.size() >= 4 && data.slot.size() <= 20
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Leads Collection (PII isolated: admin read/update/delete, public validated create)
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().id == leadId
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(leadId)
+        && isAdmin()
+        && isValidLead(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isValidId(leadId) && isAdmin();
+    }
+
+    // 5. Bookings Collection (PII isolated + atomic slot lock check)
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId
+        && incoming().status == 'Confirmed'
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/booked_slots/$(incoming().slotKey));
+
+      allow update: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBooking(incoming())
+        && incoming().id == existing().id
+        && incoming().carId == existing().carId
+        && incoming().slotKey == existing().slotKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // 6. Booked Slots Collection (Zero PII: public availability reads, atomic create, admin delete)
+    match /booked_slots/{slotKey} {
+      allow get: if isValidId(slotKey);
+      allow list: if resource.data.date is string && resource.data.carId is string;
+
+      allow create: if isValidId(slotKey)
+        && isValidBookedSlot(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(slotKey) && isAdmin();
+    }
+
+    // 7. Car Image Overrides (Zero PII: public catalog read, verified owner write/delete)
+    function isValidCarImage(data) {
+      return data.keys().hasAll(['carId', 'imageUrl', 'updatedAt'])
+        && data.keys().hasOnly(['carId', 'imageUrl', 'updatedAt'])
+        && data.carId is string && data.carId.size() >= 2 && data.carId.size() <= 32 && data.carId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.imageUrl is string && data.imageUrl.size() >= 8 && data.imageUrl.size() <= 500
+        && data.imageUrl.matches('^(https://|/src/assets/)[^\\s]+$')
+        && data.updatedAt is timestamp;
+    }
+
+    match /car_images/{carId} {
+      allow get: if isValidId(carId);
+      allow list: if resource.data.carId is string;
+
+      allow create, update: if isValidId(carId)
+        && isAdmin()
+        && isValidCarImage(incoming())
+        && incoming().carId == carId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(carId) && isAdmin();
+    }
+
+    // 8. Inventory Collection (Zero PII: public showroom read, verified owner write/delete)
+    function isValidInventoryVehicle(data) {
+      return data.keys().hasAll([
+          'id', 'make', 'model', 'year', 'bodyType', 'price', 'mileage', 'fuel', 'transmission', 'color', 'status', 'imageUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'make', 'model', 'year', 'bodyType', 'price', 'mileage', 'fuel', 'transmission', 'color', 'status', 'imageUrl',
+          'images', 'trim', 'engine', 'horsepower', 'drivetrain', 'seats', 'acceleration', 'interiorColor', 'description', 'features', 'featured', 'hidden',
+          'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 32 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.make is string && data.make.size() >= 1 && data.make.size() <= 80
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 120
+        && data.year is int && data.year >= 1990 && data.year <= 2035
+        && data.bodyType in ['SUV', 'Sedan', 'Hatchback', 'Coupe', 'Electric', 'Pickup']
+        && data.price is number && data.price >= 0
+        && data.mileage is number && data.mileage >= 0
+        && data.fuel in ['Petrol', 'Diesel', 'Gasoline', 'Hybrid', 'Electric']
+        && data.transmission in ['Automatic', 'Manual']
+        && data.color is string && data.color.size() >= 1 && data.color.size() <= 80
+        && data.status in ['Available', 'Reserved', 'Sold']
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && (!('images' in data) || (data.images is list && data.images.size() <= 6))
+        && (!('trim' in data) || (data.trim is string && data.trim.size() <= 80))
+        && (!('engine' in data) || (data.engine is string && data.engine.size() <= 120))
+        && (!('horsepower' in data) || (data.horsepower is number && data.horsepower >= 0 && data.horsepower <= 3000))
+        && (!('drivetrain' in data) || (data.drivetrain is string && data.drivetrain.size() <= 80))
+        && (!('seats' in data) || (data.seats is int && data.seats >= 1 && data.seats <= 12))
+        && (!('acceleration' in data) || (data.acceleration is string && data.acceleration.size() <= 40))
+        && (!('interiorColor' in data) || (data.interiorColor is string && data.interiorColor.size() <= 80))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2000))
+        && (!('features' in data) || (data.features is list && data.features.size() <= 12))
+        && (!('featured' in data) || data.featured is bool)
+        && (!('hidden' in data) || data.hidden is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    match /inventory/{carId} {
+      allow get: if isValidId(carId);
+      allow list: if resource.data.make is string;
+
+      allow create, update: if isValidId(carId)
+        && isAdmin()
+        && isValidInventoryVehicle(incoming())
+        && incoming().id == carId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(carId) && isAdmin();
+    }
+
+    // 9. Showroom Info & Knowledge Base (Zero PII: public read, verified owner write/delete)
+    function isValidShowroomInfo(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'address', 'phone', 'whatsapp', 'email',
+          'hoursWeekday', 'hoursSunday', 'financingSummary',
+          'returnPolicy', 'inspectionSummary', 'deliveryPolicy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'address', 'phone', 'whatsapp', 'email',
+          'hoursWeekday', 'hoursSunday', 'financingSummary',
+          'returnPolicy', 'inspectionSummary', 'deliveryPolicy', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 32 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 240
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 40
+        && data.whatsapp is string && data.whatsapp.size() <= 30
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.hoursWeekday is string && data.hoursWeekday.size() >= 1 && data.hoursWeekday.size() <= 120
+        && data.hoursSunday is string && data.hoursSunday.size() >= 1 && data.hoursSunday.size() <= 120
+        && data.financingSummary is string && data.financingSummary.size() <= 600
+        && data.returnPolicy is string && data.returnPolicy.size() <= 600
+        && data.inspectionSummary is string && data.inspectionSummary.size() <= 600
+        && data.deliveryPolicy is string && data.deliveryPolicy.size() <= 600
+        && data.updatedAt is timestamp;
+    }
+
+    match /showroom_info/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if resource.data.name is string;
+
+      allow create, update: if isValidId(docId)
+        && isAdmin()
+        && isValidShowroomInfo(incoming())
+        && incoming().id == docId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // 10. Admin Directory (Locked down: read self only, managed via console)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
