@@ -1,0 +1,301 @@
+@import "tailwindcss";
+
+/* Sistema visual "Cuaderno de guardia".
+   - El color de cada organización es TINTA: tiñe el papel (fondo) y el texto de marca.
+   - --papel*, --tinta*, --color-principal*, --color-acento* los calcula lib/tema.ts en runtime
+     (con contraste verificado por pruebas); acá solo hay valores neutros de arranque.
+   - Estructura: filetes de 1px, reglas dobles, radios 0–2px, un solo "canto de papel" como sombra. */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Marca (se reemplazan al ingresar) */
+  --color-principal: #334155;
+  --color-sobre-principal: #ffffff;
+  --color-principal-hover: #2b3645;
+  --color-principal-suave: #e1e4e8;
+  --color-principal-texto: #334155;
+  --color-acento: #0369a1;
+  --color-sobre-acento: #ffffff;
+  --color-acento-suave: #e0eaf0;
+  --color-acento-texto: #035a89;
+
+  /* Papel y tinta */
+  --papel: #faf9f7;
+  --papel-2: #f2f0ed;
+  --papel-3: #e9e6e2;
+  --tinta: #1f1c19;
+  --tinta-suave: #5b5651;
+  --linea: #d9d5d0;
+
+  /* Alias semánticos para Tailwind: bg-papel, text-tinta, border-linea… */
+  --color-papel: var(--papel);
+  --color-papel-2: var(--papel-2);
+  --color-papel-3: var(--papel-3);
+  --color-tinta: var(--tinta);
+  --color-tinta-suave: var(--tinta-suave);
+  --color-linea: var(--linea);
+  --color-panel: var(--papel);
+
+  /* Escala heredada de las primeras pantallas, ahora tintada por la marca y con modo oscuro */
+  --color-white: #ffffff;
+  --color-gris-50: var(--papel);
+  --color-gris-100: var(--papel-2);
+  --color-gris-200: var(--papel-3);
+  --color-gris-300: var(--linea);
+  --color-gris-400: var(--tinta-suave);
+  --color-gris-500: var(--tinta-suave);
+  --color-gris-600: var(--tinta-suave);
+  --color-gris-700: var(--tinta);
+  --color-gris-800: var(--tinta);
+  --color-gris-900: var(--tinta);
+
+  /* Estados: sellos con forma y texto; el color solo refuerza */
+  --color-ok: #166534;
+  --color-ok-suave: #dcfce7;
+  --color-aviso: #92400e;
+  --color-aviso-suave: #fef3c7;
+  --color-peligro: #b91c1c;
+  --color-peligro-suave: #fee2e2;
+  --color-info: #1d4ed8;
+  --color-info-suave: #dbeafe;
+
+  /* Simulación de la vista previa de WhatsApp: no es marca de nadie */
+  --color-sim-fondo: #e6ded3;
+  --color-sim-burbuja: #d9fdd3;
+  --color-sim-texto: #111b21;
+
+  --radius-control: 2px;
+  --radius-tarjeta: 2px;
+  --shadow-canto: none;
+  /* Escala de radios de Tailwind: esquinas rectas, como la landing */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-2xl: 2px;
+  --radius-3xl: 2px;
+  /* Materiales de "tecla": relieve claro arriba, canto oscuro abajo */
+  --tecla-top: color-mix(in oklab, var(--papel) 70%, white);
+  --tecla-bot: var(--papel-3);
+  --tecla-hi: oklch(1 0 0 / 0.9);
+  --tecla-lo: oklch(0.2 0.02 200 / 0.14);
+  --tecla-sombra: none;
+}
+
+/* Modo oscuro: tinta sobre papel invertido. Los estados se reajustan para seguir cumpliendo AA. */
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+  --tecla-top: color-mix(in oklab, var(--papel-3) 88%, white);
+  --tecla-bot: var(--papel-2);
+  --tecla-hi: oklch(1 0 0 / 0.07);
+  --tecla-lo: oklch(0 0 0 / 0.5);
+  --tecla-sombra: none;
+  --color-ok: #86efac;
+  --color-ok-suave: #14301e;
+  --color-aviso: #fcd34d;
+  --color-aviso-suave: #3a2a0c;
+  --color-peligro: #fca5a5;
+  --color-peligro-suave: #411414;
+  --color-info: #93c5fd;
+  --color-info-suave: #14284a;
+  --color-sim-fondo: #0b141a;
+  --color-sim-burbuja: #005c4b;
+  --color-sim-texto: #e9edef;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--tinta);
+    background: var(--papel);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "tnum" 1;
+  }
+  body {
+    margin: 0;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  ::selection {
+    background: var(--color-principal);
+    color: var(--color-sobre-principal);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-principal-texto);
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"],
+  a {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* biome-ignore lint/complexity/noImportantStyles: respeta la preferencia de movimiento reducido del usuario */
+      animation-duration: 0.01ms !important;
+      /* biome-ignore lint/complexity/noImportantStyles: idem */
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Folio: dato en mono */
+  .folio {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--tinta-suave);
+    font-variant-numeric: tabular-nums;
+  }
+  .doble-regla {
+    border: 0;
+  }
+  /* Ítem activo del menú: lo dibuja un indicador animado (ver lateral.tsx); acá solo el color */
+  .riel-item.active {
+    color: var(--tinta);
+  }
+  .riel-item.active > svg {
+    color: var(--color-principal-texto);
+  }
+  .filete {
+    border-color: var(--linea);
+  }
+  .esquina-cortada {
+    border-radius: var(--radius-control);
+  }
+  /* Botón secundario: relleno suave, sin borde */
+  .tecla {
+    background: var(--papel-3);
+    border: 1px solid var(--linea);
+    color: var(--tinta);
+    transition:
+      background-color 160ms,
+      transform 160ms;
+  }
+  .tecla:hover {
+    background: color-mix(in oklab, var(--papel-3) 82%, var(--tinta));
+  }
+  .tecla:active,
+  .tecla[aria-pressed="true"] {
+    background: var(--papel-2);
+    border-color: var(--tinta);
+  }
+  /* Botón de marca: color pleno y plano */
+  .tecla-marca {
+    background: var(--color-principal);
+    color: var(--color-sobre-principal);
+    transition:
+      filter 160ms,
+      transform 160ms;
+  }
+  .tecla-marca:hover {
+    filter: brightness(1.12);
+  }
+  .tecla-marca:active {
+    filter: brightness(0.95);
+    transform: none;
+  }
+  .tecla-marca:disabled {
+    background: var(--papel-3);
+    color: var(--tinta-suave);
+    box-shadow: none;
+    filter: none;
+    transform: none;
+    opacity: 1;
+  }
+  /* Campo: relleno suave con borde de la marca; el foco lo vuelve pleno */
+  .pozo {
+    background: var(--papel-3);
+    border: 1px solid var(--linea);
+    border-radius: var(--radius-control);
+    transition:
+      border-color 160ms,
+      background-color 160ms;
+  }
+  .pozo:focus-visible,
+  .pozo:focus-within {
+    background: var(--papel-2);
+    border-color: var(--color-principal);
+    outline: none;
+  }
+  /* Tarjeta: superficie plana con filete de 1px */
+  .tarjeta {
+    background: var(--papel-2);
+    border: 1px solid var(--linea);
+    border-radius: var(--radius-tarjeta);
+  }
+  .grano {
+    background-image: none;
+  }
+  .rayado {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      color-mix(in oklab, var(--tinta) 7%, transparent) 6px 7px
+    );
+  }
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    border-radius: 2px;
+    padding: 1px 6px;
+    border: 1px solid var(--linea);
+    background: var(--papel-3);
+  }
+}
+
+@keyframes dibujar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes asentar {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes estampar {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes pulso {
+  50% {
+    opacity: 0.55;
+  }
+}
+@utility animar-asentar {
+  animation: asentar 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@utility animar-estampar {
+  animation: estampar 140ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@utility animar-pulso {
+  animation: pulso 1.4s ease-in-out infinite;
+}

@@ -1,0 +1,389 @@
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+@import "@plataforma/shared/tokens.css";
+/* Los componentes de vendor/ usan `dark:`; se activa con nuestro data-tema="oscuro". */
+@custom-variant dark (&:where([data-tema="oscuro"], [data-tema="oscuro"] *));
+
+/* ---------- Componentes del sistema "Cuaderno de guardia" ---------- */
+
+/* Modo oscuro en una muestra anidada (galería de temas): mismos estados que en :root */
+[data-tema="oscuro"]:not(:root) {
+  color-scheme: dark;
+  --color-ok: #86efac;
+  --color-ok-suave: #14301e;
+  --color-aviso: #fcd34d;
+  --color-aviso-suave: #3a2a0c;
+  --color-peligro: #fca5a5;
+  --color-peligro-suave: #411414;
+  --color-info: #93c5fd;
+  --color-info-suave: #14284a;
+}
+
+@layer components {
+  /* Sello: chip de estado, texto y fondo teñidos con el color del tono (currentColor) */
+  .sello {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    border: 1px solid color-mix(in oklab, currentColor 35%, transparent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 16px;
+    white-space: nowrap;
+    background: color-mix(in oklab, currentColor 8%, transparent);
+  }
+  .sello-sm {
+    padding: 1px 6px;
+    font-size: 10.5px;
+    line-height: 14px;
+  }
+
+  /* Casilla de verificación cuadrada con marca propia */
+  .casilla {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border: 1.5px solid color-mix(in oklab, var(--tinta) 45%, var(--papel));
+    border-radius: 2px;
+    background: var(--papel-2);
+    cursor: pointer;
+  }
+  .casilla:checked {
+    background: var(--color-principal);
+    border-color: var(--color-principal);
+  }
+  .casilla:checked::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    background: var(--color-sobre-principal);
+    -webkit-mask:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 8.5l3.2 3L13 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/></svg>")
+      center / contain no-repeat;
+    mask:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 8.5l3.2 3L13 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/></svg>")
+      center / contain no-repeat;
+  }
+  .casilla:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Selector nativo sin flecha del sistema */
+  .selector {
+    appearance: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='%23857e78' stroke-width='1.5'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 34px;
+  }
+
+  /* Entrada y salida de diálogos y hojas: solo opacity y transform */
+  .velo[data-state="open"] {
+    animation: velo-entra 320ms ease-out both;
+  }
+  .velo[data-state="closed"] {
+    animation: velo-sale 260ms ease-in-out both;
+  }
+  .dialogo[data-state="open"] {
+    animation: dialogo-entra 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .dialogo[data-state="closed"] {
+    animation: dialogo-sale 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  .hoja[data-state="open"] {
+    animation: hoja-entra 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .hoja[data-state="closed"] {
+    animation: hoja-sale 320ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  /* Pista (tooltip) del riel */
+  .pista {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .con-pista:hover > .pista,
+  .con-pista:focus-within > .pista {
+    opacity: 1;
+    transition-delay: 250ms;
+  }
+  .con-pista:focus-within > .pista {
+    transition-delay: 0ms;
+  }
+}
+
+@keyframes velo-entra {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes velo-sale {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialogo-entra {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+@keyframes dialogo-sale {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes hoja-entra {
+  from {
+    opacity: 0.4;
+    transform: translateX(calc(100% + 24px));
+  }
+}
+@keyframes hoja-sale {
+  to {
+    opacity: 0.4;
+    transform: translateX(calc(100% + 24px));
+  }
+}
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 767px) {
+  .pista {
+    display: none;
+  }
+}
+
+/* SweetAlert2: estilo plano de la plataforma, esquinas rectas y filete (los colores los pasa `confirmar`) */
+.swal-plataforma {
+  border-radius: var(--radius-control);
+  font-family: var(--font-sans);
+  border: 1px solid var(--tinta);
+  box-shadow: none;
+  padding: 1.75rem 1.5rem 1.5rem;
+}
+.swal-plataforma .swal2-title {
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.swal-plataforma .swal2-html-container {
+  color: var(--tinta-suave);
+}
+.swal-plataforma .swal2-styled {
+  border-radius: var(--radius-control);
+  font-weight: 500;
+  padding: 0.65em 1.4em;
+  box-shadow: none;
+}
+.swal-plataforma .swal2-styled:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--papel),
+    0 0 0 4px var(--tinta);
+}
+.swal-confirmar {
+  color: var(--papel);
+}
+.swal-confirmar-peligro {
+  color: #fff;
+}
+.swal-cancelar {
+  color: var(--tinta);
+  border: 1px solid var(--linea);
+}
+.swal-cancelar:hover {
+  border-color: var(--tinta);
+}
+
+/* Los diálogos y cajones modales bloquean el puntero fuera de ellos; la confirmación va por encima. */
+.swal2-container {
+  pointer-events: auto;
+  z-index: 2000;
+}
+
+/* Los cajones flotan con margen: sin el relleno que vaul agrega detrás para el rebote. */
+[data-vaul-drawer]::after {
+  display: none;
+}
+
+/*
+From Uiverse.io by PriyanshuGupta28 - https://uiverse.io/PriyanshuGupta28/calm-earwig-94
+MIT License, Copyright (c) PriyanshuGupta28 (Priyanshu Gupta)
+*/
+@layer components {
+  .cargador {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 9px;
+    height: 9px;
+  }
+  .cargador > span {
+    position: absolute;
+    width: 50%;
+    height: 150%;
+    background: currentColor;
+    transform: rotate(calc(var(--rotation) * 1deg)) translate(0, calc(var(--translation) * 1%));
+    animation: cargador-fzua35 1s calc(var(--delay) * 1s) infinite ease;
+  }
+  .cargador > span:nth-child(1) {
+    --delay: 0.1;
+    --rotation: 36;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(2) {
+    --delay: 0.2;
+    --rotation: 72;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(3) {
+    --delay: 0.3;
+    --rotation: 108;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(4) {
+    --delay: 0.4;
+    --rotation: 144;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(5) {
+    --delay: 0.5;
+    --rotation: 180;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(6) {
+    --delay: 0.6;
+    --rotation: 216;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(7) {
+    --delay: 0.7;
+    --rotation: 252;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(8) {
+    --delay: 0.8;
+    --rotation: 288;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(9) {
+    --delay: 0.9;
+    --rotation: 324;
+    --translation: 150;
+  }
+  .cargador > span:nth-child(10) {
+    --delay: 1;
+    --rotation: 360;
+    --translation: 150;
+  }
+}
+
+@keyframes cargador-fzua35 {
+  0%,
+  10%,
+  20%,
+  30%,
+  50%,
+  60%,
+  70%,
+  80%,
+  90%,
+  100% {
+    transform: rotate(calc(var(--rotation) * 1deg)) translate(0, calc(var(--translation) * 1%));
+  }
+
+  50% {
+    transform: rotate(calc(var(--rotation) * 1deg)) translate(0, calc(var(--translation) * 1.5%));
+  }
+}
+
+/*
+From Uiverse.io by dovatgabriel - https://uiverse.io/dovatgabriel/unlucky-stingray-83
+MIT License, Copyright (c) dovatgabriel (Gabriel)
+*/
+@layer components {
+  .onda-puntos {
+    --uib-size: 50px;
+    --uib-speed: 0.6s;
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: space-between;
+    width: var(--uib-size);
+    height: calc(var(--uib-size) * 0.17);
+    padding-top: calc(var(--uib-size) * 0.34);
+  }
+  .onda-puntos > span {
+    flex-shrink: 0;
+    width: calc(var(--uib-size) * 0.17);
+    height: calc(var(--uib-size) * 0.17);
+    border-radius: 50%;
+    background-color: currentColor;
+    will-change: transform;
+  }
+  .onda-puntos > span:nth-child(1) {
+    animation: onda-puntos-salto var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.45)
+      infinite;
+  }
+  .onda-puntos > span:nth-child(2) {
+    animation: onda-puntos-salto var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.3) infinite;
+  }
+  .onda-puntos > span:nth-child(3) {
+    animation: onda-puntos-salto var(--uib-speed) ease-in-out calc(var(--uib-speed) * -0.15)
+      infinite;
+  }
+  .onda-puntos > span:nth-child(4) {
+    animation: onda-puntos-salto var(--uib-speed) ease-in-out infinite;
+  }
+}
+
+@keyframes onda-puntos-salto {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+
+  50% {
+    transform: translateY(-200%);
+  }
+}
+
+/* Ingreso: una línea de lectura recorre la ficha de arriba abajo */
+.ficha-barrido {
+  position: absolute;
+  top: 12.5%;
+  right: 18.75%;
+  left: 18.75%;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.55;
+  animation: ficha-barrer 3.6s ease-in-out infinite;
+}
+@keyframes ficha-barrer {
+  0%,
+  100% {
+    top: 12.5%;
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 0.55;
+  }
+  50% {
+    top: 87%;
+  }
+}
