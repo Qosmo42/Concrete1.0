@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model OAuthSession {
+  id                   String    @id @default("swiggy-default")
+  clientId             String?
+  accessToken          String?
+  refreshToken         String?
+  expiresAt            DateTime?
+  codeVerifier         String?
+  oauthState           String?
+  selectedAddressId    String?
+  selectedAddressLabel String?
+  updatedAt            DateTime  @updatedAt
+}
+
+model StudentUser {
+  id                String       @id @default("student-aarav")
+  fullName          String
+  collegeEmail      String       @unique
+  phone             String
+  collegeName       String
+  hostelGate        String
+  isStudentVerified Boolean      @default(true)
+  familyCode        String       @unique
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  parents           ParentUser[]
+  drops             CareDrop[]
+}
+
+model ParentUser {
+  id              String       @id @default("parent-sunita")
+  fullName        String
+  relation        String
+  phone           String       @unique
+  isPhoneVerified Boolean      @default(true)
+  linkedStudentId String?
+  linkedStudent   StudentUser? @relation(fields: [linkedStudentId], references: [id])
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model CareDrop {
+  id               String            @id
+  studentId        String?
+  student          StudentUser?      @relation(fields: [studentId], references: [id])
+  studentName      String
+  hostelGate       String
+  campusName       String
+  goalType         String            @default("exam_fuel") // exam_fuel | recovery | protein | celebration
+  initiatedBy      String            @default("STUDENT_REQUEST") // STUDENT_REQUEST | PARENT_SURPRISE
+  isFiveDayPass    Boolean           @default(false)
+  passDaysTotal    Int               @default(1)
+  passDaysUsed     Int               @default(0)
+  status           String            @default("DRAFT") // DRAFT | SENT_TO_PARENT | PAID | SPLIT_DISPATCHED | AT_GATE | DELIVERED
+  totalAmount      Int
+  dineCashBonus    Int               @default(40)
+  parentName       String            @default("Mrs. Sunita Sharma")
+  parentNote       String            @default("Best of luck for exams beta! ❤️")
+  paymentRef       String?
+  gateOtp          String            @default("4829")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  items            CareDropItem[]
+  fulfillmentSteps FulfillmentStep[]
+}
+
+model CareDropItem {
+  id                String   @id @default(cuid())
+  dropId            String
+  vertical          String   // FOOD | INSTAMART | DINEOUT
+  title             String
+  subtitle          String
+  restaurantOrStore String
+  price             Int
+  mrp               Int      @default(0)
+  proteinGrams      Int      @default(0)
+  calories          Int      @default(0)
+  isEatRight        Boolean  @default(true)
+  included          Boolean  @default(true)
+  icon              String   @default("🥗")
+  drop              CareDrop @relation(fields: [dropId], references: [id], onDelete: Cascade)
+}
+
+model FulfillmentStep {
+  id        String   @id @default(cuid())
+  dropId    String
+  track     String   // FOOD_TRACK | INSTAMART_TRACK
+  label     String
+  sublabel  String   @default("")
+  timestamp String?
+  completed Boolean  @default(false)
+  sortOrder Int      @default(0)
+  drop      CareDrop @relation(fields: [dropId], references: [id], onDelete: Cascade)
+}
