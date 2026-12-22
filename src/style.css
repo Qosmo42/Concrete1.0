@@ -1,0 +1,160 @@
+/*
+  The page is ordinary HTML, laid out by this file. In the river version the
+  text and pictures are also painted onto the riverbed (see mirror.ts) and the
+  HTML itself is made see-through, so what you read is under the water but
+  every link still works. In the plain version the HTML is simply shown.
+*/
+:root {
+  --ink: #0f2428;
+  --ink-2: #3d5357;
+  --sand: #e9e3d3;
+  --line: rgba(15, 36, 40, 0.22);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 40px; }
+body { margin: 0; background: #cfe0df; font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; }
+ul { padding: 0; list-style: none; }
+a { color: inherit; }
+img { display: block; width: 100%; height: auto; }
+
+/* 100vh, not inset: 0: on a phone it stays the full screen height while the address bar comes and goes (see screen.ts). */
+#water { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; display: block; z-index: 0; }
+
+.skip { position: fixed; left: -9999px; z-index: 30; }
+.skip:focus { left: 16px; top: 12px; padding: 8px 12px; background: #fff; border-radius: 8px; }
+
+/* ---------- Things that float on the surface: name, mode switch, gauge ---------- */
+.nav { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center; padding: 18px clamp(18px, 6vw, 84px); pointer-events: none; }
+.nav > * { pointer-events: auto; }
+.nav-name { font-size: 11px; font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase; text-decoration: none; }
+.mode { font: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, 0.72); color: var(--ink); cursor: pointer; }
+.mode:hover { background: rgba(255, 255, 255, 0.8); }
+.switches { display: flex; gap: 8px; }
+html.plain #sound { display: none; } /* the plain page is silent */
+
+.gauge { position: fixed; right: clamp(14px, 3vw, 40px); top: 50%; transform: translateY(-50%); z-index: 20; display: grid; gap: 14px; text-align: right; padding: 16px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.72); }
+.gauge a { display: block; font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; text-decoration: none; color: var(--ink-2); transition: color 0.2s; }
+.gauge a:hover, .gauge a.here { color: var(--ink); }
+.gauge a.here::after { content: ''; display: block; height: 1px; margin-top: 4px; background: var(--ink); }
+
+/* ---------- The page ---------- */
+.page { position: relative; z-index: 10; width: min(640px, 100% - 36px); margin-left: clamp(18px, 6vw, 84px); padding-bottom: 20vh; }
+section { padding: 14vh 0; }
+.hero { min-height: 100vh; padding: 0; display: flex; flex-direction: column; justify-content: center; }
+
+.label { line-height: 1.6; font-size: 11px; font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 22px; }
+.label.small { margin: 48px 0 0; }
+h1 { font-size: clamp(72px, 13vw, 168px); font-weight: 300; line-height: 0.95; letter-spacing: -0.04em; margin-left: -0.05em; }
+.lede { margin-top: 26px; font-size: clamp(19px, 2.2vw, 24px); font-weight: 300; max-width: 22em; }
+h2 { font-size: clamp(30px, 4.2vw, 46px); font-weight: 300; line-height: 1.12; letter-spacing: -0.025em; margin-bottom: 22px; }
+h3 { font-size: 28px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.2; }
+p { max-width: 36em; }
+.when { font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 6px; }
+.role { font-weight: 500; margin-top: 2px; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.button { display: inline-block; padding: 10px 18px; border: 1px solid var(--ink); border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; }
+
+.project, .job { margin-bottom: 11vh; }
+.project:last-of-type { margin-bottom: 5vh; }
+.photo { display: block; margin-bottom: 20px; }
+.photo.square { width: min(320px, 70%); }
+.project > p:not(.when):not(.links), .job > p:not(.when):not(.role) { margin-top: 10px; }
+.points { display: grid; gap: 8px; margin-top: 14px; }
+.points li { position: relative; padding-left: 20px; font-size: 16px; color: var(--ink-2); max-width: 36em; }
+.points li::before { content: '–'; position: absolute; left: 0; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.tags li { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 500; letter-spacing: 0.04em; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 16px; }
+.links a { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; }
+.also { color: var(--ink-2); font-size: 16px; }
+
+.skills > div { display: grid; grid-template-columns: 190px 1fr; gap: 14px; padding: 15px 0; border-top: 1px solid var(--line); }
+.skills dt { font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; padding-top: 5px; }
+.skills dd { color: var(--ink-2); }
+
+.contact { min-height: 80vh; }
+
+/* ---------- River version: the HTML is see-through; its ink is under the water ---------- */
+/* The real page stays in place but draws nothing of its own: its text is
+   painted onto the riverbed instead. Text is made transparent rather than the
+   whole page hidden, so that selecting text and find-in-page still show their
+   highlights. (While main.ts measures the page it adds .measuring, so the real
+   colours can be read.) */
+html.river:not(.measuring) .page, html.river:not(.measuring) .page * {
+  color: transparent !important;
+  text-decoration-color: transparent !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html.river:not(.measuring) .page img { opacity: 0; }
+html.river .page ::selection { background: rgba(37, 125, 224, 0.32); color: transparent; }
+html.river .page :focus-visible { outline: none; } /* the focus ring is painted on the riverbed */
+html.river body { cursor: crosshair; }
+html.river .page a, html.river .page button { cursor: pointer; }
+
+/* ---------- Plain version: no canvas, just the page on sand ---------- */
+html.plain #water { display: none; }
+html.plain body { background: var(--sand); }
+html.plain .photo img { border-radius: 4px; border: 1px solid var(--line); }
+html.plain a:focus-visible, html.plain button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  .gauge { display: none; }
+  .page { width: calc(100% - 36px); }
+  .skills > div { grid-template-columns: 1fr; gap: 2px; }
+  section { padding: 10vh 0; }
+}
+/* The bear's stretch of water below the Fat Bear Simulator write-up: only on
+   a narrow screen with the river on (on a wide one he stands beside the text). */
+.bear-pool { display: none; }
+@media (max-width: 899px) {
+  html.river .bear-pool { display: block; height: max(280px, 44vh); margin: 0 0 4vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+/* Key phrases are bold with a black underline, so a first glance lands on them. */
+mark {
+  color: var(--ink);
+  font-weight: 650;
+  background: linear-gradient(var(--ink), var(--ink)) no-repeat left bottom / 0% 2px;
+  transition: background-size 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* The underline draws itself across once the phrase has scrolled into view. */
+mark.drawn { background-size: 100% 2px; }
+@media (prefers-reduced-motion: reduce) {
+  mark { background-size: 100% 2px; transition: none; }
+}
+
+/* Links inside a sentence: the key-phrase underline already marks them. */
+.jump { text-decoration: none; }
+
+/* ---------- The accessibility report page (accessibility.html) ---------- */
+.report-nav { padding: 22px clamp(18px, 6vw, 84px) 0; }
+.report-nav .nav-name { font-size: 12px; }
+.page.report { width: min(900px, 100% - 36px); padding-top: 6vh; }
+.report section { padding: 5vh 0 0; }
+.report .report-title { font-size: clamp(34px, 5.2vw, 56px); line-height: 1.08; letter-spacing: -0.03em; margin: 0; }
+.report h2 { font-size: clamp(24px, 3vw, 30px); margin-bottom: 14px; }
+.report .lede { max-width: 40em; }
+.report a { text-decoration: underline; text-underline-offset: 2px; }
+.report .nav-name, .report-nav .nav-name { text-decoration: none; }
+.report .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 24px; margin: 28px 0 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.report .facts dt { font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-2); }
+.report .facts dd { margin: 2px 0 0; }
+.report .points li { color: var(--ink); }
+.report .note { font-size: 14px; color: var(--ink-2); margin-top: 14px; }
+.table-wrap { overflow-x: auto; margin-top: 8px; }
+.report table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; }
+.report th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-2); padding: 0 14px 10px 0; border-bottom: 1px solid var(--ink); }
+.report td { vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+.report td:first-child { font-weight: 500; min-width: 11em; }
+.report td em { font-style: normal; font-weight: 650; }
+.table-wrap:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
