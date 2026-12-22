@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Launch Shield Pro — Starlake</title>
+  <style>
+    :root {
+      --bg: #060a0f; --panel: #0c131d; --panel2: #121c2a; --border: #1d2d40;
+      --text: #ecfdf5; --muted: #94a3b8; --emerald: #10b981; --cyan: #22d3ee; --amber: #f59e0b; --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; background: radial-gradient(circle at 80% 0%, #0a2022 0%, var(--bg) 55%); color: var(--text); padding: 18px; min-height: 100vh; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid var(--border); background: var(--panel); border-radius: 14px; margin-bottom: 14px; }
+    .brand span { font-size: 0.72rem; color: var(--emerald); letter-spacing: 1.5px; font-weight: 700; }
+    .brand h1 { font-size: 1.25rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; justify-content: flex-end; }
+    input, select, button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 0.88rem; }
+    input { min-width: 240px; flex: 1; max-width: 420px; }
+    button.primary { background: linear-gradient(90deg, var(--emerald), var(--cyan)); color: #05110e; font-weight: 700; border: none; cursor: pointer; }
+    button.sec { cursor: pointer; }
+    .grid { display: grid; grid-template-columns: 330px 1fr; gap: 14px; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .card h2 { font-size: 0.9rem; color: var(--cyan); margin-bottom: 12px; }
+    .chk-list { max-height: 540px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
+    .chk { background: var(--panel2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; font-size: 0.82rem; display: flex; gap: 8px; align-items: flex-start; }
+    .chk b { color: var(--emerald); }
+    .score-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+    .score-big { font-size: 2.3rem; font-weight: 800; color: var(--emerald); }
+    .badge { padding: 4px 10px; border-radius: 99px; font-size: 0.78rem; font-weight: 700; background: var(--panel2); border: 1px solid var(--border); }
+    .high { color: var(--rose); } .med { color: var(--amber); } .low { color: var(--cyan); }
+    pre { background: #070c13; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 0.82rem; line-height: 1.65; white-space: pre-wrap; max-height: 460px; overflow-y: auto; }
+    footer { text-align: center; font-size: 0.74rem; color: var(--muted); margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>STARLAKE // DEFENSIVE AUDIT</span>
+      <h1>Launch Shield Pro (27 نقطة أمان)</h1>
+    </div>
+    <div class="controls">
+      <select id="modeSel">
+        <option value="static">فحص ملف / مجلد / ZIP / APK</option>
+        <option value="url">فحص ترويسات موقعك (HTTPS)</option>
+      </select>
+      <input id="targetIn" placeholder="مثال: ./my-app أو https://example.com" />
+      <button class="primary" onclick="runAudit()">ابدأ الفحص</button>
+      <button class="sec" onclick="downloadTxt()">تحميل ثغرات.txt</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>قائمة الـ 27 نقطة قبل النشر</h2>
+      <div class="chk-list" id="chkList"></div>
+    </section>
+
+    <section class="card">
+      <h2>نتيجة الفحص وتقرير ثغرات.txt</h2>
+      <div class="score-row">
+        <div class="score-big" id="scoreVal">--/100</div>
+        <span class="badge high" id="cHigh">HIGH: 0</span>
+        <span class="badge med" id="cMed">MEDIUM: 0</span>
+        <span class="badge low" id="cLow">LOW: 0</span>
+      </div>
+      <pre id="reportBox">أدخل مسار مشروعك أو رابط موقعك المصرّح به واضغط «ابدأ الفحص» لتوليد تقرير ثغرات.txt المنظّم.</pre>
+    </section>
+  </div>
+
+  <footer>© 2026 Starlake (mrxmrx-gsheu3) — للاستخدام الدفاعي والتعليمي فقط (127.0.0.1:8844)</footer>
+
+  <script>
+    let lastTxt = "";
+    async function loadChecklist() {
+      const res = await fetch("/api/checklist");
+      const items = await res.json();
+      document.getElementById("chkList").innerHTML = items.map(i =>
+        `<div class="chk"><b>${String(i.id).padStart(2, "0")}</b><div><div>${i.ar}</div><small style="color:var(--muted)">${i.en}</small></div></div>`
+      ).join("");
+    }
+    async function runAudit() {
+      const target = document.getElementById("targetIn").value.trim();
+      const mode = document.getElementById("modeSel").value;
+      if (!target) return;
+      document.getElementById("reportBox").textContent = "جاري الفحص...";
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target, mode })
+      });
+      const data = await res.json();
+      if (data.error) { document.getElementById("reportBox").textContent = "خطأ: " + data.error; return; }
+      document.getElementById("scoreVal").textContent = `${data.security_score}/100`;
+      document.getElementById("cHigh").textContent = `HIGH: ${data.counts.HIGH}`;
+      document.getElementById("cMed").textContent = `MEDIUM: ${data.counts.MEDIUM}`;
+      document.getElementById("cLow").textContent = `LOW: ${data.counts.LOW}`;
+      lastTxt = data.txt_report || "";
+      document.getElementById("reportBox").textContent = lastTxt;
+    }
+    function downloadTxt() {
+      if (!lastTxt) return;
+      const blob = new Blob([lastTxt], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ثغرات.txt";
+      a.click();
+    }
+    loadChecklist();
+  </script>
+</body>
+</html>
