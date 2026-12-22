@@ -1,0 +1,119 @@
+# APEXRL - lap, sector, checkpoint and off-track bookkeeping.
+#
+# Everything in this file is a *decision rule*, not a simulation. These numbers describe
+# how APEXRL decides that a lap was completed, that a sector closed, and that the car
+# has left the circuit. They are deliberately separate from `reward.yaml`, which decides
+# what any of those events are worth: a lap is an event here and a number there, so
+# retuning a reward weight must never silently change which laps count.
+#
+# Every threshold is a threshold because the alternative is worse. `min_lap_completeness`
+# exists because a respawn produces a "lap" that crosses the line after five metres;
+# `arming_fraction` exists because a car parked on the start line otherwise generates an
+# endless stream of zero-length laps.
+#
+# The lap is detected from a *position along the circuit* rather than from the wall clock
+# or from `m_currentLapNum` alone. A position has an unambiguous wrap: arc length runs
+# length-1 -> 0 exactly once per lap, at the line. The lap counter is used as a
+# cross-check, and as the sole signal when no circuit geometry is loaded, because a
+# circuit that has not been recorded must not make lap detection impossible.
+
+racing:
+  version: 1
+
+  # ------------------------------------------------------------------- lap rules
+  lap:
+    # The game's lap 0 is the formation / out-lap: the car is still behind the line and
+    # `m_lapDistance` is negative. It is not a timed lap, so it is not recorded.
+    ignore_formation_lap: true
+
+    # A candidate lap must cover at least this fraction of the circuit. This catches a
+    # respawn, a reset to the pits and a session change, all of which cross the line
+    # having travelled a few hundred metres rather than a full lap.
+    min_completeness: 0.90
+
+    # Lap times outside this range are treated as sensor artefacts and discarded rather
+    # than recorded as a lap. A lap faster than 10 s is a wrap that was never driven; one
+    # slower than 30 minutes is a session that was left running.
+    min_lap_time_s: 10.0
+    max_lap_time_s: 1800.0
+
+    # How far past the start/finish line, in metres, a crossing must reach before it
+    # counts. The line is not a mathematical point: the car is a couple of metres long
+    # and its reported position is its centre, so a tolerance avoids missing the crossing
+    # entirely at 20 Hz and 90 m/s, where the car moves 4.5 m per frame.
+    line_tolerance_m: 5.0
+
+    # Fraction of the lap the car must have covered since the line before another
+    # crossing can be declared. Without this, a car oscillating either side of the line
+    # registers a lap every frame.
+    arming_fraction: 0.05
+
+    # Deceleration, in km/h per second, that counts as a crash for the lap statistics.
+    # Same detector the reward's `failure.crash_deceleration_kph_per_s` uses; it is
+    # recorded here because "how many crashes did this lap contain" is a lap fact, and
+    # the reward decides what that fact is worth.
+    crash_deceleration_kph_per_s: 180.0
+
+  # --------------------------------------------------------------- sector rules
+  sector:
+    # Sector boundaries as fractions of the lap. F1 2021 splits a lap into three roughly
+    # equal sectors, so these are the defaults, but they are fractions rather than
+    # distances because a sector boundary is a *proportion* of the circuit.
+    boundaries: [0.3333333, 0.6666667]
+
+    # Also track the sector index the game itself reports (`m_sector`), and keep the
+    # disagreement visible rather than picking a winner silently. The game knows where its
+    # own sector lines are; the position knows where the car is. A disagreement means the
+    # reference line and the circuit have diverged, which is worth knowing.
+    track_game_sector: true
+
+  # ------------------------------------------------------------ checkpoint rules
+  checkpoint:
+    # Fractions of the lap at which a checkpoint sits. These are progress markers, used
+    # for reward shaping and for measuring how far into a lap a policy actually gets;
+    # they are not "training checkpoints", which are model files and live elsewhere.
+    fractions: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50,
+                0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
+
+    # How close to a checkpoint, in metres of arc length, counts as passing it. Without
+    # a tolerance a checkpoint is a single instant that a 20 Hz frame will usually miss.
+    tolerance_m: 25.0
+
+    # Passings must be sequential. A policy that jumps forward past several checkpoints
+    # is not making progress, and counting every one of them would let it farm the
+    # progress reward by teleporting; such a jump is recorded and the lap's checkpoints
+    # are reset instead.
+    require_sequential: true
+
+  # ------------------------------------------------------------- off-track rules
+  offtrack:
+    # Distance from the reference line, in metres, beyond which the car counts as off
+    # track. F1 circuits are 12-15 m wide, so a threshold in the gravel distinguishes
+    # running at the white line from a genuine trip.
+    enter_distance_m: 8.0
+
+    # Distance the car must return to before it counts as back on track. Strictly less
+    # than `enter_distance_m`: this is hysteresis, and without it a car straddling the
+    # boundary emits an off-track event every frame, which makes the event count a
+    # measure of frame rate rather than of driving.
+    exit_distance_m: 6.0
+
+    # Whether a surface that is not part of the racing line (grass, gravel, mud) also
+    # counts as off track. This is a second, independent signal from the distance to the
+    # reference line: a circuit whose reference line runs through the kerbs will report a
+    # kerb as "off", while the surface under the wheels still says tarmac.
+    bad_surface_counts: true
+
+    # Whether to record a frame at all when no measurement of the car's position is
+    # possible. Unknown distance is *not* treated as off track, matching the safety gate:
+    # a missing measurement should not stop the car, and a circuit with no loaded
+    # geometry would otherwise make the AI permanently unengageable.
+    unknown_is_offtrack: false
+
+  # ----------------------------------------------------------------- references
+  reference:
+    # The lap time every progress and pace measurement is expressed against, seconds.
+    # Set this to a human or target lap time; `reward.progress.reference_lap_time_s` is
+    # the same quantity from the reward's point of view, and the two are kept separate so
+    # that changing a reward weight cannot change what "a full lap" means.
+    reference_lap_time_s: 105.0

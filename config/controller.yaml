@@ -1,0 +1,111 @@
+# APEXRL - controller output and the safety override.
+#
+# SAFETY CONTRACT (enforced in control/controller.py, not just documented here)
+#   * AI control is OFF by default and must be explicitly enabled.
+#   * The emergency key immediately stops AI actuation and returns control to the user.
+#   * If telemetry becomes invalid, or the output device raises, AI control is stopped.
+#   * The AI can only ever write steering / throttle / brake to a virtual gamepad
+#     device. It cannot touch the keyboard device the user drives with.
+
+controller:
+  # Which output device APEXRL writes to: "keyboard" or "vgamepad".
+  # keyboard  - direct XInput-less simulation for keyboard games (test/bench only)
+  # vgamepad  - a virtual Xbox controller via vgamepad/NetJoystick (recommended for
+  #             F1 2021, which reads XInput devices)
+  device: "vgamepad"
+
+  # ------------------------------------------------------------------ safety
+  safety:
+    # Master switch. AI actuation is refused while this is false.
+    ai_enabled: false
+    # Physical key that disengages the AI at any time. Read globally, so it works
+    # even when the APEXRL window does not have focus.
+    emergency_key: "f8"
+    # Optional second kill key.
+    emergency_key_secondary: "escape"
+    # Stop the AI if no telemetry update has arrived for this many seconds.
+    stop_on_stale_telemetry_s: 1.0
+    # Stop the AI if telemetry is structurally invalid (short packets, NaNs,
+    # impossible values) at any point.
+    stop_on_invalid_telemetry: true
+    # Stop the AI if the output device reports an error.
+    stop_on_device_error: true
+    # Stop the AI if the car leaves the track by more than this margin, metres.
+    stop_on_offtrack_m: 60.0
+    # Apply a brief ramp-down of AI actuation when disengaging instead of cutting
+    # instantly, which avoids a violent snap in the game.
+    disengage_ramp_s: 0.15
+
+  # ------------------------------------------------------------ action filter
+  # The RL policy output is filtered before it reaches the device. This is what
+  # guarantees the policy can never command an impossible control input.
+  action_filter:
+    enabled: true
+    # Exponential smoothing time constant, seconds. Larger = smoother.
+    smoothing_tau_s: 0.08
+    # Output values smaller than this are snapped to zero (steering dead zone).
+    steering_deadzone: 0.02
+    # Maximum change per second for each channel. 0 disables rate limiting.
+    max_steer_rate_per_s: 6.0
+    max_throttle_rate_per_s: 8.0
+    max_brake_rate_per_s: 12.0
+    # Hard output clamps, applied after filtering.
+    steering_limit: 1.0
+    throttle_limit: 1.0
+    brake_limit: 1.0
+    # Reject non-finite (NaN / inf) actions by zeroing them and counting a fault.
+    reject_non_finite: true
+    # Reset the filter to zero whenever AI control is (re)engaged, so a stale action
+    # from a previous episode is never applied.
+    reset_on_engage: true
+
+  # --------------------------------------------------------------- keyboard IO
+  keyboard:
+    # Key that toggles AI control on/off while driving.
+    toggle_ai_key: "f9"
+    # Keys used for manual driving.
+    steer_left_keys: ["a", "left"]
+    steer_right_keys: ["d", "right"]
+    throttle_keys: ["w", "up"]
+    brake_keys: ["s", "down"]
+    # Exponential ramp applied to key-driven axes, in units per second.
+    keyboard_ramp_per_s: 6.0
+    # Return to centre at this rate when no steering key is held.
+    keyboard_return_rate_per_s: 9.0
+
+  # ---------------------------------------------------------------- vgamepad
+  vgamepad:
+    # Windows virtual-device driver to use. "vgamepad" is the most common;
+    # "netjoystick" is an alternative that exposes a network pad.
+    driver: "vgamepad"
+    # Pad name as it appears in the Windows Game Controllers list.
+    name: "APEXRL Virtual Pad"
+    # Number of pads to expose. 1 is enough for APEXRL.
+    count: 1
+    # XInput dead zone applied by APEXRL before writing, per axis.
+    deadzone: 0.0
+    # Poll interval for reading the physical user input, seconds.
+    poll_interval_s: 0.01
+    # Axis ranges in the XInput convention.
+    axis_min: -32768
+    axis_max: 32767
+    # Trigger axes in the XInput convention (0..255).
+    trigger_min: 0
+    trigger_max: 255
+    # Pad button bit for the A/cross button, used for the in-game "handbrake" test.
+    button_a: 0
+    # Send a neutral state once on connect so the car does not start moving.
+    neutral_on_connect: true
+
+  # ------------------------------------------------------------------- mapping
+  # How the normalised policy action maps onto device axes.
+  mapping:
+    steering_axis: "left_x"
+    throttle_axis: "right_trigger"
+    brake_axis: "left_trigger"
+    # Invert an axis if the game reads it the other way round.
+    invert_steering: false
+    invert_throttle: false
+    invert_brake: false
+    # Scale applied to the normalised steering before writing (0.5 = half lock).
+    steering_scale: 1.0

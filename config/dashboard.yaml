@@ -1,0 +1,67 @@
+# Live telemetry dashboard settings.
+#
+# STATUS: the dashboard itself is NOT implemented yet (see `apexrl dashboard`).
+# This file is the agreed contract it will be built against, so the settings are pinned
+# down now rather than invented later. Nothing reads these keys yet, and the CLI will
+# refuse to pretend otherwise.
+#
+# A dashboard is the one part of APEXRL that is allowed to be approximate, because it is
+# read by a human and never feeds a control decision. That freedom stops at the safety
+# values below, which mirror the racing rules exactly: a display that disagreed with the
+# lap timer about whether a lap counted would be worse than no display at all.
+dashboard:
+  # The dashboard is a *reader*. It must never be able to enable AI, move the car, or
+  # otherwise reach the control path, so it only ever binds a read-only telemetry socket.
+  readonly: true
+
+  server:
+    # Loopback only. A dashboard bound to 0.0.0.0 would expose live car telemetry to the
+    # local network, so exposing it has to be a deliberate edit rather than a default.
+    host: 127.0.0.1
+    port: 8765
+
+    # No auto-open browser. Opening one on launch is a surprise on a machine that is
+    # already driving a car; the URL is printed instead.
+    open_browser: false
+
+  telemetry:
+    # Reuse the racing telemetry endpoint rather than opening a second UDP socket: the
+    # game sends one stream, and two readers on the same port means one of them silently
+    # gets nothing.
+    ip: 127.0.0.1
+    port: 20777
+
+    # Dashboard refresh. Slower than the 20 Hz feed on purpose - a human reads about 10
+    # values a second, and repainting faster only competes with the control loop for CPU.
+    refresh_hz: 10
+
+    # Frames newer than this are shown as live; older than the stale timeout the
+    # telemetry source already treats the stream as dead, and the dashboard must agree
+    # with that rather than keep drawing the last good frame as if the car were moving.
+    stale_after_s: 1.0
+
+  panels:
+    # Each panel names a value the dashboard plots. Keeping this as data rather than code
+    # means a panel can be added without touching the render loop.
+    - speed_kmh
+    - rpm
+    - gear
+    - throttle
+    - brake
+    - steering
+    - lap_time_s
+    - sector_index
+    - last_sector_s
+    - best_lap_s
+    - delta_to_best_s
+    - off_track
+    - throttle_brake_overshoot
+
+  lap_history:
+    # How many completed laps the on-screen table keeps. Enough to see a trend across a
+    # stint, few enough that the dashboard never grows without bound over a long session.
+    max_rows: 50
+
+    # Highlight the personal best in the table. This is a display concern and is
+    # deliberately not gated on AI: watching a human's laps is the main reason to open it.
+    highlight_best: true

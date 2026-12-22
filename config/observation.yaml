@@ -1,0 +1,52 @@
+# Observation vector definition for the driving policy.
+#
+# Every value here is a *normalisation constant*, not a tuning knob: it fixes what the
+# numbers in the vector mean. Changing any of them makes an already-trained policy
+# invalid, because it would be receiving inputs in a different scale than it learned.
+#
+# None of these are inferred from live data. A running mean/std would drift and silently
+# rescale the policy's input distribution, which is exactly the failure this project
+# cannot afford on a car.
+observation:
+  # Top speed, in km/h, that maps to a normalised velocity of 1.0. F1 cars top out
+  # around 360-370 km/h, so 372 saturates only in a rare terminal-speed slipstream.
+  speed_max_kmh: 372.0
+
+  # Yaw rate, in rad/s, that maps to 1.0. Peak sustained yaw rate in an F1 car is a
+  # little over 2 rad/s, so this saturates only in a snap of oversteer.
+  yaw_rate_ref: 3.0
+
+  # Front wheel angle, in radians, that maps to 1.0. Maximum F1 lock is roughly
+  # 0.5 rad (about 29 degrees) at the front wheels.
+  steering_angle_ref_rad: 0.5
+
+  # Lateral acceleration, in m/s^2, that maps to 1.0. F1 cars pull close to 5 g
+  # in a fast corner, so 50 m/s^2 (~5.1 g) is the physical ceiling.
+  lateral_accel_ref: 50.0
+
+  # Engine rpm that maps to 1.0. F1 2021 rev limit is 15000 rpm.
+  rpm_ref: 15000.0
+
+  # Highest gear index; gear 0 is neutral, and 8 is the top gear on an F1 car.
+  gear_max: 8
+
+  # Half the track width, in metres. F1 circuits are 12-15 m wide, so half of the
+  # widest is ~7.5 m and this leaves a little headroom. It scales lateral offset
+  # and heading error, so it is effectively "how much room the car has to move".
+  track_half_width_m: 8.0
+
+  # Distance from the reference line, in metres, that maps to an offset of 1.0.
+  # Larger than the track is wide, so running wide across grass still reads as
+  # progressively further off rather than saturating at the white line.
+  off_track_ref_m: 20.0
+
+  # Curvature that maps to 1.0, in 1/m. Matches the geometry layer's
+  # MAX_PLAUSIBLE_CURVATURE, i.e. a 20 m minimum radius. Tighter than anything a
+  # real car could drive, so a genuine hairpin still lands inside the range.
+  max_curvature: 0.05
+
+  # Arc lengths ahead of the car, in metres, at which reference-line curvature is
+  # sampled. Spacing widens with distance on purpose: the near samples are what the
+  # car must react to now, while the far samples only hint at the next corner early
+  # enough to plan a braking point and can afford coarser resolution.
+  lookahead_m: [5.0, 10.0, 20.0, 30.0, 50.0, 80.0, 120.0, 180.0]

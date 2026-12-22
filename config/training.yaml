@@ -1,0 +1,171 @@
+# APEXRL - PPO training hyper-parameters and curriculum gates.
+#
+# The `mock` sections describe the software-validation environment and MUST NOT be
+# read as F1 2021 performance. The `live` sections are the starting point used once
+# real telemetry and a working controller exist.
+
+training:
+  # "mock" or "live". Determines which telemetry source feeds the environment.
+  mode: "mock"
+  seed: 12345
+  total_timesteps: 500000
+  # Episodes are rolled over by the environment, not by timesteps alone.
+  max_episode_steps: 6000
+  device: "auto"
+
+ppo:
+  # PPO policy network: [256, 256] tanh MLP is the SB3 default-ish baseline and is
+  # adequate for a 1-D action policy. Widen to [512, 256] for live runs.
+  policy: "MlpPolicy"
+  net_arch: [256, 256]
+  activation: "Tanh"
+  # Log-probability standardisation is off by default: with sparse-ish early rewards
+  # it destabilises learning. Turn on only after the policy already laps the track.
+  normalize_advantage: true
+  n_steps: 2048
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.995
+  gae_lambda: 0.95
+  clip_range: 0.2
+  clip_range_vf: 0.2
+  ent_coef: 0.004
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  # Linear learning-rate anneal from `learning_rate` to `learning_rate` * final_ratio.
+  learning_rate: 0.0003
+  learning_rate_final_ratio: 0.1
+  # Logged and checkpointed for reproducibility.
+  seed: 12345
+  verbose: 1
+
+logging:
+  # TensorBoard event directory, relative to the project root.
+  tensorboard_dir: "logs/tensorboard"
+  # ProgressMonitor / custom JSONL training curve output.
+  monitor_dir: "data/logs/monitor"
+  # Human-readable training log file name.
+  log_file: "apexrl.log"
+  # Console verbosity forwarded to SB3.
+  verbose: 1
+
+checkpoint:
+  directory: "checkpoints"
+  # Experiment / run name. All artefacts of a run live under this name.
+  run_name: "mock_baseline"
+  # Save a rolling checkpoint every N optimisation steps.
+  save_freq_steps: 5000
+  # Keep only the most recent N periodic checkpoints (0 = keep all).
+  keep_last: 3
+  # Save a "best" checkpoint whenever the tracked metric improves.
+  save_best: true
+  # Metric used to decide whether a checkpoint is the new best.
+  best_metric: "personal_best_lap_s"
+  # Lower is better for lap times.
+  best_metric_mode: "min"
+  # Also write reward-configuration and hyper-parameters next to the model.
+  save_metadata: true
+  # Verify a checkpoint loads before overwriting the "latest" pointer.
+  verify_on_save: true
+
+evaluation:
+  # Deterministic evaluation episodes run alongside training.
+  eval_freq_steps: 10000
+  eval_episodes: 3
+  deterministic: true
+  # Length of each evaluation episode in environment steps.
+  eval_max_steps: 6000
+
+mock:
+  # Physics stand-in used only for software validation. These numbers are NOT an
+  # attempt to model F1 2021; they only need to be stable and lap-able so that the
+  # full observe -> act -> lap -> learn loop can be exercised end to end.
+  fixed_timestep_s: 0.05
+  target_lap_time_s: 105.0
+  # Grace added to the target lap time when scoring curriculum gates in mock mode.
+  lap_time_tolerance_s: 6.0
+  # Random action magnitude, used by the zero-policy / random-policy baselines.
+  random_action_noise: 0.0
+
+live:
+  # Real-time control loop period. Derived from the configured send rate unless
+  # overridden. 0.05 s = 20 Hz.
+  control_period_s: 0.0
+  # Never run the RL loop faster than the game can deliver telemetry.
+  max_control_rate_hz: 60
+  # Hold the last action for this many telemetry frames (1 = no repeat).
+  action_repeat: 1
+  # Stop the live episode automatically after this many seconds of driving.
+  max_episode_seconds: 1800
+  # Drop the episode if telemetry stops for longer than this.
+  telemetry_stale_abort_s: 2.0
+
+# Curriculum stages. A stage is only entered when every one of its `gates` passes.
+# Gates are evaluated against APEXRL's own measured metrics only.
+curriculum:
+  enabled: true
+  # Never regress below this stage automatically.
+  allow_regression: false
+  # Maximum stages to unlock in one step.
+  max_stages_per_promotion: 1
+  # Episodes that must elapse at a stage before its gates are evaluated.
+  min_episodes_per_stage: 1
+  stages:
+    - id: 1
+      name: "basic_control"
+      description: "Learn coherent steering/throttle/brake responses at low speed."
+      gates:
+        min_completed_laps: 0
+        max_mean_episode_reward: -100000.0
+        max_offtrack_fraction: 1.0
+    - id: 2
+      name: "stay_on_track"
+      description: "Keep the car within the track limits for a whole episode."
+      gates:
+        min_completed_laps: 0
+        max_offtrack_fraction: 0.35
+    - id: 3
+      name: "complete_laps"
+      description: "Complete full valid laps without leaving the track."
+      gates:
+        min_completed_laps: 1
+        max_offtrack_fraction: 0.05
+    - id: 4
+      name: "improve_lap_time"
+      description: "Reduce personal-best lap time relative to the first valid lap."
+      gates:
+        min_completed_laps: 3
+        require_pb_improvement: true
+        min_pb_improvement_s: 0.2
+    - id: 5
+      name: "improve_sector_times"
+      description: "Drive sectors consistently near their personal bests."
+      gates:
+        min_completed_laps: 5
+        max_mean_sector_delta_s: 0.35
+    - id: 6
+      name: "optimize_corner_exits"
+      description: "Reduce longitudinal speed loss at corner exit."
+      gates:
+        min_completed_laps: 8
+        max_mean_exit_speed_loss_kph: 22.0
+    - id: 7
+      name: "optimize_braking"
+      description: "Reduce braking-zone time loss and unnecessary braking."
+      gates:
+        min_completed_laps: 10
+        max_mean_braking_delta_s: 0.3
+    - id: 8
+      name: "optimize_complete_lap"
+      description: "Minimise complete-lap time with no single dominant sector loss."
+      gates:
+        min_completed_laps: 15
+        max_mean_lap_delta_s: 0.25
+        max_max_sector_share: 0.55
+    - id: 9
+      name: "benchmark_reference"
+      description: "Compare the learned policy against the configured reference lap."
+      gates:
+        min_completed_laps: 20
+        require_reference_lap: true
+        max_delta_to_reference_s: 0.0

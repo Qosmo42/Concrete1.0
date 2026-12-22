@@ -1,0 +1,213 @@
+# APEXRL - dense reward shaping.
+#
+# DESIGN INTENT
+# -------------
+# The research objective is to MINIMISE LAP TIME. A pure `-lap_time` reward is far
+# too sparse to bootstrap from, and a pure `-speed` reward is actively wrong: it
+# teaches the policy to carry maximum speed into every corner, which is exactly the
+# behaviour that makes lap times worse.
+#
+# So the reward is dense and multi-term:
+#   * progress terms   - reward distance covered, normalised by a reference lap time
+#   * efficiency terms - reward speed *appropriate to the corner*, not speed alone
+#   * smoothness terms - penalise steering oscillation, throttle jerk, brake abuse
+#   * terminal terms   - reward sector crossings, lap completion, personal bests
+#
+# Every weight is configurable. `potential` shaping is provided as an explicit,
+# optional, FTL-safe term (see theory note in reward.py) and is DISABLED by default
+# so the baseline stays a plain shaped sum that is easy to reason about.
+#
+# All weights are in reward-units per second unless stated otherwise. They are not
+# directly comparable across different `dt` values; the shaping constants below were
+# chosen for a 20 Hz control loop (dt = 0.05 s).
+
+reward:
+  version: 1
+  # Global multiplier applied to the summed reward each step.
+  scale: 1.0
+  # Clip the per-step reward into this range. Prevents a single catastrophic frame
+  # (e.g. a large forward-progress jump after a resync) from dominating the gradient.
+  clip_min: -25.0
+  clip_max: 25.0
+  # Terminate the episode when the reward falls below this (only meaningful with
+  # `terminate_on_collapse`, since reward magnitude is not itself a safety signal).
+  collapse_threshold: -50.0
+  terminate_on_collapse: false
+
+  # ---------------------------------------------------------------- progress
+  progress:
+    enabled: true
+    # Reward per metre of forward track distance covered. The dominant term: it is
+    # dense (updates every frame), cannot be gamed by standing still, and is what
+    # actually correlates with lap time.
+    per_metre: 0.06
+    # Fraction of a "reference lap" per second used to normalise the progress term
+    # to roughly unit magnitude. Set from the configured reference/target lap time.
+    reference_lap_time_s: 105.0
+    # Cap on the raw per-step progress reward, in reward units.
+    max_step_reward: 5.0
+    # Penalise track-distance *regression* (sliding backwards, wrong way).
+    reverse_distance_penalty: 0.08
+
+  # --------------------------------------------------------------- efficiency
+  speed:
+    enabled: true
+    # Reward for maintaining speed, but only up to a target that depends on track
+    # curvature. This is what stops the policy from "full throttle everywhere".
+    weight: 0.35
+    # Speed at which the speed reward saturates, km/h, on a straight.
+    max_reference_speed_kmh: 300.0
+    # Corner reference speeds, indexed by normalised curvature of the upcoming track
+    # segment. The policy is given the measured curvature it is currently in.
+    corner_speed_by_curvature:
+      # curvature (1/m) -> target speed (km/h)
+      "0.000": 300.0
+      "0.002": 260.0
+      "0.005": 215.0
+      "0.010": 170.0
+      "0.020": 130.0
+      "0.040": 95.0
+    # Penalty per km/h of speed ABOVE the curvature-appropriate reference. This is the
+    # counterweight that forces the policy to brake for corners.
+    overspeed_penalty_per_kph: 0.035
+    # Reward for speed BELOW the reference while already in a corner (under-driving
+    # is also slow, just less obviously so).
+    underspeed_penalty_per_kph: 0.012
+
+  # ---------------------------------------------------------------- on-track
+  track:
+    enabled: true
+    # Penalty weight for exceeding the track limits. Uses m_lapDistance plus the
+    # configured track width, never a hand-tuned boolean.
+    offtrack_penalty: 0.9
+    # Extra per-frame penalty when completely off the racing surface.
+    fully_offtrack_penalty: 2.5
+    # Penalty for surface types that are not tarmac (grass, gravel, sand, mud...).
+    bad_surface_penalty: 0.35
+    # Penalty for driving in the pit lane during a non-pit session.
+    pit_lane_penalty: 1.5
+
+  # --------------------------------------------------------------- smoothness
+  smoothness:
+    enabled: true
+    # Per-unit penalty on |steering - previous steering| per step. Fights sawing.
+    steering_oscillation: 0.30
+    # Per-unit penalty on |throttle - previous throttle|. Fights throttle jerk.
+    throttle_jerk: 0.10
+    # Per-unit penalty on |brake - previous brake|. Fights brake stutter.
+    brake_jerk: 0.10
+    # Penalty for commanding throttle and brake together (both above this fraction).
+    throttle_brake_conflict_threshold: 0.1
+    throttle_brake_conflict: 1.2
+    # Penalty for large lateral acceleration (a crude crash / understeer detector).
+    lateral_g_limit: 4.5  # in g
+    lateral_g_penalty: 0.02
+    # Penalty when the car is essentially stationary while the session is running.
+    stationary_speed_kmh: 2.0
+    stationary_penalty: 0.05
+    # Reward for a high gear-to-speed match (fewest shifts for the speed reached).
+    gear_efficiency_weight: 0.02
+
+  # --------------------------------------------------------------- inefficiency
+  braking:
+    enabled: true
+    # Penalty for brake applied while the car is slow (unnecessary braking).
+    unnecessary_brake_speed_kmh: 60.0
+    unnecessary_brake_penalty: 0.25
+    # Penalty for brake released while still fast and mid-corner (trail-brake abuse).
+    trail_brake_penalty: 0.05
+    # Reward for brake-then-throttle sequencing within a corner: transitioning from
+    # braking to accelerating without a gap. Encourages a single smooth trace.
+    brake_throttle_blend_weight: 0.08
+
+  # ------------------------------------------------------------------ terminal
+  terminal:
+    # Reward for crossing a sector boundary, scaled by how competitive that sector
+    # was. Encourages sector-by-sector improvement without ever dominating.
+    sector_completion: 0.6
+    # Reward for completing a valid lap at all - the behaviour we actually want.
+    lap_completion: 12.0
+    # Additional reward for beating the previous personal best.
+    personal_best: 25.0
+    # Additional reward for beating the theoretical best (best-ever sector sum).
+    theoretical_best: 40.0
+    # Reward for beating the configured human/reference lap.
+    reference_lap: 60.0
+    # Multiplier applied to a lap's reward for going backwards (invalid lap).
+    invalid_lap_multiplier: 0.25
+
+  # ------------------------------------------------------------------ failure
+  failure:
+    # Terminal penalty for leaving the track beyond the hard limit.
+    offtrack_termination: -6.0
+    # Terminal penalty for a detected spin (high slip angle while slow-moving).
+    spin_penalty: -4.0
+    spin_slip_angle_deg: 55.0
+    spin_max_speed_kmh: 90.0
+    # Terminal penalty for reversing.
+    reverse_penalty: -3.0
+    reverse_speed_kmh: 8.0
+    # Terminal penalty for a collision, inferred from abrupt deceleration.
+    crash_penalty: -8.0
+    crash_deceleration_kph_per_s: 180.0
+    # Small ongoing penalty while telemetry is missing or implausible.
+    invalid_telemetry_penalty: -0.5
+    # Terminal penalty when the episode ends because telemetry was lost.
+    telemetry_loss_penalty: -5.0
+
+  # ------------------------------------------------------- curriculum modifiers
+  # Per-stage overrides. A stage may re-weight or disable terms, which is how the
+  # curriculum shifts the objective from "stay on track" to "minimise lap time".
+  # Values here are merged over the base sections above.
+
+  # ------------------------------------------------------------------ potential
+  # Optional potential-based shaping, added as `weight * (gamma * Phi(s') - Phi(s))`.
+  # DISABLED by default so the baseline stays a plain shaped sum that is easy to reason
+  # about. It is policy-invariant only while Phi is zero on terminal states, which
+  # `reward.py` enforces; read the theory note there before enabling it.
+  potential:
+    enabled: false
+    # Weight on the shaping term. 0 is the identity.
+    weight: 1.0
+    # Metres of forward progress at which the progress potential saturates.
+    reference_lap_length_m: 5000.0
+    # Bonus, as a fraction of `weight`, for being on the racing surface.
+    on_track_bonus: 0.5
+
+  stage_overrides:
+    1:  # basic control - focus purely on forward progress
+      speed:
+        enabled: false
+      track:
+        offtrack_penalty: 0.2
+      failure:
+        offtrack_termination: -1.0
+    2:  # stay on track - ignore speed entirely
+      progress:
+        per_metre: 0.02
+      speed:
+        enabled: false
+      track:
+        offtrack_penalty: 2.5
+    3:  # complete laps - reintroduce corner-appropriate speed
+      speed:
+        enabled: true
+        weight: 0.2
+    4:  # improve lap time - full shaping
+      speed:
+        weight: 0.5
+    5:  # improve sector times - extra weight on sector completion
+      terminal:
+        sector_completion: 2.0
+    6:  # corner exits - reward throttle application at corner exit
+      braking:
+        brake_throttle_blend_weight: 0.25
+    7:  # braking - heavier penalties for unnecessary braking
+      braking:
+        unnecessary_brake_penalty: 0.6
+    8:  # optimise complete lap - heaviest on personal best
+      terminal:
+        personal_best: 45.0
+    9:  # benchmark against reference lap
+      terminal:
+        reference_lap: 150.0

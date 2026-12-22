@@ -1,0 +1,101 @@
+# APEXRL - F1 2021 game / telemetry connection settings
+#
+# These values describe how APEXRL listens for Codemasters F1 2021 UDP telemetry.
+# They do NOT need to change for the project to run in MOCK mode.
+#
+# F1 2021 in-game path (main menu -> triangle/Y -> Settings -> UDP, at the bottom
+# of the settings list): enable UDP output, set IP address, set port, choose
+# broadcast, choose send rate. Defaults shipped by the game are
+# ip=127.0.0.1 port=20777 sendRate=20 format=2021.
+
+telemetry:
+  # Address APEXRL binds to. 127.0.0.1 is correct when F1 2021 runs on this PC.
+  ip: "127.0.0.1"
+  # UDP port to bind. Must match the port configured in the F1 2021 telemetry menu.
+  # Never hard-coded elsewhere in the project - always read from here.
+  port: 20777
+  # Rate configured in the F1 2021 telemetry menu. APEXRL uses this to decide when
+  # a telemetry stream has gone stale, and for the control-loop period in live mode.
+  send_rate_hz: 20
+  # "auto" uses m_playerCarIndex from the packet header. Set an integer (0-21) to
+  # force a specific car index instead (useful for replaying another car's data).
+  player_car_index: "auto"
+  # Seconds without any packet before the connection is reported as DISCONNECTED.
+  connection_timeout_s: 5.0
+  # Seconds with no *new* packet data of a given type before that stream is stale.
+  stale_timeout_s: 1.0
+  # Receives every packet type sent by the game (Session History and Event packets
+  # are expensive and unused by the baseline policy).
+  subscribe_all_packets: true
+  # Packet ids to keep. Ignored when subscribe_all_packets is true.
+  packet_ids: [0, 1, 2, 4, 6, 7, 10, 11]
+  # Largest accepted UDP datagram, bytes. F1 2021's largest packet is 1464 bytes;
+  # the headroom absorbs any future growth.
+  receive_buffer_bytes: 4096
+  # Kernel socket buffer, bytes. Raising this reduces packet loss at 60 Hz.
+  socket_buffer_bytes: 4194304
+
+session:
+  # Preferred session types for training, in order of preference. F1 2021 codes:
+  # 0 unknown, 1 P1, 2 P2, 3 P3, 4 Short P, 5 Q1, 6 Q2, 7 Q3, 8 Short Q,
+  # 9 One-shot Q, 10 Race, 11 Race 2, 12 Race 3, 13 Time Trial.
+  # Time Trial (13) is the recommended mode: unlimited laps, no traffic.
+  prefer_session_types: [13, 4, 3, 10]
+  # Refuse to run the live environment if the detected session is not allowed.
+  require_allowed_session: true
+  # Start the live environment only once the player is actually on track.
+  require_driver_on_track: true
+
+track:
+  # Default track for scripts that do not take a --track argument. Must name a circuit
+  # that has actually been recorded into config/tracks/; see config/tracks/README.md.
+  # There is deliberately no fallback: running on a stand-in circuit's curvature would
+  # silently corrupt every observation and reward built on it.
+  default: "imola"
+  # Directory holding per-track definitions. Adding a track = recording a lap and
+  # calling save_track_definition(); no environment code needs to change.
+  definitions_dir: "config/tracks"
+  # How far from the reference line a car may be and still be given the line's curvature,
+  # metres. Beyond this the curvature provider returns nothing rather than reporting the
+  # curvature of the nearest point on a line the car is nowhere near. F1 2021 track limits
+  # are roughly 12-15 m wide, so 25 m puts the boundary in the gravel.
+  curvature_max_distance_m: 25.0
+  # Spacing of the stored reference line, metres. Finer resolves kerb-level detail but
+  # makes the JSON larger and every projection slower. 1 m suits a racing line.
+  reference_spacing_m: 1.0
+  # Reject a candidate reference lap that covers less than this fraction of m_trackLength.
+  min_lap_completeness: 0.90
+  # How close to the lap's starting point the car must be for the lap to count as closed.
+  # This, not distance, is what decides a lap is complete; see apexrl/tracks/recorder.py.
+  lap_closure_tolerance_m: 20.0
+
+recording:
+  # Telemetry recordings are written here, one .npz per recording.
+  directory: "data/telemetry"
+  # Comma-separated fields kept per telemetry frame.
+  fields:
+    - speed_kmh
+    - throttle
+    - brake
+    - steering
+    - gear
+    - rpm
+    - drs
+    - lap_number
+    - lap_distance_m
+    - sector
+    - current_lap_time_s
+    - last_lap_time_s
+    - session_time_s
+    - world_position_x
+    - world_position_y
+    - world_position_z
+    - local_velocity_x
+    - local_velocity_y
+    - local_velocity_z
+    - wheel_speed_fl
+    - wheel_speed_fr
+    - wheel_speed_rl
+    - wheel_speed_rr
+  # Warn (and stop) if a recording grows beyond this size, megabytes.
+  max_size_mb: 512
