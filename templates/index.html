@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DotForge</title>
+<style>
+  body { margin: 0; background: #0a0a10; color: #f4f0e4; font: 16px/1.5 Consolas, Menlo, monospace; }
+  main { max-width: 900px; margin: 0 auto; padding: 40px 20px; }
+  h1 { color: #32afd7; margin: 0; }
+  form { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 28px 0; }
+  label { display: grid; gap: 6px; font-size: 14px; }
+  input, select, button, .btn { font: inherit; color: inherit; background: #15161f; border: 1px solid #32586a; padding: 9px 12px; }
+  button, .btn { background: #32afd7; color: #0a0a10; font-weight: bold; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:disabled { opacity: .5; cursor: default; }
+  progress { width: 100%; accent-color: #32afd7; }
+  video { width: 100%; max-height: 75vh; background: #000; margin-bottom: 14px; }
+  [hidden] { display: none; }
+</style>
+<main>
+  <h1>DOTFORGE</h1>
+  <p>Pick a video and redraw it in dots or ASCII characters. Everything stays on your computer.</p>
+  <form id="form">
+    <label>Video <input type="file" name="video" accept="video/*" required></label>
+    <label>Style <select name="style">{% for s in styles %}<option>{{ s }}</option>{% endfor %}</select></label>
+    <label>Screen <select name="size">{% for s in sizes %}<option>{{ s }}</option>{% endfor %}</select></label>
+    <label>Color <select name="color">{% for c in colors %}<option>{{ c }}</option>{% endfor %}</select></label>
+    <label>Detail size <select name="dot"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <button>Create</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <progress id="bar" max="1" value="0" hidden></progress>
+  <section id="out" hidden>
+    <video id="vid" controls loop autoplay muted playsinline></video>
+    <a id="save" class="btn">Download</a>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id), button = document.querySelector('button');
+  $('form').onsubmit = async (e) => {
+    e.preventDefault();
+    button.disabled = true; $('out').hidden = true; $('bar').hidden = false; $('bar').value = 0;
+    $('msg').textContent = 'Working...';
+    try {
+      const r = await fetch('/render', { method: 'POST', body: new FormData($('form')) });
+      if (!r.ok) throw new Error(r.status === 413 ? 'The video is larger than 500 MB.' : 'The video could not be uploaded.');
+      const { job } = await r.json();
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 500));
+        const s = await (await fetch('/status/' + job)).json();
+        $('bar').value = s.progress;
+        if (s.status === 'error') throw new Error(s.message);
+        if (s.status === 'done') {
+          $('vid').src = '/result/' + job; $('save').href = '/result/' + job + '?download';
+          $('out').hidden = false; $('msg').textContent = 'Done.';
+          break;
+        }
+      }
+    } catch (err) { $('msg').textContent = err.message; }
+    $('bar').hidden = true; button.disabled = false;
+  };
+</script>
+</html>
