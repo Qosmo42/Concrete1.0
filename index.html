@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="author" content="杜圣宜" />
+    <meta name="theme-color" content="#1b2628" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b2628'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23dfb968' stroke-width='1.5'/%3E%3Cpath d='M7 20l6-7 4 4 3-3 5 6z' fill='none' stroke='%23dfb968' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <title>成都 · 城市观察 — 两山夹一城三维沙盘</title>
+    <link rel="preload" href="./data/manifest.json?v=3" as="fetch" crossorigin="anonymous" />
+    <link rel="preload" href="./data/core.bin.gz?v=3-5358407" as="fetch" crossorigin="anonymous" />
+    <style>
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 38%, #223236 0%, #162022 72%, #11191b 100%);
+        color: #ecece4;
+        font-family: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+        transition: opacity 0.38s ease, visibility 0.38s ease;
+      }
+      #boot-loader.is-done {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .boot-card {
+        width: min(380px, 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .boot-emblem {
+        width: 54px;
+        height: 54px;
+        margin-bottom: 14px;
+        color: #ecece4;
+      }
+      .boot-title {
+        margin: 0;
+        font-family: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        color: #f4f1e8;
+      }
+      .boot-sub {
+        margin: 5px 0 24px;
+        font-size: 10.5px;
+        letter-spacing: 0.24em;
+        color: #8f9ea0;
+      }
+      .boot-track {
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+      .boot-fill {
+        width: 6%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #b89448 0%, #e6c16c 65%, #f6df9d 100%);
+        transition: width 0.22s ease-out;
+      }
+      .boot-meta {
+        width: 100%;
+        margin-top: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 12px;
+        color: #b7c4c6;
+      }
+      .boot-stage {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .boot-pct {
+        font-weight: 600;
+        color: #e6c16c;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .boot-retry {
+        margin-top: 16px;
+        padding: 7px 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(223, 185, 104, 0.5);
+        background: rgba(223, 185, 104, 0.14);
+        color: #f3d78a;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .boot-retry[hidden] { display: none; }
+      .boot-credit {
+        margin-top: 28px;
+        font-size: 10.5px;
+        letter-spacing: 0.18em;
+        color: rgba(143, 158, 160, 0.72);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot-loader" role="status" aria-live="polite" aria-label="正在载入成都三维沙盘">
+      <div class="boot-card">
+        <svg class="boot-emblem" viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.38" />
+          <path d="M7 22 L13 13 L18 18 L23 11 L29 22 Z" fill="none" stroke="#dfb968" stroke-width="1.4" stroke-linejoin="round" />
+          <path d="M5 25.5 Q18 23.5 31 25.5" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.78" />
+        </svg>
+        <h2 class="boot-title">成都 · 城市观察</h2>
+        <p class="boot-sub">CHENGDU OBSERVATORY · 14,334 KM²</p>
+        <div class="boot-track"><div id="boot-progress-fill" class="boot-fill"></div></div>
+        <div class="boot-meta">
+          <span id="boot-stage-text" class="boot-stage">正在初始化三维沙盘…</span>
+          <span id="boot-pct-text" class="boot-pct">6%</span>
+        </div>
+        <button id="boot-retry-btn" class="boot-retry" type="button" hidden onclick="location.reload()">重新加载</button>
+        <div class="boot-credit">CURATED BY · 杜圣宜</div>
+      </div>
+    </div>
+    <div id="app">
+      <!-- Left Editorial Rail (300px desktop, slide-over drawer < 900px) -->
+      <aside id="left-rail" class="left-rail" aria-label="城市导览与建筑目录">
+        <header class="rail-brand">
+          <div class="brand-lockup">
+            <svg class="brand-emblem" viewBox="0 0 36 36" aria-hidden="true">
+              <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.45" />
+              <path d="M7 22 L13 13 L18 18 L23 11 L29 22 Z" fill="none" stroke="#dfb968" stroke-width="1.4" stroke-linejoin="round" />
+              <path d="M5 25.5 Q18 23.5 31 25.5" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.8" />
+            </svg>
+            <div>
+              <h1 class="brand-title">成都 · 城市观察</h1>
+              <p class="brand-sub">CHENGDU OBSERVATORY</p>
+            </div>
+          </div>
+          <button id="rail-close-btn" class="rail-close-btn" type="button" aria-label="收起目录">✕</button>
+        </header>
+
+        <section class="rail-section">
+          <div class="section-head">
+            <span class="section-kicker">01 / 空间索引</span>
+            <span id="minimap-area-stat" class="section-meta">成都市域 · 14,335 km²</span>
+          </div>
+          <div id="minimap-wrap" class="minimap-wrap" title="点击空白处返回市域全景">
+            <svg id="minimap-svg" class="minimap-svg" viewBox="0 0 240 180" role="img" aria-label="成都空间缩略索引图"></svg>
+            <span class="minimap-hint">悬停查看 · 点击直达区市县</span>
+          </div>
+          <div id="scale-switch" class="scale-switch" role="group" aria-label="观察尺度切换">
+            <button type="button" class="scale-btn is-active" data-scale="all">全市域 · 20区市县</button>
+            <button type="button" class="scale-btn" data-scale="core">主城中心 · 绕城内</button>
+          </div>
+          <div id="region-grid" class="region-grid"></div>
+          <div class="feature-strip">
+            <button id="axis-corridor-btn" class="feature-btn feature-btn--axis" type="button">
+              <span class="feature-btn-icon">┃</span>
+              <span class="feature-btn-copy">
+                <strong>百里中轴</strong>
+                <small>全球最长 150km ↗</small>
+              </span>
+            </button>
+            <button id="snow-telephoto-btn" class="feature-btn feature-btn--snow" type="button">
+              <span class="feature-btn-icon">△</span>
+              <span class="feature-btn-copy">
+                <strong>雪山眺望</strong>
+                <small>东望西岭长焦 ↗</small>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <section class="rail-section rail-directory">
+          <div class="section-head">
+            <span class="section-kicker">02 / 建筑目录</span>
+            <span id="landmark-count-pill" class="section-meta">72 处地标</span>
+          </div>
+          <div class="search-box">
+            <input
+              id="landmark-search"
+              type="search"
+              placeholder="检索地标、区市县或建筑师…"
+              autocomplete="off"
+              aria-label="检索地标"
+            />
+            <kbd class="search-kbd">/</kbd>
+          </div>
+          <div id="category-pills" class="category-pills" role="tablist" aria-label="地标分类">
+            <button type="button" class="cat-pill is-active" data-cat="all">全部</button>
+            <button type="button" class="cat-pill" data-cat="axis">中轴沿线</button>
+            <button type="button" class="cat-pill" data-cat="historic">古蜀历史</button>
+            <button type="button" class="cat-pill" data-cat="modern">现代地标</button>
+            <button type="button" class="cat-pill" data-cat="ecological">公园生态</button>
+          </div>
+          <div id="landmark-list" class="landmark-list" role="list"></div>
+          <footer class="rail-footer">
+            <div class="rail-footer-row">
+              <span id="building-count" class="building-count">正在载入城区体量…</span>
+              <button id="open-sources" class="sources-link" type="button">数据来源 ↗</button>
+            </div>
+            <a class="sources-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors, Overture Maps Foundation</a>
+            <div class="rail-colophon" aria-label="作品署名">
+              <span class="colophon-label">CURATED BY</span>
+              <span class="colophon-author">杜圣宜</span>
+            </div>
+          </footer>
+        </section>
+      </aside>
+
+      <!-- Main 3D Canvas Viewport -->
+      <main id="viewport-wrap" class="viewport-wrap">
+        <canvas id="scene-canvas" aria-label="成都三维城市观察沙盘"></canvas>
+        <div id="labels-layer" class="labels-layer" aria-hidden="false"></div>
+
+        <!-- Top-Left Floating Pill -->
+        <div id="top-left-bar" class="top-left-bar">
+          <button id="mobile-rail-toggle" class="pill-btn mobile-only" type="button">目录</button>
+          <div id="breadcrumb" class="pill-segment breadcrumb">成都 / 大成都全域</div>
+          <button id="weather-chip" class="pill-btn weather-chip" type="button" title="点击展开天光与观山气象">
+            <span class="weather-dot"></span>
+            <span id="weather-chip-text">实况 11°C · 观山 --%</span>
+          </button>
+        </div>
+
+        <!-- Top-Right Compact Tool Strip -->
+        <div id="top-right-bar" class="top-right-bar">
+          <button id="btn-lens" class="tool-btn" type="button" aria-expanded="false">透镜</button>
+          <button id="btn-atmosphere" class="tool-btn" type="button" aria-expanded="false">天光气象</button>
+          <button id="btn-skyline" class="tool-btn" type="button">天际线</button>
+          <button id="btn-help" class="tool-btn icon-only" type="button" aria-label="操作说明">?</button>
+          <button id="btn-share" class="tool-btn" type="button">分享</button>
+        </div>
+
+        <!-- Observation Lens Popover -->
+        <section id="lens-panel" class="popover-panel lens-panel" hidden aria-label="观测透镜与图层控制">
+          <div class="popover-head">
+            <h3>观测透镜</h3>
+            <button type="button" class="popover-close" data-close="lens-panel" aria-label="关闭">✕</button>
+          </div>
+          <div id="lens-radios" class="lens-radios">
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="sandtable" checked />
+              <span><strong>常规沙盘</strong><small>素雅石灰岩与竹影城市模型</small></span>
+            </label>
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="axis" />
+              <span><strong>百里中轴（全球最长 150km）</strong><small>德阳—成都—眉山 150 km · 市域实景 84.9 km</small></span>
+            </label>
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="provenance" />
+              <span><strong>高度来源</strong><small>四级高度数据可信度分层着色</small></span>
+            </label>
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="metro" />
+              <span><strong>成都地铁网</strong><small>1/2/7/18 等轨交主干与运行微光</small></span>
+            </label>
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="greenway" />
+              <span><strong>环城生态绿道</strong><small>百公里锦城绿道与锦江生态廊道</small></span>
+            </label>
+            <label class="lens-option">
+              <input type="radio" name="obs-lens" value="geomorph" />
+              <span><strong>盆地地貌与地震</strong><small>等高线地形、龙门山/龙泉山断裂与周边震讯</small></span>
+            </label>
+          </div>
+
+          <div id="provenance-legend" class="sub-box provenance-legend" hidden>
+            <div class="sub-box-title">高度数据溯源</div>
+            <div class="legend-grid">
+              <span><i style="background:#3d8b85"></i>OSM实测高度</span>
+              <span><i style="background:#c59a51"></i>OSM楼层推算</span>
+              <span><i style="background:#6c8c9e"></i>GHSL卫星反演</span>
+              <span><i style="background:#a6a89f"></i>12m暂估</span>
+            </div>
+          </div>
+
+          <div id="seismic-summary" class="sub-box seismic-summary" hidden>
+            <div class="sub-box-title">近期四川盆地周边地震速览（350 km 内）</div>
+            <div id="seismic-list" class="seismic-list">正在加载地震记录…</div>
+          </div>
+
+          <div class="popover-divider"></div>
+          <div class="sub-box-title">图层显隐</div>
+          <div class="layer-checks">
+            <label><input type="checkbox" id="chk-buildings" checked /> 建筑体量</label>
+            <label><input type="checkbox" id="chk-roads" checked /> 道路与环线</label>
+            <label><input type="checkbox" id="chk-waterpark" checked /> 水系与绿地</label>
+            <label><input type="checkbox" id="chk-borders" checked /> 区市县边界</label>
+            <label><input type="checkbox" id="chk-estimated" checked /> 高度暂估建筑</label>
+            <label><input type="checkbox" id="chk-mountains" checked /> 西川雪山远景</label>
+          </div>
+
+          <div class="popover-divider"></div>
+          <div class="sub-box-title">垂直比例</div>
+          <div id="vscale-group" class="segmented-group">
+            <button type="button" class="seg-btn is-active" data-vscale="1">1× 原始比例</button>
+            <button type="button" class="seg-btn" data-vscale="2">2× 垂直增强</button>
+            <button type="button" class="seg-btn" data-vscale="4">4× 垂直增强</button>
+          </div>
+        </section>
+
+        <!-- Atmosphere & Solar Lighting Popover -->
+        <section id="atmosphere-panel" class="popover-panel atmosphere-panel" hidden aria-label="天光气象控制">
+          <div class="popover-head">
+            <h3>天光气象</h3>
+            <button type="button" class="popover-close" data-close="atmosphere-panel" aria-label="关闭">✕</button>
+          </div>
+          <div id="light-presets" class="preset-row">
+            <button type="button" class="preset-btn is-active" data-preset="dawn">晨曦</button>
+            <button type="button" class="preset-btn" data-preset="day">日间</button>
+            <button type="button" class="preset-btn" data-preset="sunset">日落</button>
+            <button type="button" class="preset-btn" data-preset="night">夜游</button>
+            <button type="button" class="preset-btn" data-preset="live">同步此刻</button>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>太阳时辰（成都天文方位）</span>
+              <strong id="solar-time-readout">08:45</strong>
+            </div>
+            <input id="solar-time-slider" type="range" min="0" max="24" step="0.05" value="8.75" />
+          </div>
+
+          <div id="weather-card" class="weather-card">
+            <div class="weather-card-top">
+              <div>
+                <div class="weather-index-label">今日观山指数</div>
+                <div id="weather-verdict" class="weather-verdict">正在同步实况…</div>
+              </div>
+              <div id="weather-score-badge" class="weather-score-badge">--%</div>
+            </div>
+            <div id="weather-metrics" class="weather-metrics">
+              <span>气温 --°C</span>
+              <span>湿度 --%</span>
+              <span>能见度 -- km</span>
+              <span>PM2.5 --</span>
+              <span>云量 --%</span>
+            </div>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>推开薄雾 / 晴空预览</span>
+              <strong id="clarity-readout">80%</strong>
+            </div>
+            <input id="clarity-slider" type="range" min="0" max="100" step="1" value="80" />
+            <div class="slider-ends">
+              <span>浓雾隐山</span>
+              <span>极清晴空</span>
+            </div>
+          </div>
+
+          <button id="atmo-snow-btn" class="atmo-snow-btn" type="button">雪山长焦机位 ↗</button>
+        </section>
+
+        <!-- Detail Card (Bottom-Left over Canvas) -->
+        <aside id="detail" class="detail-card" hidden aria-live="polite">
+          <button id="detail-close" class="detail-close" type="button" aria-label="关闭详情">✕</button>
+          <div id="detail-content"></div>
+        </aside>
+
+        <!-- Axial Odometer Banner (visible only when lens === "axis") -->
+        <div id="axis-banner" class="axis-banner" hidden aria-live="polite">
+          <div class="axis-banner-info">
+            <span class="axis-banner-badge">全球最长城市中轴线 · 150 km（德阳—成都—眉山）</span>
+            <span id="axis-odometer" class="axis-odometer">成都市域实景 84.9 km · 0 km 天府广场</span>
+          </div>
+          <div class="axis-banner-actions">
+            <button id="btn-axis-cruise" class="axis-action-btn is-primary" type="button">▷ 纵贯中轴巡航</button>
+            <button id="btn-axis-exit" class="axis-action-btn" type="button">退出中轴</button>
+          </div>
+        </div>
+
+        <!-- Bottom Bar -->
+        <div id="bottom-bar" class="bottom-bar">
+          <div class="bottom-left-tools">
+            <button id="btn-reset" class="bar-btn is-active" type="button" title="快捷键 0">全市域</button>
+            <button id="btn-core" class="bar-btn" type="button" title="快捷键 1">主城中心</button>
+            <button id="btn-tour" class="bar-btn" type="button" title="快捷键 T">▷ 地标巡游</button>
+            <div id="drag-mode-toggle" class="drag-mode-toggle" role="group" aria-label="左键拖拽模式（快捷键 M）" title="切换左键拖动方式（快捷键 M）">
+              <button type="button" class="drag-mode-btn is-active" data-drag-mode="pan">平移</button>
+              <button type="button" class="drag-mode-btn" data-drag-mode="rotate">旋转</button>
+            </div>
+          </div>
+          <div id="hint-text" class="hint-text">左键/双指拖拽平移 · 右键/Shift拖拽旋转 · 滚轮/捏合缩放</div>
+          <div class="bottom-right-tools">
+            <div id="chunk-progress" class="chunk-progress" hidden>视口体量载入中…</div>
+            <button id="compass-btn" class="bar-btn compass-btn" type="button" title="正北朝上">
+              <span id="compass-needle" class="compass-needle">N ↑</span>
+            </button>
+            <div class="zoom-pair">
+              <button id="btn-zoom-out" class="bar-btn" type="button" aria-label="缩小">−</button>
+              <button id="btn-zoom-in" class="bar-btn" type="button" aria-label="放大">+</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toast Feedback -->
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      </main>
+    </div>
+
+    <!-- Skyline Comparison Modal -->
+    <dialog id="skyline-dialog" class="modal-dialog skyline-dialog">
+      <div class="modal-head">
+        <div>
+          <h3>成都天际线尺度对照</h3>
+          <p>按真实海拔高度与建筑宽度等比绘制，点击任意建筑立面即可飞往实地机位</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="skyline-dialog" aria-label="关闭">✕</button>
+      </div>
+      <div id="skyline-body" class="skyline-body"></div>
+    </dialog>
+
+    <!-- Help Modal -->
+    <dialog id="help-dialog" class="modal-dialog help-dialog">
+      <div class="modal-head">
+        <div>
+          <h3>交互与观察指南</h3>
+          <p>博物馆级数字城市沙盘交互快捷键与功能说明</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="help-dialog" aria-label="关闭">✕</button>
+      </div>
+      <div class="help-body">
+        <div class="help-grid">
+          <div class="help-item"><kbd>左键 / 双指滑动</kbd><span>沿地面平移城市（默认地图拖拽模式）</span></div>
+          <div class="help-item"><kbd>右键 / Shift+拖拽</kbd><span>360° 旋转沙盘与调整俯仰视角</span></div>
+          <div class="help-item"><kbd>触摸板双指捏合 / 滚轮</kbd><span>平滑缩放；Option+双指滑动旋转</span></div>
+          <div class="help-item"><kbd>M</kbd><span>一键切换左键「平移 / 旋转」模式</span></div>
+          <div class="help-item"><kbd>点击建筑</kbd><span>拾取任意城市建筑或 72 处精雕地标</span></div>
+          <div class="help-item"><kbd>/</kbd><span>快速聚焦地标检索栏</span></div>
+          <div class="help-item"><kbd>0</kbd><span>飞回大成都全域全景</span></div>
+          <div class="help-item"><kbd>1</kbd><span>直达主城中心（绕城内）</span></div>
+          <div class="help-item"><kbd>A</kbd><span>一键切换 / 定位「百里天府中轴」</span></div>
+          <div class="help-item"><kbd>T</kbd><span>开启或暂停地标自动巡游</span></div>
+          <div class="help-item"><kbd>Esc</kbd><span>关闭当前弹窗或取消选中</span></div>
+        </div>
+        <p class="help-note">
+          低角度（仰视超过 68°）向西望去，系统将自动标示出贡嘎山、幺妹峰、大雪塘与九顶山等西川雪峰的真实方位与折光高度；抬高俯视角度时则还原清爽的城区地标标注。
+        </p>
+        <div class="help-colophon">
+          <span>成都 · 城市观察</span>
+          <span class="colophon-sep">·</span>
+          <span>策展与制作 <strong>杜圣宜</strong></span>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Data Sources Modal -->
+    <dialog id="sources-dialog" class="modal-dialog sources-dialog">
+      <div class="modal-head">
+        <div>
+          <h3>数据来源与可信度说明</h3>
+          <p>来自公开地理信息数据集与本地处理管线</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="sources-dialog" aria-label="关闭">✕</button>
+      </div>
+      <p class="sources-body"><a href="./DATA_SOURCES.md" target="_blank" rel="noopener noreferrer">查看完整数据许可与署名 ↗</a></p>
+      <div id="sources-body" class="sources-body">正在读取数据说明…</div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+
