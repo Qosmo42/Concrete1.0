@@ -1,0 +1,24 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: statlearn
+      POSTGRES_USER: statlearn
+      POSTGRES_PASSWORD: statlearn
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://statlearn:statlearn@db:5432/statlearn
+      SECRET_KEY: change-this-in-production
+      CORS_ORIGINS: http://localhost:5173
+      AI_PROVIDER: local
+      UPLOAD_DIR: /app/uploads
+    ports: ["8000:8000"]
+    volumes: ["./backend/uploads:/app/uploads"]
+    depends_on: [db]
+
+volumes:
+  pgdata:
