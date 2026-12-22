@@ -1,0 +1,35 @@
+# Example only. Copy into a PRIVATE repository (for example "showcase-private")
+# together with tools/showcase_sync.py. Never enable this in the public showcase.
+name: Private showcase discovery
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # every Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Find new, changed, archived and deleted private repositories
+        env:
+          # Fine-grained token with read-only Metadata and Contents on your repositories
+          GITHUB_TOKEN: ${{ secrets.SHOWCASE_READ_TOKEN }}
+        run: |
+          python tools/showcase_sync.py --registry registry.json --drafts drafts > report.json
+          cat report.json
+      - name: Open a review issue in this private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python -c "import json,sys; r=json.load(open('report.json')); sys.exit(0 if any(r.values()) else 1)"; then
+            gh issue create --title "Showcase review needed" --body-file report.json
+          fi
