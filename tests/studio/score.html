@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><title>隔离验收</title>
+  <div class="app wide" id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import Studio from '@voxsplit/score-studio'
+    import { ScoreDocument, newScoreXml } from '@voxsplit/score-core'
+    import { MARK_GROUPS } from '@voxsplit/score-studio/catalog'
+    import '@voxsplit/score-studio/style.css'
+
+    const kinds =
+      'jianpu functional chord guitar-finger guitar-song electric ukulele bass staff grand drum-kit luogu luogu-ensemble djembe handpan'.split(
+        ' ',
+      )
+    let root = createRoot(document.querySelector('#root')),
+      key = 0,
+      saved
+    const all = (s) => [...document.querySelectorAll(s)].filter((e) => e.getBoundingClientRect().width > 0)
+    const press = (s, t = 0) => {
+      let els = all(s),
+        e = typeof t === 'number' ? els[t] : els.find((el) => el.textContent.trim() === t || el.title === t)
+      if (!e || e.disabled) throw Error('未找到 ' + s + ' ' + t)
+      flushSync(() => {
+        if (e.click) e.click()
+        else e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 570, clientY: 370 }))
+      })
+      return e
+    }
+    const tool = (t) => press('.editor-toolbar .tool-text', t),
+      tab = (t) => press('.toolbar-tabs button', t)
+    function mount(i, xml, options = {}) {
+      flushSync(() =>
+        root.render(
+          React.createElement(Studio, {
+            key: ++key,
+            initialXml: xml,
+            initialNotation: i >= 3 && i <= 7 ? 'tab' : i >= 8 && i <= 10 ? 'staff' : 'jianpu',
+            initialPartId: 'all',
+            onSave: (x) => (saved = x),
+            onClose: () => {},
+            ...options,
+          }),
+        ),
+      )
+    }
+    function setup(i, kind) {
+      let doc = ScoreDocument.fromXML(newScoreXml(kinds[i]))
+      if (i !== 2 || kind === 'tuple' || kind === 'connection') {
+        let m = doc.partsList()[0].measures[1]
+        let p = i >= 3 && i <= 7 ? { string: 1, fret: 0 } : null
+        if (i === 2) doc.deleteNotes(m.notes.map((n) => n.id)).execute()
+        let cmd = doc.insertNote(
+          m.id,
+          undefined,
+          { step: p ? 'E' : 'C', alter: 0, octave: 4, type: '16th' },
+          true,
+          'note',
+          1,
+          p,
+        )
+        cmd.execute()
+        // A connection needs a real destination. One note alone must leave the XML unchanged.
+        if (kind === 'connection')
+          doc.insertNote(m.id, cmd.resultId, { step: p ? 'E' : 'C', alter: 0, octave: 4, type: '16th' }, false, 'note', 1, p).execute()
+        if (kind === 'mark')
+          for (let id of ['accent', 'trill']) doc.toggleOrnament(cmd.resultId, id).execute()
+      }
+      mount(i, doc.toXML())
+      if (i === 2 && (kind === 'tuple' || kind === 'connection')) {
+        tab('音符')
+        press('.chord-melody-note')
+      } else if (i === 2) {
+        tab('小节')
+        press('.chord-cell-hit', 4)
+      } else press('.score-note')
+    }
+    function save() {
+      press('.studio-topbar button', '保存')
+      return ScoreDocument.fromXML(saved)
+    }
+    const undo = () => press('.studio-topbar button', '撤销')
+    function run(i, mode, arg) {
+      setup(i, mode)
+      if (mode === 'tuple') {
+        tool('多连音')
+        press('.popup-tuplet-grid button', arg)
+        const d = save(),
+          notes = d.partsList()[0].measures[1].notes
+        const beats = notes.reduce((s, n) => s + n.duration / n.divisions, 0)
+        const data = {
+          n: notes.length,
+          beats,
+          ratio: notes.every(
+            (n) => n.tuplet?.actual === +arg.split('代')[0] && n.tuplet.normal === +arg.split('代')[1],
+          ),
+          span: all('.score-note,.chord-melody-note').length,
+        }
+        undo()
+        let u = save().partsList()[0].measures[1].notes
+        return { ...data, undo: u.length === 1 && !u[0].tuplet }
+      }
+      if (mode === 'meter') {
+        tab('小节')
+        tool('变拍')
+        press('.popup-grid-meter button', arg.slice(0, -1))
+        press('.popup-radios input', arg.endsWith('单') ? 1 : 0)
+        if (!read().flat().every((x) => x === '4/4')) throw Error('变拍在确认前已写入')
+        press('.popup-foot .popup-primary')
+        function read() {
+          let d = save()
+          return d.partsList().map((p) => {
+            let v = d.score.beats + '/' + d.score.beatType
+            return p.measures.map((m) => {
+              if (m.timeChange) v = m.timeChange.beats + '/' + m.timeChange.beatType
+              return v
+            })
+          })
+        }
+        let after = read()
+        undo()
+        return {
+          after,
+          undo: read()
+            .flat()
+            .every((x) => x === '4/4'),
+        }
+      }
+      if (mode === 'ending') {
+        tab('小节')
+        tool('重复房子')
+        press('.popup-stepper button', 1)
+        let sw = all('.popup-switch')[0]
+        if (sw.getAttribute('aria-checked') !== String(arg)) press('.popup-switch')
+        return save()
+          .partsList()[0]
+          .measures.map((m) => m.ending)
+          .filter(Boolean)
+      }
+      if (mode === 'mark') {
+        let wraps = all('.score-note .note-ornament-wrap,.score-note [data-mark],.score-note .tab-mark')
+        if (!wraps.length) throw Error('无可编辑记号')
+        press(
+          '.score-note .note-ornament-wrap,.score-note [data-mark],.score-note .tab-mark',
+          arg === '上移' ? 0 : arg === '下移' ? 1 : 0,
+        )
+        if (arg === '改颜色' || arg === '改大小') {
+          let el = all('.ornament-menu input[type=' + (arg === '改颜色' ? 'color' : 'range') + ']')[0]
+          if (!el) throw Error('无样式控件')
+          flushSync(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(
+              el,
+              arg === '改颜色' ? '#c02142' : '1.3',
+            )
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+          })
+        } else press('.ornament-menu-actions button', arg === '上移' ? 0 : arg === '下移' ? 1 : 2)
+        let n = save().allNotes()[0]
+        undo()
+        let u = save().allNotes()[0]
+        return {
+          order: n.ornaments,
+          styles: n.ornamentStyles,
+          undo: u.ornaments.join() === 'accent,trill' && !Object.keys(u.ornamentStyles || {}).length,
+        }
+      }
+    }
+    function reserve(i, arg) {
+      const [a, b] = arg.split('代').map(Number)
+      mount(i, newScoreXml(kinds[i]))
+      tab('音符')
+      tool('1/16')
+      tool('多连音')
+      press('.popup-tuplet-grid button', arg)
+      function read() {
+        return save().partsList()[0].measures[0].notes
+      }
+      const blank = read(),
+        input = () => {
+          let fret = all('.fretboard-cell')[0]
+          if (fret) flushSync(() => fret.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+          else press(all('.percussion-pad').length ? '.percussion-pad' : '.vk-full-white[data-midi="60"]')
+        }
+      for (let j = 0; j < a; j++) input()
+      let filled = read()
+      for (let j = 0; j < a; j++) undo()
+      let restored = read()
+      undo()
+      let original = read()
+      for (let j = 0; j <= a; j++) press('.studio-topbar button', '重做')
+      let redo = read(),
+        ok = (ns) =>
+          ns.filter(
+            (n) =>
+              n.kind === 'note' &&
+              n.tuplet?.actual === a &&
+              n.tuplet.normal === b &&
+              n.type === '16th' &&
+              (i < 3 || i > 7 || (n.string === 1 && n.fret === 0)),
+          ).length === a
+      return {
+        blank: blank.filter((n) => n.tuplet && n.kind === 'rest').length === a,
+        filled: ok(filled),
+        beats: filled.filter((n) => n.tuplet).reduce((s, n) => s + n.duration / n.divisions, 0),
+        undo:
+          restored.filter((n) => n.tuplet && n.kind === 'rest').length === a &&
+          original.length === (i === 2 ? 4 : 0) &&
+          !original.some((n) => n.tuplet),
+        redo: ok(redo),
+        n: filled.length,
+      }
+    }
+    // 在浏览器中测量实际 SVG 字框，避免只核对 XML 或按钮状态。
+    function markGeometry() {
+      const extra = {}
+      // 逐代号验证叠加和样式，避免单独录入时的兼容读取掩盖组合保存丢失。
+      const idsToCheck = [...new Set(MARK_GROUPS.flatMap(group => group.items.map(item => item.id)))]
+      const layer = ScoreDocument.fromXML(newScoreXml('jianpu'))
+      const cmd = layer.insertNote(layer.measuresList()[0].id, undefined, { step: 'C', octave: 4, alter: 0, type: 'quarter' })
+      cmd.execute()
+      for (const id of idsToCheck) {
+        layer.toggleOrnament(cmd.resultId, id).execute()
+        layer.setOrnamentStyle(cmd.resultId, layer.getNote(cmd.resultId).ornaments.length - 1, { color: '#176562', size: 1.25 }).execute()
+      }
+      const reopened = ScoreDocument.fromXML(layer.toXML()).allNotes()[0]
+      extra.markOrder = reopened.ornaments.join() === idsToCheck.join()
+      extra.markStyles = idsToCheck.every(id => reopened.ornamentStyles[id]?.size === 1.25 && reopened.ornamentStyles[id]?.color === '#176562')
+      console.info('记号序列化检查', idsToCheck.length)
+      for (const i of [3, 8, 9, 10, 13]) {
+        const doc = ScoreDocument.fromXML(newScoreXml(kinds[i]))
+        const m = doc.measuresList()[0]
+        let last
+        const marks = i === 13 ? ['dy1', 'pn6'] : i === 10 ? ['dr14', 'dr15', 'accelerando', 'a_tempo'] : ['gzSlide', 'ehSlide', 'ppBend', 'accent']
+        for (const id of marks) {
+          const cmd = doc.insertNote(m.id, last, { step: i === 3 ? 'E' : 'D', alter: 0, octave: i === 13 ? 3 : i === 10 ? 2 : 4, type: 'quarter' })
+          cmd.execute()
+          last = cmd.resultId
+          doc.toggleOrnament(last, id).execute()
+          if (id === 'gzSlide') doc.toggleOrnament(last, 'dy11').execute()
+        }
+        mount(i, doc.toXML())
+        if (i === 10) {
+          extra.drumGrace = all('.drum-grace ellipse').length === 3
+          const [a,b] = ['accelerando', 'a_tempo'].map(id => all('[data-mark="' + id + '"]')[0].getBoundingClientRect())
+          extra.tempo = a.right <= b.left || b.bottom <= a.top
+        } else if (i === 13) {
+          const mark = all('.note-ornament')[0].getBoundingClientRect()
+          const pad = all('.note-degree')[0].getBoundingClientRect()
+          extra.padSpacing = mark.top > pad.bottom && mark.top - pad.bottom < pad.height * 0.25
+        } else {
+          extra[kinds[i] + 'Slides'] = all('.connecting-mark').length === 4 && all('[data-mark=dy11] .connecting-mark').length === 1
+        }
+      }
+      const wide = ScoreDocument.fromXML(newScoreXml('luogu'))
+      const hit = wide.insertNote(wide.measuresList()[0].id, undefined, { step: 'D', alter: 0, octave: 3, type: 'quarter' })
+      hit.execute()
+      wide.toggleOrnament(hit.resultId, 'arpeggio').execute()
+      wide.toggleOrnament(hit.resultId, 'rparen').execute()
+      mount(11, wide.toXML())
+      const drumHead = all('.note-degree')[0].getBoundingClientRect()
+      const sides = all('.note-ornament').map(e => e.getBoundingClientRect())
+      extra.drumSides = sides[0].right < drumHead.left && sides[1].left > drumHead.right
+      const frets = ScoreDocument.fromXML(newScoreXml('guitar-finger'))
+      const ids = []
+      for (const [i, fret] of [5, 7, 9, 0].entries()) {
+        const cmd = frets.insertNote(frets.measuresList()[i].id, undefined,
+          { step: 'E', alter: 0, octave: 4, type: 'whole' }, true, 'note', 1, { string: 1, fret })
+        cmd.execute()
+        ids.push(cmd.resultId)
+        frets.toggleOrnament(cmd.resultId, ['gt1', 'gt19', 'gt20', 'gt27'][i]).execute()
+      }
+      mount(3, frets.toXML())
+      extra.crossBar = all('.tab-artic-arc text').map(e => e.textContent).join('') === 'SHP'
+      extra.singleMute = all('.tab-dead-x').length === 1
+      frets.setFret(ids[1], 1, 5).execute()
+      mount(3, frets.toXML())
+      extra.sameFret = all('.tab-artic-arc text').map(e => e.textContent).join('') === 'HP'
+      const tabDoc = ScoreDocument.fromXML(newScoreXml('guitar-finger'))
+      const measure = tabDoc.measuresList()[0]
+      let prev
+      for (const id of ['gt30', 'gt5', 'accelerando', 'a_tempo']) {
+        const cmd = tabDoc.insertNote(measure.id, prev, { step: 'E', alter: 0, octave: 4, type: '16th' })
+        cmd.execute()
+        prev = cmd.resultId
+        tabDoc.toggleOrnament(prev, id).execute()
+      }
+      tabDoc.toggleOrnament(prev, 'dy1').execute()
+      tabDoc.toggleOrnament(prev, 'pn6').execute()
+      mount(3, tabDoc.toXML())
+      function apart(a, b) {
+        const [x, y] = [a, b].map(id => all('.tab-mark[data-mark="' + id + '"]')[0].getBoundingClientRect())
+        return x.right < y.left || y.right < x.left || x.bottom <= y.top || y.bottom <= x.top
+      }
+      const tabSpacing = apart('gt30', 'gt5') && apart('accelerando', 'a_tempo') && apart('dy1', 'pn6')
+      const d = ScoreDocument.fromXML(newScoreXml('jianpu'))
+      const m = d.measuresList()[0]
+      let anchor
+      function add(mark, lyric = false, low = false) {
+        const cmd = d.insertNote(m.id, anchor, {
+          step: 'C', alter: 0, octave: low ? 3 : 4, type: low ? '16th' : 'quarter',
+        })
+        cmd.execute()
+        anchor = cmd.resultId
+        d.toggleOrnament(anchor, mark).execute()
+        if (lyric) d.setLyricLine(anchor, 0, '测').execute()
+      }
+      add('dy1')
+      add('pn6', true, true)
+      add('gzSlide')
+      add('eh1')
+      mount(0, d.toXML())
+      const rows = all('.score-note')
+      const box = (i, selector) => rows[i].querySelector(selector).getBoundingClientRect()
+      const normal = box(0, '.note-degree')
+      const lower = box(0, '.note-ornament')
+      const end = box(3, '.note-ornament')
+      const arrow = box(2, '.connecting-mark path')
+      const result = {
+        ...extra,
+        tabSpacing,
+        below: lower.top > normal.bottom && lower.top - normal.bottom < normal.height,
+        lyric: box(1, '.note-ornament').top > box(1, '.note-lyric').bottom,
+        attached: Math.abs(arrow.right - (end.left + end.width / 2)) < 2,
+        collisionFree: end.bottom < arrow.top && arrow.bottom < box(2, '.note-degree').top,
+        saved: save().allNotes().some(n => n.ornaments.includes('gzSlide')),
+      }
+      d.toggleOrnament(anchor, 'gz32').execute()
+      mount(0, d.toXML())
+      result.flowerHead = all('.flower-head').length === 1 && all('.note-degree').length === 3
+      const restored = save()
+      restored.toggleOrnament(restored.allNotes().find(n => n.ornaments.includes('gz32')).id, 'gz32').execute()
+      mount(0, restored.toXML())
+      result.flowerRemoved = !all('.flower-head').length && all('.note-degree').length === 4
+      return result
+    }
+    window.qa = {
+      MARK_GROUPS,
+      markGeometry,
+      reserve,
+      flushSync,
+      run,
+      setup,
+      save,
+      press,
+      tab,
+      tool,
+      all,
+      mount,
+      undo,
+
+      kinds,
+      ScoreDocument,
+      newScoreXml,
+    }
+  </script>
+</html>

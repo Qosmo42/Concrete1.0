@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+  }
+  #root {
+    height: 100dvh;
+  }
+</style>
+<div id="root"></div>
+<script type="module">
+  import React from 'react'
+  import { createRoot } from 'react-dom/client'
+  import { flushSync } from 'react-dom'
+  import { ScoreEditor } from '@voxsplit/score-react'
+  import { ScoreDocument, newScoreXml } from '@voxsplit/score-core'
+  import '@voxsplit/score-react/style.css'
+  const root = createRoot(document.querySelector('#root'))
+  let serial = 0,
+    xml
+  window.start = ([mode, kind]) => {
+    const d = ScoreDocument.fromXML(newScoreXml(kind))
+    if (mode === 'tuple' || mode === 'mark') {
+      const cmd = d.insertNote(d.measuresList()[1].id, undefined, { step: 'C', alter: 0, octave: 4, type: '16th' })
+      cmd.execute()
+      if (mode === 'mark') for (const id of ['accent', 'trill']) d.toggleOrnament(cmd.resultId, id).execute()
+    }
+    xml = d.toXML()
+    flushSync(() =>
+      root.render(
+        React.createElement(ScoreEditor, {
+          key: ++serial,
+          initialXml: xml,
+          onChange: (value) => {
+            xml = value
+          },
+        }),
+      ),
+    )
+  }
+  window.checkHeader = () => {
+    const d = ScoreDocument.fromXML(xml)
+    return [d.score.bpm, d.score.divisions, d.score.scoreType, d.score.chordDisplay]
+  }
+  window.read = () => {
+    const d = ScoreDocument.fromXML(xml)
+    let time = d.score
+    return d.measuresList().map((m) => {
+      time = m.timeChange || time
+      return { meter: time.beats + '/' + time.beatType, notes: m.notes, ending: m.ending, barline: m.barline }
+    })
+  }
+</script>
