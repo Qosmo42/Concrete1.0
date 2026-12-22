@@ -1,0 +1,88 @@
+# ALIE Edge Gateway — Example Configuration (Profile B: Default Coding)
+#
+# Usage:
+#   python -m alie.edge --config config/alie_edge.example.yaml
+#
+# Secrets should be supplied via environment variables rather than committed here:
+#   ALIE_EDGE_API_KEY          -> sets gateway_api_key (optional Bearer auth)
+#   ALIE_EDGE_UPSTREAM_API_KEY -> sets upstream_api_key (optional upstream Bearer auth)
+
+# Loopback-only binding (non-loopback hosts are rejected unless allow_non_loopback: true)
+host: "127.0.0.1"
+port: 8000
+allow_non_loopback: false
+protect_diagnostics: false  # enable with env key for local authenticated rehearsal
+
+# External Ollama OpenAI-compatible endpoint (passive GET /api/tags health probe)
+upstream_base_url: "http://127.0.0.1:11434/v1"
+upstream_kind: ollama  # llamacpp requires exact runtime_model and native single-slot context
+runtime_model: null
+reasoning_profile: legacy  # qwen4 maps none -> off and exposes off/low/high/xhigh
+# upstream_api_key: null
+# gateway_api_key: null
+
+# Fallback scope when x-alie-project-id / x-alie-session-id headers are absent
+default_project_id: null
+default_session_id: null
+lock_project_scope: false
+trust_opencode_session_header: false
+
+# Privacy-first feature flags (Profile C enables enable_web_rag: true)
+offline_mode: false
+enable_web_rag: false
+web_research_mode: auto  # visible = native alie_web_search tool via setup CLI
+research_deadline_s: 4.0
+research_early_exit: false  # opt-in: relevant distinct URLs across multiple hosts
+research_cache_ttl_s: 300
+research_fresh_ttl_s: 60  # current/latest queries
+research_cache_entries: 64
+research_cache_under_pressure: false  # no network under soft pressure
+research_page_fetch: true
+research_prune_history: true  # prior ALIE tool excerpts only, visible mode
+parallel_search: false  # explicit anonymous hosted MCP opt-in, no API keys
+searxng_url: null  # optional literal loopback such as http://127.0.0.1:8888/search
+research_force_tool_choice: false  # enable only with verified upstream
+enable_memory: false
+enable_knowledge: false
+
+# Single-flight admission & timeouts
+max_concurrent: 1
+max_queue: 2
+queue_timeout_s: 30.0
+request_timeout_s: 300.0
+health_timeout_s: 2.0
+sse_keepalive_s: 4.0
+max_body_bytes: 2097152  # 2 MiB
+
+# Bounded upstream connection pool
+upstream_max_connections: 16
+upstream_max_keepalive: 8
+
+# Resident-model-aware resource thresholds (external-inference mode)
+# For Profile D (low-VRAM safe mode), pair with Ollama 8k-q8 profile.
+soft_vram_free_mib: 512
+critical_vram_free_mib: 256
+soft_ram_free_mib: 3072
+critical_ram_free_mib: 2048
+soft_temp_c: 82.0
+critical_temp_c: 90.0
+
+# Opt-in workstation optimization; leave off for unknown tool harnesses.
+compact_tool_descriptions: false
+strict_core_tools: false  # opt-in: expose only the six coding tools (+ visible research, if enabled)
+auto_heal_context: false  # explicit, admitted model reload only
+emit_research_in_reasoning: true
+web_reasoning_effort: null  # opt-in none for WEB evidence turns; verify upstream support
+default_reasoning_effort: null  # only set for an upstream that supports it
+
+# Context / evidence token budgets
+web_evidence_max_tokens: 1000
+memory_max_tokens: 400
+context_window: 16384
+default_output_tokens: 1024
+context_safety_tokens: 512
+
+# Optional privacy-safe rotating JSONL metrics log (no prompts or secrets logged)
+metrics_log_path: null
+metrics_max_bytes: 5242880
+metrics_backup_count: 3
