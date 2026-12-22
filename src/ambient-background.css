@@ -1,0 +1,110 @@
+/*
+ * LifeOS ambient motion layer
+ * Inspired by MotionSites' layered/parallax motion vocabulary and 21st.dev's
+ * background/aurora/particle explorations. Rebuilt as lightweight CSS so the
+ * authenticated workspace does not need another WebGL scene or dependency.
+ *
+ * Palette is intentionally forest green, teal and warm amber only.
+ * Decorative layer: never intercepts input or carries essential information.
+ */
+
+:root {
+  --lifeos-ambient-green: rgb(29 115 71 / 0.105);
+  --lifeos-ambient-teal: rgb(15 118 110 / 0.075);
+  --lifeos-ambient-amber: rgb(214 154 50 / 0.045);
+  --lifeos-ambient-grid: rgb(29 115 71 / 0.035);
+}
+
+.dark {
+  --lifeos-ambient-green: rgb(70 170 117 / 0.13);
+  --lifeos-ambient-teal: rgb(36 157 145 / 0.11);
+  --lifeos-ambient-amber: rgb(214 154 50 / 0.055);
+  --lifeos-ambient-grid: rgb(132 185 153 / 0.035);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--background);
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+  min-height: 100svh;
+}
+
+/* Slow ambient light drift: visible around cards, never competes with content. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset: -24%;
+  pointer-events: none;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  background:
+    radial-gradient(ellipse 42% 34% at 14% 18%, var(--lifeos-ambient-green), transparent 72%),
+    radial-gradient(ellipse 36% 42% at 88% 24%, var(--lifeos-ambient-teal), transparent 72%),
+    radial-gradient(ellipse 38% 32% at 64% 88%, var(--lifeos-ambient-amber), transparent 74%),
+    radial-gradient(ellipse 28% 28% at 38% 62%, var(--lifeos-ambient-teal), transparent 76%);
+  filter: blur(12px);
+  animation: lifeos-ambient-drift 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Fine technical texture, masked toward the edges for a quiet editorial finish. */
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  opacity: 1;
+  background-image: radial-gradient(var(--lifeos-ambient-grid) 0.75px, transparent 0.75px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 38%, #000 8%, transparent 82%);
+  mask-image: radial-gradient(ellipse at 50% 38%, #000 8%, transparent 82%);
+}
+
+@keyframes lifeos-ambient-drift {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(1.25%, 1.5%, 0) scale(1.035);
+  }
+  100% {
+    transform: translate3d(2%, -1.25%, 0) scale(1.015);
+  }
+}
+
+/* Keep the atmosphere still for users who request less motion. */
+@media (prefers-reduced-motion: reduce) {
+  body::before {
+    animation: none;
+    transform: none;
+    will-change: auto;
+  }
+}
+
+/* Save battery and GPU time on narrow/touch devices; retain a static tint. */
+@media (max-width: 640px), (pointer: coarse) {
+  body::before {
+    animation-duration: 52s;
+    filter: blur(18px);
+    opacity: 0.78;
+    will-change: auto;
+  }
+
+  body::after {
+    background-size: 28px 28px;
+    opacity: 0.7;
+  }
+}
