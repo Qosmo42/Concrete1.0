@@ -1,0 +1,38 @@
+{% extends "analyser/base.html" %}
+{% block title %}Dashboard — AI Resume Analyser{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>How well does your resume match the job?</h1>
+  <p>Upload your resume, paste a job description, and get a match score,
+     the skills you already have, the skills you are missing, and concrete
+     suggestions to improve.</p>
+  <a class="btn" href="{% url 'analyse' %}">Analyse my resume</a>
+</section>
+
+<section class="stats">
+  <div class="stat"><strong>{{ total }}</strong><span>analyses saved</span></div>
+  <div class="stat">
+    <strong>{% if best %}{{ best.score }}%{% else %}—{% endif %}</strong>
+    <span>best match score</span>
+  </div>
+</section>
+
+<h2>Your past analyses</h2>
+{% if analyses %}
+  <ul class="cards">
+    {% for a in analyses %}
+      <li class="card">
+        <a href="{% url 'analysis_detail' a.pk %}">
+          <span class="card-title">{{ a.job_title|default:"Untitled role" }}</span>
+          <span class="score-badge {% if a.score >= 80 %}good{% elif a.score >= 50 %}mid{% else %}low{% endif %}">{{ a.score }}%</span>
+        </a>
+        <small>{{ a.created_at|date:"d M Y, H:i" }} ·
+          {{ a.matched_skills|length }} matched ·
+          {{ a.missing_skills|length }} missing</small>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="muted">No analyses yet. Run your first one above.</p>
+{% endif %}
+{% endblock %}

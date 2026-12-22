@@ -1,0 +1,57 @@
+{% extends "analyser/base.html" %}
+{% block title %}Result — AI Resume Analyser{% endblock %}
+{% block content %}
+<h1>{{ analysis.job_title|default:"Untitled role" }}</h1>
+<p class="muted">Analysed on {{ analysis.created_at|date:"d M Y, H:i" }}</p>
+
+<section class="panel score-panel">
+  <div class="score-ring {% if analysis.score >= 80 %}good{% elif analysis.score >= 50 %}mid{% else %}low{% endif %}"
+       style="--score: {{ analysis.score }}">
+    <span>{{ analysis.score }}%</span>
+  </div>
+  <div>
+    <h2>Match score</h2>
+    <p>
+      {% if analysis.score >= 80 %}Strong match — you have most of the skills this job asks for.
+      {% elif analysis.score >= 50 %}Decent match — a few key skills are missing.
+      {% else %}Low match — this role asks for several skills not on your resume yet.{% endif %}
+    </p>
+    <p class="muted">Score = matched job skills ÷ total job skills × 100.</p>
+  </div>
+</section>
+
+<section class="grid">
+  <div class="panel">
+    <h2>✅ Matched skills ({{ analysis.matched_skills|length }})</h2>
+    {% for skill in analysis.matched_skills %}<span class="chip good">{{ skill }}</span>
+    {% empty %}<p class="muted">None found.</p>{% endfor %}
+  </div>
+  <div class="panel">
+    <h2>❌ Missing skills ({{ analysis.missing_skills|length }})</h2>
+    {% for skill in analysis.missing_skills %}<span class="chip bad">{{ skill }}</span>
+    {% empty %}<p class="muted">Nothing missing — great!</p>{% endfor %}
+  </div>
+  <div class="panel">
+    <h2>➕ Extra skills on your resume ({{ analysis.extra_skills|length }})</h2>
+    {% for skill in analysis.extra_skills %}<span class="chip">{{ skill }}</span>
+    {% empty %}<p class="muted">None.</p>{% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>💡 Suggestions to improve</h2>
+  <ul class="suggestions">
+    {% for tip in analysis.suggestions %}<li>{{ tip }}</li>{% endfor %}
+  </ul>
+</section>
+
+<div class="actions">
+  <a class="btn" href="{% url 'analyse' %}">Run another analysis</a>
+  <a class="btn secondary" href="{% url 'dashboard' %}">Back to dashboard</a>
+  <form method="post" action="{% url 'analysis_delete' analysis.pk %}" class="inline"
+        onsubmit="return confirm('Delete this analysis?');">
+    {% csrf_token %}
+    <button type="submit" class="btn danger">Delete</button>
+  </form>
+</div>
+{% endblock %}
