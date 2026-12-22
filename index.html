@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留白　AI 行程助理</title>
+<link rel="stylesheet" href="/static/style.css">
+<header><div class="brand"><i>◒</i> 留白 <small>AI 行程助理</small></div><div><button class="link" id="example">還原範例</button><button class="link" id="reset">清空</button></div></header>
+<main>
+<div class="between"><div><small id="week">我的一週</small><h1 id="period"></h1></div><div><button id="prev" aria-label="前一週">‹</button> <button id="today">本週</button> <button id="next" aria-label="下一週">›</button></div></div>
+<div id="err" hidden role="alert"></div>
+<nav class="nav"><button id="home" aria-pressed="true">我的一週</button><button id="quick">一句話新增</button><button id="events">探索活動</button><button id="notice">讀取公告</button></nav>
+<div class="layout"><div>
+<section id="quickBox" hidden><h2>說說這週想做什麼</h2>
+<p>以畫面週次為準。每件事用分號或換行隔開，最多五件。只使用虛構資料。</p>
+<textarea rows="4" maxlength="240" id="speech" aria-label="描述你的行程" placeholder="週六上午十一點社團會議一小時；週日下午兩點到四點打球"></textarea>
+<div class="between"><button id="trySpeech">填入範例</button><button class="primary" id="parse">AI 整理</button></div><p id="progress" role="status"></p><div id="drafts"></div></section>
+<section id="list">
+<div class="between"><h2>行程與待辦</h2><button id="add">＋ 新增</button></div>
+<p>有確定時間就選「固定」，只要在期限前排完就選「彈性」。儲存後自動排程。</p><div id="tasks"></div><div id="listWarning" role="alert" hidden></div>
+<div class="fields"><label>起床<input id="wake" type="time" value="07:00"></label><label>就寢<input id="bed" type="time" value="23:00"></label><label>交通緩衝<select id="gap"></select></label></div>
+<details><summary>隱私與遮罩設定</summary><p>所有運算都在本機。請用模擬資料，系統不定位，關掉分頁後不會保留行程。</p><label>額外遮罩詞，用空格分開<input id="keywords" value="虛構大學"></label><div id="safe"></div></details>
+</section>
+<section id="activity" hidden><div hidden><button id="paste">AI 讀公告</button><button id="find">探索活動</button></div>
+<div id="reader"><div class="between"><label for="post">活動公告</label><div><button class="link" id="newPost">自行貼文</button><button class="link" id="tricky">試試低消案例</button></div></div>
+<div class="fields"><label>資料來源<select id="origin"><option value="personal">自行貼入</option><option value="web">網站公告</option><option value="mock">模擬活動</option></select></label><label id="urlBox">來源網址（選填）<input id="url" type="url" placeholder="https://…" autocomplete="off"></label></div>
+<div id="context"></div>
+<textarea id="post" rows="4" maxlength="450" placeholder="貼上模擬活動貼文，包含日期和時段"></textarea>
+<div class="between"><label>發布日（未知可留空）<input id="published" type="date"></label><button id="analyze" class="primary">用 AI 分析</button></div>
+<p id="loading" aria-live="polite">本機 Qwen 讀取遮罩後的公告，約需數秒。</p>
+<div id="analysis" hidden><div id="evidence"></div>
+<label>活動名稱<input id="title" maxlength="70"></label>
+<div class="fields"><label>活動日<input type="date" id="when"></label><label>開始<input type="time" id="start"></label><label>結束<input type="time" id="end"></label></div>
+<div class="fields"><label>費用<input id="fee" placeholder="未知"></label><label>主辦方<input id="org" placeholder="未知"></label></div>
+<div id="reference"></div><button id="jump" hidden></button><label class="check"><input type="checkbox" id="checked"><span id="checkText">已核對時段與費用</span></label>
+<button id="include" class="primary wide">加入固定行程</button></div></div>
+<div id="explore" hidden><p>8 筆官方摘要、15 筆模擬文，非即時活動。可直接瀏覽或用 MiniLM 搜尋原 20 筆實驗資料。</p>
+<div class="between"><input id="query" aria-label="興趣" value="插畫"><button id="search">搜尋</button></div>
+<label class="check"><input type="checkbox" id="fair" checked>為相近的小型主辦活動保留一席</label>
+<details id="syncBox"><summary>從文化部取得最新演唱會</summary><p>只讀公開場次，不傳個人行程。15 分鐘內重用更新結果，最多 60 場。<a href="https://data.gov.tw/dataset/6013" target="_blank" rel="noreferrer">文化部開放資料</a> · 政府資料開放授權條款第 1 版</p><button id="sync">更新演唱會</button></details><div class="browse"><button id="all">全部 23 筆</button><button id="official">官方 8 筆</button><button id="mock">模擬 15 筆</button></div><div id="cards"></div></div></section>
+</div><section class="week"><div class="between"><h2>週曆</h2><button id="solve" class="primary" disabled>下載行事曆</button></div>
+<p id="status" aria-live="polite"></p><div id="missing" role="alert" hidden></div><div id="calendar"></div>
+<div id="decision" hidden><button id="yes" class="primary">確認安排</button> <button id="no">調整任務</button></div>
+<p>時間均為台灣當地時間。固定行程不能移動，彈性任務會依期限和優先級排入。</p></section></div>
+<footer>第十一組　人工智慧倫理　／　教學原型，活動請以主辦方公告為準</footer></main>
+<dialog id="dialog"><form id="form"><h2 id="editorTitle">編輯任務</h2><p id="editorHint"></p>
+<label>名稱與備註<input id="name" maxlength="120" required></label>
+<div class="fields"><label>類型<select id="kind"><option>彈性 · 自動找空檔</option><option>固定 · 不能移動</option></select></label><label>日期<select id="day"></select></label></div>
+<div class="fields"><label><span id="label">最早開始</span><input id="from" type="time" required></label><label>時長（分鐘）<input type="number" id="duration" min="1" max="1440" required></label><label id="due">當天截止<input type="time" id="to" required></label></div>
+<div id="weight"><label>優先級<select id="priority"><option value="5">5 最高</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label><label class="check"><input type="checkbox" id="urgent">急迫，加 5 分</label></div>
+<aside id="problem" role="alert"></aside><button type="button" id="alternative" hidden></button><div class="between"><button type="button" id="cancel">取消</button><button id="save" class="primary">儲存任務</button></div></form></dialog>
+<script src="/static/constraints.js"></script><script src="/static/ui.js"></script></html>
