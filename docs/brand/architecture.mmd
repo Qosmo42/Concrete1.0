@@ -1,0 +1,26 @@
+%%{init: {'theme':'base','themeVariables':{'background':'#06080b','primaryColor':'#15191c','primaryTextColor':'#eceff2','primaryBorderColor':'#3a4148','lineColor':'#6ebcfc','secondaryColor':'#15191c','tertiaryColor':'#0d1013','clusterBkg':'#0d1013','clusterBorder':'#262b30','fontFamily':'Helvetica, Arial, sans-serif','fontSize':'16px','edgeLabelBackground':'#06080b'}}}%%
+flowchart LR
+    SIM["Agent-based bank simulator<br/>customers, merchants, fraud rings"] --> FE["FeatureEngine<br/>35 streaming features"]
+    FE --> M["LightGBM<br/>+ isotonic calibration"]
+    M --> CP{"Conformal policy"}
+    CP -->|approve| A(["Approve"])
+    CP -->|review| R(["Review queue"])
+    CP -->|block| B(["Block"])
+    M --> SH["TreeSHAP<br/>reason codes"]
+    LBL["Delayed labels<br/>(chargebacks)"] --> DR["Drift monitor<br/>PSI + guarantee coverage"]
+    CP --> DR
+    subgraph API["FastAPI · asyncio clock ×60"]
+      FE
+      M
+      CP
+      SH
+      DR
+    end
+    API -- "WebSocket /ws/stream" --> WEB["Next.js 16 dashboard<br/>Live · Alerts · Model · Drift · Playground"]
+    WEB -- "/api/attack · /api/score" --> API
+    classDef ok fill:#162519,stroke:#61cb7c,color:#eceff2
+    classDef warn fill:#38280a,stroke:#f7b83d,color:#eceff2
+    classDef bad fill:#3a1714,stroke:#f2665a,color:#eceff2
+    class A ok
+    class R warn
+    class B bad
