@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>DAWproject Studio</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app-shell">
+      <header id="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">DAWproject Studio</span>
+          <span id="project-badge" class="project-badge">No project loaded</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-open-load" type="button" class="btn btn-primary">Load Project…</button>
+          <button id="btn-demo-quick" type="button" class="btn">Try Demo</button>
+          <button id="btn-toggle-hud" type="button" class="btn" aria-pressed="true" title="Toggle HUD (H)">HUD</button>
+          <button id="btn-toggle-drawer" type="button" class="btn" aria-expanded="true" aria-controls="inspector-drawer">Inspector</button>
+        </div>
+      </header>
+
+      <div id="workspace">
+        <main id="stage-area" aria-label="Visualizer Stage">
+          <div id="stage-frame">
+            <canvas id="scene-canvas"></canvas>
+            <div id="hud-overlay" class="hud-card" aria-hidden="true">
+              <div class="hud-left">
+                <div class="hud-topline">
+                  <span class="hud-dot"></span>
+                  <span id="hud-artist">MONQUIXOTE</span>
+                  <span class="hud-sep">//</span>
+                  <span id="hud-bar-section">BAR 001 • INTRO</span>
+                </div>
+                <div id="hud-title">DAWproject Studio</div>
+                <div class="hud-progress-row">
+                  <div class="hud-progress-track">
+                    <div id="hud-progress-fill"></div>
+                  </div>
+                  <span id="hud-time">0:00 / 0:00</span>
+                </div>
+              </div>
+              <div class="hud-right">
+                <canvas id="hud-eq-canvas" width="160" height="44"></canvas>
+              </div>
+            </div>
+            <div id="empty-state">
+              <div class="empty-card">
+                <h1>Drop your track to visualize</h1>
+                <p>100% local in your browser — pair a <code>.dawproject</code> file with your master <code>.wav</code>/<code>.mp3</code> to wire MIDI, drums, automation, and stems directly to 3D visuals.</p>
+                <div class="empty-actions">
+                  <button id="btn-empty-load" type="button" class="btn btn-primary">Open Files…</button>
+                  <button id="btn-empty-demo" type="button" class="btn">Load Built-In Demo</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <aside id="inspector-drawer" aria-label="Studio Inspector">
+          <div class="inspector-tabs" role="tablist" aria-label="Inspector sections">
+            <button type="button" role="tab" id="tab-scene" aria-selected="true" aria-controls="panel-scene" data-tab="scene">Scene</button>
+            <button type="button" role="tab" id="tab-patchbay" aria-selected="false" aria-controls="panel-patchbay" data-tab="patchbay">Patchbay</button>
+            <button type="button" role="tab" id="tab-signals" aria-selected="false" aria-controls="panel-signals" data-tab="signals">Signals</button>
+            <button type="button" role="tab" id="tab-export" aria-selected="false" aria-controls="panel-export" data-tab="export">Export</button>
+          </div>
+          <div class="inspector-body">
+            <section id="panel-scene" role="tabpanel" aria-labelledby="tab-scene"></section>
+            <section id="panel-patchbay" role="tabpanel" aria-labelledby="tab-patchbay" hidden></section>
+            <section id="panel-signals" role="tabpanel" aria-labelledby="tab-signals" hidden></section>
+            <section id="panel-export" role="tabpanel" aria-labelledby="tab-export" hidden></section>
+          </div>
+        </aside>
+      </div>
+
+      <footer id="transport-bar" aria-label="Playback transport">
+        <div class="transport-row">
+          <button id="btn-play" type="button" class="btn btn-play" aria-label="Play or pause">PLAY</button>
+          <span id="transport-time" class="mono">0:00.0 / 0:00.0</span>
+          <input id="transport-scrubber" type="range" min="0" max="100" step="0.01" value="0" aria-label="Playback position" />
+          <span id="transport-bar-info" class="mono transport-meta">BAR 001 • 120 BPM</span>
+          <label class="loop-toggle">
+            <input id="chk-loop-section" type="checkbox" />
+            <span>Loop section</span>
+          </label>
+        </div>
+        <div id="marker-chips" class="marker-chips" aria-label="Arrangement markers"></div>
+      </footer>
+    </div>
+
+    <dialog id="load-dialog" closedby="any" aria-labelledby="load-dialog-title">
+      <div class="dialog-header">
+        <h1 id="load-dialog-title">Load Project</h1>
+        <form method="dialog">
+          <button type="submit" value="cancel" class="btn btn-icon" aria-label="Close dialog">✕</button>
+        </form>
+      </div>
+
+      <div id="drop-zone" class="drop-zone">
+        <p class="drop-title">Drag &amp; drop files here</p>
+        <p class="drop-sub"><code>.dawproject</code>, master <code>.wav</code> / <code>.mp3</code> / <code>.flac</code>, optional stem <code>.wav</code>s, and optional <code>patch.json</code></p>
+      </div>
+
+      <div class="file-grid">
+        <label class="file-slot">
+          <span>DAWproject File</span>
+          <input id="input-daw" type="file" accept=".dawproject,.zip" />
+          <small id="status-daw">Optional — enables MIDI, drums, automation &amp; markers</small>
+        </label>
+        <label class="file-slot">
+          <span>Master Audio</span>
+          <input id="input-master" type="file" accept=".wav,.mp3,.flac,.ogg,.m4a,audio/*" />
+          <small id="status-master">Required for audio playback &amp; 16-band FFT</small>
+        </label>
+        <label class="file-slot">
+          <span>Extra Stems (optional)</span>
+          <input id="input-stems" type="file" accept=".wav,.mp3,.flac,audio/*" multiple />
+          <small id="status-stems">e.g. bounced vocals.wav for live oscilloscope</small>
+        </label>
+        <label class="file-slot">
+          <span>Patch Map (optional)</span>
+          <input id="input-patch" type="file" accept=".json,application/json" />
+          <small id="status-patch">Restore a saved patch.json</small>
+        </label>
+      </div>
+
+      <label class="dialog-option">
+        <input id="chk-include-waves" type="checkbox" checked />
+        <span>Extract 32-sample oscilloscope waveforms for embedded audio tracks</span>
+      </label>
+
+      <div id="extract-progress-wrap" class="progress-wrap" hidden>
+        <progress id="extract-progress" max="100" value="0">0%</progress>
+        <span id="extract-status" class="mono">Ready</span>
+      </div>
+
+      <div class="dialog-footer">
+        <button id="btn-dialog-demo" type="button" class="btn">Load Built-In Demo</button>
+        <div class="dialog-footer-right">
+          <form method="dialog">
+            <button type="submit" value="cancel" class="btn">Cancel</button>
+          </form>
+          <button id="btn-dialog-extract" type="button" class="btn btn-primary" disabled>Analyze &amp; Open</button>
+        </div>
+      </div>
+    </dialog>
+
+    <audio id="studio-audio" preload="auto"></audio>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
