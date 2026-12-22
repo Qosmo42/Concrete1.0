@@ -1,0 +1,67 @@
+A blockchain is a list of records called blocks. Each block contains a set of transactions, a timestamp and the hash of the previous block. Because every block points to the one before it, changing an old block would change its hash and break every link that follows. This is why a blockchain is often described as an append-only ledger.
+
+A hash function takes any input and produces a fixed-size output called a digest. Good hash functions are fast to compute, hard to reverse and very sensitive to change: flipping a single bit of the input produces a completely different digest. Bitcoin uses SHA-256 and Ethereum uses Keccak-256.
+
+Every user of a blockchain controls a pair of keys. The private key is a secret number used to sign transactions. The public key, and the address derived from it, can be shared with anyone. A digital signature proves that the owner of the private key approved a transaction without revealing the key itself.
+
+Nodes are the computers that run the blockchain software. Full nodes download every block, check every transaction and keep a copy of the current state. Light clients only download block headers and ask full nodes for proofs when they need details.
+
+Consensus is how thousands of independent nodes agree on one history. In proof of work, miners compete to find a block hash below a target value, and the chain with the most accumulated work wins. In proof of stake, validators lock up coins as collateral, take turns proposing blocks and vote on them. A validator that signs two conflicting blocks can be slashed and lose part of its stake.
+
+Ethereum extends the idea of a blockchain with a general purpose computer called the Ethereum Virtual Machine. The EVM executes bytecode, keeps a stack of values and reads and writes persistent storage. Every operation has a gas cost, and a transaction stops with an out of gas error if it runs out before finishing.
+
+Gas protects the network from programs that run forever. When you send a transaction you choose a gas limit and a fee per unit of gas. The total fee is the gas used multiplied by the price per unit. Reading storage, writing storage and creating contracts are among the most expensive operations.
+
+A smart contract is a program deployed to a blockchain address. It has code, which cannot change after deployment, and storage, which changes when transactions call its functions. Anyone can call a public function, so every smart contract must check who is calling it and what they are allowed to do.
+
+Solidity is the most popular language for Ethereum smart contracts. A contract in Solidity looks like a class: it has state variables, functions, events and modifiers. The compiler turns Solidity source code into EVM bytecode and an ABI, which describes how to call the contract from outside.
+
+Here is a tiny Solidity contract. pragma solidity ^0.8.20; contract Counter { uint256 public count; function increment() public { count += 1; } } The public keyword creates an automatic getter, so anyone can read count, and every call to increment adds one to it.
+
+State variables live in contract storage and keep their values between transactions. Local variables live in memory and disappear when the function returns. Function arguments of reference types such as arrays can be marked memory or calldata. Calldata is read-only and is usually the cheapest choice for external functions.
+
+A mapping is a key value store inside a contract. For example mapping(address => uint256) public balances; stores a balance for every address. Mappings cannot be iterated, so if you need a list of keys you must store it separately.
+
+The require statement checks a condition and reverts the whole transaction if it is false. For example require(msg.value > 0, "send some ether"); stops the call and returns the error message. When a transaction reverts, all its state changes are undone, but the gas spent so far is still paid.
+
+msg.sender is the address that called the current function. msg.value is the amount of ether, in wei, sent with the call. One ether equals ten to the power of eighteen wei. Contracts often store the deployer address as the owner and compare msg.sender against it.
+
+A modifier is reusable code that runs before a function body. The classic example is onlyOwner, which uses require to check that msg.sender is the owner. Writing modifier onlyOwner() { require(msg.sender == owner, "not owner"); _; } and adding onlyOwner to a function protects it with one word.
+
+Events let a contract write logs that off-chain applications can read. You declare an event such as event Transfer(address indexed from, address indexed to, uint256 value); and emit it inside a function. Indexed parameters can be used as filters when searching the logs. Events are much cheaper than storage, but contracts cannot read them back.
+
+The ERC-20 standard defines fungible tokens. Every ERC-20 token has functions called totalSupply, balanceOf, transfer, approve, allowance and transferFrom. Because wallets and exchanges all speak the same interface, a new token works with existing tools from the first day.
+
+The ERC-721 standard defines non-fungible tokens, or NFTs. Each token has a unique id and exactly one owner. NFTs are used for digital art, game items, tickets and domain names. The metadata of an NFT, such as its image, is usually stored off-chain and referenced by a URI.
+
+Reentrancy is one of the most famous smart contract bugs. It happens when a contract sends ether to another contract before updating its own state. The receiving contract can call back into the first function and withdraw again and again. The fix is the checks effects interactions pattern: check conditions, update state, and only then make external calls. A reentrancy guard modifier adds a second layer of protection.
+
+Integer overflow used to be a common bug, because adding one to the largest uint256 wrapped around to zero. Since Solidity 0.8 arithmetic is checked by default and an overflow reverts the transaction. The unchecked block can be used to skip the check when you are sure it cannot happen and you want to save gas.
+
+Access control decides who may call sensitive functions. Simple contracts use a single owner. Larger systems use roles, for example a minter role and a pauser role, and grant each role to different addresses. Losing the private key of an admin account can make a contract impossible to upgrade or pause.
+
+Hardhat is a development environment for Ethereum. With Hardhat you compile contracts, run a local blockchain, write tests in JavaScript or TypeScript and deploy with scripts. The command npx hardhat compile builds your contracts and npx hardhat test runs the test suite against a local network.
+
+Foundry is another popular toolkit. It is written in Rust and lets you write tests in Solidity itself. The forge command builds and tests contracts, and anvil starts a fast local node. Many teams use fuzz testing in Foundry to try thousands of random inputs against their contracts.
+
+Testing smart contracts is essential because deployed code cannot be patched. Good test suites cover the happy path, every require statement, access control, edge cases like zero amounts, and attacks such as reentrancy. A testnet such as Sepolia lets you try a deployment with free test ether before using real money.
+
+To deploy a contract you send a transaction without a recipient whose data field contains the contract bytecode. The network runs the constructor, stores the resulting code at a new address and returns that address in the transaction receipt. Tools like Hardhat and Foundry build and send this transaction for you.
+
+Gas optimisation matters because users pay for every operation. Common techniques are to pack small variables into one storage slot, to cache storage values in memory inside loops, to use calldata for read-only arguments, to emit events instead of storing data you never read on-chain, and to avoid unbounded loops.
+
+An oracle brings off-chain information onto the blockchain. A lending protocol, for example, needs the current price of ether to know whether a loan is safe. Decentralized oracle networks combine reports from many independent nodes so that one dishonest source cannot move the price.
+
+Decentralized finance, or DeFi, rebuilds financial services with smart contracts. Decentralized exchanges let users swap tokens through liquidity pools. Lending markets let users deposit collateral and borrow other assets. Stablecoins aim to keep a steady value, usually one US dollar.
+
+Layer 2 networks make blockchains cheaper and faster. Optimistic rollups post transaction data to Ethereum and assume it is valid unless someone submits a fraud proof. Zero knowledge rollups post a validity proof that mathematically shows the new state is correct. Both inherit security from the main chain.
+
+A wallet manages private keys and signs transactions. Software wallets run in a browser or on a phone. Hardware wallets keep the key on a separate device that never exposes it to the computer. A seed phrase of twelve or twenty four words can recreate all the keys of a wallet, so it must be stored safely offline.
+
+A DAO, or decentralized autonomous organization, is a group coordinated by smart contracts. Members hold governance tokens and vote on proposals, such as spending money from the treasury or changing a parameter. If a proposal passes, the contract can execute it automatically.
+
+Upgradeable contracts separate logic from storage. A proxy contract holds the storage and forwards calls to an implementation contract with delegatecall. To upgrade, the admin points the proxy at a new implementation. This adds flexibility but also risk, so upgrades are often protected by a timelock or a multisig wallet.
+
+A frontend talks to smart contracts through a library such as ethers.js or web3.js. The library connects to a wallet, reads data with calls that cost no gas, and sends transactions that the user must sign. The contract ABI tells the library which functions exist and how to encode their arguments.
+
+Blockchain development rewards careful thinking. Write small contracts, test them thoroughly, read audits of similar projects, and assume that every public function will be called by someone trying to break it.
