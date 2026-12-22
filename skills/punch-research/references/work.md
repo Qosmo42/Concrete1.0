@@ -1,0 +1,1 @@
+Follow the change from a policy or software default to one person's next meeting, deadline or paycheck. Identify who controls the setting and who is affected. Check effective date, location and exceptions in the original notice. Do not generalize one employer's decision. End with a sentence a coworker can use.

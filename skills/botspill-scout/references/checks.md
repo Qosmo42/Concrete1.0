@@ -1,0 +1,15 @@
+# What would change the story?
+
+- **Major release.** Lead with the lab, company or official video. Verify what launched, where, eligibility, rollout versus waitlist, access link and the exact action shown. Inspect the blog, X post and YouTube demo where available. Cut every outside tweet as a test. If the story collapses, rebuild it from the issuer.
+- **Streamer or interview.** Confirm identity, role, what prompted the exchange, chronology, who is speaking and the next sentence. Watch beyond the popular moment. In the xQc edit the surprising ending is who gets assigned more work. Do not turn a joke about managing agents into a performance claim.
+- **Cultural launch.** Verify the reference, the original role, what changed and who posted the adaptation. Credit inspiration accurately. A prominent executive who posted a film need not have directed it. For [Muse India](https://x.com/i/status/2133057298092486758), the launch method was the story. Confirm local product access separately.
+- **Open-source alternative.** Inspect the official product, repo owner, README, code path, license, release history, issues, permissions and platform dependencies. Distinguish a similar interface from reverse engineering, and an implementation from a working replication. Check whether the project actually supports the advertised task. No execution of untrusted code on live accounts.
+- **Viral demo.** Save real inputs, manual steps, footage versus animation, output, scope, omissions and the clock start. In the [shredder post](https://x.com/i/status/2132926162313920640) the paper is arranged before scanning. Attribute the processing time. Do not claim a model reconstructed a photo of a bin. The [German archive](https://www.bundesarchiv.de/en/stasi-records-archive/the-reconstruction-of-torn-documents/) describes hand-torn material and prior recovery work. The stadium is satire.
+- **Funding or strategy.** Check the issuer and investor. Distinguish money raised from valuation, debt from equity and a rumour from a closed round. Find the bet, customer or consequence, then decide whether the amount matters.
+- **Practical idea.** Name the person, task, current workaround, smallest useful output, human decision and cheapest validation. A launch story need not become a second experiment. For an actual test record inputs, baseline, failure case and result. For a possibility, ask a question or describe a pilot without implying it ran.
+
+## Evidence handoff
+
+- For each claim record the exact wording it supports, direct URL, date observed, in/out times, original versus repost, what it cannot prove, rights or permission status and proposed visual. Two times in one interview can be two observations. They remain one source.
+- Prefer reactions that show something or alter the interpretation. Keep a visual credit within a genuine capture and link the full original in notes. Never fabricate a quote card that looks like a screenshot.
+- A public URL documents provenance. Keep usage clearance as a separate field. Do not contact sources without permission.

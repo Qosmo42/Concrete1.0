@@ -1,0 +1,1 @@
+Find the price, fee, return rule or incentive a shopper can see. Compare equal units, region, date and eligibility. Check the actual checkout total against the advertised offer. If an amount is missing, ask for it. Label toy arithmetic. End with one buying rule.

@@ -1,0 +1,1 @@
+Use the account promise to identify a specific decision the viewer faces. Trace the change to the issuer, check date, applicability and a counterexample. Skip unrelated news. Show the smallest visible before and after.
