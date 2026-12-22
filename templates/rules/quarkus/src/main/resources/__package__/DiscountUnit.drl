@@ -1,0 +1,39 @@
+package {{package}};
+
+unit DiscountUnit;
+
+import {{package}}.model.Order;
+import {{package}}.model.CustomerTier;
+
+// First match wins: each rule only fires while the order has no discount yet, and sets one.
+// A rule unit reads from its data stores with OOPath: /orders[ constraints ]
+
+rule "Gold Customer Discount" salience 30
+when
+    $order : /orders[ discountPercent == 0, customer.tier == CustomerTier.GOLD ]
+then
+    modify( $order ) { setDiscountPercent( 15 ) }
+    $order.addReason( "Gold customers get 15%" );
+end
+
+rule "Silver Customer Discount" salience 20
+when
+    $order : /orders[ discountPercent == 0, customer.tier == CustomerTier.SILVER ]
+then
+    modify( $order ) { setDiscountPercent( 10 ) }
+    $order.addReason( "Silver customers get 10%" );
+end
+
+rule "Large Order Discount" salience 10
+when
+    $order : /orders[ discountPercent == 0, amount >= 1000 ]
+then
+    modify( $order ) { setDiscountPercent( 5 ) }
+    $order.addReason( "Orders of 1000 or more get 5%" );
+end
+
+// A query makes the rule unit callable over REST: POST /orders (and /orders/first for one result)
+// fills the unit with the request body, fires the rules, and returns the result of this query.
+query Orders
+    $order : /orders
+end

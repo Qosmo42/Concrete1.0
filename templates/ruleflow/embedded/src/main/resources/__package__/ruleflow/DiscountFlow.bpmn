@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI"  id="Definition" targetNamespace="http://www.jboss.org/drools"
+  typeLanguage="http://www.java.com/javaTypes" expressionLanguage="http://www.mvel.org/2.0"
+  xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:g="http://www.jboss.org/drools/flow/gpd" xmlns:tns="http://www.jboss.org/drools">
+  <!-- The process id is what application.properties names in ruleflow.name; packageName must match the DRL package -->
+  <process processType="Private" isExecutable="true" id="{{package}}.discount.flow" name="Discount Flow" tns:packageName="{{package}}.ruleflow">
+    <extensionElements>
+      <tns:import name="{{package}}.model.Order"/>
+    </extensionElements>
+    <startEvent id="_start" name="Order Received"/>
+    <!-- Each task activates one ruleflow group: only the rules declared with that ruleflow-group may fire, in this order -->
+    <businessRuleTask id="_bonus" name="Loyalty Bonus" g:ruleFlowGroup="loyalty-bonus"/>
+    <exclusiveGateway id="_over" name="Over the cap?" gatewayDirection="Diverging" default="_f_priced"/>
+    <businessRuleTask id="_cap" name="Discount Cap" g:ruleFlowGroup="discount-cap"/>
+    <endEvent id="_end_priced" name="Order Priced"/>
+    <endEvent id="_end_capped" name="Order Priced and Capped"/>
+    <sequenceFlow id="_f_start" sourceRef="_start" targetRef="_bonus"/>
+    <sequenceFlow id="_f_bonus" sourceRef="_bonus" targetRef="_over"/>
+    <!-- A gateway condition in the rule language is a pattern over the facts in working memory -->
+    <sequenceFlow id="_f_capped" sourceRef="_over" targetRef="_cap" tns:priority="1">
+      <conditionExpression xsi:type="tFormalExpression" language="http://www.jboss.org/drools/rule">Order( discountPercent &gt; 25 )</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="_f_priced" sourceRef="_over" targetRef="_end_priced" tns:priority="2"/>
+    <sequenceFlow id="_f_done" sourceRef="_cap" targetRef="_end_capped"/>
+  </process>
+  <bpmndi:BPMNDiagram id="diagram_{{package}}.discount.flow">
+    <bpmndi:BPMNPlane id="plane_{{package}}.discount.flow" bpmnElement="{{package}}.discount.flow">
+      <bpmndi:BPMNShape id="shape__start" bpmnElement="_start"><dc:Bounds x="62" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape__bonus" bpmnElement="_bonus"><dc:Bounds x="215" y="90" width="110" height="60"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape__over" bpmnElement="_over" isMarkerVisible="true"><dc:Bounds x="435" y="95" width="50" height="50"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape__cap" bpmnElement="_cap"><dc:Bounds x="595" y="90" width="110" height="60"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape__end_priced" bpmnElement="_end_priced"><dc:Bounds x="632" y="212" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape__end_capped" bpmnElement="_end_capped"><dc:Bounds x="822" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge__f_start" bpmnElement="_f_start"><di:waypoint x="98" y="120"/><di:waypoint x="215" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge__f_bonus" bpmnElement="_f_bonus"><di:waypoint x="325" y="120"/><di:waypoint x="435" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge__f_capped" bpmnElement="_f_capped"><di:waypoint x="485" y="120"/><di:waypoint x="595" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge__f_priced" bpmnElement="_f_priced"><di:waypoint x="485" y="120"/><di:waypoint x="558" y="120"/><di:waypoint x="558" y="230"/><di:waypoint x="632" y="230"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge__f_done" bpmnElement="_f_done"><di:waypoint x="705" y="120"/><di:waypoint x="822" y="120"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

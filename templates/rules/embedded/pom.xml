@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>{{groupId}}</groupId>
+    <artifactId>{{name}}</artifactId>
+    <version>{{version}}</version>
+    <packaging>jar</packaging>
+    <name>{{name}}</name>
+    <description>Rules Ninja embedded rules: Drools DRL running inside a plain Java process through the Rules Ninja engine adaptors</description>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <java.version>21</java.version>
+        <maven.compiler.release>${java.version}</maven.compiler.release>
+        <maven.compiler.parameters>true</maven.compiler.parameters>
+
+        <!-- Apache KIE (Drools, DMN and Kogito share one version) -->
+        <kie.version>{{kieVersion}}</kie.version>
+        <rules.engine.adaptors.version>{{adaptorsVersion}}</rules.engine.adaptors.version>
+        <junit.version>{{junitVersion}}</junit.version>
+        <slf4j.version>{{slf4jVersion}}</slf4j.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Bills of materials: they manage every org.drools, org.kie, org.jbpm and org.kie.kogito artifact, so no KIE dependency needs a version -->
+            <dependency><groupId>org.drools</groupId><artifactId>drools-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+            <dependency><groupId>org.kie.kogito</groupId><artifactId>kogito-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+            <dependency><groupId>org.kie</groupId><artifactId>kie-dmn-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+            <dependency><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>${junit.version}</version><type>pom</type><scope>import</scope></dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- The engine adaptors bring Drools, DMN, the stateless BPMN runtime and slf4j-api (never a logging binding) -->
+        <dependency>
+            <groupId>com.rulesninja.rules</groupId>
+            <artifactId>rules-engine-adaptors</artifactId>
+            <version>${rules.engine.adaptors.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Logging binding: tests only. An application that uses this project chooses its own binding. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <resource><directory>src/main/resources</directory></resource>
+            <!-- KIE finds a project on the classpath through META-INF/maven/<group>/<artifact>/pom.properties. Without it the
+                 engine parses this pom.xml (and its parents) with an embedded Maven, which is slow and can fail offline. -->
+            <resource>
+                <directory>${project.basedir}/build-resources</directory>
+                <targetPath>META-INF/maven/${project.groupId}/${project.artifactId}</targetPath>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>{{compilerPluginVersion}}</version>
+            </plugin>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>{{surefirePluginVersion}}</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>

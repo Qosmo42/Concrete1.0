@@ -1,0 +1,26 @@
+package {{package}}.ruleflow;
+
+import {{package}}.model.Order;
+
+// Two ruleflow groups. The DiscountFlow process activates them in order; a rule in a group can only fire while
+// its group is active, so these rules never run on their own.
+
+// ---- Group "loyalty-bonus": reward long standing customers ----
+
+rule "Loyalty Bonus" ruleflow-group "loyalty-bonus" no-loop
+when
+    $order : Order( customer.yearsActive >= 5 )
+then
+    modify( $order ) { setDiscountPercent( $order.getDiscountPercent() + 10 ) }
+    $order.addReason( "Customers of 5 or more years get 10 points more" );
+end
+
+// ---- Group "discount-cap": the process only gets here when the discount is over 25% ----
+
+rule "Discount Cap" ruleflow-group "discount-cap"
+when
+    $order : Order( discountPercent > 25 )
+then
+    modify( $order ) { setDiscountPercent( 25 ) }
+    $order.addReason( "Discounts are capped at 25%" );
+end

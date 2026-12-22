@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>{{groupId}}</groupId>
+    <artifactId>{{name}}</artifactId>
+    <version>{{version}}</version>
+    <packaging>jar</packaging>
+    <name>{{name}}</name>
+    <description>Rules Ninja Kogito rules on Spring Boot: DRL rule units exposed as generated REST endpoints</description>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <java.version>21</java.version>
+        <maven.compiler.release>${java.version}</maven.compiler.release>
+        <maven.compiler.parameters>true</maven.compiler.parameters>
+
+        <!-- Apache KIE (Drools, DMN and Kogito share one version) -->
+        <kie.version>{{kieVersion}}</kie.version>
+        <!-- Must equal the Spring Boot version that kogito-spring-boot-bom manages for kie.version (see the kie-versions skill) -->
+        <spring.boot.version>{{springBootVersion}}</spring.boot.version>
+        <maven.enforcer.plugin.version>3.5.0</maven.enforcer.plugin.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- The Kogito Spring Boot BOM also imports spring-boot-dependencies, so Spring Boot and Kogito versions cannot drift -->
+            <dependency><groupId>org.kie.kogito</groupId><artifactId>kogito-spring-boot-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+            <dependency><groupId>org.drools</groupId><artifactId>drools-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Kogito rules (DRL rule units) for Spring Boot: generates the REST endpoints -->
+        <dependency><groupId>org.drools</groupId><artifactId>drools-rules-spring-boot-starter</artifactId></dependency>
+
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
+
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    </dependencies>
+
+    <build>
+        <finalName>${project.artifactId}</finalName>
+        <plugins>
+            <!-- Generates the REST controllers and unit glue from the DRL files at build time -->
+            <plugin>
+                <groupId>org.kie.kogito</groupId>
+                <artifactId>kogito-maven-plugin</artifactId>
+                <version>${kie.version}</version>
+                <executions>
+                    <execution>
+                        <phase>compile</phase>
+                        <goals><goal>generateModel</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <version>${spring.boot.version}</version>
+                <executions>
+                    <execution>
+                        <goals><goal>repackage</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+              Logging cascade guard. Spring Boot logs through SLF4J with logback (spring-boot-starter-logging). KIE, Drools and Kogito
+              only depend on slf4j-api, so exactly one binding must reach the classpath. A second one arriving transitively would give
+              "multiple SLF4J providers" warnings or split the log output, so the build fails instead. If one shows up, exclude it where
+              it enters the tree (and say why) rather than relaxing the rule.
+            -->
+            <plugin>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>${maven.enforcer.plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>single-logging-binding</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>org.slf4j:slf4j-simple</exclude>
+                                        <exclude>org.slf4j:slf4j-nop</exclude>
+                                        <exclude>org.slf4j:slf4j-jdk14</exclude>
+                                        <exclude>org.slf4j:slf4j-reload4j</exclude>
+                                        <exclude>org.slf4j:slf4j-log4j12</exclude>
+                                        <exclude>org.apache.logging.log4j:log4j-slf4j-impl</exclude>
+                                        <exclude>org.apache.logging.log4j:log4j-slf4j2-impl</exclude>
+                                        <exclude>org.apache.logging.log4j:log4j-core</exclude>
+                                        <exclude>org.jboss.logmanager:*</exclude>
+                                        <exclude>org.jboss.slf4j:slf4j-jboss-logmanager</exclude>
+                                        <exclude>commons-logging:commons-logging</exclude>
+                                    </excludes>
+                                    <message>A second logging implementation or binding is on the classpath. Spring Boot uses logback only.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>{{compilerPluginVersion}}</version>
+            </plugin>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>{{surefirePluginVersion}}</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>

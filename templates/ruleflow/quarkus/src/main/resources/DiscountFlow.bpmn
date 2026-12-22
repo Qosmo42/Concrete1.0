@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn2:definitions xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI"  xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:drools="http://www.jboss.org/drools" id="_discount_flow_defs" xsi:schemaLocation="http://www.omg.org/spec/BPMN/20100524/MODEL BPMN20.xsd"
+  expressionLanguage="http://www.mvel.org/2.0" typeLanguage="http://www.java.com/javaTypes" targetNamespace="http://www.omg.org/bpmn20">
+  <bpmn2:itemDefinition id="_orderItem" structureRef="{{package}}.model.Order"/>
+  <bpmn2:itemDefinition id="_decimalItem" structureRef="java.math.BigDecimal"/>
+  <bpmn2:itemDefinition id="_textItem" structureRef="java.lang.String"/>
+  <bpmn2:process id="discount_flow" drools:packageName="{{package}}" drools:version="1.0" drools:adHoc="false" name="Discount Flow" isExecutable="true" processType="Public">
+    <!-- Process variables: they become the JSON properties of the generated REST endpoint -->
+    <bpmn2:property id="order" itemSubjectRef="_orderItem" name="order"/>
+    <bpmn2:property id="baseDiscount" itemSubjectRef="_decimalItem" name="baseDiscount"/>
+
+    <bpmn2:startEvent id="start" name="Order Received"><bpmn2:outgoing>f1</bpmn2:outgoing></bpmn2:startEvent>
+
+    <!-- DMN: the decision table works out the base discount. namespace and model must match the .dmn file. -->
+    <bpmn2:businessRuleTask id="base" name="Determine Base Discount" implementation="http://www.jboss.org/drools/dmn">
+      <bpmn2:extensionElements><drools:metaData name="elementname"><drools:metaValue><![CDATA[Determine Base Discount]]></drools:metaValue></drools:metaData></bpmn2:extensionElements>
+      <bpmn2:incoming>f1</bpmn2:incoming><bpmn2:outgoing>f2</bpmn2:outgoing>
+      <bpmn2:ioSpecification id="base_io">
+        <bpmn2:dataInput id="base_ns" drools:dtype="java.lang.String" itemSubjectRef="_textItem" name="namespace"/>
+        <bpmn2:dataInput id="base_model" drools:dtype="java.lang.String" itemSubjectRef="_textItem" name="model"/>
+        <bpmn2:dataInput id="base_order" drools:dtype="{{package}}.model.Order" itemSubjectRef="_orderItem" name="Order"/>
+        <bpmn2:dataOutput id="base_pct" drools:dtype="java.math.BigDecimal" itemSubjectRef="_decimalItem" name="Base Discount Percent"/>
+        <bpmn2:inputSet id="base_is"><bpmn2:dataInputRefs>base_ns</bpmn2:dataInputRefs><bpmn2:dataInputRefs>base_model</bpmn2:dataInputRefs><bpmn2:dataInputRefs>base_order</bpmn2:dataInputRefs></bpmn2:inputSet>
+        <bpmn2:outputSet id="base_os"><bpmn2:dataOutputRefs>base_pct</bpmn2:dataOutputRefs></bpmn2:outputSet>
+      </bpmn2:ioSpecification>
+      <bpmn2:dataInputAssociation id="base_a1"><bpmn2:targetRef>base_ns</bpmn2:targetRef><bpmn2:assignment id="base_a1x"><bpmn2:from xsi:type="bpmn2:tFormalExpression">{{dmnNamespace}}</bpmn2:from><bpmn2:to xsi:type="bpmn2:tFormalExpression">base_ns</bpmn2:to></bpmn2:assignment></bpmn2:dataInputAssociation>
+      <bpmn2:dataInputAssociation id="base_a2"><bpmn2:targetRef>base_model</bpmn2:targetRef><bpmn2:assignment id="base_a2x"><bpmn2:from xsi:type="bpmn2:tFormalExpression">Base Discount</bpmn2:from><bpmn2:to xsi:type="bpmn2:tFormalExpression">base_model</bpmn2:to></bpmn2:assignment></bpmn2:dataInputAssociation>
+      <bpmn2:dataInputAssociation id="base_a3"><bpmn2:sourceRef>order</bpmn2:sourceRef><bpmn2:targetRef>base_order</bpmn2:targetRef></bpmn2:dataInputAssociation>
+      <bpmn2:dataOutputAssociation id="base_o1"><bpmn2:sourceRef>base_pct</bpmn2:sourceRef><bpmn2:targetRef>baseDiscount</bpmn2:targetRef></bpmn2:dataOutputAssociation>
+    </bpmn2:businessRuleTask>
+
+    <bpmn2:scriptTask id="apply" name="Apply Base Discount" scriptFormat="http://www.java.com/java">
+      <bpmn2:extensionElements><drools:metaData name="elementname"><drools:metaValue><![CDATA[Apply Base Discount]]></drools:metaValue></drools:metaData></bpmn2:extensionElements>
+      <bpmn2:incoming>f2</bpmn2:incoming><bpmn2:outgoing>f3</bpmn2:outgoing>
+      <bpmn2:script><![CDATA[order.setDiscountPercent(baseDiscount.doubleValue());
+order.addReason("Base discount from the decision table: " + baseDiscount + "%");]]></bpmn2:script>
+    </bpmn2:scriptTask>
+
+    <!-- DRL: the rule unit adjusts the discount. ruleFlowGroup is the fully qualified rule unit class name. -->
+    <bpmn2:businessRuleTask id="adjust" drools:ruleFlowGroup="{{package}}.DiscountAdjustmentUnit" name="Adjust Discount" implementation="http://www.jboss.org/drools/rule-unit">
+      <bpmn2:extensionElements><drools:metaData name="elementname"><drools:metaValue><![CDATA[Adjust Discount]]></drools:metaValue></drools:metaData></bpmn2:extensionElements>
+      <bpmn2:incoming>f3</bpmn2:incoming><bpmn2:outgoing>f4</bpmn2:outgoing>
+      <bpmn2:ioSpecification id="adjust_io">
+        <bpmn2:dataInput id="adjust_in" drools:dtype="{{package}}.model.Order" itemSubjectRef="_orderItem" name="orders"/>
+        <bpmn2:dataOutput id="adjust_out" drools:dtype="{{package}}.model.Order" itemSubjectRef="_orderItem" name="orders"/>
+        <bpmn2:inputSet id="adjust_is"><bpmn2:dataInputRefs>adjust_in</bpmn2:dataInputRefs></bpmn2:inputSet>
+        <bpmn2:outputSet id="adjust_os"><bpmn2:dataOutputRefs>adjust_out</bpmn2:dataOutputRefs></bpmn2:outputSet>
+      </bpmn2:ioSpecification>
+      <bpmn2:dataInputAssociation id="adjust_dia"><bpmn2:sourceRef>order</bpmn2:sourceRef><bpmn2:targetRef>adjust_in</bpmn2:targetRef></bpmn2:dataInputAssociation>
+      <bpmn2:dataOutputAssociation id="adjust_doa"><bpmn2:sourceRef>adjust_out</bpmn2:sourceRef><bpmn2:targetRef>order</bpmn2:targetRef></bpmn2:dataOutputAssociation>
+    </bpmn2:businessRuleTask>
+
+    <bpmn2:endEvent id="end" name="Order Priced"><bpmn2:incoming>f4</bpmn2:incoming></bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="f1" sourceRef="start" targetRef="base"/>
+    <bpmn2:sequenceFlow id="f2" sourceRef="base" targetRef="apply"/>
+    <bpmn2:sequenceFlow id="f3" sourceRef="apply" targetRef="adjust"/>
+    <bpmn2:sequenceFlow id="f4" sourceRef="adjust" targetRef="end"/>
+  </bpmn2:process>
+  <bpmndi:BPMNDiagram id="diagram_discount_flow">
+    <bpmndi:BPMNPlane id="plane_discount_flow" bpmnElement="discount_flow">
+      <bpmndi:BPMNShape id="shape_start" bpmnElement="start"><dc:Bounds x="62" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_base" bpmnElement="base"><dc:Bounds x="215" y="90" width="110" height="60"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_apply" bpmnElement="apply"><dc:Bounds x="405" y="90" width="110" height="60"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_adjust" bpmnElement="adjust"><dc:Bounds x="595" y="90" width="110" height="60"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_end" bpmnElement="end"><dc:Bounds x="822" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge_f1" bpmnElement="f1"><di:waypoint x="98" y="120"/><di:waypoint x="215" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_f2" bpmnElement="f2"><di:waypoint x="325" y="120"/><di:waypoint x="405" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_f3" bpmnElement="f3"><di:waypoint x="515" y="120"/><di:waypoint x="595" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_f4" bpmnElement="f4"><di:waypoint x="705" y="120"/><di:waypoint x="822" y="120"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn2:definitions>

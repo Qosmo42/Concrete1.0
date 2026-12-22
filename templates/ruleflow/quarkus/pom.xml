@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>{{groupId}}</groupId>
+    <artifactId>{{name}}</artifactId>
+    <version>{{version}}</version>
+    <packaging>jar</packaging>
+    <name>{{name}}</name>
+    <description>Rules Ninja Kogito ruleflow on Quarkus: a stateless BPMN orchestrating a DMN decision and DRL rule units, exposed as a generated REST endpoint</description>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <java.version>21</java.version>
+        <maven.compiler.release>${java.version}</maven.compiler.release>
+        <maven.compiler.parameters>true</maven.compiler.parameters>
+
+        <!-- Apache KIE (Drools, DMN and Kogito share one version) -->
+        <kie.version>{{kieVersion}}</kie.version>
+        <!-- Must equal the Quarkus version that kogito-quarkus-bom manages for kie.version (see the kie-versions skill) -->
+        <quarkus.version>{{quarkusVersion}}</quarkus.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- The Kogito Quarkus BOM also imports the matching Quarkus BOM, so Quarkus and Kogito versions cannot drift -->
+            <dependency><groupId>org.kie.kogito</groupId><artifactId>kogito-quarkus-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+            <dependency><groupId>org.drools</groupId><artifactId>drools-bom</artifactId><version>${kie.version}</version><type>pom</type><scope>import</scope></dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Kogito processes (BPMN), rules (DRL rule units) and decisions (DMN) in one extension: compiles them at build time and generates the REST endpoints -->
+        <dependency><groupId>org.jbpm</groupId><artifactId>jbpm-with-drools-quarkus</artifactId></dependency>
+
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest-jackson</artifactId></dependency>
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-openapi</artifactId></dependency>
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-health</artifactId></dependency>
+
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-junit5</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>io.rest-assured</groupId><artifactId>rest-assured</artifactId><scope>test</scope></dependency>
+    </dependencies>
+
+    <build>
+        <finalName>${project.artifactId}</finalName>
+        <plugins>
+            <plugin>
+                <groupId>io.quarkus</groupId>
+                <artifactId>quarkus-maven-plugin</artifactId>
+                <version>${quarkus.version}</version>
+                <extensions>true</extensions>
+                <executions>
+                    <execution>
+                        <goals><goal>build</goal><goal>generate-code</goal><goal>generate-code-tests</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>{{compilerPluginVersion}}</version>
+            </plugin>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>{{surefirePluginVersion}}</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                        <maven.home>${maven.home}</maven.home>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
