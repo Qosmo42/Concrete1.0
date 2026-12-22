@@ -1,0 +1,47 @@
+# Maintainer: Nils
+
+pkgname=wayland-switcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Switch individual applications between Wayland and XWayland (X11)"
+arch=('x86_64')
+options=('!debug')
+url="https://github.com/niakoakatsuki2-netizen/wayland-switcher"
+license=('MIT')
+depends=('python' 'qt6-declarative')
+makedepends=('cmake' 'qt6-base' 'qt6-declarative')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/niakoakatsuki2-netizen/wayland-switcher/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('088ad7a4339df0680b2bc2cf32f1a4d04badc22d5da737bac727f3b4dd188aad')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
+  cmake --build build -j"$(nproc)"
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  install -Dm755 build/wayland-switcher-gui "$pkgdir/usr/lib/wayland-switcher/wayland-switcher-gui"
+  install -Dm644 src/wayland-switcher.py "$pkgdir/usr/lib/wayland-switcher/wayland-switcher.py"
+  install -Dm644 src/wayland-switcher.desktop "$pkgdir/usr/share/applications/wayland-switcher.desktop"
+  install -Dm644 src/wayland-switcher.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/wayland-switcher.png"
+
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/wayland-switcher" <<'EOF'
+#!/bin/sh
+case "${1:-}" in
+  --gui)
+    shift
+    exec /usr/lib/wayland-switcher/wayland-switcher-gui "$@"
+    ;;
+  "")
+    exec /usr/lib/wayland-switcher/wayland-switcher-gui
+    ;;
+  *)
+    exec python3 /usr/lib/wayland-switcher/wayland-switcher.py "$@"
+    ;;
+esac
+EOF
+  chmod 755 "$pkgdir/usr/bin/wayland-switcher"
+}
