@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>圣夜星愿 · 3D 圣诞树</title>
+  <link rel="stylesheet" href="./style.css?v=37" />
+</head>
+<body class="gate-active">
+  <!-- 英文手写体圣诞信封开场与星光穿越入口（首屏秒开，点击后才按需加载 3D 圣诞树） -->
+  <section class="envelope-gate" id="envelope-gate" role="region" aria-label="Merry Christmas 信封入口">
+    <canvas class="intro-portal-canvas" id="intro-portal-canvas" aria-hidden="true"></canvas>
+    <div class="envelope-aurora" aria-hidden="true"></div>
+
+    <div class="envelope-stage" id="envelope-stage">
+      <div class="envelope-header">
+        <div class="handwritten-title" aria-label="Merry Christmas">Merry Christmas</div>
+        <div class="handwritten-title-zh">圣诞节快乐</div>
+        <svg class="handwritten-flourish" viewBox="0 0 360 28" aria-hidden="true">
+          <defs>
+            <linearGradient id="foil-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#f7d388" stop-opacity="0.15" />
+              <stop offset="30%" stop-color="#ffeab6" stop-opacity="0.95" />
+              <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="70%" stop-color="#f5c66b" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#f7d388" stop-opacity="0.15" />
+            </linearGradient>
+          </defs>
+          <path class="flourish-path" d="M 22 16 C 84 4, 132 24, 180 14 C 228 4, 276 24, 338 14" fill="none" stroke="url(#foil-grad)" stroke-width="2" stroke-linecap="round" />
+          <path class="flourish-star" d="M 180 4 L 182.2 11.2 L 189.5 13.5 L 182.2 15.8 L 180 23 L 177.8 15.8 L 170.5 13.5 L 177.8 11.2 Z" fill="#fff4cf" />
+        </svg>
+        <p class="handwritten-sub">A Winter Starlight Letter for You</p>
+      </div>
+
+      <button type="button" class="magic-envelope" id="magic-envelope" aria-label="点击拆开 Merry Christmas 圣诞信封进入圣诞树世界">
+        <span class="env-glow" aria-hidden="true"></span>
+        <span class="env-back" aria-hidden="true"></span>
+
+        <!-- 拆封时缓缓升起并绽放金光的英文手写贺卡 -->
+        <span class="env-letter-card" aria-hidden="true">
+          <span class="env-card-border">
+            <span class="env-card-crest">✦</span>
+            <span class="env-card-script">Merry Christmas</span>
+            <span class="env-card-zh">圣诞节快乐</span>
+            <span class="env-card-wish">May your winter night glow with starlight &amp; wonder</span>
+          </span>
+        </span>
+
+        <!-- 信封前侧折翼与底袋 -->
+        <span class="env-pocket-left" aria-hidden="true"></span>
+        <span class="env-pocket-right" aria-hidden="true"></span>
+        <span class="env-pocket-bottom" aria-hidden="true"></span>
+
+        <!-- 3D 铰接顶盖 -->
+        <span class="env-flap" aria-hidden="true"></span>
+
+        <!-- 绯红烫金火漆印章 -->
+        <span class="env-wax-seal" aria-hidden="true">
+          <span class="env-wax-ring"></span>
+          <span class="env-wax-star">✦</span>
+        </span>
+      </button>
+
+      <div class="envelope-hint" id="envelope-hint">
+        <span class="hint-dot">✦</span>
+        <span>Tap the Envelope to Enter · 点击信封穿越进入圣诞奇境</span>
+        <span class="hint-dot">✦</span>
+      </div>
+    </div>
+
+    <div class="portal-flash" id="portal-flash" aria-hidden="true"></div>
+    <div class="portal-status" id="portal-status" aria-live="polite"></div>
+    <button type="button" class="portal-retry-btn hidden" id="portal-retry-btn">重新开启信封 ✦</button>
+  </section>
+
+  <div id="canvas-container"></div>
+
+  <!-- 点亮进度细条 -->
+  <div class="ignition-progress-wrap" id="ignition-progress-wrap" aria-label="点亮进度">
+    <div class="ignition-progress-bar" id="ignition-progress-bar"></div>
+    <div class="ignition-progress-spark" id="ignition-progress-spark"></div>
+  </div>
+
+  <!-- 鼠标悬停在 3D 小纸条 / 可爱摆件上的轻提示 -->
+  <div class="hover-tooltip hidden" id="hover-tooltip"></div>
+
+  <!-- 顶部浮动轻提示（互动反馈） -->
+  <div class="mini-toast hidden" id="mini-toast"></div>
+
+  <!-- 底部磨砂玻璃控制栏（默认收起，点击右下/底部「✦ 控制」展开） -->
+  <aside class="control-dock hidden" id="control-dock">
+    <div class="dock-row primary-row">
+      <button class="dock-btn pink-accent" id="btn-write-note" title="写小纸条或挂一只许愿袜子到圣诞树上（可附照片）">
+        <span class="btn-icon">🧦</span>
+        <span>挂纸条/袜子</span>
+      </button>
+
+      <button class="dock-btn" id="btn-browse-notes" title="查看挂在圣诞树上的全部小纸条与许愿袜">
+        <span class="btn-icon">📜</span>
+        <span id="notes-count-label">心愿</span>
+      </button>
+
+      <button class="dock-btn santa-accent" id="btn-santa-letter" title="查看或配置屋顶圣诞老人的信（支持照片与视频）">
+        <span class="btn-icon">🎅</span>
+        <span>圣诞来信</span>
+      </button>
+
+      <button class="dock-btn pink-accent" id="btn-sleigh-letter" title="打开或自定义雪橇旁掉落的浪漫信封（支持照片与视频）">
+        <span class="btn-icon">💌</span>
+        <span>雪地信封</span>
+      </button>
+
+      <button class="dock-btn accent" id="btn-open-album" title="翻开长椅上的浪漫涂鸦纪念相册与照片墙">
+        <span class="btn-icon">📖</span>
+        <span>纪念相册</span>
+      </button>
+
+      <button class="dock-btn pink-accent" id="btn-ground-frame" title="查看或上传圣诞树前雪地掉落大相框的展示照片">
+        <span class="btn-icon">🖼️</span>
+        <span>雪地相框</span>
+      </button>
+
+      <button type="button" class="dock-btn" id="btn-fire-mountain" title="控制远山自动烟花（Kitty/库洛米/浏阳/四尺玉/鳳凰乱舞）与冰面打铁花频率">
+        <span class="btn-icon">🎆</span>
+        <span id="btn-fw-label">烟花/铁花</span>
+      </button>
+    </div>
+
+    <div class="dock-row secondary-row">
+      <button class="dock-btn accent" id="btn-replay" title="重新播放逐步点亮动画">
+        <span class="btn-icon">✦</span>
+        <span>重新点亮</span>
+      </button>
+
+      <div class="mode-group" role="group" aria-label="点亮方式">
+        <button class="mode-pill active" data-mode="0" title="从树底前侧一点螺旋攀升点亮">螺旋攀升</button>
+        <button class="mode-pill" data-mode="1" title="从单颗星核向外光晕蔓延点亮">星核蔓延</button>
+        <button class="mode-pill" data-mode="2" title="从树顶伯利恒之星倾泻点亮">星冠倾泻</button>
+      </div>
+
+      <button class="dock-btn active" id="btn-snow" title="飘雪特效">
+        <span class="btn-icon">❄</span>
+        <span>飘雪</span>
+      </button>
+      <button class="dock-btn active" id="btn-bloom" title="辉光强度">
+        <span class="btn-icon">✧</span>
+        <span>辉光</span>
+      </button>
+      <button class="dock-btn" id="btn-audio" title="开启或关闭圣诞背景音乐">
+        <span class="btn-icon" id="btn-audio-icon">🔇</span>
+        <span id="btn-audio-label">音乐关</span>
+      </button>
+      <button class="dock-btn" id="btn-next-track" title="切换下一首圣诞歌曲">
+        <span class="btn-icon">⏭</span>
+        <span id="btn-track-label">切歌</span>
+      </button>
+      <button type="button" class="dock-btn" id="btn-hide-ui" title="收起控制栏">
+        <span class="btn-icon">⌄</span>
+        <span>收起</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- 极简浮动展开按钮（默认显示） -->
+  <button type="button" class="restore-ui-btn" id="btn-restore-ui" title="展开控制栏">✦ 控制</button>
+
+  <!-- 悬浮烟花与冰面打铁花控制台（不遮挡天空与冰湖，实时调节种类与频率） -->
+  <section class="firework-panel hidden" id="firework-panel" role="dialog" aria-label="自动烟花与打铁花控制">
+    <div class="fw-panel-header">
+      <div>
+        <h3 class="fw-panel-title">🎆 烟花 &amp; 冰面打铁花控制台</h3>
+        <p class="fw-panel-sub">实时切换中国浏阳 / 日韩美世界名烟花、萌系造型与非遗打铁花频率</p>
+      </div>
+      <button type="button" class="fw-close-btn" id="btn-close-fw-panel" aria-label="关闭烟花控制">×</button>
+    </div>
+
+    <div class="fw-section">
+      <div class="fw-section-label">🔥 冰面打铁花 &amp; 火凤凰伴飞频率</div>
+      <div class="fw-chip-row" id="fw-iron-freq-picker"></div>
+    </div>
+
+    <div class="fw-section">
+      <div class="fw-section-label">🎆 远山自动烟花频率</div>
+      <div class="fw-chip-row" id="fw-freq-picker"></div>
+    </div>
+
+    <div class="fw-section">
+      <div class="fw-section-label">烟花种类（选中即刻预览，并按此自动发射）</div>
+      <div class="fw-chip-row" id="fw-group-picker">
+        <button type="button" class="fw-chip active" data-fw-type="all">✨ 全部随机</button>
+        <button type="button" class="fw-chip" data-fw-type="cute">🎀 萌系造型</button>
+        <button type="button" class="fw-chip" data-fw-type="china">🇨🇳 中国浏阳</button>
+        <button type="button" class="fw-chip" data-fw-type="world">🌍 日韩美世界</button>
+      </div>
+      <div class="fw-sub-label">萌系高清造型烟花</div>
+      <div class="fw-chip-row" id="fw-cute-picker"></div>
+      <div class="fw-sub-label">中国浏阳名品烟花</div>
+      <div class="fw-chip-row" id="fw-china-picker"></div>
+      <div class="fw-sub-label">日 / 韩 / 美及世界满屏巨幕烟花</div>
+      <div class="fw-chip-row" id="fw-world-picker"></div>
+    </div>
+
+    <div class="fw-panel-footer">
+      <button type="button" class="fw-launch-btn iron-btn" id="btn-iron-strike-now">🔥 立即打一勺铁花</button>
+      <button type="button" class="fw-launch-btn" id="btn-fw-launch-now">🚀 立即发射烟花</button>
+    </div>
+  </section>
+
+  <!-- 弹窗 1：查看与按姓名搜索小纸条 -->
+  <div class="modal-backdrop hidden" id="modal-read-note" role="dialog" aria-modal="true" aria-labelledby="read-note-title">
+    <div class="stationery-card theme-pink" id="read-stationery-card">
+      <button class="modal-close-btn" id="btn-close-read" aria-label="关闭">×</button>
+      <div class="card-hole"></div>
+
+      <!-- 按姓名模糊搜索栏（每 30 秒允许搜索一次） -->
+      <form class="card-search-bar" id="note-search-form" novalidate>
+        <input
+          class="card-search-input"
+          id="input-search-author"
+          type="text"
+          maxlength="20"
+          placeholder="按姓名模糊搜索小纸条..."
+          autocomplete="off"
+        />
+        <button class="card-search-btn" id="btn-search-author" type="submit">🔍 搜索</button>
+        <button class="card-search-reset hidden" id="btn-search-reset" type="button" title="返回查看全部小纸条">全部</button>
+      </form>
+      <p class="card-search-status" id="search-status-msg"></p>
+
+      <div class="card-sticker" id="read-note-sticker">🐱</div>
+      <h2 class="card-heading" id="read-note-title">圣诞许愿小纸条</h2>
+      <div class="card-photo-wrap hidden" id="read-note-photo-wrap">
+        <img class="card-photo-img" id="read-note-photo" alt="心愿附带照片" />
+      </div>
+      <div class="card-content" id="read-note-content"></div>
+      <div class="card-meta">
+        <span class="card-author" id="read-note-author">— 匿名星愿</span>
+        <span class="card-time" id="read-note-time"></span>
+      </div>
+      <div class="card-nav">
+        <button class="card-nav-btn" id="btn-prev-note">← 上一张</button>
+        <span class="card-index" id="read-note-index">1 / 1</span>
+        <button class="card-nav-btn" id="btn-next-note">下一张 →</button>
+      </div>
+      <div class="card-footer-action">
+        <button class="card-write-cta" id="btn-read-to-write">✉ 我也写一张挂上去</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：编写新小纸条 -->
+  <div class="modal-backdrop hidden" id="modal-write-note" role="dialog" aria-modal="true" aria-labelledby="write-note-title">
+    <div class="write-modal">
+      <button class="modal-close-btn dark" id="btn-close-write" aria-label="关闭">×</button>
+      <h2 class="write-title" id="write-note-title">🎄 挂上你的圣诞心愿</h2>
+      <p class="write-desc">可选择挂一张精致小纸条或一只可爱许愿袜，还可以附上一张纪念照片哦</p>
+
+      <form id="write-note-form" novalidate>
+        <!-- 防脚本自动填充蜜罐字段 -->
+        <div class="hp-field" aria-hidden="true">
+          <label for="note-website">Website</label>
+          <input id="note-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">悬挂方式</label>
+          <div class="picker-row" id="kind-picker">
+            <button type="button" class="theme-chip active" data-kind="note">✉ 挂小纸条</button>
+            <button type="button" class="theme-chip" data-kind="sock">🧦 挂许愿袜子</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">信笺配色</label>
+          <div class="picker-row" id="theme-picker">
+            <button type="button" class="theme-chip active" data-theme="pink">
+              <span class="swatch swatch-pink"></span>樱花粉
+            </button>
+            <button type="button" class="theme-chip" data-theme="cream">
+              <span class="swatch swatch-cream"></span>奶油金
+            </button>
+            <button type="button" class="theme-chip" data-theme="sky">
+              <span class="swatch swatch-sky"></span>星夜蓝
+            </button>
+            <button type="button" class="theme-chip" data-theme="red">
+              <span class="swatch swatch-red"></span>圣诞红
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">可爱贴纸</label>
+          <div class="picker-row" id="sticker-picker">
+            <button type="button" class="sticker-chip active" data-sticker="kitty" title="凯蒂猫">🐱</button>
+            <button type="button" class="sticker-chip" data-sticker="ribbon" title="蝴蝶结">🎀</button>
+            <button type="button" class="sticker-chip" data-sticker="snowman" title="小雪人">⛄</button>
+            <button type="button" class="sticker-chip" data-sticker="star" title="星愿">⭐</button>
+            <button type="button" class="sticker-chip" data-sticker="tree" title="圣诞树">🎄</button>
+            <button type="button" class="sticker-chip" data-sticker="bear" title="小熊">🧸</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="input-note-author">署名（选填，最多 20 字）</label>
+          <input
+            class="form-input"
+            id="input-note-author"
+            type="text"
+            maxlength="20"
+            placeholder="例如：爱吃草莓的 Kitty"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="form-group">
+          <div class="label-between">
+            <label class="form-label" for="input-note-content">小纸条内容（2~200 字）</label>
+            <span class="char-counter" id="note-char-counter">0 / 200</span>
+          </div>
+          <textarea
+            class="form-textarea"
+            id="input-note-content"
+            rows="4"
+            maxlength="200"
+            placeholder="写下你的圣诞祝福、新年愿望，或想对某人说的话..."
+            required
+          ></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">附带一张照片（选填，保存在圣诞树目录）</label>
+          <div class="upload-row">
+            <input id="input-note-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+            <button type="button" class="upload-pick-btn" id="btn-pick-note-photo">📷 选择照片</button>
+            <span class="upload-hint" id="note-photo-status">支持 JPG / PNG / WebP / GIF</span>
+            <button type="button" class="upload-clear-btn hidden" id="btn-clear-note-photo">移除</button>
+          </div>
+          <div class="upload-preview-wrap hidden" id="note-photo-preview-wrap">
+            <img class="upload-preview-img" id="note-photo-preview" alt="照片预览" />
+          </div>
+        </div>
+
+        <div class="form-group challenge-group">
+          <label class="form-label" for="input-challenge-answer">防刷小验证</label>
+          <div class="challenge-row">
+            <span class="challenge-question" id="challenge-question">加载中...</span>
+            <input
+              class="form-input challenge-input"
+              id="input-challenge-answer"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="答案"
+              autocomplete="off"
+              required
+            />
+            <button type="button" class="challenge-refresh-btn" id="btn-refresh-challenge" title="换一道题">↻</button>
+          </div>
+        </div>
+
+        <p class="form-error" id="write-error-msg" role="alert"></p>
+
+        <div class="form-actions">
+          <button type="button" class="btn-cancel" id="btn-cancel-write">取消</button>
+          <button type="submit" class="btn-submit" id="btn-submit-note">挂上圣诞树 ✦</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗 3：点击屋顶圣诞老人弹出的可爱菜单 -->
+  <div class="modal-backdrop hidden" id="modal-santa-menu" role="dialog" aria-modal="true" aria-labelledby="santa-menu-title">
+    <div class="santa-menu-card">
+      <button class="modal-close-btn" id="btn-close-santa-menu" aria-label="关闭">×</button>
+      <div class="santa-menu-avatar">🎅</div>
+      <h2 class="santa-menu-title" id="santa-menu-title">Ho Ho Ho! 圣诞老人来啦</h2>
+      <p class="santa-menu-desc">刚顺着烟囱把礼物放好，这里有一封悄悄留给你的圣诞信哦～</p>
+      <div class="santa-menu-actions">
+        <button type="button" class="santa-action-btn primary" id="btn-menu-open-letter">💌 拆开圣诞老人的信</button>
+        <button type="button" class="santa-action-btn secondary" id="btn-menu-config-letter">⚙ 配置信件（文字 / 照片 / 视频）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4：圣诞老人可爱信件展示弹窗（支持照片与视频） -->
+  <div class="modal-backdrop hidden" id="modal-santa-letter" role="dialog" aria-modal="true" aria-labelledby="santa-letter-title">
+    <div class="santa-letter-card">
+      <button class="modal-close-btn" id="btn-close-santa-letter" aria-label="关闭">×</button>
+      <div class="letter-seal" aria-hidden="true">🎅</div>
+      <div class="letter-ribbon">✦ NORTH POLE EXPRESS · 圣诞专递 ✦</div>
+      <h2 class="letter-title" id="santa-letter-title">来自圣诞老人的冬夜来信</h2>
+      <p class="letter-greeting" id="santa-letter-greeting">亲爱的你：</p>
+      <div class="letter-body" id="santa-letter-body"></div>
+      <div class="letter-media-section hidden" id="santa-letter-photos-wrap">
+        <div class="letter-media-label">📸 附赠圣诞记忆照片</div>
+        <div class="letter-photo-grid" id="santa-letter-photos"></div>
+      </div>
+      <div class="letter-media-section hidden" id="santa-letter-videos-wrap">
+        <div class="letter-media-label">🎬 专属圣诞祝福视频</div>
+        <div class="letter-video-list" id="santa-letter-videos"></div>
+      </div>
+      <p class="letter-signature" id="santa-letter-signature">踏雪而来的 圣诞老人 🎅</p>
+      <div class="letter-foot">
+        <button type="button" class="card-write-cta" id="btn-letter-to-config">✎ 配置这封信的内容与照片/视频</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 5：配置圣诞老人的信（在控制栏或圣诞老人菜单里打开） -->
+  <div class="modal-backdrop hidden" id="modal-santa-config" role="dialog" aria-modal="true" aria-labelledby="santa-config-title">
+    <div class="write-modal santa-config-modal">
+      <button class="modal-close-btn dark" id="btn-close-santa-config" aria-label="关闭">×</button>
+      <h2 class="write-title" id="santa-config-title">🎅 配置圣诞老人的信</h2>
+      <p class="write-desc">设置点击圣诞老人后展示的暖心信件，可上传多张照片与祝福视频（文件保存在圣诞树目录）</p>
+      <form id="santa-config-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="input-santa-title">信件标题</label>
+          <input class="form-input" id="input-santa-title" type="text" maxlength="40" placeholder="来自圣诞老人的冬夜来信" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="input-santa-greeting">开头称呼</label>
+          <input class="form-input" id="input-santa-greeting" type="text" maxlength="40" placeholder="亲爱的你：" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="input-santa-body">信件正文（支持换行）</label>
+          <textarea class="form-textarea" id="input-santa-body" rows="5" maxlength="2000" placeholder="写下想送给对方的圣诞祝福..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="input-santa-signature">落款署名</label>
+          <input class="form-input" id="input-santa-signature" type="text" maxlength="40" placeholder="踏雪而来的 圣诞老人 🎅" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">信件照片（最多 12 张）</label>
+          <div class="upload-row">
+            <input id="input-santa-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+            <button type="button" class="upload-pick-btn" id="btn-pick-santa-photo">📷 上传照片</button>
+            <span class="upload-hint" id="santa-photo-status">点击上传，立即保存至圣诞树目录</span>
+          </div>
+          <div class="santa-media-thumbs" id="santa-config-photos"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">信件视频（最多 4 个，单个上限 24 MB）</label>
+          <div class="upload-row">
+            <input id="input-santa-video-file" type="file" accept="video/mp4,video/webm,video/quicktime" hidden />
+            <button type="button" class="upload-pick-btn" id="btn-pick-santa-video">🎬 上传视频</button>
+            <span class="upload-hint" id="santa-video-status">支持 MP4 / WebM / MOV</span>
+          </div>
+          <div class="santa-media-thumbs" id="santa-config-videos"></div>
+        </div>
+        <p class="form-error" id="santa-config-err" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-cancel" id="btn-cancel-santa-config">取消</button>
+          <button type="submit" class="btn-submit" id="btn-save-santa-config">保存并预览信件 💌</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗 6：长椅浪漫涂鸦风电子纪念相册 / 告白书 & 全景照片墙 -->
+  <div class="modal-backdrop hidden" id="modal-album" role="dialog" aria-modal="true" aria-labelledby="album-display-title">
+    <div class="album-shell">
+      <button class="modal-close-btn" id="btn-close-album" aria-label="关闭">×</button>
+
+      <div class="album-top-bar">
+        <div class="album-heading-group">
+          <h2 id="album-display-title">冬夜浪漫涂鸦纪念册</h2>
+          <p id="album-display-sub">写给最特别的你 · 我们的星光手账</p>
+        </div>
+        <div class="album-top-actions">
+          <button type="button" class="album-tab-btn active" id="btn-album-mode-book">📖 翻页纪念书</button>
+          <button type="button" class="album-tab-btn" id="btn-album-mode-wall">🖼️ 浪漫照片墙</button>
+          <button type="button" class="album-tab-btn edit-cta" id="btn-album-toggle-edit">🎨 编辑 / 涂鸦</button>
+        </div>
+      </div>
+
+      <!-- 翻页手账涂鸦视图 -->
+      <div class="album-book-view" id="album-book-view">
+        <!-- 编辑与涂鸦工具栏（编辑模式下展开） -->
+        <div class="album-edit-toolbar hidden" id="album-edit-toolbar">
+          <div class="album-tool-row">
+            <input id="input-album-photos" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+            <button type="button" class="upload-pick-btn" id="btn-album-upload-photo">📷 上传多张照片</button>
+            <button type="button" class="album-mini-btn" id="btn-album-add-page">+ 增加一页</button>
+            <button type="button" class="album-mini-btn danger" id="btn-album-del-page">🗑 删除本页</button>
+            <div class="album-bg-picker" id="album-bg-picker" title="切换纸张风格">
+              <button type="button" class="album-bg-dot bg-cream active" data-bg="cream" title="奶油手账"></button>
+              <button type="button" class="album-bg-dot bg-pink" data-bg="pink" title="樱花告白"></button>
+              <button type="button" class="album-bg-dot bg-sky" data-bg="sky" title="星夜蓝"></button>
+              <button type="button" class="album-bg-dot bg-lavender" data-bg="lavender" title="薰衣草紫"></button>
+              <button type="button" class="album-bg-dot bg-mint" data-bg="mint" title="冬日薄荷"></button>
+            </div>
+            <button type="button" class="album-save-btn" id="btn-album-save">💾 保存纪念册</button>
+          </div>
+
+          <div class="album-tool-row doodle-bar">
+            <span class="doodle-label">涂鸦画笔：</span>
+            <div class="doodle-swatches" id="album-color-picker">
+              <button type="button" class="doodle-swatch active" data-color="#f43f5e" style="background:#f43f5e"></button>
+              <button type="button" class="doodle-swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+              <button type="button" class="doodle-swatch" data-color="#3b82f6" style="background:#3b82f6"></button>
+              <button type="button" class="doodle-swatch" data-color="#10b981" style="background:#10b981"></button>
+              <button type="button" class="doodle-swatch" data-color="#a855f7" style="background:#a855f7"></button>
+              <button type="button" class="doodle-swatch" data-color="#4e2b1d" style="background:#4e2b1d"></button>
+              <button type="button" class="doodle-swatch" data-color="#ffffff" style="background:#ffffff"></button>
+            </div>
+            <input type="range" id="input-doodle-size" min="2" max="12" value="4" title="画笔粗细" class="doodle-range" />
+            <button type="button" class="album-mini-btn" id="btn-doodle-eraser">橡皮</button>
+            <button type="button" class="album-mini-btn" id="btn-doodle-clear">清空涂鸦</button>
+            <span class="doodle-label">印章：</span>
+            <div class="doodle-stamps" id="album-stamp-picker">
+              <button type="button" class="doodle-stamp-btn" data-stamp="❤️">❤️</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="✨">✨</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="🎄">🎄</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="🎀">🎀</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="❄️">❄️</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="🐻">🐻</button>
+              <button type="button" class="doodle-stamp-btn" data-stamp="💌">💌</button>
+            </div>
+          </div>
+          <p class="album-save-status" id="album-save-status"></p>
+        </div>
+
+        <!-- 手账页面纸张（内容层 + 叠加透明涂鸦画布层） -->
+        <div class="album-page-sheet bg-cream" id="album-page-sheet">
+          <div class="album-page-content">
+            <div class="album-page-read-meta" id="album-page-read-meta">
+              <h3 id="album-page-read-title">✦ 初遇冬夜</h3>
+              <p id="album-page-read-text"></p>
+            </div>
+            <div class="album-page-edit-meta hidden" id="album-page-edit-meta">
+              <div class="album-edit-book-row">
+                <input class="form-input" id="input-album-book-title" type="text" maxlength="40" placeholder="整本纪念册名称" />
+                <input class="form-input" id="input-album-book-sub" type="text" maxlength="60" placeholder="副标题 / 浪漫题记" />
+              </div>
+              <input class="form-input" id="input-album-page-title" type="text" maxlength="40" placeholder="本页标题（如：✦ 初遇冬夜）" />
+              <textarea class="form-textarea" id="input-album-page-text" rows="3" maxlength="800" placeholder="写下这一页的告白或纪念故事..."></textarea>
+            </div>
+            <div class="album-polaroid-grid" id="album-page-photos"></div>
+          </div>
+          <canvas class="album-doodle-canvas" id="album-doodle-canvas" width="900" height="540"></canvas>
+        </div>
+
+        <div class="album-nav-bar">
+          <button type="button" class="card-nav-btn" id="btn-album-prev">← 上一页</button>
+          <span class="album-page-indicator" id="album-page-indicator">第 1 / 4 页</span>
+          <button type="button" class="card-nav-btn" id="btn-album-next">下一页 →</button>
+        </div>
+      </div>
+
+      <!-- 拍立得照片墙视图 -->
+      <div class="album-wall-view hidden" id="album-wall-view">
+        <div class="album-wall-grid" id="album-wall-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 熊大 / 熊二 / 光头强 专属互动对话与送礼弹窗 -->
+  <div class="modal-backdrop hidden" id="modal-boonie-dialog" role="dialog" aria-modal="true" aria-labelledby="boonie-dialog-title">
+    <div class="boonie-dialog-card" id="boonie-dialog-card">
+      <button type="button" class="modal-close-btn" id="btn-close-boonie-dialog" aria-label="关闭对话">×</button>
+      <div class="boonie-badge" id="boonie-dialog-badge">🐻 熊大</div>
+      <h2 class="boonie-title" id="boonie-dialog-title">森林伙伴的圣诞惊喜</h2>
+      <p class="boonie-speech" id="boonie-dialog-speech"></p>
+      <div class="boonie-gift-stage" id="boonie-gift-stage"></div>
+      <div class="boonie-actions" id="boonie-dialog-actions">
+        <button type="button" class="boonie-btn secondary hidden" id="btn-boonie-shoot-again">💥 再对着屏幕开一枪</button>
+        <button type="button" class="boonie-btn primary" id="btn-boonie-accept">开心收下 ✦</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 光头强圣诞猎枪对着屏幕射击的枪口闪光与高清玻璃弹痕层 -->
+  <div class="shotgun-flash" id="shotgun-flash" aria-hidden="true"></div>
+  <div class="screen-bullet-layer" id="screen-bullet-layer" aria-hidden="true"></div>
+  <button type="button" class="clear-bullets-btn hidden" id="btn-clear-bullets" title="擦净屏幕上的圣诞猎枪弹痕">🧹 擦净弹痕</button>
+
+  <!-- 雪地掉落大相框：预览与上传照片弹窗 -->
+  <div class="modal-backdrop hidden" id="modal-ground-frame" role="dialog" aria-modal="true" aria-labelledby="ground-frame-title">
+    <div class="modal-card ground-frame-modal">
+      <button type="button" class="modal-close-btn" id="btn-close-ground-frame" aria-label="关闭相框">×</button>
+      <div class="ground-frame-badge">🖼️ 雪地展示相框</div>
+      <h2 class="ground-frame-heading" id="ground-frame-title">圣诞树前的专属照片相框</h2>
+      <p class="ground-frame-desc">上传一张你喜欢的照片，将直接高清展示在圣诞树前雪地上的大相框里，所有人进入页面都能第一眼看到它 ✦</p>
+
+      <div class="ground-frame-preview-wrap" id="ground-frame-preview-wrap">
+        <img id="ground-frame-preview-img" class="ground-frame-preview-img hidden" alt="雪地相框当前展示照片" />
+        <div id="ground-frame-empty" class="ground-frame-empty">
+          <div class="gf-empty-icon">📷</div>
+          <div>暂未上传照片 · 点击下方按钮选择照片即可立刻展示</div>
+        </div>
+      </div>
+
+      <div class="ground-frame-caption-row">
+        <input type="text" id="input-ground-frame-caption" maxlength="32" placeholder="可选：给照片写一句简短配文（如：Merry Christmas 2026）" />
+      </div>
+
+      <input type="file" id="input-ground-frame-file" accept="image/*" class="hidden" />
+      <div class="ground-frame-status" id="ground-frame-status"></div>
+
+      <div class="ground-frame-actions">
+        <button type="button" class="gf-btn primary" id="btn-gf-upload">📷 上传 / 更换照片</button>
+        <button type="button" class="gf-btn secondary" id="btn-gf-save-caption">保存配文</button>
+        <button type="button" class="gf-btn ghost" id="btn-gf-clear">清空还原</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 照片全屏放大灯箱 -->
+  <div class="modal-backdrop hidden photo-lightbox" id="modal-photo-lightbox" role="dialog" aria-modal="true">
+    <img id="photo-lightbox-img" alt="照片放大预览" />
+  </div>
+
+  <script defer src="./intro.js?v=64"></script>
+</body>
+</html>
