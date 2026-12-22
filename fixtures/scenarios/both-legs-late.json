@@ -1,0 +1,53 @@
+{
+  "id": "both-legs-late",
+  "title": "Both legs late",
+  "label": "SIMULATED",
+  "_provenance": {
+    "source": "Fog Mode synthetic scenario for R4 (both legs delayed: use deltas and recompute). Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "18:02: leg 1 is 18 min late with an 11 min platform change -> AT_RISK.",
+      "18:04: leg 2 is now observed 12 min late as well -> slack recovers to 13 min and AT_RISK exits to WATCH.",
+      "18:06: fresh tick -> WATCH exits to SAFE (the canonical hysteresis needs two steps from AT_RISK).",
+      "Leg 2 is switched to type observed (depDelayMin present) so sigma_dep drops from 180 s to 60 s."
+    ]
+  },
+  "provenance": {
+    "source": "Fog Mode synthetic scenario for R4 (both legs delayed: use deltas and recompute). Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "18:02: leg 1 is 18 min late with an 11 min platform change -> AT_RISK.",
+      "18:04: leg 2 is now observed 12 min late as well -> slack recovers to 13 min and AT_RISK exits to WATCH.",
+      "18:06: fresh tick -> WATCH exits to SAFE (the canonical hysteresis needs two steps from AT_RISK).",
+      "Leg 2 is switched to type observed (depDelayMin present) so sigma_dep drops from 180 s to 60 s."
+    ]
+  },
+  "startAt": "2026-12-20T18:00:00+05:30",
+  "staleAfterSec": 600,
+  "stationCode": "BSB",
+  "legs": {
+    "leg1": { "trainNo": "12560", "name": "SIM leg 1", "from": "PRYJ", "to": "BSB", "schedArr": "2026-12-20T18:00:00+05:30", "source": "SIMULATED feed" },
+    "leg2": { "trainNo": "12562", "name": "SIM leg 2", "from": "BSB", "to": "NDLS", "schedDep": "2026-12-20T18:30:00+05:30", "source": "SIMULATED timetable" }
+  },
+  "fog": null,
+  "nextServices": [
+    { "trainNo": "12564", "schedDep": "2026-12-20T19:20:00+05:30" },
+    { "trainNo": "12566", "schedDep": "2026-12-20T20:10:00+05:30" }
+  ],
+  "timeline": [
+    { "atSec": 0, "type": "feed", "payload": { "leg1": { "delayMin": 0, "ageSec": 20, "platform": { "platform": 4 } }, "leg2": { "platform": { "platform": 9 } } } },
+    { "atSec": 120, "type": "feed", "payload": { "leg1": { "delayMin": 18, "ageSec": 20, "platform": { "platform": 4 } } } },
+    { "atSec": 240, "type": "feed", "payload": { "leg1": { "delayMin": 18, "ageSec": 20, "platform": { "platform": 4 } }, "leg2": { "depDelayMin": 12, "type": "observed", "platform": { "platform": 9 } } } },
+    { "atSec": 360, "type": "tick" }
+  ],
+  "expected": [
+    { "atSec": 0, "state": "SAFE", "note": "18:00, both on time, walk 11 min, slack 1140 s" },
+    { "atSec": 120, "state": "AT_RISK", "note": "18:02, leg 1 +18 min: expected arrival 18:18, slack 60 s, pLow 0.150 < 0.40" },
+    { "atSec": 240, "state": "WATCH", "note": "18:04, leg 2 also +12 min: expected departure 18:42, slack 780 s, pLow 0.999 > 0.50 exits AT_RISK to WATCH" },
+    { "atSec": 360, "state": "SAFE", "note": "18:06, fresh tick: pLow 0.999 > 0.60 exits WATCH to SAFE" }
+  ]
+}

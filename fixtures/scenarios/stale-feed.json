@@ -1,0 +1,66 @@
+{
+  "id": "stale-feed",
+  "title": "Stale feed",
+  "label": "SIMULATED",
+  "_provenance": {
+    "source": "Fog Mode synthetic scenario for the stale-feed cap and evidence-only clearing. Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "10:01: fresh update, leg 1 +24 min: slack 300 s, pMake 0.889, pLow 0.477 < 0.50 -> WATCH (watch band).",
+      "10:11: feed silent for 11 min (stale, limit 10 min): sigma uses sigmaStale, pLow falls to 0.294 < 0.40 -> raw AT_RISK is capped to WATCH (STALE_CAP_WATCH).",
+      "10:12: fresh update, leg 1 +30 min -> slack -60 s, pLow 0.064 -> AT_RISK.",
+      "10:23 and 10:24: a backlogged stale item (last update 10:12, 11+ min old) says delay 0 -> raw SAFE, but AT_RISK is held (STALE_HOLD_AT_RISK). Stale evidence never clears AT_RISK.",
+      "10:25: fresh update (6 min delay) exits AT_RISK to WATCH (pLow ~1.0 > 0.50); 10:26 fresh tick exits WATCH to SAFE (pLow ~1.0 > 0.60)."
+    ]
+  },
+  "provenance": {
+    "source": "Fog Mode synthetic scenario for the stale-feed cap and evidence-only clearing. Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "10:01: fresh update, leg 1 +24 min: slack 300 s, pMake 0.889, pLow 0.477 < 0.50 -> WATCH (watch band).",
+      "10:11: feed silent for 11 min (stale, limit 10 min): sigma uses sigmaStale, pLow falls to 0.294 < 0.40 -> raw AT_RISK is capped to WATCH (STALE_CAP_WATCH).",
+      "10:12: fresh update, leg 1 +30 min -> slack -60 s, pLow 0.064 -> AT_RISK.",
+      "10:23 and 10:24: a backlogged stale item (last update 10:12, 11+ min old) says delay 0 -> raw SAFE, but AT_RISK is held (STALE_HOLD_AT_RISK). Stale evidence never clears AT_RISK.",
+      "10:25: fresh update (6 min delay) exits AT_RISK to WATCH (pLow ~1.0 > 0.50); 10:26 fresh tick exits WATCH to SAFE (pLow ~1.0 > 0.60)."
+    ]
+  },
+  "startAt": "2026-12-20T10:00:00+05:30",
+  "staleAfterSec": 600,
+  "stationCode": "CNB",
+  "legs": {
+    "leg1": { "trainNo": "12345", "name": "SIM leg 1", "from": "PRYJ", "to": "CNB", "schedArr": "2026-12-20T10:00:00+05:30", "source": "SIMULATED feed" },
+    "leg2": { "trainNo": "12347", "name": "SIM leg 2", "from": "CNB", "to": "NDLS", "schedDep": "2026-12-20T10:40:00+05:30", "source": "SIMULATED timetable" }
+  },
+  "fog": null,
+  "nextServices": [
+    { "trainNo": "12349", "schedDep": "2026-12-20T11:40:00+05:30" },
+    { "trainNo": "12351", "schedDep": "2026-12-20T12:30:00+05:30" },
+    { "trainNo": "12353", "schedDep": "2026-12-20T13:20:00+05:30" }
+  ],
+  "timeline": [
+    { "atSec": 0, "type": "feed", "payload": { "leg1": { "delayMin": 0, "ageSec": 30, "platform": { "platform": 1 } }, "leg2": { "platform": { "platform": 3 } } } },
+    { "atSec": 60, "type": "feed", "payload": { "leg1": { "delayMin": 24, "ageSec": 60, "platform": { "platform": 1 } }, "leg2": { "platform": { "platform": 3 } } } },
+    { "atSec": 660, "type": "tick" },
+    { "atSec": 720, "type": "feed", "payload": { "leg1": { "delayMin": 30, "ageSec": 20, "platform": { "platform": 1 } }, "leg2": { "platform": { "platform": 3 } } } },
+    { "atSec": 780, "type": "tick" },
+    { "atSec": 1380, "type": "feed", "payload": { "leg1": { "delayMin": 0, "ageSec": 660, "platform": { "platform": 1 } }, "leg2": { "platform": { "platform": 3 } } } },
+    { "atSec": 1440, "type": "tick" },
+    { "atSec": 1500, "type": "feed", "payload": { "leg1": { "delayMin": 6, "ageSec": 15, "platform": { "platform": 1 } }, "leg2": { "platform": { "platform": 3 } } } },
+    { "atSec": 1560, "type": "tick" }
+  ],
+  "expected": [
+    { "atSec": 0, "state": "SAFE", "note": "10:00, on time, fresh feed, walk 11 min, slack 1740 s" },
+    { "atSec": 60, "state": "WATCH", "note": "10:01, fresh feed, delay 24 min: slack 300 s, pMake 0.889, pLow 0.477 < 0.50: WATCH entered from SAFE" },
+    { "atSec": 660, "state": "WATCH", "note": "10:11, feed 11 min old (stale): sigmaStale widens sigma, pLow 0.294 < 0.40 -> raw AT_RISK capped to WATCH (STALE_CAP_WATCH)" },
+    { "atSec": 720, "state": "AT_RISK", "note": "10:12, fresh feed, delay 30 min: slack -60 s, pLow 0.064 < 0.40 (prev WATCH -> AT_RISK)" },
+    { "atSec": 780, "state": "AT_RISK", "note": "10:13, fresh tick (age 80 s), pLow 0.064 <= 0.50: AT_RISK held" },
+    { "atSec": 1380, "state": "AT_RISK", "note": "10:23, stale item (age 11 min) says delay 0 -> raw SAFE, but AT_RISK is held (STALE_HOLD_AT_RISK)" },
+    { "atSec": 1440, "state": "AT_RISK", "note": "10:24, still stale (age 12 min): AT_RISK still held" },
+    { "atSec": 1500, "state": "WATCH", "note": "10:25, fresh feed, delay 6 min: pLow ~1.0 > 0.50 exits AT_RISK to WATCH" },
+    { "atSec": 1560, "state": "SAFE", "note": "10:26, fresh tick (age 75 s): pLow ~1.0 > 0.60 exits WATCH to SAFE" }
+  ]
+}

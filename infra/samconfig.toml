@@ -1,0 +1,29 @@
+version = 0.1
+
+# Fog Mode deploy configuration. Lives next to template.yaml so SAM picks both up
+# automatically when the command runs from this folder:
+#
+#   .\scripts\build-lambda.ps1               # from the repo root -> dist-lambda\
+#   cd infra
+#   sam validate --lint --region ap-south-1
+#   sam deploy --parameter-overrides "AlertEmail=you@example.com" "AllowedOrigins=*" "RailradarKey=<key>" "EnableScheduler=true" "WebPriceClass=PriceClass_200"
+#
+# scripts/deploy.ps1 wraps all of this and must be run from the repo root.
+# (CodeUri ../dist-lambda in template.yaml is resolved relative to this folder.)
+
+[default.deploy.parameters]
+stack_name = "fog-mode"
+region = "ap-south-1"
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+disable_rollback = false
+
+# Placeholders - scripts/deploy.ps1 and the command above replace them with --parameter-overrides.
+# Never commit a real RailradarKey here; leave it empty to stay on replay/timetable adapters.
+#   AlertEmail      = ""                 empty = no SNS email subscription
+#   AllowedOrigins  = "*"                tighten to the web origin (e.g. https://dxxxx.cloudfront.net) later
+#   RailradarKey    = ""                 NoEcho template parameter; pass RAILRADAR_KEY at deploy time
+#   EnableScheduler = "true"             "false" skips the 1-minute heartbeat and its IAM role
+#   WebPriceClass   = "PriceClass_200"   PriceClass_100 | PriceClass_200 | PriceClass_All
+parameter_overrides = "AlertEmail=\"\" AllowedOrigins=\"*\" RailradarKey=\"\" EnableScheduler=\"true\" WebPriceClass=\"PriceClass_200\""

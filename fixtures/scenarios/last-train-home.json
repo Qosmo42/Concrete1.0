@@ -1,0 +1,56 @@
+{
+  "id": "last-train-home",
+  "title": "Last train home",
+  "label": "SIMULATED",
+  "_provenance": {
+    "source": "Fog Mode synthetic scenario for midnight rollover and last-service escalation. Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "Leg 1 is scheduled to arrive 23:50 on 2026-12-20; the last connecting train departs 00:05 on 2026-12-21 (next day in IST).",
+      "00:05 departure minus 00:00 arrival is +5 min (never -1435 min): all maths is epoch seconds.",
+      "No later candidates exist, so the last-service rule applies: once pMake < 0.55 the reason LAST_SERVICE_ESCALATION is recorded.",
+      "Same platform 7 on both legs: walk 180 s flat."
+    ]
+  },
+  "provenance": {
+    "source": "Fog Mode synthetic scenario for midnight rollover and last-service escalation. Train numbers and times are illustrative ONLY; not real timetable or NTES data.",
+    "licence": "Fog Mode contributors, MIT (synthetic)",
+    "status": "SIMULATED - synthetic; feed values, station times and train numbers are guessed",
+    "date": "2026-12-20",
+    "notes": [
+      "Leg 1 is scheduled to arrive 23:50 on 2026-12-20; the last connecting train departs 00:05 on 2026-12-21 (next day in IST).",
+      "00:05 departure minus 00:00 arrival is +5 min (never -1435 min): all maths is epoch seconds.",
+      "No later candidates exist, so the last-service rule applies: once pMake < 0.55 the reason LAST_SERVICE_ESCALATION is recorded.",
+      "Same platform 7 on both legs: walk 180 s flat."
+    ]
+  },
+  "startAt": "2026-12-20T23:30:00+05:30",
+  "staleAfterSec": 600,
+  "stationCode": "NDLS",
+  "legs": {
+    "leg1": { "trainNo": "12952", "name": "SIM leg 1", "from": "GZB", "to": "NDLS", "schedArr": "2026-12-20T23:50:00+05:30", "source": "SIMULATED feed" },
+    "leg2": { "trainNo": "12002", "name": "SIM leg 2 (last service)", "from": "NDLS", "to": "BPL", "schedDep": "2026-12-21T00:05:00+05:30", "source": "SIMULATED timetable" }
+  },
+  "fog": null,
+  "nextServices": [],
+  "timeline": [
+    { "atSec": 0, "type": "feed", "payload": { "leg1": { "delayMin": 0, "ageSec": 30, "platform": { "platform": 7 } }, "leg2": { "platform": { "platform": 7 } } } },
+    { "atSec": 300, "type": "feed", "payload": { "leg1": { "delayMin": 6, "ageSec": 20, "platform": { "platform": 7 } } } },
+    { "atSec": 480, "type": "feed", "payload": { "leg1": { "delayMin": 10, "ageSec": 15, "platform": { "platform": 7 } } } },
+    { "atSec": 900, "type": "feed", "payload": { "leg1": { "delayMin": 12, "ageSec": 20, "platform": { "platform": 7 } } } },
+    { "atSec": 1500, "type": "feed", "payload": { "leg1": { "delayMin": 20, "ageSec": 20, "platform": { "platform": 7 } } } },
+    { "atSec": 2040, "type": "feed", "payload": { "leg1": { "delayMin": 20, "ageSec": 15, "platform": { "platform": 7 } } } },
+    { "atSec": 2100, "type": "tick" }
+  ],
+  "expected": [
+    { "atSec": 0, "state": "SAFE", "note": "23:30, on time, slack 720 s across midnight (00:05 next day - 23:50 - 3 min)" },
+    { "atSec": 300, "state": "SAFE", "note": "23:35, +6 min delay: expected arrival 23:56, slack 360 s, pMake 0.96" },
+    { "atSec": 480, "state": "AT_RISK", "note": "23:38, +10 min delay: expected arrival 00:00 next day, slack 120 s, pLow 0.25 < 0.40" },
+    { "atSec": 900, "state": "AT_RISK", "note": "23:45, +12 min delay: expected arrival 00:02, slack 0 s, pMake 0.50 < 0.55 with no later service (LAST_SERVICE_ESCALATION)" },
+    { "atSec": 1500, "state": "AT_RISK", "note": "23:55, +20 min delay: expected arrival 00:10 after the last departure" },
+    { "atSec": 2040, "state": "AT_RISK", "note": "00:04 next day, fresh feed: one minute before the 00:05 last departure, not missed yet" },
+    { "atSec": 2100, "state": "MISSED", "note": "00:05:00 next day: now >= depEst (00:05) and arrEst (00:10) > depEst" }
+  ]
+}

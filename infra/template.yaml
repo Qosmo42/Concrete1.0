@@ -1,0 +1,753 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Fog Mode full stack (ap-south-1): Next.js static export on a private S3
+  bucket served by CloudFront (OAC), DynamoDB single table, HTTP API with a
+  Python 3.12 FastAPI/Mangum Lambda, evaluate + alert workers, EventBridge
+  Scheduler heartbeat, SNS email alert topic, SQS dead-letter queue and
+  7-day CloudWatch log groups.
+
+# Region: designed for ap-south-1 (Mumbai). Nothing here hardcodes a region;
+# the deploy region comes from `sam deploy --region` / infra/samconfig.toml.
+# (CloudFront and its OAC are global resources; the S3 bucket lands in the
+# deploy region.)
+#
+# Choices worth knowing before editing:
+# - Backend runtime is python3.12 (arm64, 256 MB). Handlers: the FastAPI app
+#   wrapped in Mangum (app.api.lambda_handler.handler) plus two plain worker
+#   functions (app.worker.evaluate.handler, app.worker.alert.handler).
+# - CORS is handled inside the FastAPI app, not by API Gateway. The HTTP API
+#   has no CorsConfiguration; preflight is an explicit `OPTIONS /{proxy+}`
+#   route to the same Lambda, which echoes origins from ALLOWED_ORIGINS.
+# - No VPC, no NAT, no X-Ray, no provisioned concurrency, no Cognito, no SMS,
+#   no PITR and no Bedrock permissions: every omission is a cost or scope guardrail.
+# - The frontend is a Next.js static export in a private S3 bucket. Only
+#   CloudFront reads it, through Origin Access Control (OAC) + sigv4; there is
+#   no S3 website configuration and no public bucket access. A viewer-request
+#   CloudFront Function (WebUrlRewrite) maps directory URIs to index.html
+#   because the S3 REST endpoint behind OAC has no index-document support. The
+#   distribution uses its default CloudFront domain (no ACM certificate or
+#   custom domain).
+# - The bundle is produced by scripts/build-lambda.ps1 into ../dist-lambda
+#   (app\ plus Linux arm64 wheels installed by uv), so `sam build` is not used;
+#   `sam deploy` packages CodeUri directly.
+# - Async failures of the workers land in EvaluateDLQ through
+#   AWS::Lambda::EventInvokeConfig (Lambda's own async retry/DLQ mechanism).
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - prod
+      - demo
+      - dev
+    Description: Value passed to the handlers as FOGMODE_ENV.
+
+  TableName:
+    Type: String
+    Default: fog-mode
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+    ConstraintDescription: 3-255 characters of letters, digits, underscore, dash or dot.
+    Description: >
+      Explicit name of the DynamoDB single table. Keys stored in it:
+      TRIP#<id>/META, TRIP#<id>/MEM, TRIP#<id>/DEC#<seq>, FEED#<train>#<startDate>/<observedAt>,
+      STN#<code>/PARAM; GSI1 (GSI1PK/GSI1SK) indexes due trips by dueAt.
+
+  AlertEmail:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: Leave empty to skip the subscription, or enter a valid email address.
+    Description: >
+      Email address for the AlertTopic subscription. Empty means no subscription
+      is created. SNS sends a confirmation link; alerts flow only after it is clicked.
+
+  AllowedOrigins:
+    Type: String
+    Default: "*"
+    Description: >
+      Comma-separated origins the API handler allows in CORS headers (ALLOWED_ORIGINS).
+      "*" is fine for the public demo; tighten to the web origin before sharing widely.
+
+  RailradarKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: RailRadar API key for the live adapter. Empty means replay/timetable adapters only.
+
+  EvalLookaheadMin:
+    Type: Number
+    Default: 180
+    MinValue: 15
+    MaxValue: 720
+    Description: Minutes before departure at which evaluation starts (EVAL_LOOKAHEAD_MIN).
+
+  EnableScheduler:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >
+      "true" creates the 1-minute EventBridge Scheduler heartbeat and its role.
+      "false" skips both (no background evaluation; the API still works).
+
+  WebPriceClass:
+    Type: String
+    Default: PriceClass_200
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: >
+      CloudFront price class for the static web distribution. PriceClass_200
+      includes India and most regions; PriceClass_100 is the cheapest (US and
+      Europe edges only) and PriceClass_All uses every edge location.
+
+  WebMode:
+    Type: String
+    Default: cloudfront
+    AllowedValues:
+      - cloudfront
+      - s3-website
+    Description: >
+      How the static web export is served. "cloudfront" (default): private S3
+      bucket behind CloudFront (OAC + URL-rewrite function). "s3-website": S3
+      static website hosting (public-read bucket policy, HTTP only) for
+      accounts where CloudFront is not yet available (for example a new account
+      still pending verification). The same Next.js export is synced either way.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasScheduler: !Equals [!Ref EnableScheduler, "true"]
+  WebModeCloudFront: !Equals [!Ref WebMode, "cloudfront"]
+  WebModeS3Website: !Equals [!Ref WebMode, "s3-website"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Tags:
+      Project: FogMode
+
+Resources:
+
+  # ---------------------------------------------------------------------------
+  # DynamoDB single table
+  # ---------------------------------------------------------------------------
+  FogModeTable:
+    Type: AWS::DynamoDB::Table
+    # Hackathon/demo setting: deleting the stack removes all rows, so nothing
+    # lingers or keeps costing money. Use Retain if this ever holds real trips.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      # No PointInTimeRecoverySpecification on purpose: PITR is a cost guardrail exception.
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  # ---------------------------------------------------------------------------
+  # Alerts: SNS topic (email only; no SMS)
+  # ---------------------------------------------------------------------------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-alerts"
+      DisplayName: Fog Mode connection alerts
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ---------------------------------------------------------------------------
+  # Dead-letter queue for failed async worker invocations
+  # ---------------------------------------------------------------------------
+  EvaluateDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-evaluate-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  # ---------------------------------------------------------------------------
+  # Log groups (7-day retention so logs never accumulate unbounded)
+  # ---------------------------------------------------------------------------
+  LogGroupApi:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  LogGroupEvaluate:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-evaluate"
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  LogGroupAlert:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-alert"
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  # ---------------------------------------------------------------------------
+  # API Lambda + HTTP API
+  # ---------------------------------------------------------------------------
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.api.lambda_handler.handler
+      CodeUri: ../dist-lambda
+      Timeout: 10
+      Description: Fog Mode HTTP API (FastAPI on Mangum; API Gateway HTTP API payload v2)
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref FogModeTable
+          SNS_TOPIC_ARN: !Ref AlertTopic
+          ALLOWED_ORIGINS: !Ref AllowedOrigins
+          FOGMODE_ENV: !Ref Environment
+          EVAL_LOOKAHEAD_MIN: !Sub "${EvalLookaheadMin}"
+          RAILRADAR_KEY: !Ref RailradarKey
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref LogGroupApi
+      Policies:
+        - Statement:
+            - Sid: TableCrud
+              Effect: Allow
+              Action:
+                - dynamodb:BatchGetItem
+                - dynamodb:BatchWriteItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DeleteItem
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt FogModeTable.Arn
+                - !Sub "${FogModeTable.Arn}/index/*"
+            - Sid: PublishAlert
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref AlertTopic
+            - Sid: WriteLogs
+              Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !Sub "${LogGroupApi.Arn}:*"
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/health
+            Method: GET
+        GetMeta:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/meta
+            Method: GET
+        GetDemo:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/demo
+            Method: GET
+        CreateTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips
+            Method: POST
+        GetTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips/{id}
+            Method: GET
+        DeleteTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips/{id}
+            Method: DELETE
+        GetDecision:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips/{id}/decision
+            Method: GET
+        GetTimeline:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips/{id}/timeline
+            Method: GET
+        ReplayTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /api/trips/{id}/replay
+            Method: POST
+        # CORS preflight. No CorsConfiguration is set on the HTTP API; the
+        # handler answers OPTIONS itself from ALLOWED_ORIGINS.
+        CorsPreflight:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /{proxy+}
+            Method: OPTIONS
+
+  FogModeHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: Fog Mode public API (payload format 2.0, $default stage)
+      # Default stage is "$default", so ApiUrl has no stage prefix.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      Tags:
+        Project: FogMode
+
+  # ---------------------------------------------------------------------------
+  # Evaluate worker (invoked asynchronously by EventBridge Scheduler)
+  # ---------------------------------------------------------------------------
+  EvaluateWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.worker.evaluate.handler
+      CodeUri: ../dist-lambda
+      Timeout: 30
+      Description: Fog Mode evaluator - due trips -> adapters -> risk engine -> conditional write -> alert -> reschedule
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref FogModeTable
+          SNS_TOPIC_ARN: !Ref AlertTopic
+          ALLOWED_ORIGINS: !Ref AllowedOrigins
+          FOGMODE_ENV: !Ref Environment
+          EVAL_LOOKAHEAD_MIN: !Sub "${EvalLookaheadMin}"
+          RAILRADAR_KEY: !Ref RailradarKey
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref LogGroupEvaluate
+      Policies:
+        - Statement:
+            - Sid: TableCrud
+              Effect: Allow
+              Action:
+                - dynamodb:BatchGetItem
+                - dynamodb:BatchWriteItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DeleteItem
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt FogModeTable.Arn
+                - !Sub "${FogModeTable.Arn}/index/*"
+            - Sid: PublishAlert
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref AlertTopic
+            - Sid: SendToDlq
+              Effect: Allow
+              Action:
+                - sqs:SendMessage
+              Resource: !GetAtt EvaluateDLQ.Arn
+            - Sid: WriteLogs
+              Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !Sub "${LogGroupEvaluate.Arn}:*"
+
+  # Async invocation failures (after Lambda retries) go to the DLQ.
+  EvaluateInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref EvaluateWorkerFunction
+      Qualifier: "$LATEST"
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt EvaluateDLQ.Arn
+
+  # ---------------------------------------------------------------------------
+  # Alert worker (async fan-out / SNS publish helper)
+  # ---------------------------------------------------------------------------
+  AlertFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.worker.alert.handler
+      CodeUri: ../dist-lambda
+      Timeout: 30
+      Description: Fog Mode alert fan-out helper (SNS publish, reads trip/decision state)
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref FogModeTable
+          SNS_TOPIC_ARN: !Ref AlertTopic
+          ALLOWED_ORIGINS: !Ref AllowedOrigins
+          FOGMODE_ENV: !Ref Environment
+          EVAL_LOOKAHEAD_MIN: !Sub "${EvalLookaheadMin}"
+          RAILRADAR_KEY: !Ref RailradarKey
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref LogGroupAlert
+      Policies:
+        - Statement:
+            - Sid: TableRead
+              Effect: Allow
+              Action:
+                - dynamodb:BatchGetItem
+                - dynamodb:GetItem
+                - dynamodb:Query
+              Resource:
+                - !GetAtt FogModeTable.Arn
+                - !Sub "${FogModeTable.Arn}/index/*"
+            - Sid: PublishAlert
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref AlertTopic
+            - Sid: SendToDlq
+              Effect: Allow
+              Action:
+                - sqs:SendMessage
+              Resource: !GetAtt EvaluateDLQ.Arn
+            - Sid: WriteLogs
+              Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !Sub "${LogGroupAlert.Arn}:*"
+
+  AlertInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref AlertFunction
+      Qualifier: "$LATEST"
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt EvaluateDLQ.Arn
+
+  # ---------------------------------------------------------------------------
+  # EventBridge Scheduler heartbeat: every minute -> EvaluateWorkerFunction
+  # ---------------------------------------------------------------------------
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Condition: HasScheduler
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Description: Role assumed by EventBridge Scheduler to invoke the Fog Mode evaluator
+      Policies:
+        - PolicyName: invoke-evaluate-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt EvaluateWorkerFunction.Arn
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  EvaluateSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: HasScheduler
+    Properties:
+      Description: Fog Mode heartbeat - evaluates due trips every minute
+      ScheduleExpression: rate(1 minute)
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      State: ENABLED
+      Target:
+        Arn: !GetAtt EvaluateWorkerFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"source":"scheduler"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 1800
+
+  # ---------------------------------------------------------------------------
+  # Static web frontend: Next.js export in a private S3 bucket behind CloudFront
+  # ---------------------------------------------------------------------------
+  WebBucket:
+    Type: AWS::S3::Bucket
+    # Same hackathon/demo policy as the table: deleting the stack removes the
+    # bucket. Empty it first (aws s3 rm --recursive) or `sam delete` will fail
+    # on the non-empty bucket.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      # cloudfront mode: private bucket, no WebsiteConfiguration, no public
+      # access, no ACLs; CloudFront reaches it through OAC (sigv4) and
+      # WebBucketPolicy. s3-website mode: S3 static website hosting enabled and
+      # public-read via WebBucketPolicyPublic (ACLs still blocked, ownership
+      # stays BucketOwnerEnforced).
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration: !If
+        - WebModeS3Website
+        - BlockPublicAcls: true
+          BlockPublicPolicy: false
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: false
+        - BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+      WebsiteConfiguration: !If
+        - WebModeS3Website
+        - IndexDocument: index.html
+          ErrorDocument: 404.html
+        - !Ref AWS::NoValue
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: WebModeCloudFront
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-web-oac"
+        Description: CloudFront OAC for the Fog Mode static web bucket
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: WebModeCloudFront
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontServicePrincipalRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "arn:aws:s3:::${WebBucket}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+
+  # Only created in s3-website mode: public read for the website endpoint. The
+  # bucket still blocks public ACLs and keeps object ownership
+  # BucketOwnerEnforced.
+  WebBucketPolicyPublic:
+    Type: AWS::S3::BucketPolicy
+    Condition: WebModeS3Website
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PublicReadGetObjectForS3Website
+            Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "arn:aws:s3:::${WebBucket}/*"
+
+  # OAC forces the S3 REST origin, which does not resolve directory index
+  # documents (unlike the S3 website endpoint). Next.js static export with
+  # trailingSlash emits "dir/index.html", so rewrite directory URIs at the edge:
+  # "/demo/" -> "/demo/index.html" and "/demo" -> "/demo/index.html"; paths whose
+  # last segment has a file extension (".js", ".css", ".xml", ".txt", ".ico",
+  # ...) are left untouched. CloudFront Functions free tier: 2M invocations/mo.
+  WebUrlRewrite:
+    Type: AWS::CloudFront::Function
+    Condition: WebModeCloudFront
+    Properties:
+      Name: !Sub "fogmode-url-rewrite-${AWS::StackName}"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Rewrite directory URIs to index.html for Next.js static export
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+          if (uri.charAt(uri.length - 1) === '/') {
+            request.uri = uri + 'index.html';
+          } else {
+            var lastSegment = uri.substring(uri.lastIndexOf('/') + 1);
+            if (lastSegment.indexOf('.') === -1) {
+              request.uri = uri + '/index.html';
+            }
+          }
+          return request;
+        }
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: WebModeCloudFront
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        # "/" maps to index.html; subdirectory URIs are rewritten by WebUrlRewrite
+        # (viewer-request FunctionAssociations on the default cache behavior).
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: !Ref WebPriceClass
+        Comment: !Sub "${AWS::StackName} web (Next.js static export)"
+        Origins:
+          - Id: WebBucketOrigin
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+            S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: WebBucketOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          # Managed-CachingOptimized (AWS): no custom cache policy to maintain.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt WebUrlRewrite.FunctionARN
+        # S3 without website hosting returns 403 for missing keys (and 404 when
+        # the object is absent with ListBucket denied), so map both to the
+        # exported 404.html. ErrorCachingMinTTL: 0 keeps 404s out of the cache.
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 404
+            ResponsePagePath: /404.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 404
+            ResponseCode: 404
+            ResponsePagePath: /404.html
+            ErrorCachingMinTTL: 0
+      Tags:
+        - Key: Project
+          Value: FogMode
+
+# -----------------------------------------------------------------------------
+# Outputs
+# -----------------------------------------------------------------------------
+Outputs:
+  ApiUrl:
+    Description: Base URL of the HTTP API ($default stage, no trailing slash)
+    Value: !Sub "https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+
+  TableName:
+    Description: DynamoDB single table name
+    Value: !Ref FogModeTable
+
+  AlertTopicArn:
+    Description: SNS topic ARN for email alerts
+    Value: !Ref AlertTopic
+
+  EvaluateFunctionName:
+    Description: Name of the evaluator Lambda
+    Value: !Ref EvaluateWorkerFunction
+
+  ApiFunctionName:
+    Description: Name of the API Lambda
+    Value: !Ref ApiFunction
+
+  EvaluateDlqUrl:
+    Description: URL of the dead-letter queue that receives failed async worker invocations
+    Value: !Ref EvaluateDLQ
+
+  ScheduleName:
+    Condition: HasScheduler
+    Description: Name of the 1-minute EventBridge Scheduler schedule
+    Value: !Ref EvaluateSchedule
+
+  WebBucketName:
+    Description: S3 bucket holding the Next.js static export (served via CloudFront or the S3 website endpoint)
+    Value: !Ref WebBucket
+
+  WebDistributionId:
+    Condition: WebModeCloudFront
+    Description: CloudFront distribution ID for the static web frontend
+    Value: !Ref WebDistribution
+
+  WebUrl:
+    Description: Public URL of the static web frontend (CloudFront domain, or the S3 website endpoint in s3-website mode)
+    Value: !If
+      - WebModeCloudFront
+      - !Sub "https://${WebDistribution.DomainName}"
+      - !GetAtt WebBucket.WebsiteURL
