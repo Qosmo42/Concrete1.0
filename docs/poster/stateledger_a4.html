@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>StateLedger — Agent memory updates</title>
+<style>@page { size:210mm 297mm; margin:0; }
+* { box-sizing: border-box; }
+:root {
+  --ink:#122e3b; --sl:#006b60; --b3:#a1411d; --blue:#355d87; --muted:#495f68;
+  --light:#d2dfdf; --wash:#edf6f3; --paper:#fffefa;
+}
+html,body { margin:0; padding:0; font-weight:400; color:var(--ink); line-height:1.31;
+  background:#dce5e5; font-family:"Arial",sans-serif; font-variant-numeric:tabular-nums;
+  -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+[lang="zh"] body {font-family:"PingFang SC","Noto Sans CJK SC",sans-serif; line-height:1.47;}
+.sheet { overflow:hidden; margin:0 auto; background:var(--paper); position:relative; break-after:page;
+  display:flex; flex-direction:column; }
+.sheet:last-child { break-after:auto; }
+.a1 .sheet { width:840.5mm; height:593.5mm; font-size:20.2pt; }
+.a4 .sheet { width:209.8mm; height:296.8mm; font-size:11.2pt; }
+.a4 .poster-only { display:none; }
+header { color:white; background:var(--ink); flex:none; }
+.a1 header { padding:12mm 19mm 11mm; border-bottom:2.8mm solid #5ac4ae; }
+.line { display:flex; align-items:baseline; justify-content:space-between; gap:1.2em; }
+.above { font-weight:700; color:#9ee3d1; text-transform:uppercase; font-size:.9em; letter-spacing:.095em; }
+.authors { font-size:1em; font-weight:500; }
+h1,h2,h3,p,figure,small { margin:0; }
+h1,h2 { line-height:1.08; font-family:"Georgia","Times New Roman","Songti SC",serif; }
+h1 { font-size:3.72em; letter-spacing:-.044em; }
+.a1 .title { display:flex; align-items:baseline; gap:1.8em; margin:.95em 0 .8em; }
+.a1 .title strong { font-size:2.23em; font-weight:500; letter-spacing:-.025em; line-height:1.1; }
+.a1 header p { color:#e0eeec; font-size:1.14em; letter-spacing:.006em; }
+.columns { display:grid; grid-template-columns: .96fr 1.2fr 1fr; flex:1; min-height:0; padding:13mm 19mm 12mm; gap:17mm; }
+.column { display:flex; flex-direction:column; justify-content:space-between; gap:1.35em; min-width:0; }
+.column+.column { position:relative; }
+.column+.column::before { content:""; position:absolute; top:0; left:-8.5mm; bottom:0; width:.32mm; background:var(--light); }
+.block { flex:none; }
+.kicker { display:flex; align-items:center; gap:.75em; margin-bottom:.55em;
+  color:var(--sl); font-size:.82em; font-weight:bold; letter-spacing:.095em; text-transform:uppercase; }
+.kicker:after { flex:1; content:""; height:.06em; background:var(--light); }
+.kicker span { color:var(--muted); }
+h2 { font-size:1.52em; letter-spacing:-.018em; margin-bottom:.5em; }
+h3 { font-size:1.08em; line-height:1.22; color:var(--ink); }
+p+p, p+figure, figure+p { margin-top:.68em; }
+figcaption { font-size:.86em; color:var(--muted); margin-top:.6em; }
+.lead { font-weight:600; }
+.highlight { color:var(--sl); font-weight:bold; }
+.orange { color:var(--b3); }
+em { font-family:"Georgia","Songti SC",serif; }
+table { width:100%; border-collapse:collapse; font-size:.93em; white-space:nowrap; margin:.8em 0; }
+th,td { padding:.41em .35em; text-align:right; border-bottom:.05em solid var(--light); }
+th { color:var(--muted); font-size:.86em; font-weight:600; border-top:.075em solid var(--light); }
+td:first-child, th:first-child { padding-left:.2em; text-align:left; }
+td:last-child, th:last-child { padding-right:.2em; }
+tr.key td { color:var(--sl); font-weight:bold; background:#e2f1eb; }
+.quote { border-left:.22em solid var(--sl); padding:.3em 0 .36em .78em; margin:.9em 0; color:var(--ink); }
+.quote strong { display:inline-block; margin-right:.32em; color:var(--sl); }
+.example td { white-space:normal; }
+.example td:first-child { width:55%; }
+.action { display:grid; grid-template-columns:1.04em 1fr; gap:.6em; margin:.65em 0; }
+.action b { color:var(--sl); }
+.tone { background:var(--wash); padding:1em; }
+.tone .kicker:after { background:#bcd1ce; }
+.stat { font-size:1.05em; }
+.a1 .stat { font-size:1.23em; margin-top:.72em; }
+.a1 .stat b { font-size:1.14em; }
+.stat b { color:var(--sl); }
+.annotation { font-size:.88em; color:var(--muted); }
+svg { display:block; width:100%; height:auto; overflow:visible; font-family:inherit; }
+.trade { display:grid; grid-template-columns:5.5em 1fr 3.05em; gap:.42em .5em; line-height:1.16; align-items:center; margin:.8em 0; }
+.trade strong { font-size:.93em; text-align:right; }
+.trade .track { height:.64em; background:#e0e7e5; }
+.trade .track span { height:100%; display:block; background:#81939b; }
+.trade .selected span { background:var(--sl); }
+.source { font-size:.78em; color:var(--muted); }
+footer { flex:none; background:#e9f1ef; color:var(--ink); }
+.a1 footer { padding:5.7mm 19mm 6mm; }
+.a1 footer p { font-size:.84em; color:var(--muted); margin-top:.43em; }
+footer a { text-decoration:none; color:inherit; }
+footer .lead { font-size:1.04em; }
+.a4 header { padding:8mm 12mm; }
+.a4 header h1 { font-size:2.05em; margin:.44em 0 .25em; letter-spacing:-.02em; }
+.a4 .above,.a4 .authors { font-size:.8em; }
+.a4 header p { font-size:.92em; color:#e0eeec; }
+.a4 main { padding:9mm 12mm; gap:1.35em; display:flex; flex-direction:column; justify-content:space-between; flex:1; min-height:0; }
+.a4 .block h2 { font-size:1.37em; }
+.a4 figure { max-width:100%; }
+.a4 .retention svg { max-height:61mm; }
+.a4 .timelines svg { max-height:42mm; }
+.a4 footer { display:flex; justify-content:space-between; font-size:.86em; padding:4mm 12mm; }
+.a4 table { font-size:.98em; }
+.a4 .sheet:nth-of-type(3) table { font-size:.95em; margin:.65em 0; }
+.a4 .sheet:nth-of-type(3) :is(th,td) { padding-block:.205em; }
+.a4 .sheet:nth-of-type(3) main { padding-block:8mm; gap:1em; line-height:1.31; }
+.a4 .source { font-size:.9em; text-wrap:balance; }
+.a4 .source a { color:var(--sl); text-decoration:underline; text-underline-offset:.18em; white-space:nowrap; }
+[lang="zh"] .a1 .column { font-size:1.04em; }
+[lang="zh"] .a1 .retention svg { width:89%; margin-inline:auto; }
+[lang="zh"] h1, [lang="zh"] h2 { font-family:"Georgia","Songti SC","Noto Serif CJK SC",serif; }
+[lang="zh"] h2 { line-height:1.2; }
+[lang="zh"] .kicker { letter-spacing:.04em; }
+@media screen { .sheet { margin:20px auto; box-shadow:0 7px 28px #001b2528; } }
+@media print { body { background:white; } }
+</style></head><body class="a4"><article class="sheet"><header><div class="line">
+      <div class="above">StateLedger　 /　 AIMS5701　 /　 XJ10</div>
+      <div class="authors">XIAO Ranyu　·　WANG Hanwei</div></div>
+      <h1>When should an agent revise a fact?</h1><p>StateLedger manages current and past versions of facts in conversation.</p></header>
+      <main><section class="block "><div class="kicker"><span>01</span>Research question</div><h2>Which facts should change?</h2><p>A user reports owning a rabbit. Three later statements require three different answers about pet ownership.</p>
+                 <table class="example"><thead><tr><th>What the user says next</th><th>Now?</th><th>Ever?</th></tr></thead><tbody><tr class=""><td>I gave my rabbit away.</td><td>No</td><td>Yes</td></tr><tr class=""><td>I was wrong. I never had a pet.</td><td>No</td><td>No</td></tr><tr class=""><td>I take that claim back.</td><td>Unknown</td><td>Unknown</td></tr></tbody></table><p>Can an agent retain facts that still hold while avoiding obsolete ones when it answers?</p></section><section class="block timelines"><div class="kicker"><span>02</span>Method</div><h2>A ledger with two clocks</h2><div class="action"><b>1</b><span>Extract the person, attribute, value and kind of statement from this turn.</span></div><div class="action"><b>2</b><span>Selective reviews uncertain candidates. A change closes the old version. A correction retracts it.</span></div><div class="action"><b>3</b><span>Choose the version that answers the question and pass its evidence to the generator.</span></div><figure><svg viewBox="0 0 810 219" role="img" aria-label="Late report of a job change">
+      <g font-size="24" fill="#465e68" text-anchor="middle">
+        <text x="285" y="28">Valid from</text><text x="445" y="28">Asked date</text><text x="621" y="28">Reported</text>
+        <text x="285" y="59">23 Feb</text><text x="445" y="59">5 Mar</text><text x="621" y="59">16 Mar</text>
+      </g>
+      <path d="M285 70 V189 M445 70 V189 M621 70 V189" stroke="#7e9699" stroke-width="2" stroke-dasharray="4 4"/>
+      <g font-weight="bold" font-size="26" fill="#122e3b">
+        <text x="0" y="114">Valid time</text>
+        <text x="0" y="176">Recorded</text>
+      </g>
+      <path d="M158 105H285M158 167H621" stroke="#355d87" stroke-width="10"/>
+      <path d="M285 105H796M621 167H796" stroke="#006b60" stroke-width="10"/>
+      <g fill="#006b60"><circle cx="285" cy="105" r="10"/><circle cx="621" cy="167" r="10"/></g>
+      <g font-size="24" font-weight="bold" text-anchor="middle">
+       <text x="225" y="94" fill="#355d87">A</text><text x="538" y="94" fill="#006b60">B</text>
+       <text x="382" y="156" fill="#355d87">A</text><text x="710" y="156" fill="#006b60">B</text>
+       <text x="404" y="213" fill="#465e68">A = Orbital Freight　 ·　 B = Lumen Analytics</text>
+      </g></svg></figure><p class="annotation">On 16 March the user reports a job change about three weeks earlier. The ledger estimates 23 February and revises its answer for 5 March. Trace replication-19-p10.</p></section><section class="block "><div class="kicker"><span>03</span>Protocol</div><h2>Two samples of LedgerDial</h2>
+        <p>Each sample has 60 synthetic English dialogues and eight attributes. The original 787 questions include pilot cases. We fixed the main comparisons before generating 784 new questions.</p>
+        <p class="annotation">Nine systems share Qwen3-4B-Instruct-2507 (4-bit). B3 freely selects add, update, delete or no change. Gemini 3.1 Flash-Lite grades answers. Stored states are checked directly.</p></section></main>
+      <footer><span>Team 56　 ·　 Research summary</span><span>1 / 4</span></footer></article><article class="sheet"><header><div class="line">
+      <div class="above">StateLedger　 /　 AIMS5701　 /　 XJ10</div>
+      <div class="authors">XIAO Ranyu　·　WANG Hanwei</div></div>
+      <h1>A fact can be known and then lost</h1><p>We separate initial coverage from subsequent losses.</p></header>
+      <main><section class="block tone retention"><div class="kicker"><span>04</span>Replication  ·  120 paired checks</div><h2>What survives a distraction?</h2><p>We check the same fact just before and after a recollection, hypothetical or remark about someone else.</p><figure><svg viewBox="0 0 960 435" role="img" aria-label="Correct active values"><g fill="#415c67" font-size="25" text-anchor="middle"><text x="293" y="25">Before</text><text x="762" y="25">After</text><text x="46" y="415.0" text-anchor="end">0</text><path d="M66 406.0 H939" stroke="#bccfcd" stroke-dasharray="5 6" stroke-width="1.5"/><text x="46" y="327.7" text-anchor="end">30</text><path d="M66 318.7 H939" stroke="#bccfcd" stroke-dasharray="5 6" stroke-width="1.5"/><text x="46" y="240.39999999999998" text-anchor="end">60</text><path d="M66 231.39999999999998 H939" stroke="#bccfcd" stroke-dasharray="5 6" stroke-width="1.5"/><text x="46" y="153.09999999999997" text-anchor="end">90</text><path d="M66 144.09999999999997 H939" stroke="#bccfcd" stroke-dasharray="5 6" stroke-width="1.5"/><text x="46" y="65.79999999999995" text-anchor="end">120</text><path d="M66 56.799999999999955 H939" stroke="#bccfcd" stroke-dasharray="5 6" stroke-width="1.5"/></g><path d="M293 82.99000000000001 L762 333.25" stroke="#edf6f3" stroke-width="15"/><path d="M293 82.99000000000001 L762 333.25" stroke="#a1411d" stroke-width="7" stroke-dasharray="16 8"/><g fill="#a1411d"><rect x="284" y="73.99000000000001" width="18" height="18"/><rect x="753" y="324.25" width="18" height="18"/><text x="267" y="92.99000000000001" font-weight="bold" font-size="30" text-anchor="end">B3 · 111</text><text x="789" y="349.25" font-size="46" font-weight="bold">25</text></g><path d="M293 138.27999999999997 L762 141.19" stroke="#edf6f3" stroke-width="15"/><path d="M293 138.27999999999997 L762 141.19" stroke="#006b60" stroke-width="7" /><g fill="#006b60"><circle cx="293" cy="138.27999999999997" r="10"/><circle cx="762" cy="141.19" r="10"/><text x="267" y="148.27999999999997" font-weight="bold" font-size="30" text-anchor="end">Selective · 92</text><text x="789" y="157.19" font-size="46" font-weight="bold">91</text></g></svg><figcaption>Correct active values, out of 120. The same distraction follows each method’s own history.</figcaption></figure><p class="stat">Of the <b>89</b> facts both stored correctly, Selective lost <b>1</b> and B3 lost <b class='orange'>73</b>.</p></section><section class="block "><div class="kicker"><span>05</span>Paired outcomes</div><h2>Stored state and final answers</h2><table class=""><thead><tr><th>Measure</th><th>Selective</th><th>B3</th><th>Δ</th><th>95% CI</th></tr></thead><tbody><tr class="key"><td>Active fact error ↓</td><td>12.7%</td><td>25.0%</td><td>−12.3</td><td>[−17.1, −7.3]</td></tr><tr class="key"><td>Stale misuse ↓</td><td>2.0%</td><td>18.8%</td><td>−16.8</td><td>[−19.6, −14.0]</td></tr><tr class=""><td>Missed update ↓</td><td>13.0%</td><td>33.1%</td><td>−20.1</td><td>[−25.0, −14.8]</td></tr><tr class=""><td>Current fact ↑</td><td>90.1%</td><td>68.6%</td><td>+21.5</td><td>[17.0, 26.0]</td></tr><tr class=""><td>All answers ↑</td><td>89.9%</td><td>66.5%</td><td>+23.5</td><td>[19.5, 27.3]</td></tr></tbody></table><p class="annotation">Differences are Selective minus B3 in percentage points. Intervals resample 60 whole dialogues 10,000 times. The two primary rates use 2,042 active checks and 394 questions with an obsolete value.</p><p>Selective answered <b>705/784</b> correctly, versus <b>521</b> for B3, <b>608</b> for full context and <b>600</b> for retrieval.</p><p class="poster-only">Selective used an obsolete value <b>8</b> times and B3 did so <b>74</b> times. Their active-state error counts were <b>259</b> and <b>511</b>.</p><p>Extra writing instructions raised B3 to <b>614</b> correct answers and cut Qwen’s state errors to <b>384</b>. On Phi-4-mini they raised errors from 831 to 955.</p></section></main>
+      <footer><span>Team 56　 ·　 Research summary</span><span>2 / 4</span></footer></article><article class="sheet"><header><div class="line">
+      <div class="above">StateLedger　 /　 AIMS5701　 /　 XJ10</div>
+      <div class="authors">XIAO Ranyu　·　WANG Hanwei</div></div>
+      <h1>What does review cost?</h1><p>The comparison uses the same questions and the same generation model.</p></header>
+      <main><section class="block "><div class="kicker"><span>05B</span>Nine methods</div><h2>The replication in full</h2><table class=""><thead><tr><th>Method</th><th>Correct</th><th>Acc.</th><th>CFA</th><th>SMR</th><th>PRO</th><th>W</th></tr></thead><tbody><tr class=""><td>B0 · Window</td><td>323/784</td><td>41.2%</td><td>40.1%</td><td>5.6%</td><td>2.6%</td><td>0</td></tr><tr class=""><td>B1 · Summary</td><td>410/784</td><td>52.3%</td><td>58.7%</td><td>14.5%</td><td>15.8%</td><td>1,056</td></tr><tr class=""><td>B2 · RAG</td><td>600/784</td><td>76.5%</td><td>85.9%</td><td>15.7%</td><td>10.5%</td><td>60</td></tr><tr class=""><td>B3 · Free</td><td>521/784</td><td>66.5%</td><td>68.6%</td><td>18.8%</td><td>40.8%</td><td>1,056</td></tr><tr class=""><td>B4 · Full</td><td>608/784</td><td>77.6%</td><td>86.1%</td><td>12.4%</td><td>13.2%</td><td>0</td></tr><tr class=""><td>Rewrite</td><td>536/784</td><td>68.4%</td><td>74.9%</td><td>13.2%</td><td>14.5%</td><td>1,837</td></tr><tr class=""><td>Never</td><td>703/784</td><td>89.7%</td><td>89.7%</td><td>2.3%</td><td>2.6%</td><td>1,056</td></tr><tr class="key"><td>Selective</td><td>705/784</td><td>89.9%</td><td>90.1%</td><td>2.0%</td><td>2.6%</td><td>1,163</td></tr><tr class=""><td>Always</td><td>705/784</td><td>89.9%</td><td>90.1%</td><td>2.0%</td><td>2.6%</td><td>1,837</td></tr></tbody></table><p class="annotation">CFA measures current facts. SMR counts stale endorsements among probes with stale references. PRO restricts SMR to correction and withdrawal probes. W counts write requests, including embedding batches.</p></section><section class="block "><div class="kicker"><span>06</span>Cost of review</div><h2>36.7% fewer calls than Always</h2><p>We compare reviewing no candidate, reviewing uncertain ones and reviewing every candidate.</p><div class="trade"><span>Never</span><div class="track "><span style="width:57.4850%"></span></div><strong>1,056</strong><span>Selective</span><div class="track selected"><span style="width:63.3097%"></span></div><strong>1,163</strong><span>Always</span><div class="track "><span style="width:100.0000%"></span></div><strong>1,837</strong></div><p>Selective saves <b>674</b> calls versus Always and adds <b>107</b> versus Never. Accuracy is 89.9% for Selective and 89.7% for Never.</p><p class="poster-only annotation">The paired accuracy difference versus Never is +0.26 points, with a 95% interval of [−0.26, 0.90].</p></section><section class="block "><div class="kicker"><span>06B</span>Evidence and uncertainty</div><h2>Is extra review worthwhile?</h2><table class=""><thead><tr><th>Contrast</th><th>Δ</th><th>95% CI</th><th>Nonzero</th><th>p</th></tr></thead><tbody><tr class=""><td>Selective − Never</td><td>+0.26</td><td>[−0.26, 0.90]</td><td>3</td><td>0.7500</td></tr><tr class=""><td>Selective − Always</td><td>0.00</td><td>[−0.38, 0.39]</td><td>2</td><td>1.0000</td></tr></tbody></table><p class="annotation">Accuracy differences in percentage points, with the number of non-tied histories and two-sided exact label-exchange probabilities. The study specified no equivalence margin.</p><p>Among 1,783 correctly stored active values, 1,771 also match the source turn. Across all 2,042 checks, the joint rate is 86.7%.</p></section></main>
+      <footer><span>Team 56　 ·　 Research summary</span><span>3 / 4</span></footer></article><article class="sheet"><header><div class="line">
+      <div class="above">StateLedger　 /　 AIMS5701　 /　 XJ10</div>
+      <div class="authors">XIAO Ranyu　·　WANG Hanwei</div></div>
+      <h1>What changes outside the templates?</h1><p>Question rewording and transfer probe different limitations.</p></header>
+      <main><section class="block "><div class="kicker"><span>07</span>Language sensitivity</div><h2>The same facts in new words</h2><p>For each old premise, we also test a true one. The reader must reject one and support the other.</p><table class=""><thead><tr><th>Reader</th><th>Route</th><th>Both</th><th>Correct</th></tr></thead><tbody><tr class=""><td>M3 · original</td><td>784/784</td><td>77/78</td><td>705/784</td></tr><tr class=""><td>M3 · reworded</td><td>606/784</td><td>0/78</td><td>622/784</td></tr><tr class=""><td>Assisted</td><td>771/784</td><td>74/78</td><td>697/784</td></tr></tbody></table><p class="annotation">Route checks slot, intent and date. The Both column requires two correct premise checks. Correct counts final answers. Assistance uses BGE-M3 over 22 templates and checks stored values.</p></section><section class="block "><div class="kicker"><span>08</span>Transfer</div><h2>Beyond eight attributes</h2><table class=""><thead><tr><th>Evidence</th><th>LongMemEval</th><th>STALE</th></tr></thead><tbody><tr class=""><td>Raw retrieval</td><td>64/78</td><td>12.0%</td></tr><tr class=""><td>Open ledger</td><td>37/78</td><td>16.7%</td></tr><tr class=""><td>Combined</td><td>56/78</td><td>11.3%</td></tr><tr class=""><td>All user text</td><td>63/78</td><td>8.7%</td></tr></tbody></table><p class="annotation">A separate adapter extracts free-form topics. LongMemEval uses selected knowledge-update sessions. STALE averages six type-by-task cells over 50 histories.</p></section><section class="block "><div class="kicker"><span>09</span>Interpretation</div><h2>Limits of the evidence</h2><p>With Phi-4-mini, first-write errors fall from 215 for B3 to 111 for Selective over 665 versions. Only writing was tested on Phi.</p><p>The two samples share an English generator, attributes and question families. Some original histories informed development. The replication tests the same distribution. Automatic judging and AI-assisted audits still require independent human validation.</p><p class="source">Sources　 <a href="https://arxiv.org/abs/2504.19413">Chhikara et al. (2025), Mem0</a> · <a href="https://arxiv.org/abs/2501.13956">Rasmussen et al. (2025), Zep</a> · <a href="https://arxiv.org/abs/2410.10813">Wu et al. (2024), LongMemEval</a> · <a href="https://arxiv.org/abs/2605.06527">Chao et al. (2026), STALE</a></p></section></main>
+      <footer><span>Team 56　 ·　 Research summary</span><span>4 / 4</span></footer></article></body></html>

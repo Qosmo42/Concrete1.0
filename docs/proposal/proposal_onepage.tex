@@ -1,0 +1,43 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage[backend=bibtex,style=numeric-comp,maxbibnames=3,minbibnames=1,giveninits=true,
+            isbn=false,url=false,doi=false,eprint=true]{biblatex}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+\addbibresource{references.bib}
+\renewcommand*{\bibfont}{\scriptsize}
+\setlength{\bibitemsep}{0pt}
+\AtEveryBibitem{\clearfield{month}\clearlist{publisher}}
+\titleformat{\section}{\normalsize\bfseries}{\thesection}{0.4em}{}
+\titlespacing*{\section}{0pt}{0.5ex}{0.2ex}
+\pagestyle{empty}
+
+\title{\vspace{-2.4em}\large\textbf{StateLedger: Lifecycle-Aware Memory for LLM Agents}\vspace{-0.8em}}
+\author{\small AIMS5701 Course Project Proposal (Topic XJ10, with elements of HJ12) \quad [Team Members]}
+\date{\vspace{-2.6em}}
+
+\begin{document}
+\maketitle\thispagestyle{empty}
+
+\section{Motivation and Problem}
+Long-lived LLM agents must track a user's \emph{current} state, which fails in two ways: under-updating keeps a value that has changed, and over-updating discards one that is still valid. Under-updating is well documented. On STALE the best base model reaches 55.2\%, most memory frameworks do not beat their backbone, and the purpose-built CUPMem reaches 68.0\%~\cite{chao2026stale}; a frontier model's knowledge-update accuracy drops from 92\% to 77\% once it maintains its own memory~\cite{wu2025longmemeval,patel2026supersede}. For over-updating, assigning a revision to the wrong slot is known to silently remove current values~\cite{deng2026stale}. A different source has not been studied systematically: utterances that mention an attribute but should not change the user's state (recollections, hypotheticals, facts about others), and corrections or withdrawals of earlier claims, which revise evidence rather than the world. We ask whether separating state-changing from non-state-changing utterances and applying deterministic transitions reduces false invalidation without increasing stale misuse (RQ1), and whether adjudicating only ambiguous evidence lowers maintenance cost (RQ2). In our pilot on 49 STALE scenarios with a shared backbone, CUPMem scores 80.9 versus 24.3 for full context, but needs about 870 LLM calls per scenario.
+
+\section{Related Work}
+Memory systems update facts through LLM-chosen ADD/UPDATE/DELETE operations~\cite{chhikara2025mem0} or temporal graphs that separate when a fact held from when it was recorded~\cite{rasmussen2025zep}. CUPMem adjudicates stale memories at write time over a fixed schema~\cite{chao2026stale}. StateAuditor has an LLM propose transitions that deterministic code verifies before repairing answers~\cite{sun2026stateauditor}; we instead classify utterances at write time. MemTrace probes memory per typed fact~\cite{long2026memtrace}, and MemDelta warns that many gains stem from embedding or backbone confounds~\cite{wang2026memdelta}. We claim no novelty for bitemporal storage or deterministic reading.
+
+\section{Proposed Method}
+StateLedger extracts typed semantic events (entity, slot, value, polarity, utterance type, source turn) from each message. A deterministic executor maps each type to a transition over a versioned fact store with an audit log: a temporal update closes the old value's validity interval and keeps it in the history; a correction marks the earlier claim as never having held; an evidence withdrawal retracts it without replacement, so the current value reads as unknown; historical, hypothetical and third-party reports leave the user's state untouched. An LLM adjudicator handles only implicit or conflicting evidence of ambiguous type; other unresolved cases are marked for review rather than guessed. A reader selects current or historical evidence deterministically and checks presupposed premises before the model answers. Open schemas, dependency propagation and learned write policies are future work.
+
+\section{Evaluation Plan}
+LedgerDial contains 20 development and 60 test dialogues of 20--40 messages, rendered from programmatic timelines so that the gold state is known after every turn. Its probes come in contrasting pairs: on the same attribute, one utterance should change the state and a related one should not. Test dialogues use unseen phrasing families. Baselines are a sliding window, a rolling summary, vector retrieval, an LLM-driven update baseline sharing our extraction prompt and backbone, and a full-context reference. We report false invalidation, missed updates and transition accuracy on the stored ledger; current-fact accuracy and stale-value misuse in answers; and write- and read-side cost. Ablations remove the utterance semantics or the deterministic transitions, RQ2 compares never, always and selective adjudication, and confidence intervals use a bootstrap clustered by dialogue. STALE serves as a no-regression and cost check, and a LongMemEval subset tests generalization.
+
+\section{Expected Outcomes}
+We will release the memory library with auditable traces, the LedgerDial generator and data, and a controlled study of the benefits, costs and failure modes of lifecycle-aware writing, without committing to a particular gain in advance. The core system and LedgerDial results come by week 6, adjudication and external checks by week 8, and the report by week 10.
+
+\section*{References}\vspace{-0.3em}
+\printbibliography[heading=none]
+
+\end{document}
