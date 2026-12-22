@@ -1,0 +1,752 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'tarastisivnickij87@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin();
+    }
+
+    function myUserExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/usersPublic/$(request.auth.uid));
+    }
+
+    function myUserData() {
+      return get(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return isVerifiedEmail() && myUserExists() && myUserData().active == true;
+    }
+
+    function isCurator() {
+      return isAdmin() || (isActiveMember() && myUserData().role == 'curator');
+    }
+
+    function isStaff() {
+      return isAdmin() || (isActiveMember() && myUserData().role in ['curator', 'jury', 'admin']);
+    }
+
+    function canVoteForCountry(countryId) {
+      return isAdmin()
+        || (
+          isActiveMember()
+          && myUserData().role in ['curator', 'jury']
+          && myUserData().assignedCountryIds is list
+          && myUserData().assignedCountryIds.size() <= 30
+          && countryId in myUserData().assignedCountryIds
+        );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidNumList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is number);
+    }
+
+    function isValidStrList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidAllocList(arr, maxLen) {
+      return arr is list
+        && arr.size() > 0
+        && arr.size() <= maxLen
+        && arr[0] is map
+        && arr[0].keys().hasAll(['countryId', 'points'])
+        && arr[0].keys().hasOnly(['countryId', 'points'])
+        && arr[0].countryId is string
+        && arr[0].countryId.size() <= 64
+        && arr[0].points is number
+        && arr[0].points > 0
+        && arr[0].points <= 500;
+    }
+
+    function isResultsPublic() {
+      return exists(/databases/$(database)/documents/config/main)
+        && get(/databases/$(database)/documents/config/main).data.resultsPublic == true;
+    }
+
+    function canAccessRoom(roomId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/chatRooms/$(roomId))
+        && (
+          get(/databases/$(database)/documents/chatRooms/$(roomId)).data.scope == 'public'
+          || isStaff()
+        );
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidContestConfig(data) {
+      return data.keys().hasAll([
+          'contestName', 'mainTitle', 'slogan', 'hostCity', 'hostCountry',
+          'hostCountryCode', 'contestYear', 'headerNote', 'footerText',
+          'juryOpen', 'teleOpen', 'juryDeadline', 'teleDeadline',
+          'juryPoints', 'teleTotalPoints', 'teleCountryCount', 'teleMode',
+          'teleFixedDistribution', 'teleRestrictOwnCountry', 'resultsPublic',
+          'seeded', 'festiveMode', 'themeSurfaceMode', 'themePreset',
+          'themeAccent', 'themeBg', 'themeSurface', 'themeInk',
+          'snowEnabled', 'lightsEnabled', 'ornamentsEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'contestName', 'mainTitle', 'slogan', 'hostCity', 'hostCountry',
+          'hostCountryCode', 'contestYear', 'headerNote', 'footerText',
+          'juryOpen', 'teleOpen', 'juryDeadline', 'teleDeadline',
+          'juryPoints', 'teleTotalPoints', 'teleCountryCount', 'teleMode',
+          'teleFixedDistribution', 'teleRestrictOwnCountry', 'resultsPublic',
+          'seeded', 'festiveMode', 'themeSurfaceMode', 'themePreset',
+          'themeAccent', 'themeBg', 'themeSurface', 'themeInk',
+          'snowEnabled', 'lightsEnabled', 'ornamentsEnabled', 'updatedAt'
+        ])
+        && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 80
+        && data.mainTitle is string && data.mainTitle.size() > 0 && data.mainTitle.size() <= 120
+        && data.slogan is string && data.slogan.size() <= 200
+        && data.hostCity is string && data.hostCity.size() <= 80
+        && data.hostCountry is string && data.hostCountry.size() <= 80
+        && data.hostCountryCode is string && data.hostCountryCode.size() >= 2 && data.hostCountryCode.size() <= 4 && data.hostCountryCode.matches('^[A-Z]{2,4}$')
+        && data.contestYear is string && data.contestYear.size() <= 12
+        && data.headerNote is string && data.headerNote.size() <= 100
+        && data.footerText is string && data.footerText.size() <= 260
+        && data.juryOpen is bool
+        && data.teleOpen is bool
+        && data.juryDeadline is string && data.juryDeadline.size() <= 40
+        && data.teleDeadline is string && data.teleDeadline.size() <= 40
+        && isValidNumList(data.juryPoints, 20)
+        && data.teleTotalPoints is number && data.teleTotalPoints >= 1 && data.teleTotalPoints <= 500
+        && data.teleCountryCount is number && data.teleCountryCount >= 1 && data.teleCountryCount <= 20
+        && data.teleMode in ['fixed', 'flexible']
+        && isValidNumList(data.teleFixedDistribution, 20)
+        && data.teleRestrictOwnCountry is bool
+        && data.resultsPublic is bool
+        && data.seeded is bool
+        && data.festiveMode is bool
+        && data.themeSurfaceMode in ['light', 'dark']
+        && data.themePreset is string && data.themePreset.size() > 0 && data.themePreset.size() <= 32 && data.themePreset.matches('^[a-z0-9\\-]+$')
+        && isValidHexColor(data.themeAccent)
+        && isValidHexColor(data.themeBg)
+        && isValidHexColor(data.themeSurface)
+        && isValidHexColor(data.themeInk)
+        && data.snowEnabled is bool
+        && data.lightsEnabled is bool
+        && data.ornamentsEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && isValidId(data.uid)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'nickname', 'photoURL', 'role',
+          'assignedCountryIds', 'active', 'notes', 'joinedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'nickname', 'photoURL', 'role',
+          'assignedCountryIds', 'active', 'notes', 'joinedAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
+        && data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 50
+        && data.photoURL is string && data.photoURL.size() <= 400
+        && data.role in ['participant', 'jury', 'curator', 'admin']
+        && isValidStrList(data.assignedCountryIds, 30)
+        && data.active is bool
+        && data.notes is string && data.notes.size() <= 300
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCountry(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'nameUk', 'nameEn', 'artist', 'nickname',
+          'songTitle', 'duration', 'runningOrder', 'performanceInfoUk',
+          'performanceInfo', 'curatorUid', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'nameUk', 'nameEn', 'artist', 'nickname',
+          'songTitle', 'duration', 'runningOrder', 'performanceInfoUk',
+          'performanceInfo', 'curatorUid', 'active', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 4 && data.code.matches('^[A-Z]{2,4}$')
+        && data.nameUk is string && data.nameUk.size() > 0 && data.nameUk.size() <= 60
+        && data.nameEn is string && data.nameEn.size() > 0 && data.nameEn.size() <= 60
+        && data.artist is string && data.artist.size() > 0 && data.artist.size() <= 80
+        && data.nickname is string && data.nickname.size() <= 50
+        && data.songTitle is string && data.songTitle.size() > 0 && data.songTitle.size() <= 100
+        && data.duration is string && data.duration.size() <= 12
+        && data.runningOrder is number && data.runningOrder >= 1 && data.runningOrder <= 200
+        && data.performanceInfoUk is string && data.performanceInfoUk.size() <= 360
+        && data.performanceInfo is string && data.performanceInfo.size() <= 360
+        && data.curatorUid is string && data.curatorUid.size() <= 128
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContestEdition(data) {
+      return data.keys().hasAll([
+          'title', 'year', 'hostCity', 'hostCountry', 'hostCountryCode',
+          'description', 'status', 'visibility', 'startDate', 'deadline',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'year', 'hostCity', 'hostCountry', 'hostCountryCode',
+          'description', 'status', 'visibility', 'startDate', 'deadline',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.year is string && data.year.size() > 0 && data.year.size() <= 12
+        && data.hostCity is string && data.hostCity.size() > 0 && data.hostCity.size() <= 80
+        && data.hostCountry is string && data.hostCountry.size() > 0 && data.hostCountry.size() <= 80
+        && data.hostCountryCode is string && data.hostCountryCode.size() <= 4
+        && data.description is string && data.description.size() <= 800
+        && data.status in ['upcoming', 'registration', 'active', 'finished']
+        && data.visibility in ['public', 'draft']
+        && data.startDate is string && data.startDate.size() <= 40
+        && data.deadline is string && data.deadline.size() <= 40
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewsPost(data) {
+      return data.keys().hasAll([
+          'title', 'body', 'category', 'pinned', 'published',
+          'contestId', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'body', 'category', 'pinned', 'published',
+          'contestId', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 140
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 2400
+        && data.category in ['announcement', 'results', 'rules', 'schedule']
+        && data.pinned is bool
+        && data.published is bool
+        && data.contestId is string && data.contestId.size() <= 128
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'category', 'subject', 'message',
+          'countryCode', 'status', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'category', 'subject', 'message',
+          'countryCode', 'status', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 80
+        && data.category in ['rules', 'technical', 'organization', 'participant', 'other']
+        && data.subject is string && data.subject.size() > 0 && data.subject.size() <= 120
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 2000
+        && data.countryCode is string && data.countryCode.size() <= 8
+        && data.status in ['new', 'in_review', 'resolved', 'rejected']
+        && data.adminReply is string && data.adminReply.size() <= 1500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatRoom(data) {
+      return data.keys().hasAll([
+          'name', 'description', 'scope', 'createdBy',
+          'createdAt', 'lastMessageAt', 'messageCount'
+        ])
+        && data.keys().hasOnly([
+          'name', 'description', 'scope', 'createdBy',
+          'createdAt', 'lastMessageAt', 'messageCount'
+        ])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 200
+        && data.scope in ['public', 'staff']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.lastMessageAt is timestamp
+        && data.messageCount is number && data.messageCount >= 0;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'roomId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'createdAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 80
+        && data.authorRole in ['participant', 'jury', 'curator', 'admin']
+        && data.authorPhoto is string && data.authorPhoto.size() <= 400
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidJuryVote(data) {
+      return data.keys().hasAll([
+          'fromCountryId', 'memberId', 'voterName', 'allocations',
+          'locked', 'submittedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fromCountryId', 'memberId', 'voterName', 'allocations',
+          'locked', 'submittedAt', 'updatedAt'
+        ])
+        && isValidId(data.fromCountryId)
+        && isValidId(data.memberId)
+        && data.voterName is string && data.voterName.size() > 0 && data.voterName.size() <= 80
+        && isValidAllocList(data.allocations, 25)
+        && data.locked is bool
+        && data.submittedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVotingCode(data) {
+      return data.keys().hasAll([
+          'code', 'label', 'homeCountryId', 'used', 'revoked', 'usedBy', 'usedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'label', 'homeCountryId', 'used', 'revoked', 'usedBy', 'usedAt', 'createdAt'
+        ])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.label is string && data.label.size() <= 80
+        && data.homeCountryId is string && data.homeCountryId.size() <= 64
+        && data.used is bool
+        && data.revoked is bool
+        && data.usedBy is string && data.usedBy.size() <= 128
+        && isOptString(data, 'usedAt', 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeleVote(data) {
+      return data.keys().hasAll([
+          'code', 'homeCountryId', 'voterId', 'voterLabel', 'allocations', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'homeCountryId', 'voterId', 'voterLabel', 'allocations', 'submittedAt'
+        ])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.homeCountryId is string && data.homeCountryId.size() <= 64
+        && isValidId(data.voterId)
+        && data.voterLabel is string && data.voterLabel.size() <= 80
+        && isValidAllocList(data.allocations, 25)
+        && data.submittedAt is timestamp;
+    }
+
+    function isValidArchiveRecord(data) {
+      return data.keys().hasAll([
+          'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
+          'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
+          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
+          'juryBallotsCount', 'teleBallotsCount', 'public', 'archivedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
+          'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
+          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
+          'juryBallotsCount', 'teleBallotsCount', 'public', 'archivedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.contestName is string && data.contestName.size() <= 80
+        && data.contestYear is string && data.contestYear.size() <= 12
+        && data.hostCity is string && data.hostCity.size() <= 80
+        && data.hostCountry is string && data.hostCountry.size() <= 80
+        && data.winnerCountryId is string && data.winnerCountryId.size() <= 64
+        && data.winnerCode is string && data.winnerCode.size() <= 4
+        && data.winnerNameUk is string && data.winnerNameUk.size() <= 60
+        && data.winnerNameEn is string && data.winnerNameEn.size() <= 60
+        && data.winnerArtist is string && data.winnerArtist.size() <= 80
+        && data.winnerSong is string && data.winnerSong.size() <= 100
+        && data.winnerTotalPoints is number && data.winnerTotalPoints >= 0
+        && data.standings is list && data.standings.size() <= 60
+        && data.juryBallotsCount is number && data.juryBallotsCount >= 0
+        && data.teleBallotsCount is number && data.teleBallotsCount >= 0
+        && data.public is bool
+        && data.archivedAt is timestamp;
+    }
+
+    // ---------- Collection Match Blocks ----------
+    match /config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidContestConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /usersPublic/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.active == true);
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(uid)
+        && isValidUserPublic(incoming())
+        && incoming().uid == request.auth.uid
+        && uid == request.auth.uid
+        && incoming().joinedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().active == true)
+          || (
+            incoming().role == 'participant'
+            && incoming().active == true
+            && incoming().assignedCountryIds.size() == 0
+            && incoming().notes == ''
+          )
+        );
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(uid)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'nickname', 'photoURL', 'role',
+              'assignedCountryIds', 'active', 'notes', 'updatedAt'
+            ])
+            && (
+              (uid == request.auth.uid && incoming().role == 'admin')
+              || (uid != request.auth.uid && incoming().role != 'admin')
+            )
+          )
+          || (
+            isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'nickname', 'photoURL', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /usersPrivate/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidUserPrivate(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /countries/{countryId} {
+      allow get: if isValidId(countryId);
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isAdmin()
+        && isValidId(countryId)
+        && isValidCountry(incoming())
+        && incoming().id == countryId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(countryId)
+        && isValidCountry(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'nameUk', 'nameEn', 'artist', 'nickname', 'songTitle',
+          'duration', 'runningOrder', 'performanceInfoUk', 'performanceInfo',
+          'curatorUid', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(countryId);
+    }
+
+    match /contests/{contestId} {
+      allow get: if isValidId(contestId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if isAdmin() || resource.data.visibility == 'public';
+      allow create: if isAdmin()
+        && isValidId(contestId)
+        && isValidContestEdition(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(contestId)
+        && isValidContestEdition(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'year', 'hostCity', 'hostCountry', 'hostCountryCode',
+          'description', 'status', 'visibility', 'startDate', 'deadline', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(contestId);
+    }
+
+    match /news/{newsId} {
+      allow get: if isValidId(newsId) && (existing().published == true || isCurator());
+      allow list: if isCurator() || resource.data.published == true;
+      allow create: if isCurator()
+        && isValidId(newsId)
+        && isValidNewsPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isCurator()
+        && isValidId(newsId)
+        && isValidNewsPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().authorId == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'body', 'category', 'pinned', 'published', 'contestId', 'updatedAt'
+        ]);
+      allow delete: if isValidId(newsId) && (isAdmin() || (isCurator() && existing().authorId == request.auth.uid));
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId)
+        && (isAdmin() || (isSignedIn() && existing().authorId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isVerifiedEmail()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().adminReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(complaintId);
+    }
+
+    match /chatRooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && (existing().scope == 'public' || isStaff());
+      allow list: if isSignedIn() && (resource.data.scope == 'public' || isStaff());
+      allow create: if isAdmin()
+        && isValidId(roomId)
+        && isValidChatRoom(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().lastMessageAt == request.time
+        && incoming().messageCount == 0;
+      allow update: if isVerifiedEmail()
+        && isValidId(roomId)
+        && isValidChatRoom(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'scope', 'lastMessageAt', 'messageCount'
+            ])
+          )
+          || (
+            (existing().scope == 'public' || isStaff())
+            && incoming().lastMessageAt == request.time
+            && incoming().messageCount == existing().messageCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt', 'messageCount'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(roomId);
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId) && canAccessRoom(roomId);
+        allow list: if isSignedIn() && isValidId(roomId) && resource.data.roomId == roomId && canAccessRoom(roomId);
+        allow create: if isVerifiedEmail()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().roomId == roomId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && canAccessRoom(roomId)
+          && (
+            (isBootstrappedAdmin() && incoming().authorRole == 'admin')
+            || (myUserExists() && incoming().authorRole == myUserData().role)
+          )
+          && getAfter(/databases/$(database)/documents/chatRooms/$(roomId)).data.lastMessageAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(messageId)
+          && (isAdmin() || (isSignedIn() && existing().authorId == request.auth.uid));
+      }
+    }
+
+    match /juryVotes/{fromCountryId} {
+      allow get: if isValidId(fromCountryId) && (isResultsPublic() || isStaff());
+      allow list: if isStaff() || (isResultsPublic() && resource.data.locked == true);
+      allow create: if isVerifiedEmail()
+        && isValidId(fromCountryId)
+        && isValidJuryVote(incoming())
+        && incoming().fromCountryId == fromCountryId
+        && incoming().memberId == request.auth.uid
+        && incoming().locked == true
+        && incoming().submittedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/countries/$(fromCountryId))
+        && canVoteForCountry(fromCountryId);
+      allow update: if isVerifiedEmail()
+        && isValidId(fromCountryId)
+        && isValidJuryVote(incoming())
+        && incoming().fromCountryId == existing().fromCountryId
+        && incoming().submittedAt == existing().submittedAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'locked', 'allocations', 'memberId', 'voterName', 'updatedAt'
+            ])
+          )
+          || (
+            canVoteForCountry(fromCountryId)
+            && existing().locked == false
+            && incoming().locked == true
+            && incoming().memberId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'allocations', 'memberId', 'voterName', 'locked', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(fromCountryId);
+    }
+
+    match /votingCodes/{codeId} {
+      allow get: if isValidId(codeId) && (isAdmin() || isSignedIn());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(codeId)
+        && isValidVotingCode(incoming())
+        && incoming().code == codeId
+        && incoming().used == false
+        && incoming().revoked == false
+        && incoming().usedBy == ''
+        && incoming().usedAt == ''
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(codeId)
+        && isValidVotingCode(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'homeCountryId', 'used', 'revoked', 'usedBy', 'usedAt'
+            ])
+          )
+          || (
+            existing().used == false
+            && existing().revoked == false
+            && incoming().used == true
+            && incoming().usedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    match /teleVotes/{voteId} {
+      allow get: if isValidId(voteId) && (isAdmin() || (isSignedIn() && existing().voterId == request.auth.uid));
+      allow list: if isAdmin() || (isResultsPublic() && resource.data.submittedAt > timestamp.date(1970, 1, 1));
+      allow create: if isVerifiedEmail()
+        && isValidId(voteId)
+        && isValidTeleVote(incoming())
+        && incoming().voterId == request.auth.uid
+        && incoming().submittedAt == request.time
+        && exists(/databases/$(database)/documents/votingCodes/$(incoming().code))
+        && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == false
+        && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.revoked == false
+        && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == true
+        && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.usedBy == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(voteId);
+    }
+
+    match /archives/{archiveId} {
+      allow get: if isValidId(archiveId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(archiveId)
+        && isValidArchiveRecord(incoming())
+        && incoming().archivedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(archiveId)
+        && isValidArchiveRecord(incoming())
+        && incoming().archivedAt == existing().archivedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'public']);
+      allow delete: if isAdmin() && isValidId(archiveId);
+    }
+  }
+}
