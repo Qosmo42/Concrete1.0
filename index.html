@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STRADA — Bosco Verde Alpine Drive</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,700&family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Subtle screen vignette & speed lines tint -->
+    <div id="vignette"></div>
+
+    <!-- ═══════════════════ LIVE HUD ═══════════════════ -->
+    <div id="hud" class="hidden">
+      <!-- Top Left: Region & Next Destination -->
+      <div class="hud-top-left">
+        <div id="hud-region" class="hud-region">BOSCO VERDE</div>
+        <div class="hud-dest-row">
+          <span class="dest-diamond"></span>
+          <span id="hud-dest-name">San Luca</span>
+          <span id="hud-dest-dist">2.2 mi</span>
+        </div>
+        <div id="hud-mode-stat" class="hud-mode-stat hidden"></div>
+      </div>
+
+      <!-- Top Center: Contextual Alert / Damage Pill -->
+      <div id="hud-alert" class="hud-alert hidden">
+        <div class="alert-icon">
+          <svg viewBox="0 0 28 32" width="22" height="26" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="4" width="16" height="24" rx="4" />
+            <line x1="2" y1="8" x2="6" y2="8" />
+            <line x1="22" y1="8" x2="26" y2="8" />
+            <line x1="2" y1="24" x2="6" y2="24" stroke="#f4b631" stroke-width="3" />
+            <line x1="22" y1="24" x2="26" y2="24" stroke="#f4b631" stroke-width="3" />
+          </svg>
+        </div>
+        <div class="alert-text">
+          <div id="hud-alert-title" class="alert-title">Wheel damage</div>
+          <div id="hud-alert-sub" class="alert-sub">Press R to repair</div>
+        </div>
+      </div>
+
+      <!-- Top Right: Controls -->
+      <div class="hud-top-right">
+        <div id="hud-fps" class="hud-fps">-- FPS</div>
+        <button id="btn-passenger" class="hud-icon-btn" title="Cycle Passenger">
+          <span id="passenger-label">Elena</span>
+        </button>
+        <button id="btn-map" class="hud-icon-btn" title="Switch Map (Italy / Tokyo)">
+          <span id="map-label">ITALY</span>
+        </button>
+        <button id="btn-cam" class="hud-icon-btn" title="Switch Camera (C)">
+          <span id="cam-label">3RD</span>
+        </button>
+        <button id="btn-mute" class="hud-icon-btn" title="Toggle Audio (M)">
+          <svg id="icon-vol-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="icon-vol-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+        <button id="btn-fullscreen" class="hud-icon-btn" title="Fullscreen (F)">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+          </svg>
+        </button>
+        <span class="hud-sep"></span>
+        <button id="btn-pause" class="hud-icon-btn" title="Pause (Esc)">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
+            <rect x="6" y="5" width="4" height="14" rx="1"/>
+            <rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Bottom Left: Circular Alpine Minimap -->
+      <div class="hud-minimap-wrap">
+        <canvas id="minimap-canvas" width="210" height="210"></canvas>
+      </div>
+
+      <!-- Bottom Right: Radial Speedometer & Tachometer -->
+      <div class="hud-speedo-wrap">
+        <svg id="speedo-svg" viewBox="0 0 220 220" width="208" height="208">
+          <defs>
+            <linearGradient id="rpmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#e8eef2" />
+              <stop offset="68%" stop-color="#f4b631" />
+              <stop offset="100%" stop-color="#ff3824" />
+            </linearGradient>
+          </defs>
+          <!-- Backdrop dial -->
+          <circle cx="110" cy="110" r="96" fill="rgba(12,16,18,0.46)" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+          <!-- Base track arc -->
+          <path id="tach-track" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="4" stroke-linecap="round" />
+          <!-- Active RPM arc -->
+          <path id="tach-active" fill="none" stroke="url(#rpmGrad)" stroke-width="5" stroke-linecap="round" />
+          <!-- Ticks & numbers injected by hud.js -->
+          <g id="tach-ticks"></g>
+        </svg>
+        <div class="speedo-center">
+          <div class="gear-row">
+            <button id="gear-down-btn" class="gear-arrow" title="Shift Down (Z / Ctrl)">▼</button>
+            <div id="hud-gear" class="gear-box">1</div>
+            <button id="gear-up-btn" class="gear-arrow" title="Shift Up (X / Shift)">▲</button>
+          </div>
+          <div id="hud-speed" class="speed-val">0</div>
+          <div id="hud-unit" class="speed-unit">MPH</div>
+          <button id="hud-trans-btn" class="trans-pill" title="Toggle Auto / Manual (T)">AUTO</button>
+          <div id="hud-mode-label" class="mode-tag">TOUR</div>
+        </div>
+      </div>
+
+      <!-- Bottom Utility Strip -->
+      <div class="hud-bottom-bar">
+        <button id="bar-garage" class="bar-btn">Garage &amp; Paint</button>
+        <button id="bar-cam" class="bar-btn">1st / 3rd Cam <kbd>C</kbd></button>
+        <button id="bar-fs" class="bar-btn">Fullscreen</button>
+        <span class="bar-hint">
+          <kbd>W</kbd>/<kbd>↑</kbd> gas · <kbd>T</kbd> manual gears · <kbd>Shift</kbd>/<kbd>Z</kbd> shift · <kbd>C</kbd> cam (drag in 1st!) · <kbd>V</kbd> recenter · <kbd>Esc</kbd> menu
+        </span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════ CINEMATIC TITLE OVERLAY ═══════════════════ -->
+    <div id="title-overlay" class="overlay-screen">
+      <div class="title-scrim"></div>
+      <div class="title-content">
+        <div class="brand-kicker">ITALIAN ALPINE DRIVING</div>
+        <h1 class="brand-logo">STRADA</h1>
+        <div class="brand-sub">BOSCO VERDE, ITALY &nbsp;·&nbsp; TOKYO SHUTO, JAPAN</div>
+        <div class="map-pill-row">
+          <button id="title-map-bosco" class="map-pill active">🇮🇹 Bosco Verde (Alps)</button>
+          <button id="title-map-tokyo" class="map-pill">🇯🇵 Tokyo Shuto (Night)</button>
+        </div>
+        <div class="gfx-selector">
+          <span class="gfx-label">GRAPHICS (LOW-END PC READY)</span>
+          <div class="gfx-pills">
+            <button class="gfx-pill" data-q="potato">Ultra Low</button>
+            <button class="gfx-pill active" data-q="low">Low</button>
+            <button class="gfx-pill" data-q="medium">Medium</button>
+            <button class="gfx-pill" data-q="high">High</button>
+          </div>
+        </div>
+        <div class="quick-opts-row">
+          <button id="title-trans-btn" class="map-pill">⚙ Gears: AUTO</button>
+          <button id="title-pass-btn" class="map-pill">👤 Passenger: Elena</button>
+        </div>
+        <div class="title-actions">
+          <button id="start-drive" class="btn-primary">DRIVE NOW</button>
+          <button id="start-garage" class="btn-secondary">CAR &amp; PASSENGER</button>
+          <button id="start-fs" class="btn-ghost">FULLSCREEN</button>
+        </div>
+        <div class="title-meta">3 Supercars · Passing Traffic · Animals &amp; Tea Cafés · Co-Driver · Real-Time Reflections</div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════ PAUSE MENU (Screenshot 2 Style!) ═══════════════════ -->
+    <div id="pause-overlay" class="pause-overlay hidden">
+      <div class="pause-top-right">
+        <span id="pause-car-name">Strale 82</span>
+        <span class="pause-div">|</span>
+        <span id="pause-dist">0.0 mi</span>
+      </div>
+
+      <aside class="pause-sidebar">
+        <div class="pause-brand">STRADA</div>
+        <div class="pause-heading">PAUSE</div>
+        <nav id="pause-menu-list" class="pause-menu-list">
+          <button class="pause-item active" data-action="resume">
+            <span class="p-ico">▷</span> Resume
+          </button>
+          <button class="pause-item" data-action="car">
+            <span class="p-ico">⛐</span> Car, paint &amp; passenger
+          </button>
+          <button class="pause-item" data-action="switchmap">
+            <span class="p-ico">◎</span> Map: Italy / Tokyo
+          </button>
+          <button class="pause-item" data-action="tour">
+            <span class="p-ico">∿</span> Private drive (Tour)
+          </button>
+          <button class="pause-item" data-action="race">
+            <span class="p-ico">⚑</span> Road race (vs AI)
+          </button>
+          <button class="pause-item" data-action="timetrial">
+            <span class="p-ico">⏱</span> Time trial
+          </button>
+          <button class="pause-item" data-action="sectors">
+            <span class="p-ico">⚐</span> Sector times
+          </button>
+          <button class="pause-item" data-action="photo">
+            <span class="p-ico">◎</span> Photo mode
+          </button>
+          <button class="pause-item" data-action="settings">
+            <span class="p-ico">⚙</span> Settings
+          </button>
+          <button class="pause-item" data-action="controls">
+            <span class="p-ico">⌨</span> Controls
+          </button>
+          <button class="pause-item" data-action="fullscreen">
+            <span class="p-ico">⛶</span> Toggle fullscreen
+          </button>
+          <button class="pause-item" data-action="restart">
+            <span class="p-ico">↻</span> Restart
+          </button>
+        </nav>
+      </aside>
+
+      <!-- Dynamic sub-panel next to pause sidebar -->
+      <div id="pause-panel" class="pause-panel hidden"></div>
+
+      <div class="pause-footer-keys">
+        <kbd>Enter</kbd> Select &nbsp;&nbsp; <kbd>Esc</kbd> Resume
+      </div>
+    </div>
+
+    <!-- ═══════════════════ GARAGE & COLOR CUSTOMIZER ═══════════════════ -->
+    <div id="garage-drawer" class="garage-drawer hidden">
+      <div class="garage-header">
+        <div>
+          <div class="g-kicker">GARAGE &amp; ATELIER</div>
+          <h2 id="g-car-title">Verona Strale 82</h2>
+          <div id="g-car-tag" class="g-tag">1982 GROUP B CLASSIC</div>
+        </div>
+        <button id="g-close" class="hud-icon-btn" title="Close">✕</button>
+      </div>
+
+      <div class="g-section-label">SELECT MODEL</div>
+      <div id="g-car-list" class="g-car-list"></div>
+
+      <div class="g-section-label">PERFORMANCE</div>
+      <div class="g-stats">
+        <div class="stat-row"><span>Top Speed</span><div class="stat-track"><div id="stat-speed" class="stat-fill"></div></div></div>
+        <div class="stat-row"><span>Acceleration</span><div class="stat-track"><div id="stat-accel" class="stat-fill"></div></div></div>
+        <div class="stat-row"><span>Wet Grip</span><div class="stat-track"><div id="stat-grip" class="stat-fill"></div></div></div>
+      </div>
+
+      <div class="g-section-label">EXTERIOR PAINT</div>
+      <div id="g-swatches" class="g-swatches"></div>
+      <div class="g-custom-row">
+        <label for="g-color-picker">Custom Hue</label>
+        <input type="color" id="g-color-picker" value="#1b5c47" />
+      </div>
+
+      <div class="g-section-label">FINISH</div>
+      <div id="g-finishes" class="g-finishes"></div>
+
+      <div class="g-toggle-row">
+        <span>Racing Stripes</span>
+        <button id="g-stripes-btn" class="toggle-pill active">ON</button>
+      </div>
+
+      <div class="g-section-label">CO-DRIVER / PASSENGER</div>
+      <div id="g-passengers" class="g-car-list"></div>
+
+      <div class="garage-hint">Drag to orbit · Press Q / E inside cockpit to glance at passenger</div>
+      <button id="g-drive-btn" class="btn-primary full">CONFIRM &amp; DRIVE</button>
+    </div>
+
+    <!-- Photo mode banner -->
+    <div id="photo-banner" class="photo-banner hidden">
+      <span>PHOTO MODE — Drag to orbit · Scroll to zoom</span>
+      <button id="photo-shot" class="bar-btn">Save Snapshot</button>
+      <button id="photo-exit" class="bar-btn accent">Exit</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
