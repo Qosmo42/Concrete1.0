@@ -1,0 +1,70 @@
+..........F.....F....................                                    [100%]
+=================================== FAILURES ===================================
+__________________ test_invalid_expressions_raise[parameters] __________________
+
+expression = 'parameters'
+
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            "parameters.missing",
+            "parameters.tags.nope",
+            "parameters.items[9]",
+            "1 / 0",
+            "1 < 'a'",
+            "'x' < 'y' < 'z'",
+            "parameters.image + 1",
+            "not parameters.image",
+            "parameters",
+            "1 +",
+            "('a'",
+            "unknownFunc(1)",
+            "",
+            "a $ b",
+        ],
+    )
+    def test_invalid_expressions_raise(expression):
+>       with pytest.raises(ExpressionError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ExpressionError
+
+tests/unit/test_expr.py:73: Failed
+______________________ test_interpolation_native_and_text ______________________
+
+    def test_interpolation_native_and_text():
+        assert interpolate("${parameters.replicas}", CONTEXT) == 3
+        assert interpolate("${parameters.enabled}", CONTEXT) is True
+        assert interpolate("image=${parameters.image}-r${parameters.replicas}", CONTEXT) == "image=shop:2-r3"
+>       assert interpolate("bool=${parameters.enabled} none=${nullish}", {"nullish": None}) == "bool=true none=null"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_expr.py:81: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+mini_spinnaker/expr.py:440: in interpolate
+    pieces.append(_to_text(evaluate(part, context)))
+                           ^^^^^^^^^^^^^^^^^^^^^^^
+mini_spinnaker/expr.py:350: in evaluate
+    return _eval(parse_expression(text), context or {})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+mini_spinnaker/expr.py:260: in _eval
+    obj = _eval(node[1], context)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+node = ('var', 'parameters'), context = {'nullish': None}
+
+    def _eval(node: Any, context: dict[str, Any]) -> Any:
+        kind = node[0]
+        if kind == "lit":
+            return node[1]
+        if kind == "var":
+            name = node[1]
+            if not isinstance(context, dict) or name not in context:
+>               raise ExpressionError(f"unknown variable '{name}'")
+E               mini_spinnaker.errors.ExpressionError: unknown variable 'parameters'
+
+mini_spinnaker/expr.py:257: ExpressionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_expr.py::test_invalid_expressions_raise[parameters] - ...
+FAILED tests/unit/test_expr.py::test_interpolation_native_and_text - mini_spi...
+2 failed, 35 passed in 0.12s

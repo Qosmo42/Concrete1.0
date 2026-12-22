@@ -1,0 +1,20 @@
+{
+  "name": "parallel-checks",
+  "description": "Parallel wait stages that join before a final step.",
+  "parameters": [
+    {"name": "deep", "type": "boolean", "default": false}
+  ],
+  "stages": [
+    {"id": "start", "type": "wait", "config": {"seconds": 0.1}},
+    {"id": "smoke", "type": "wait", "dependsOn": ["start"], "config": {"seconds": 0.2}},
+    {"id": "security", "type": "wait", "dependsOn": ["start"], "config": {"seconds": 0.2}},
+    {"id": "join", "type": "wait", "dependsOn": ["smoke", "security"], "config": {"seconds": 0}},
+    {
+      "id": "deep_scan",
+      "type": "wait",
+      "dependsOn": ["join"],
+      "when": "parameters.deep == true",
+      "config": {"seconds": 0.1}
+    }
+  ]
+}

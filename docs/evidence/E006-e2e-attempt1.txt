@@ -1,0 +1,114 @@
+.FF                                                                      [100%]
+=================================== FAILURES ===================================
+______________ test_console_pipeline_validation_and_error_display ______________
+
+page_bundle = (<Page url='http://127.0.0.1:42935/#/apps'>, ['console: Failed to load resource: the server responded with a status of...409 (Conflict)', 'console: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)'])
+
+    def test_console_pipeline_validation_and_error_display(page_bundle):
+        page, errors = page_bundle
+        create_app_ui(page)
+        page.click('[data-testid="tab-pipelines"]')
+        page.click('[data-action="new-pipeline"]')
+        page.wait_for_selector('[data-testid="pipeline-editor"]')
+        page.fill("#pipeline-name", "bad-pipe")
+        cyclic = [
+            {"id": "a", "type": "wait", "dependsOn": ["b"], "config": {"seconds": 0}},
+            {"id": "b", "type": "wait", "dependsOn": ["a"], "config": {"seconds": 0}},
+        ]
+        page.fill("#pipeline-stages", json.dumps(cyclic, indent=2))
+        page.click('[data-action="validate-pipeline"]')
+        page.wait_for_selector('[data-testid="preview-error"]')
+        flash_text = page.locator('[data-testid="flash"]').inner_text()
+        assert "cycle" in flash_text.lower()
+        assert "dependsOn" in page.input_value("#pipeline-stages")
+    
+        valid = [{"id": "wait", "type": "wait", "config": {"seconds": 0}}]
+        page.fill("#pipeline-stages", json.dumps(valid, indent=2))
+        page.click('[data-action="validate-pipeline"]')
+        page.wait_for_selector('[data-testid="preview-valid"]')
+        assert page.locator(".dag-node").count() == 1
+        page.locator('form[data-form="save-pipeline"] button[type="submit"]').click()
+        page.wait_for_selector('[data-testid="pipeline-card-bad-pipe"]')
+    
+        page.click('a.brand')
+        page.wait_for_selector('[data-testid="apps-page"]')
+        form = page.locator('form[data-form="create-app"]')
+        form.locator('input[name="name"]').fill("shop")
+        form.locator('button[type="submit"]').click()
+        page.wait_for_selector('[data-testid="flash"]:has-text("already exists")')
+        form = page.locator('form[data-form="create-app"]')
+        form.locator('input[name="name"]').fill("Bad Name")
+        form.locator('button[type="submit"]').click()
+        page.wait_for_selector('[data-testid="flash"]:has-text("lowercase slug")')
+>       assert errors == [], errors
+E       AssertionError: ['console: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)', 'console: Faile... 409 (Conflict)', 'console: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)']
+E       assert ['console: Fa...able Entity)'] == []
+E         
+E         Left contains 3 more items, first extra item: 'console: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)'
+E         Use -v to get more diff
+
+tests/e2e/test_console.py:245: AssertionError
+________________ test_console_highlander_and_resource_controls _________________
+
+page_bundle = (<Page url='http://127.0.0.1:37591/#/apps/shop/clusters'>, [])
+server = <mini_spinnaker.server.MiniSpinnakerServer object at 0x7f7bf4604da0>
+
+    def test_console_highlander_and_resource_controls(page_bundle, server):
+        page, errors = page_bundle
+        seed_demo(server.cloud, server.executor)
+        page.goto(server.base_url + "/#/apps/shop/pipelines")
+        page.wait_for_selector('[data-testid="pipeline-card-deploy-highlander"]')
+        start_run_ui(page, "deploy-highlander")
+        wait_exec_status(page, "SUCCEEDED")
+        page.click('a:has-text("Back to app")')
+        page.wait_for_selector('[data-testid="app-workspace"]')
+        page.click('[data-testid="tab-clusters"]')
+        page.wait_for_selector('[data-testid^="sg-row-"]')
+        rows = rows_texts(page)
+        assert len(rows) == 1 and "shop:1" in rows[0] and "ENABLED" in rows[0] and "100%" in rows[0]
+    
+        page.click('[data-testid="tab-pipelines"]')
+        start_run_ui(page, "deploy-highlander", image="shop:2")
+        wait_exec_status(page, "SUCCEEDED")
+        page.click('a:has-text("Back to app")')
+        page.wait_for_selector('[data-testid="app-workspace"]')
+        page.click('[data-testid="tab-clusters"]')
+        page.wait_for_selector('[data-testid^="sg-row-"]')
+        rows = rows_texts(page)
+        assert len(rows) == 1 and "shop:2" in rows[0] and "ENABLED" in rows[0] and "100%" in rows[0]
+    
+        row = page.locator('[data-testid^="sg-row-"]').first
+        row.locator('[data-resize-input]').fill("2")
+        row.locator('[data-action="resize-sg"]').click()
+        page.wait_for_selector('[data-testid="flash"]:has-text("resize requested")')
+        page.wait_for_timeout(200)
+        page.reload()
+        page.wait_for_selector('[data-testid="app-workspace"]')
+        page.click('[data-testid="tab-clusters"]')
+        page.wait_for_selector('[data-testid^="sg-row-"]')
+        row = page.locator('[data-testid^="sg-row-"]').first
+        assert "HEALTHY" in row.inner_text() and "2 (min 1, max 3)" in row.inner_text()
+    
+        row.locator('[data-action="health-set"][data-healthy="false"]').click()
+        page.wait_for_selector('[data-testid="flash"]:has-text("unhealthy")')
+        page.wait_for_selector('[data-testid^="sg-row-"]')
+        row = page.locator('[data-testid^="sg-row-"]').first
+        assert "UNHEALTHY" in row.inner_text() and "0%" in row.inner_text()
+        screenshot(page, "E006-e2e-unhealthy-cluster.png")
+    
+        row.locator('[data-action="health-set"][data-healthy="true"]').click()
+        page.wait_for_selector('[data-testid="flash"]:has-text("healthy")')
+        page.wait_for_selector('[data-testid^="sg-row-"]')
+        row = page.locator('[data-testid^="sg-row-"]').first
+>       assert "HEALTHY" in row.inner_text() and "100%" in row.inner_text()
+E       assert ('HEALTHY' in 'shop-web-v002\nsg_7c87514788aa\tshop:2\t2 (min 1, max 3)\tUNHEALTHY ENABLED\t0/2 healthy\t0%\nshop-lb\t\nResize\nDisable\nMark unhealthy\nMark healthy\nClear override\nDestroy' and '100%' in 'shop-web-v002\nsg_7c87514788aa\tshop:2\t2 (min 1, max 3)\tUNHEALTHY ENABLED\t0/2 healthy\t0%\nshop-lb\t\nResize\nDisable\nMark unhealthy\nMark healthy\nClear override\nDestroy')
+E        +  where 'shop-web-v002\nsg_7c87514788aa\tshop:2\t2 (min 1, max 3)\tUNHEALTHY ENABLED\t0/2 healthy\t0%\nshop-lb\t\nResize\nDisable\nMark unhealthy\nMark healthy\nClear override\nDestroy' = inner_text()
+E        +    where inner_text = <Locator frame=<Frame name= url='http://127.0.0.1:37591/#/apps/shop/clusters'> selector='[data-testid^="sg-row-"] >> nth=0'>.inner_text
+E        +  and   'shop-web-v002\nsg_7c87514788aa\tshop:2\t2 (min 1, max 3)\tUNHEALTHY ENABLED\t0/2 healthy\t0%\nshop-lb\t\nResize\nDisable\nMark unhealthy\nMark healthy\nClear override\nDestroy' = inner_text()
+E        +    where inner_text = <Locator frame=<Frame name= url='http://127.0.0.1:37591/#/apps/shop/clusters'> selector='[data-testid^="sg-row-"] >> nth=0'>.inner_text
+
+tests/e2e/test_console.py:295: AssertionError
+=========================== short test summary info ============================
+FAILED tests/e2e/test_console.py::test_console_pipeline_validation_and_error_display
+FAILED tests/e2e/test_console.py::test_console_highlander_and_resource_controls
+2 failed, 1 passed in 16.09s

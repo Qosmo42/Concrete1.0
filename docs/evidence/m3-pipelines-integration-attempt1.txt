@@ -1,0 +1,127 @@
+..F..F..                                                                 [100%]
+=================================== FAILURES ===================================
+________ test_parallel_branches_join_conditions_and_expression_failure _________
+
+api = <conftest.ApiClient object at 0x7ffa748904d0>
+
+    def test_parallel_branches_join_conditions_and_expression_failure(api):
+        create_app(api, "shop", lb=False, fw=False)
+        pipeline = create_pipeline(
+            api,
+            "shop",
+            {
+                "name": "dag",
+                "parameters": [{"name": "flag", "type": "boolean", "default": False}],
+                "stages": [
+                    {"id": "start", "type": "wait", "config": {"seconds": 0}},
+                    {"id": "a", "type": "wait", "dependsOn": ["start"], "config": {"seconds": 0.15}},
+                    {"id": "b", "type": "wait", "dependsOn": ["start"], "config": {"seconds": 0.15}},
+                    {"id": "join", "type": "wait", "dependsOn": ["a", "b"], "config": {"seconds": 0}},
+                    {
+                        "id": "cond",
+                        "type": "wait",
+                        "dependsOn": ["join"],
+                        "when": "parameters.flag == true",
+                        "config": {"seconds": 0},
+                    },
+                    {
+                        "id": "after",
+                        "type": "wait",
+                        "dependsOn": ["cond"],
+                        "when": '${stages.cond.status == "SKIPPED"}',
+                        "config": {"seconds": 0},
+                    },
+                ],
+            },
+        )
+        started = time.monotonic()
+        execution = run_pipeline(api, "shop", pipeline["id"])
+        done = wait_exec(api, execution["id"])
+        elapsed = time.monotonic() - started
+        assert done["status"] == "SUCCEEDED", done
+        assert elapsed < 0.29, f"parallel branches did not overlap (elapsed {elapsed:.3f}s)"
+        a, b = stage(done, "a"), stage(done, "b")
+        assert a["startedAt"] <= b["finishedAt"] and b["startedAt"] <= a["finishedAt"]
+        assert stage(done, "join")["status"] == "SUCCEEDED"
+        assert stage(done, "cond")["status"] == "SKIPPED"
+        assert stage(done, "after")["status"] == "SUCCEEDED"
+    
+        execution_true = run_pipeline(api, "shop", pipeline["id"], {"flag": True})
+        done_true = wait_exec(api, execution_true["id"])
+        assert done_true["status"] == "SUCCEEDED"
+        assert stage(done_true, "cond")["status"] == "SUCCEEDED"
+        assert stage(done_true, "after")["status"] == "SKIPPED"
+    
+        failing = create_pipeline(
+            api,
+            "shop",
+            {
+                "name": "expr-fail",
+                "stages": [
+                    {
+                        "id": "bad",
+                        "type": "wait",
+                        "when": "parameters.missing == 1",
+                        "config": {"seconds": 0},
+                    },
+                    {"id": "after", "type": "wait", "dependsOn": ["bad"], "config": {"seconds": 0}},
+                ],
+            },
+        )
+        execution_bad = run_pipeline(api, "shop", failing["id"])
+        done_bad = wait_exec(api, execution_bad["id"])
+        assert done_bad["status"] == "FAILED"
+        assert stage(done_bad, "bad")["status"] == "FAILED"
+>       assert "unknown variable" in stage(done_bad, "bad")["error"]
+E       assert 'unknown variable' in "expression error in stage 'bad': unknown property 'missing'"
+
+tests/integration/test_pipelines_execution.py:434: AssertionError
+__________________ test_cron_trigger_deterministic_and_skips ___________________
+
+api = <conftest.ApiClient object at 0x7ffa748d7440>
+server = <mini_spinnaker.server.MiniSpinnakerServer object at 0x7ffa748d6b70>
+
+    def test_cron_trigger_deterministic_and_skips(api, server):
+        create_app(api, "shop", lb=False, fw=False)
+        pipeline = create_pipeline(
+            api,
+            "shop",
+            {
+                "name": "nightly",
+                "triggers": [{"type": "cron", "schedule": "0 0 1 1 *"}],
+                "stages": [{"id": "wait", "type": "wait", "config": {"seconds": 0}}],
+            },
+        )
+        executor = server.executor
+        first_ids = executor.tick_cron(datetime(2030, 1, 1, 0, 0, tzinfo=timezone.utc))
+        assert len(first_ids) == 1
+        assert executor.tick_cron(datetime(2030, 1, 1, 0, 0, 30, tzinfo=timezone.utc)) == []
+        assert executor.tick_cron(datetime(2030, 1, 1, 0, 1, tzinfo=timezone.utc)) == []
+        second_ids = executor.tick_cron(datetime(2031, 1, 1, 0, 0, tzinfo=timezone.utc))
+        assert len(second_ids) == 1
+        assert wait_exec(api, first_ids[0])["status"] == "SUCCEEDED"
+        assert wait_exec(api, second_ids[0])["status"] == "SUCCEEDED"
+        status, payload = call(api, "GET", f"/api/v1/applications/shop/executions?pipelineId={pipeline['id']}")
+        assert status == 200 and len(payload["executions"]) == 2
+    
+        missing = create_pipeline(
+            api,
+            "shop",
+            {
+                "name": "cron-missing-param",
+                "parameters": [{"name": "image", "required": True}],
+                "triggers": [{"type": "cron", "schedule": "0 0 1 1 *"}],
+                "stages": [{"id": "wait", "type": "wait", "config": {"seconds": 0}}],
+            },
+        )
+>       assert executor.tick_cron(datetime(2032, 1, 1, 0, 0, tzinfo=timezone.utc)) == []
+E       AssertionError: assert ['ex_f782a6163bd0'] == []
+E         
+E         Left contains one more item: 'ex_f782a6163bd0'
+E         Use -v to get more diff
+
+tests/integration/test_pipelines_execution.py:737: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_pipelines_execution.py::test_parallel_branches_join_conditions_and_expression_failure
+FAILED tests/integration/test_pipelines_execution.py::test_cron_trigger_deterministic_and_skips
+2 failed, 6 passed in 3.16s

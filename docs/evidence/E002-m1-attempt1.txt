@@ -1,0 +1,138 @@
+....F.......F........F.......                                            [100%]
+=================================== FAILURES ===================================
+___________________ test_rollback_safe_ordering_and_failure ____________________
+
+cloud = <mini_spinnaker.cloud.Cloud object at 0x7fb76d40e660>
+clock = <conftest.FakeClock object at 0x7fb76d40ec60>
+
+    def test_rollback_safe_ordering_and_failure(cloud, clock):
+        setup_base(cloud)
+        v1 = deploy(cloud, "shop:1")
+        clock.advance(5.0)
+        cloud.enable_server_group("shop", v1["id"])
+    
+        v2 = deploy(cloud, "shop:2")
+        clock.advance(5.0)
+        cloud.enable_server_group("shop", v2["id"])
+        cloud.disable_server_group("shop", v1["id"])
+        assert cloud.get_lb_route("shop", "shop-lb")["routes"][0]["serverGroupId"] == v2["id"]
+    
+        result = cloud.rollback_cluster("shop", "web")
+        assert result["targetServerGroup"]["id"] == v1["id"]
+        assert result["disabledServerGroupIds"] == [v2["id"]]
+        assert result["traffic"]["routes"][0]["serverGroupId"] == v1["id"]
+        assert result["traffic"]["routes"][0]["trafficPercent"] == 100.0
+        assert cloud.get_server_group("shop", v1["id"])["enabled"] is True
+        assert cloud.get_server_group("shop", v2["id"])["enabled"] is False
+    
+        events = cloud.list_audit("shop", limit=500)
+        start_seq = next(
+            e["seq"]
+            for e in events
+            if e["operation"] == "rollback.started"
+            and e["details"]["targetServerGroupId"] == v1["id"]
+        )
+        tail = [e for e in events if e["seq"] > start_seq]
+        ops = [e["operation"] for e in tail]
+        routed_idx = ops.index("rollback.target_routed")
+        disabled_idx = next(
+            i
+            for i, e in enumerate(tail)
+            if e["operation"] == "server_group.disabled" and e["details"].get("reason") == "rollback"
+        )
+        completed_idx = ops.index("rollback.completed")
+        assert routed_idx < disabled_idx < completed_idx
+    
+        # Failure path: roll back to an unhealthy target must leave current traffic alone.
+        v3 = deploy(cloud, "shop:3")
+        clock.advance(5.0)
+        cloud.enable_server_group("shop", v3["id"])
+        cloud.disable_server_group("shop", v2["id"])
+        cloud.set_server_group_health("shop", v1["id"], False)
+        with pytest.raises(OperationError):
+            cloud.rollback_cluster("shop", "web", target_server_group_id=v1["id"])
+        assert cloud.get_server_group("shop", v3["id"])["enabled"] is True
+>       assert cloud.get_server_group("shop", v1["id"])["enabled"] is False
+E       assert True is False
+
+tests/unit/test_cloud.py:215: AssertionError
+_______ test_application_delete_cascades_resources_pipelines_and_history _______
+
+store = <mini_spinnaker.store.Store object at 0x7fb76d417260>
+
+    def test_application_delete_cascades_resources_pipelines_and_history(store):
+        store.insert_application("shop", "Shop", "")
+        store.insert_load_balancer(
+            "shop",
+            {"name": "web-lb", "protocol": "HTTP", "port": 80, "healthCheckPath": "/"},
+        )
+        store.insert_firewall(
+            "shop",
+            {
+                "name": "web-fw",
+                "rules": [{"cidr": "0.0.0.0/0", "protocol": "tcp", "portRange": "80"}],
+            },
+        )
+        store.deploy_server_group_record(
+            sg_id="sg_1",
+            application="shop",
+            cluster="web",
+            name="shop-web-v001",
+            version=1,
+            image="shop:1",
+            capacity={"min": 1, "max": 2, "desired": 1},
+            zone="local-1",
+            load_balancer="web-lb",
+            firewall="web-fw",
+            ready_at=store.clock(),
+            created_at=store.now_iso(),
+            operation_key=None,
+        )
+        store.insert_pipeline_record("shop", "deploy", True, {"stages": []})
+        store.insert_execution_record(
+            execution_id="ex_1",
+            application="shop",
+            pipeline_id="pl_x",
+            pipeline_name="deploy",
+            status="SUCCEEDED",
+            trigger={},
+            parameters={},
+            state={},
+        )
+        store.add_audit("shop", "api", "test", "shop", {})
+        store.put_idempotent("op_1", "shop", "test", {"ok": True})
+        store.set_cron_last_fired("pl_x", 0, "2026-01-01T00:00")
+    
+        assert store.delete_application_cascade("shop") is True
+        assert store.get_application("shop") is None
+        assert store.list_load_balancers("shop") == []
+        assert store.list_firewalls("shop") == []
+        assert store.list_server_groups("shop", include_destroyed=True) == []
+        assert store.list_pipeline_records("shop") == []
+        assert store.list_execution_records(application="shop") == []
+        assert store.list_audit("shop") == []
+        assert store.get_idempotent("op_1") is None
+>       assert store.get_cron_last_fired("pl_x", 0) is None
+E       AssertionError: assert '2026-01-01T00:00' is None
+E        +  where '2026-01-01T00:00' = get_cron_last_fired('pl_x', 0)
+E        +    where get_cron_last_fired = <mini_spinnaker.store.Store object at 0x7fb76d417260>.get_cron_last_fired
+
+tests/unit/test_store.py:98: AssertionError
+______________________ test_validate_slug_rejects[shop-] _______________________
+
+name = 'shop-'
+
+    @pytest.mark.parametrize(
+        "name", ["", "Shop", "-shop", "shop-", "shop_web", "a" * 64, None, 3]
+    )
+    def test_validate_slug_rejects(name):
+>       with pytest.raises(ValidationError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValidationError
+
+tests/unit/test_validation.py:21: Failed
+=========================== short test summary info ============================
+FAILED tests/unit/test_cloud.py::test_rollback_safe_ordering_and_failure - as...
+FAILED tests/unit/test_store.py::test_application_delete_cascades_resources_pipelines_and_history
+FAILED tests/unit/test_validation.py::test_validate_slug_rejects[shop-] - Fai...
+3 failed, 26 passed in 0.43s

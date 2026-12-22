@@ -1,0 +1,34 @@
+{
+  "name": "deploy-redblack",
+  "description": "Deploy with Red/Black and wait for a manual judgment.",
+  "parameters": [
+    {"name": "image", "default": "shop:1"}
+  ],
+  "triggers": [
+    {"type": "webhook"}
+  ],
+  "stages": [
+    {
+      "id": "deploy",
+      "type": "deploy",
+      "config": {
+        "cluster": "web",
+        "image": "${parameters.image}",
+        "capacity": {"min": 1, "max": 3, "desired": 1},
+        "loadBalancer": "shop-lb",
+        "firewall": "shop-fw",
+        "strategy": "redblack",
+        "healthTimeoutSeconds": 10
+      }
+    },
+    {
+      "id": "approve",
+      "type": "manualJudgment",
+      "dependsOn": ["deploy"],
+      "config": {
+        "instructions": "Promote this deployment?",
+        "inputOptions": ["ship", "hold"]
+      }
+    }
+  ]
+}
