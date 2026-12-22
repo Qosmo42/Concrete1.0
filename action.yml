@@ -1,0 +1,36 @@
+name: humanizer-lint
+description: Lint prose with humanizer-lint and annotate findings on the pull request diff.
+author: yanstd888
+branding:
+  icon: type
+  color: purple
+inputs:
+  path:
+    description: File, directory, or quoted glob pattern to lint.
+    required: false
+    default: .
+  lang:
+    description: Language code, auto, or universal.
+    required: false
+    default: auto
+  min-score:
+    description: Fail when any file scores below this value (0-100). Empty keeps the default FAIL gate.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "20"
+    - name: Lint prose
+      shell: bash
+      env:
+        LINT_PATH: ${{ inputs.path }}
+        LINT_LANG: ${{ inputs.lang }}
+        LINT_MIN_SCORE: ${{ inputs.min-score }}
+      run: |
+        args=( "$GITHUB_ACTION_PATH/scripts/analyze.mjs" "$LINT_PATH" --lang "$LINT_LANG" --format github --no-config )
+        if [ -n "$LINT_MIN_SCORE" ]; then args+=( --min-score "$LINT_MIN_SCORE" ); fi
+        node "${args[@]}"
