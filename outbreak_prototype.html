@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P8: Disease Spread &amp; Hospital Bed Planner</title>
+<style>
+  :root {
+    --deep-teal: #0B3C49;
+    --teal: #0F766E;
+    --teal-soft: #149188;
+    --coral: #D9482B;
+    --coral-bg: rgba(217, 72, 43, 0.12);
+    --coral-shade: rgba(217, 72, 43, 0.22);
+    --amber: #E0A100;
+    --amber-bg: rgba(224, 161, 0, 0.14);
+    --mint: #EAF4F2;
+    --bg: #F5F9F8;
+    --surface: #FFFFFF;
+    --surface-alt: #EAF4F2;
+    --border: #CBE0DC;
+    --text: #102A31;
+    --text-muted: #4A666D;
+    --safe-bg: #E6F6F2;
+    --safe-border: #0F766E;
+    --safe-text: #0B3C49;
+    --danger-bg: #FDECE8;
+    --danger-border: #D9482B;
+    --danger-text: #7E2412;
+    --chart-grid: #D8E8E5;
+    --chart-axis: #4A666D;
+    --chart-baseline: #6B7F85;
+    --shadow: 0 2px 10px rgba(11, 60, 73, 0.08);
+    --heading-font: Cambria, Georgia, "Times New Roman", serif;
+    --body-font: Calibri, "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  }
+
+  [data-theme="dark"] {
+    --bg: #071A20;
+    --surface: #0D262E;
+    --surface-alt: #12343F;
+    --border: #1E4956;
+    --text: #EAF4F2;
+    --text-muted: #9AB7BC;
+    --safe-bg: #0E3530;
+    --safe-border: #22A699;
+    --safe-text: #CCF2EC;
+    --danger-bg: #3B1813;
+    --danger-border: #E86246;
+    --danger-text: #FFDAD2;
+    --chart-grid: #1D414C;
+    --chart-axis: #9AB7BC;
+    --chart-baseline: #86A5AC;
+    --coral-bg: rgba(232, 98, 70, 0.16);
+    --coral-shade: rgba(232, 98, 70, 0.28);
+    --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--body-font);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .topbar {
+    background: var(--deep-teal);
+    color: #FFFFFF;
+    padding: 14px 20px;
+    border-bottom: 3px solid var(--teal);
+  }
+  .topbar-inner {
+    max-width: 1380px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand h1 {
+    font-family: var(--heading-font);
+    font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: 0.01em;
+  }
+  .brand p {
+    margin: 2px 0 0;
+    font-size: 0.85rem;
+    color: #CDE6E2;
+  }
+  .topbar-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn {
+    font-family: var(--body-font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn:hover { border-color: var(--teal); }
+  .btn-topbar {
+    background: rgba(255,255,255,0.12);
+    border-color: rgba(255,255,255,0.28);
+    color: #FFFFFF;
+  }
+  .btn-topbar:hover { background: rgba(255,255,255,0.22); border-color: #FFFFFF; }
+
+  .container {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 16px 20px 32px;
+  }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .presets-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-right: 4px;
+  }
+  .preset-btn {
+    font-family: var(--body-font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .preset-btn:hover {
+    border-color: var(--teal);
+    background: var(--surface-alt);
+  }
+  .preset-btn.active {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: #FFFFFF;
+  }
+
+  .banner {
+    padding: 12px 16px;
+    border-radius: 10px;
+    border-left: 5px solid var(--safe-border);
+    background: var(--safe-bg);
+    color: var(--safe-text);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: var(--shadow);
+  }
+  .banner.danger {
+    background: var(--danger-bg);
+    border-left-color: var(--danger-border);
+    color: var(--danger-text);
+  }
+  .banner-title {
+    font-family: var(--heading-font);
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+  .banner-sub {
+    font-size: 0.9rem;
+    margin-top: 2px;
+    opacity: 0.95;
+  }
+  .banner-badge {
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--teal);
+    color: #FFFFFF;
+    white-space: nowrap;
+  }
+  .banner.danger .banner-badge {
+    background: var(--coral);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+  .panel h2 {
+    font-family: var(--heading-font);
+    font-size: 1.08rem;
+    margin: 0 0 12px;
+    color: var(--deep-teal);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  [data-theme="dark"] .panel h2 { color: #D7EFEA; }
+
+  .control-group {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .control-group:last-of-type { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+  .group-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--teal);
+    margin-bottom: 8px;
+  }
+  [data-theme="dark"] .group-title { color: #54C7BC; }
+
+  .slider-row { margin-bottom: 9px; }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    margin-bottom: 3px;
+  }
+  .slider-label span.val {
+    font-weight: 700;
+    color: var(--deep-teal);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-theme="dark"] .slider-label span.val { color: #7EE0D6; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--teal);
+    cursor: pointer;
+    height: 6px;
+  }
+
+  .main-col {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  @media (max-width: 720px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--teal);
+    border-radius: 10px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow);
+  }
+  .kpi.alert { border-top-color: var(--coral); }
+  .kpi.warn { border-top-color: var(--amber); }
+  .kpi.dark { border-top-color: var(--deep-teal); }
+  .kpi-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+  .kpi-value {
+    font-family: var(--heading-font);
+    font-size: 1.55rem;
+    font-weight: 700;
+    margin-top: 3px;
+    color: var(--deep-teal);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-theme="dark"] .kpi-value { color: #EAF4F2; }
+  .kpi.alert .kpi-value { color: var(--coral); }
+  .kpi-sub {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 1120px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 275px;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .swatch {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .swatch.dashed {
+    background: none !important;
+    border-top: 2px dashed;
+    height: 0;
+  }
+  .swatch.box {
+    width: 11px;
+    height: 10px;
+    border-radius: 2px;
+  }
+
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--deep-teal);
+    color: #FFFFFF;
+    font-size: 0.78rem;
+    padding: 7px 10px;
+    border-radius: 7px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+    display: none;
+    z-index: 10;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .alloc-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 0.65fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .alloc-grid { grid-template-columns: 1fr; }
+  }
+  .table-scroll { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 8px 9px;
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+  }
+  th:first-child, td:first-child { text-align: left; }
+  th {
+    background: var(--surface-alt);
+    color: var(--deep-teal);
+    font-weight: 700;
+    font-size: 0.79rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  [data-theme="dark"] th { color: #D7EFEA; }
+  tr.total-row td {
+    font-weight: 700;
+    background: var(--surface-alt);
+    border-top: 2px solid var(--teal);
+  }
+  .num-input {
+    width: 58px;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--body-font);
+    font-size: 0.85rem;
+    text-align: right;
+    font-weight: 600;
+  }
+  .num-input:focus {
+    outline: 2px solid var(--teal);
+    border-color: var(--teal);
+  }
+
+  .compare-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .compare-title {
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: var(--deep-teal);
+    margin-bottom: 10px;
+  }
+  [data-theme="dark"] .compare-title { color: #D7EFEA; }
+  .bar-row { margin-bottom: 10px; }
+  .bar-row:last-child { margin-bottom: 0; }
+  .bar-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.82rem;
+    margin-bottom: 3px;
+  }
+  .bar-track {
+    background: var(--border);
+    height: 16px;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 6px;
+    transition: width 0.25s ease;
+  }
+  .savings-pill {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--surface);
+    border-left: 4px solid var(--teal);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .footnote {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 8px;
+  }
+  footer {
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 20px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>Disease Spread &amp; Hospital Bed Planner</h1>
+      <p>Problem P8 &middot; SEIR + Hospital Compartment (Forward Euler, dt = 0.1 day, 300 days) &middot; Offline Interactive Model</p>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-topbar" id="resetBtn" type="button">Reset Defaults</button>
+      <button class="btn btn-topbar" id="themeBtn" type="button">Dark Mode</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="presets" aria-label="Scenario presets">
+    <span class="presets-label">Scenarios:</span>
+    <button class="preset-btn active" data-preset="baseline" type="button">Baseline (No Action)</button>
+    <button class="preset-btn" data-preset="day40" type="button">Act Day 40 (33% cut)</button>
+    <button class="preset-btn" data-preset="day80" type="button">Act Day 80 (33% cut)</button>
+    <button class="preset-btn" data-preset="day100" type="button">Act Day 100 (33% cut)</button>
+    <button class="preset-btn" data-preset="severe" type="button">Higher Severity (6% need bed)</button>
+  </section>
+
+  <section id="warningBanner" class="banner danger" role="status" aria-live="polite">
+    <div>
+      <div class="banner-title" id="bannerTitle">Action required: start opening beds by day 85</div>
+      <div class="banner-sub" id="bannerSub">Beds cross the 328 limit on day 95 and stay overloaded until day 128 (33 days, peak shortfall 111 beds).</div>
+    </div>
+    <div class="banner-badge" id="bannerBadge">OVER CAPACITY</div>
+  </section>
+
+  <div class="layout">
+    <aside class="panel" aria-label="Model controls">
+      <h2>Model Controls</h2>
+
+      <div class="control-group">
+        <div class="group-title">Outbreak Parameters</div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="popSlider">Population (N)</label><span class="val" id="popVal">100,000</span></div>
+          <input id="popSlider" type="range" min="20000" max="500000" step="10000" value="100000">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="betaSlider">Transmission rate (&beta;)</label><span class="val" id="betaVal">0.30</span></div>
+          <input id="betaSlider" type="range" min="0.10" max="0.60" step="0.01" value="0.30">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="incSlider">Incubation period (days)</label><span class="val" id="incVal">5.2</span></div>
+          <input id="incSlider" type="range" min="1.0" max="14.0" step="0.2" value="5.2">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="infSlider">Infectious period (days)</label><span class="val" id="infVal">7.0</span></div>
+          <input id="infSlider" type="range" min="2.0" max="14.0" step="0.5" value="7.0">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="group-title">Hospital Capacity</div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="hospSlider">Needing a bed (%)</label><span class="val" id="hospVal">4.0%</span></div>
+          <input id="hospSlider" type="range" min="1.0" max="12.0" step="0.5" value="4.0">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="losSlider">Mean length of stay (days)</label><span class="val" id="losVal">8</span></div>
+          <input id="losSlider" type="range" min="2" max="20" step="1" value="8">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="bedsSlider">Available bed limit</label><span class="val" id="bedsVal">328</span></div>
+          <input id="bedsSlider" type="range" min="50" max="1500" step="1" value="328">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="leadSlider">Surge build time (days)</label><span class="val" id="leadVal">10</span></div>
+          <input id="leadSlider" type="range" min="1" max="30" step="1" value="10">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="group-title">Intervention (<span style="text-transform:none">&beta;</span> reduction)</div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="intDaySlider">Intervention start day</label><span class="val" id="intDayVal">Off</span></div>
+          <input id="intDaySlider" type="range" min="0" max="200" step="5" value="0">
+        </div>
+        <div class="slider-row">
+          <div class="slider-label"><label for="intEffSlider">Transmission cut (%)</label><span class="val" id="intEffVal">0%</span></div>
+          <input id="intEffSlider" type="range" min="0" max="70" step="1" value="0">
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <section class="kpi-grid" aria-label="Key indicators">
+        <div class="kpi dark">
+          <div class="kpi-label">Basic R&#8320; &amp; Attack Rate</div>
+          <div class="kpi-value" id="kpiR0">2.10</div>
+          <div class="kpi-sub" id="kpiAttack">82.3% infected by day 300</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Peak Infectious</div>
+          <div class="kpi-value" id="kpiPeakI">9,716</div>
+          <div class="kpi-sub" id="kpiPeakIDay">Day 110 &middot; Susc. end: 17,737</div>
+        </div>
+        <div class="kpi alert" id="kpiPeakHCard">
+          <div class="kpi-label">Peak Hospital Beds</div>
+          <div class="kpi-value" id="kpiPeakH">439</div>
+          <div class="kpi-sub" id="kpiPeakHDay">Day 111 &middot; Limit: 328 beds</div>
+        </div>
+        <div class="kpi warn" id="kpiOverCard">
+          <div class="kpi-label">Days Over Limit</div>
+          <div class="kpi-value" id="kpiDaysOver">33</div>
+          <div class="kpi-sub" id="kpiShortfall">Short by 111 beds at peak</div>
+        </div>
+      </section>
+
+      <section class="charts-grid">
+        <div class="panel">
+          <h2>Infections Over Time (People)</h2>
+          <div class="chart-wrap">
+            <canvas id="infChart"></canvas>
+            <div class="tooltip" id="infTip"></div>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:#0F766E"></span>Infectious (I)</span>
+            <span class="legend-item"><span class="swatch" style="background:#E0A100"></span>Exposed (E)</span>
+            <span class="legend-item"><span class="swatch dashed" style="border-color:#6B7F85"></span>No-action baseline (I)</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Hospital Beds Needed vs Limit</h2>
+          <div class="chart-wrap">
+            <canvas id="bedChart"></canvas>
+            <div class="tooltip" id="bedTip"></div>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:#0B3C49"></span>Beds needed (H)</span>
+            <span class="legend-item"><span class="swatch dashed" style="border-color:#D9482B"></span>Bed limit</span>
+            <span class="legend-item"><span class="swatch box" style="background:rgba(217,72,43,0.28)"></span>Overload region</span>
+            <span class="legend-item"><span class="swatch dashed" style="border-color:#6B7F85"></span>No-action baseline</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Optimal Bed Allocation Across Zones <span style="font-size:0.78rem;font-weight:400;color:var(--text-muted)">(Illustrative zone shares &amp; editable weights)</span></h2>
+        <div class="alloc-grid">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Share</th>
+                  <th>Weight (w)</th>
+                  <th>Demand (D)</th>
+                  <th>Priority</th>
+                  <th>Equal</th>
+                  <th>Proportional</th>
+                </tr>
+              </thead>
+              <tbody id="allocBody"></tbody>
+            </table>
+            <div class="footnote">Greedy allocation by highest weight solves the fractional knapsack problem: minimise &Sigma; w<sub>r</sub> &middot; max(D<sub>r</sub> &minus; x<sub>r</sub>, 0) subject to &Sigma; x<sub>r</sub> &le; bed limit and 0 &le; x<sub>r</sub> &le; D<sub>r</sub>. Zone shares and weights are illustrative and editable.</div>
+          </div>
+
+          <div class="compare-box">
+            <div class="compare-title">Weighted Unmet Demand (Lower is Better)</div>
+            <div class="bar-row">
+              <div class="bar-head"><span><strong>Priority (Greedy)</strong></span><span id="wsGreedyVal">111</span></div>
+              <div class="bar-track"><div class="bar-fill" id="wsGreedyBar" style="background:#0F766E;width:44%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Equal Split</span><span id="wsEqualVal">186</span></div>
+              <div class="bar-track"><div class="bar-fill" id="wsEqualBar" style="background:#E0A100;width:74%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Proportional Split</span><span id="wsPropVal">252</span></div>
+              <div class="bar-track"><div class="bar-fill" id="wsPropBar" style="background:#D9482B;width:100%"></div></div>
+            </div>
+            <div class="savings-pill" id="savingsPill">Priority split is <strong>40.6% lower</strong> weighted shortfall than equal split.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    Problem P8 &middot; Fixed Forward Euler solver (dt = 0.1 day, 300 days, E&#8320; = 20, I&#8320; = 10) &middot; Population drift check: <span id="driftVal">0.00e+0</span> &middot; Works 100% offline with zero external libraries.
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const DEFAULTS = {
+    N: 100000,
+    E0: 20,
+    I0: 10,
+    beta: 0.30,
+    inc: 5.2,
+    inf: 7.0,
+    hospPct: 4.0,
+    los: 8,
+    beds: 328,
+    leadTime: 10,
+    intDay: 0,
+    intEff: 0
+  };
+
+  const PRESETS = {
+    baseline: { ...DEFAULTS, intDay: 0, intEff: 0, hospPct: 4.0 },
+    day40:    { ...DEFAULTS, intDay: 40, intEff: 33, hospPct: 4.0 },
+    day80:    { ...DEFAULTS, intDay: 80, intEff: 33, hospPct: 4.0 },
+    day100:   { ...DEFAULTS, intDay: 100, intEff: 33, hospPct: 4.0 },
+    severe:   { ...DEFAULTS, intDay: 0, intEff: 0, hospPct: 6.0 }
+  };
+
+  const DEFAULT_ZONES = [
+    { name: "ICU",             share: 0.22, weight: 4 },
+    { name: "High-dependency", share: 0.22, weight: 3 },
+    { name: "Isolation",       share: 0.18, weight: 2 },
+    { name: "General",         share: 0.38, weight: 1 }
+  ];
+
+  let zones = DEFAULT_ZONES.map(z => ({ ...z }));
+  let state = { ...DEFAULTS };
+  let lastSim = null;
+  let lastBase = null;
+
+  const $ = id => document.getElementById(id);
+
+  function fmtNum(v, d = 0) {
+    return Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  function simulateEuler(params, includeIntervention) {
+    const dt = 0.1;
+    const days = 300;
+    const steps = Math.round(days / dt);
+    const N = params.N;
+    const sigma = 1.0 / params.inc;
+    const gamma = 1.0 / params.inf;
+    const pHosp = params.hospPct / 100.0;
+    const los = params.los;
+    const intDay = includeIntervention && params.intEff > 0 ? params.intDay : null;
+    const intEff = includeIntervention ? params.intEff / 100.0 : 0.0;
+
+    let S = N - params.E0 - params.I0;
+    let E = params.E0;
+    let I = params.I0;
+    let R = 0.0;
+    let H = 0.0;
+
+    const tDaily = [];
+    const eDaily = [];
+    const iDaily = [];
+    const hDaily = [];
+
+    let peakI = I, peakIDay = 0;
+    let peakH = H, peakHDay = 0;
+    let maxDrift = 0;
+    let overStart = null, overEnd = null, overCount = 0;
+
+    for (let k = 0; k <= steps; k++) {
+      const t = k * dt;
+      if (k % 10 === 0) {
+        tDaily.push(Math.round(t));
+        eDaily.push(E);
+        iDaily.push(I);
+        hDaily.push(H);
+      }
+      if (I > peakI) { peakI = I; peakIDay = t; }
+      if (H > peakH) { peakH = H; peakHDay = t; }
+      if (H > params.beds) {
+        if (overStart === null) overStart = t;
+        overEnd = t;
+        overCount += 1;
+      }
+      const drift = Math.abs((S + E + I + R) - N);
+      if (drift > maxDrift) maxDrift = drift;
+
+      if (k === steps) break;
+      const b = (intDay !== null && t >= intDay) ? params.beta * (1.0 - intEff) : params.beta;
+      const infRate = b * S * I / N;
+      const progRate = sigma * E;
+      const recRate = gamma * I;
+      const disRate = H / los;
+
+      S += (-infRate) * dt;
+      E += (infRate - progRate) * dt;
+      I += (progRate - recRate) * dt;
+      R += (recRate) * dt;
+      H += (pHosp * progRate - disRate) * dt;
+    }
+
+    return {
+      t: tDaily, E: eDaily, I: iDaily, H: hDaily,
+      peakI, peakIDay, peakH, peakHDay,
+      sEnd: S,
+      attackRate: (N - S) / N,
+      r0: params.beta / gamma,
+      maxDrift,
+      overStart,
+      overEnd,
+      daysOver: overCount * dt,
+      shortfall: Math.max(0, peakH - params.beds)
+    };
+  }
+
+  function computeAllocation(totalBeds, peakDemand, zoneList) {
+    const n = zoneList.length;
+    const demands = zoneList.map(z => peakDemand * z.share);
+    const weights = zoneList.map(z => Math.max(0, Number(z.weight) || 0));
+
+    // 1. Greedy priority (optimal fractional knapsack)
+    const greedy = new Array(n).fill(0);
+    let rem = totalBeds;
+    const order = [...Array(n).keys()].sort((a, b) => weights[b] - weights[a] || a - b);
+    for (const idx of order) {
+      const give = Math.min(demands[idx], rem);
+      greedy[idx] = give;
+      rem -= give;
+    }
+
+    // 2. Equal split (capped at each zone's demand)
+    const equal = demands.map(d => Math.min(d, totalBeds / n));
+
+    // 3. Proportional split
+    const totalD = demands.reduce((a, b) => a + b, 0);
+    const prop = demands.map(d => totalD > 0 ? Math.min(d, totalBeds * (d / totalD)) : 0);
+
+    const wShort = alloc => demands.reduce((acc, d, i) => acc + weights[i] * Math.max(0, d - alloc[i]), 0);
+    return {
+      demands, weights, greedy, equal, prop,
+      wsGreedy: wShort(greedy),
+      wsEqual: wShort(equal),
+      wsProp: wShort(prop)
+    };
+  }
+
+  function getCss(varName) {
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  }
+
+  function resizeCanvas(canvas) {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(100, Math.round(rect.width * dpr));
+    canvas.height = Math.max(100, Math.round(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w: rect.width, h: rect.height };
+  }
+
+  function niceMax(val) {
+    if (val <= 10) return 10;
+    const exp = Math.floor(Math.log10(val));
+    const base = Math.pow(10, exp);
+    const frac = val / base;
+    let nice = 10;
+    if (frac <= 1.2) nice = 1.2;
+    else if (frac <= 1.5) nice = 1.5;
+    else if (frac <= 2) nice = 2;
+    else if (frac <= 2.5) nice = 2.5;
+    else if (frac <= 3) nice = 3;
+    else if (frac <= 4) nice = 4;
+    else if (frac <= 5) nice = 5;
+    else if (frac <= 6) nice = 6;
+    else if (frac <= 8) nice = 8;
+    return nice * base;
+  }
+
+  function drawAxes(ctx, pad, plotW, plotH, maxY, yLabelFmt) {
+    const gridColor = getCss("--chart-grid");
+    const axisColor = getCss("--chart-axis");
+    ctx.font = "11px " + getCss("--body-font");
+    ctx.lineWidth = 1;
+
+    // Horizontal gridlines
+    const yTicks = 5;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= yTicks; i++) {
+      const frac = i / yTicks;
+      const y = pad.top + plotH - frac * plotH;
+      ctx.strokeStyle = gridColor;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = axisColor;
+      ctx.fillText(yLabelFmt(frac * maxY), pad.left - 7, y);
+    }
+
+    // Vertical gridlines
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (let d = 0; d <= 300; d += 50) {
+      const x = pad.left + (d / 300) * plotW;
+      ctx.strokeStyle = gridColor;
+      ctx.beginPath();
+      ctx.moveTo(x, pad.top);
+      ctx.lineTo(x, pad.top + plotH);
+      ctx.stroke();
+      ctx.fillStyle = axisColor;
+      ctx.fillText("d" + d, x, pad.top + plotH + 7);
+    }
+
+    // Axes border
+    ctx.strokeStyle = axisColor;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, pad.top);
+    ctx.lineTo(pad.left, pad.top + plotH);
+    ctx.lineTo(pad.left + plotW, pad.top + plotH);
+    ctx.stroke();
+  }
+
+  function drawInfectionChart(hoverDay = null) {
+    const canvas = $("infChart");
+    const { ctx, w, h } = resizeCanvas(canvas);
+    const pad = { top: 14, right: 16, bottom: 28, left: 52 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+
+    const maxY = niceMax(Math.max(...lastSim.I, ...lastSim.E, ...lastBase.I, 100) * 1.08);
+    const xOf = d => pad.left + (d / 300) * plotW;
+    const yOf = v => pad.top + plotH - (v / maxY) * plotH;
+
+    drawAxes(ctx, pad, plotW, plotH, maxY, v => v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + "k" : Math.round(v));
+
+    // Intervention vertical marker
+    if (state.intEff > 0) {
+      const ix = xOf(state.intDay);
+      ctx.save();
+      ctx.strokeStyle = getCss("--teal");
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix, pad.top);
+      ctx.lineTo(ix, pad.top + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = getCss("--teal");
+      ctx.font = "bold 10.5px " + getCss("--body-font");
+      ctx.textAlign = state.intDay > 240 ? "right" : "left";
+      ctx.fillText("Action d" + state.intDay, ix + (state.intDay > 240 ? -4 : 4), pad.top + 10);
+      ctx.restore();
+    }
+
+    // No-action baseline I
+    if (state.intEff > 0) {
+      ctx.save();
+      ctx.strokeStyle = getCss("--chart-baseline");
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      lastBase.t.forEach((d, idx) => {
+        const x = xOf(d), y = yOf(lastBase.I[idx]);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Exposed E
+    ctx.strokeStyle = "#E0A100";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    lastSim.t.forEach((d, idx) => {
+      const x = xOf(d), y = yOf(lastSim.E[idx]);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Infectious I
+    ctx.strokeStyle = "#0F766E";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    lastSim.t.forEach((d, idx) => {
+      const x = xOf(d), y = yOf(lastSim.I[idx]);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Peak dot
+    const px = xOf(lastSim.peakIDay), py = yOf(lastSim.peakI);
+    ctx.fillStyle = "#0F766E";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hover crosshair
+    if (hoverDay !== null) {
+      const hx = xOf(hoverDay);
+      ctx.strokeStyle = "rgba(11,60,73,0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, pad.top);
+      ctx.lineTo(hx, pad.top + plotH);
+      ctx.stroke();
+    }
+  }
+
+  function drawBedChart(hoverDay = null) {
+    const canvas = $("bedChart");
+    const { ctx, w, h } = resizeCanvas(canvas);
+    const pad = { top: 14, right: 16, bottom: 28, left: 48 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+
+    const maxY = niceMax(Math.max(...lastSim.H, ...lastBase.H, state.beds * 1.15, 100) * 1.08);
+    const xOf = d => pad.left + (d / 300) * plotW;
+    const yOf = v => pad.top + plotH - (v / maxY) * plotH;
+
+    drawAxes(ctx, pad, plotW, plotH, maxY, v => Math.round(v));
+
+    const limitY = yOf(state.beds);
+
+    // Overload shading
+    ctx.save();
+    ctx.fillStyle = getCss("--coral-shade");
+    ctx.beginPath();
+    let inOver = false;
+    lastSim.t.forEach((d, idx) => {
+      const hv = lastSim.H[idx];
+      const x = xOf(d);
+      if (hv > state.beds) {
+        if (!inOver) {
+          ctx.moveTo(x, limitY);
+          inOver = true;
+        }
+        ctx.lineTo(x, yOf(hv));
+      } else if (inOver) {
+        ctx.lineTo(x, limitY);
+        ctx.closePath();
+        inOver = false;
+      }
+    });
+    if (inOver) {
+      ctx.lineTo(xOf(lastSim.t[lastSim.t.length - 1]), limitY);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.restore();
+
+    // Surge build start marker
+    if (lastSim.overStart !== null) {
+      const startDay = Math.max(0, lastSim.overStart - state.leadTime);
+      const sx = xOf(startDay);
+      ctx.save();
+      ctx.strokeStyle = "#E0A100";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(sx, pad.top);
+      ctx.lineTo(sx, pad.top + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#B57F00";
+      ctx.font = "bold 10.5px " + getCss("--body-font");
+    ctx.textAlign = startDay > 210 ? "right" : "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("Build d" + Math.round(startDay), sx + (startDay > 210 ? -4 : 4), pad.top + 6);
+      ctx.restore();
+    }
+
+    // No-action baseline H
+    if (state.intEff > 0) {
+      ctx.save();
+      ctx.strokeStyle = getCss("--chart-baseline");
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      lastBase.t.forEach((d, idx) => {
+        const x = xOf(d), y = yOf(lastBase.H[idx]);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Bed limit line
+    ctx.save();
+    ctx.strokeStyle = "#D9482B";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, limitY);
+    ctx.lineTo(pad.left + plotW, limitY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = "bold 10.5px " + getCss("--body-font");
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = getCss("--surface");
+    ctx.fillRect(pad.left + plotW - 64, limitY - 18, 62, 14);
+    ctx.fillStyle = "#D9482B";
+    ctx.fillText("Limit: " + state.beds, pad.left + plotW - 4, limitY - 5);
+    ctx.restore();
+
+    // Beds curve H
+    ctx.strokeStyle = document.documentElement.dataset.theme === "dark" ? "#7EE0D6" : "#0B3C49";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    lastSim.t.forEach((d, idx) => {
+      const x = xOf(d), y = yOf(lastSim.H[idx]);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Peak dot
+    const px = xOf(lastSim.peakHDay), py = yOf(lastSim.peakH);
+    ctx.fillStyle = lastSim.peakH > state.beds ? "#D9482B" : "#0F766E";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (hoverDay !== null) {
+      const hx = xOf(hoverDay);
+      ctx.strokeStyle = "rgba(11,60,73,0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, pad.top);
+      ctx.lineTo(hx, pad.top + plotH);
+      ctx.stroke();
+    }
+  }
+
+  function renderAllocationTable() {
+    const alloc = computeAllocation(state.beds, lastSim.peakH, zones);
+    const tbody = $("allocBody");
+    tbody.innerHTML = "";
+
+    zones.forEach((z, idx) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${z.name}</strong></td>
+        <td>${Math.round(z.share * 100)}%</td>
+        <td><input class="num-input" type="number" min="0" max="20" step="0.5" value="${z.weight}" data-idx="${idx}" aria-label="${z.name} weight"></td>
+        <td>${fmtNum(alloc.demands[idx], 1)}</td>
+        <td><strong>${fmtNum(alloc.greedy[idx], 1)}</strong></td>
+        <td>${fmtNum(alloc.equal[idx], 1)}</td>
+        <td>${fmtNum(alloc.prop[idx], 1)}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    const tot = arr => arr.reduce((a, b) => a + b, 0);
+    const trTot = document.createElement("tr");
+    trTot.className = "total-row";
+    trTot.innerHTML = `
+      <td>Total / Weighted Shortfall</td>
+      <td>100%</td>
+      <td>&mdash;</td>
+      <td>${fmtNum(tot(alloc.demands), 1)}</td>
+      <td>${fmtNum(tot(alloc.greedy), 1)} <span style="color:var(--teal)">(${fmtNum(alloc.wsGreedy, 1)})</span></td>
+      <td>${fmtNum(tot(alloc.equal), 1)} <span style="color:var(--amber)">(${fmtNum(alloc.wsEqual, 1)})</span></td>
+      <td>${fmtNum(tot(alloc.prop), 1)} <span style="color:var(--coral)">(${fmtNum(alloc.wsProp, 1)})</span></td>
+    `;
+    tbody.appendChild(trTot);
+
+    // Attach listeners to weight inputs
+    tbody.querySelectorAll("input.num-input").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const i = Number(e.target.dataset.idx);
+        zones[i].weight = Math.max(0, Number(e.target.value) || 0);
+        updateAllocationSummaryOnly();
+      });
+    });
+
+    updateComparisonBars(alloc);
+  }
+
+  function updateAllocationSummaryOnly() {
+    const alloc = computeAllocation(state.beds, lastSim.peakH, zones);
+    const rows = $("allocBody").querySelectorAll("tr");
+    zones.forEach((z, idx) => {
+      const cells = rows[idx].querySelectorAll("td");
+      cells[4].innerHTML = `<strong>${fmtNum(alloc.greedy[idx], 1)}</strong>`;
+    });
+    const tot = arr => arr.reduce((a, b) => a + b, 0);
+    const totCells = rows[rows.length - 1].querySelectorAll("td");
+    totCells[4].innerHTML = `${fmtNum(tot(alloc.greedy), 1)} <span style="color:var(--teal)">(${fmtNum(alloc.wsGreedy, 1)})</span>`;
+    totCells[5].innerHTML = `${fmtNum(tot(alloc.equal), 1)} <span style="color:var(--amber)">(${fmtNum(alloc.wsEqual, 1)})</span>`;
+    totCells[6].innerHTML = `${fmtNum(tot(alloc.prop), 1)} <span style="color:var(--coral)">(${fmtNum(alloc.wsProp, 1)})</span>`;
+    updateComparisonBars(alloc);
+  }
+
+  function updateComparisonBars(alloc) {
+    const maxW = Math.max(alloc.wsGreedy, alloc.wsEqual, alloc.wsProp, 1);
+    $("wsGreedyVal").textContent = fmtNum(alloc.wsGreedy, 0);
+    $("wsEqualVal").textContent = fmtNum(alloc.wsEqual, 0);
+    $("wsPropVal").textContent = fmtNum(alloc.wsProp, 0);
+    $("wsGreedyBar").style.width = (alloc.wsGreedy / maxW * 100).toFixed(1) + "%";
+    $("wsEqualBar").style.width = (alloc.wsEqual / maxW * 100).toFixed(1) + "%";
+    $("wsPropBar").style.width = (alloc.wsProp / maxW * 100).toFixed(1) + "%";
+
+    if (alloc.wsEqual > 0.01) {
+      const pct = ((alloc.wsEqual - alloc.wsGreedy) / alloc.wsEqual) * 100;
+      $("savingsPill").innerHTML = `Priority split is <strong>${pct.toFixed(1)}% lower</strong> weighted shortfall than equal split.`;
+    } else {
+      $("savingsPill").innerHTML = "All demand is met &mdash; zero shortfall across every zone.";
+    }
+  }
+
+  function syncLabels() {
+    $("popVal").textContent = fmtNum(state.N);
+    $("betaVal").textContent = state.beta.toFixed(2);
+    $("incVal").textContent = state.inc.toFixed(1);
+    $("infVal").textContent = state.inf.toFixed(1);
+    $("hospVal").textContent = state.hospPct.toFixed(1) + "%";
+    $("losVal").textContent = state.los;
+    $("bedsVal").textContent = fmtNum(state.beds);
+    $("leadVal").textContent = state.leadTime;
+    $("intDayVal").textContent = state.intEff > 0 ? "Day " + state.intDay : "Off";
+    $("intEffVal").textContent = state.intEff + "%";
+  }
+
+  function updateAll() {
+    syncLabels();
+    lastBase = simulateEuler(state, false);
+    lastSim = simulateEuler(state, true);
+
+    $("kpiR0").textContent = lastSim.r0.toFixed(2);
+    $("kpiAttack").textContent = `${(lastSim.attackRate * 100).toFixed(1)}% infected by day 300`;
+    $("kpiPeakI").textContent = fmtNum(Math.round(lastSim.peakI));
+    $("kpiPeakIDay").textContent = `Day ${Math.round(lastSim.peakIDay)} · Susc. end: ${fmtNum(Math.round(lastSim.sEnd))}`;
+    $("kpiPeakH").textContent = fmtNum(Math.round(lastSim.peakH));
+    $("kpiPeakHDay").textContent = `Day ${Math.round(lastSim.peakHDay)} · Limit: ${fmtNum(state.beds)} beds`;
+    $("kpiDaysOver").textContent = fmtNum(Math.round(lastSim.daysOver));
+    $("kpiShortfall").textContent = lastSim.shortfall > 0
+      ? `Short by ${fmtNum(Math.round(lastSim.shortfall))} beds at peak`
+      : "No shortfall";
+    $("driftVal").textContent = lastSim.maxDrift.toExponential(2);
+
+    const banner = $("warningBanner");
+    const peakCard = $("kpiPeakHCard");
+    if (lastSim.overStart !== null) {
+      const startOpen = Math.max(0, Math.round(lastSim.overStart - state.leadTime));
+      banner.className = "banner danger";
+      peakCard.className = "kpi alert";
+      $("bannerTitle").textContent = `Action required: start opening beds by day ${startOpen}`;
+      $("bannerSub").textContent = `Demand crosses ${fmtNum(state.beds)} beds on day ${Math.round(lastSim.overStart)} and stays overloaded until day ${Math.round(lastSim.overEnd)} (${Math.round(lastSim.daysOver)} days, short by ${fmtNum(Math.round(lastSim.shortfall))} beds at peak).`;
+      $("bannerBadge").textContent = "OVER CAPACITY";
+    } else {
+      banner.className = "banner";
+      peakCard.className = "kpi";
+      $("bannerTitle").textContent = "Within capacity — no surge build required";
+      $("bannerSub").textContent = `Peak demand is ${fmtNum(Math.round(lastSim.peakH))} beds on day ${Math.round(lastSim.peakHDay)}, staying ${fmtNum(Math.round(state.beds - lastSim.peakH))} beds below your ${fmtNum(state.beds)}-bed limit.`;
+      $("bannerBadge").textContent = "SAFE";
+    }
+
+    drawInfectionChart();
+    drawBedChart();
+    renderAllocationTable();
+  }
+
+  function applyPreset(name) {
+    const p = PRESETS[name];
+    if (!p) return;
+    state = { ...p };
+    $("popSlider").value = state.N;
+    $("betaSlider").value = state.beta;
+    $("incSlider").value = state.inc;
+    $("infSlider").value = state.inf;
+    $("hospSlider").value = state.hospPct;
+    $("losSlider").value = state.los;
+    $("bedsSlider").value = state.beds;
+    $("leadSlider").value = state.leadTime;
+    $("intDaySlider").value = state.intDay;
+    $("intEffSlider").value = state.intEff;
+    document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("active", b.dataset.preset === name));
+    updateAll();
+  }
+
+  function bindSlider(id, key, parse = Number, alsoSetEff = false) {
+    $(id).addEventListener("input", e => {
+      state[key] = parse(e.target.value);
+      if (alsoSetEff && state.intDay > 0 && state.intEff === 0) {
+        state.intEff = 33;
+        $("intEffSlider").value = 33;
+      }
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      updateAll();
+    });
+  }
+
+  bindSlider("popSlider", "N");
+  bindSlider("betaSlider", "beta");
+  bindSlider("incSlider", "inc");
+  bindSlider("infSlider", "inf");
+  bindSlider("hospSlider", "hospPct");
+  bindSlider("losSlider", "los");
+  bindSlider("bedsSlider", "beds");
+  bindSlider("leadSlider", "leadTime");
+  bindSlider("intDaySlider", "intDay", Number, true);
+  bindSlider("intEffSlider", "intEff");
+
+  document.querySelectorAll(".preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+  });
+
+  $("resetBtn").addEventListener("click", () => {
+    zones = DEFAULT_ZONES.map(z => ({ ...z }));
+    applyPreset("baseline");
+  });
+
+  $("themeBtn").addEventListener("click", () => {
+    const html = document.documentElement;
+    const isDark = html.dataset.theme === "dark";
+    html.dataset.theme = isDark ? "light" : "dark";
+    $("themeBtn").textContent = isDark ? "Dark Mode" : "Light Mode";
+    drawInfectionChart();
+    drawBedChart();
+  });
+
+  // Hover tooltips
+  function setupHover(canvasId, tipId, drawFn, contentFn, padLeft, padRight) {
+    const canvas = $(canvasId);
+    const tip = $(tipId);
+    canvas.addEventListener("mousemove", e => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const plotW = rect.width - padLeft - padRight;
+      if (x < padLeft || x > rect.width - padRight) {
+        tip.style.display = "none";
+        drawFn(null);
+        return;
+      }
+      const day = Math.max(0, Math.min(300, Math.round(((x - padLeft) / plotW) * 300)));
+      drawFn(day);
+      tip.innerHTML = contentFn(day);
+      tip.style.display = "block";
+      const leftPos = x > rect.width * 0.62 ? x - tip.offsetWidth - 12 : x + 12;
+      tip.style.left = Math.max(6, leftPos) + "px";
+      tip.style.top = "14px";
+    });
+    canvas.addEventListener("mouseleave", () => {
+      tip.style.display = "none";
+      drawFn(null);
+    });
+  }
+
+  setupHover("infChart", "infTip", drawInfectionChart, d =>
+    `<strong>Day ${d}</strong><br>Infectious: ${fmtNum(Math.round(lastSim.I[d]))}<br>Exposed: ${fmtNum(Math.round(lastSim.E[d]))}`,
+    52, 16
+  );
+  setupHover("bedChart", "bedTip", drawBedChart, d => {
+    const h = lastSim.H[d];
+    const diff = h - state.beds;
+    const status = diff > 0 ? `<span style="color:#FFB4A4">+${fmtNum(Math.round(diff))} over</span>` : `${fmtNum(Math.round(-diff))} free`;
+    return `<strong>Day ${d}</strong><br>Beds needed: ${fmtNum(Math.round(h))}<br>Limit: ${fmtNum(state.beds)} (${status})`;
+  }, 48, 16);
+
+  window.addEventListener("resize", () => {
+    drawInfectionChart();
+    drawBedChart();
+  });
+
+  updateAll();
+})();
+</script>
+</body>
+</html>
