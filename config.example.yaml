@@ -1,0 +1,76 @@
+# ─────────────────────────────────────────────────────────
+# Forex Paper Trading — Configuration
+# ─────────────────────────────────────────────────────────
+
+data_provider:
+  name: twelvedata                # free tier: 800 calls/day, 8/min
+  api_key: "YOUR_TWELVEDATA_API_KEY_HERE"
+  base_url: "https://api.twelvedata.com"
+
+trading:
+  pair: "EUR/USD"                 # currency pair (slash-separated)
+  # ── Twelve Data symbol format ──
+  # For EUR/USD, use "EUR/USD" as symbol.
+  # For USD/JPY, use "USD/JPY".
+  symbol: "EUR/USD"
+  timeframe: "15min"               # candle resolution: 15min (less noise than 1min)
+  bars_to_fetch: 100               # candles to pull per call (confluence needs 60+)
+
+  starting_balance: 10_000.00     # virtual account balance (in quote currency, e.g. USD)
+  base_currency: "USD"
+  quote_currency: "USD"
+
+  # ── Position sizing ──
+  position_size_pct: 2.0          # % of current balance per trade (editable)
+  leverage: 30                    # margin leverage (standard retail: 30:1 for majors)
+
+  # ── Bid/ask spread model ──
+  spread_pips: 1.5                # typical EUR/USD spread in pips (0.00015)
+  # For pairs where 1 pip = 0.0001 (EUR/USD, GBP/USD, etc.)
+  # For pairs where 1 pip = 0.01   (USD/JPY, etc.)
+  pip_decimal_places: 4           # 4 for EUR/USD, 2 for USD/JPY
+
+strategy:
+  name: "confluence"              # uses 5 strategies + regime filter
+  min_confluence: 0.85             # min confluence score required (single strategy can NO LONGER trade alone — engine now requires 2 distinct strategies to agree)
+  # Legacy RSI+MA crossover config (kept for backward compat)
+  rsi_period: 14
+  rsi_overbought: 70
+  rsi_oversold: 30
+  fast_ma_period: 9
+  slow_ma_period: 21
+
+risk_management:
+  # ── Per-trade limits ──
+  max_position_pct: 5.0           # hard cap: never risk > X% of balance on one trade
+  mandatory_sl_pct: 1.5           # mandatory stop-loss as % from entry price
+  mandatory_sl_pips: 15           # mandatory stop-loss in pips (alternative to %)
+
+  # ── Daily loss limit ──
+  max_daily_loss_pct: 3.0         # halt NEW trades if daily drawdown exceeds this
+  max_daily_loss_in_currency: 300 # same limit expressed in quote currency
+  #   If EITHER limit (pct or currency) is breached, no new trades for the day.
+
+  # ── Max positions ──
+  max_open_positions: 1           # max concurrent positions per pair
+
+  # ── Cooldown ──
+  min_ticks_between_trades: 3     # minimum candles before opening another trade in same direction
+
+cron:
+  # ── Forex market hours (Sydney open → New York close) ──
+  # Forex is open 24/5: Monday 05:00 EST → Friday 17:00 EST
+  # This schedule restricts trading to the most liquid windows:
+  enabled: true
+  schedule: "*/5 8-16 * * 1-5"   # every 5 min, 8:00-16:59 EST, Mon-Fri
+  timezone: "America/New_York"
+
+  # Human-readable equivalent:
+  #   Mon-Fri, 8am-5pm Eastern Time, every 5 minutes
+  #   Catches: London open (3am ET) overlap with NY (8am ET→)
+  #   Misses: Asian session only
+
+logging:
+  log_trades: true
+  log_file: "trades.db"           # SQLite database
+  log_level: "INFO"               # DEBUG / INFO / WARNING
