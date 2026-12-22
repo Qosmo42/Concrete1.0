@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WeChat-OneBot 控制台</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+<script>
+(function(){
+  try {
+    var t = localStorage.getItem("wob_theme");
+    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <img src="/static/favicon.svg" alt="" />
+      </div>
+      <div class="brand-text">
+        <h1>WeChat-OneBot</h1>
+        <p>NapCat / OneBot v11 Bridge</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="nav-section-label">Console</div>
+      <nav class="nav-group" id="navGroup" aria-label="主导航">
+        <div class="nav-slider" id="navSlider"></div>
+        <button class="nav-btn is-active" data-page="overview" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-btn" data-page="policy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>访问策略与白名单</span>
+          <span class="nav-badge" id="navPolicyBadge">沙盒</span>
+        </button>
+        <button class="nav-btn" data-page="traces">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>实时抓包</span>
+          <span class="nav-badge" id="navTraceBadge">0</span>
+        </button>
+        <button class="nav-btn" data-page="config">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>配置与运维</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="row-between">
+        <span class="muted">OneBot v11 · MIT</span>
+        <span class="badge badge-primary" id="footerModeBadge">Sandbox</span>
+      </div>
+      <div class="row-inline" style="font-size:11px;color:var(--text-muted);">
+        <span class="kbd">/</span> 搜索 <span style="margin:0 2px;">·</span> <span class="kbd">Esc</span> 关闭
+      </div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="status-pills">
+        <button class="pill" id="pillBridge" title="查看桥接总览">
+          <span class="dot" id="dotBridge"></span>
+          <span>Bridge <strong id="txtBridge">检查中</strong></span>
+        </button>
+        <button class="pill" id="pillAgent" title="查看 agent-wechat 配置">
+          <span class="dot" id="dotAgent"></span>
+          <span>agent-wechat <strong id="txtAgent">未检测</strong></span>
+        </button>
+        <button class="pill" id="pillWs" title="查看 Reverse WS 状态">
+          <span class="dot" id="dotWs"></span>
+          <span>AstrBot WS <strong id="txtWs">未连接</strong></span>
+        </button>
+      </div>
+
+      <div class="topbar-right" id="topbarControls" data-bridge-state="stopped">
+        <button class="btn-pause btn-sm" id="btnPauseToggle" title="紧急熔断：立即暂停所有消息转发">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <span id="txtPauseBtn">暂停转发</span>
+        </button>
+        <span class="topbar-sep"></span>
+        <button class="btn btn-primary btn-sm" id="btnStart">启动</button>
+        <button class="btn btn-ghost btn-sm" id="btnReload">重载</button>
+        <button class="btn btn-ghost btn-sm" id="btnStop">停止</button>
+        <span class="topbar-sep"></span>
+        <button class="icon-btn" id="btnTheme" title="切换浅色 / 暗色主题" aria-label="切换主题">
+          <svg id="iconSun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="iconMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ws-banner hidden" id="wsBanner">
+      <span>控制台 WebSocket 实时通道已断开，正在自动重连...</span>
+      <button class="btn btn-sm" id="btnReconnectNow">立即重连</button>
+    </div>
+
+    <div class="content-scroll">
+      <main class="content">
+        <!-- 页面 1：总览 -->
+        <section class="page active" id="page-overview">
+          <div class="onboarding-collapsed hidden" id="onboardingCollapsed">
+            <div class="row-inline">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>链路就绪：agent-wechat、AstrBot Reverse WS 与桥接转发运行正常。</span>
+            </div>
+            <button class="btn btn-sm btn-ghost" id="btnExpandOnboarding">展开检查</button>
+          </div>
+
+          <div class="card spotlight-card onboarding-card" id="onboardingCard">
+            <div class="row-between">
+              <div>
+                <h2 class="card-title">链路接入检查</h2>
+                <p class="card-desc">默认启用 filehelper 沙盒隔离，确认以下三步后再在策略页放行群聊或私聊。</p>
+              </div>
+              <div class="row-inline">
+                <button class="btn btn-sm" id="btnRefreshHealth">刷新状态</button>
+                <button class="btn btn-ghost btn-sm hidden" id="btnCollapseOnboarding">收起</button>
+              </div>
+            </div>
+            <div class="steps-grid">
+              <div class="step-item step-todo" id="stepAgent">
+                <div class="row-between">
+                  <div class="row-inline"><span class="step-num">1</span><strong>agent-wechat HTTP API</strong></div>
+                  <span class="badge badge-neutral" id="stepAgentBadge">待检测</span>
+                </div>
+                <div class="muted" id="stepAgentDesc">确认本地 agent-wechat 服务在线并配置有效 Bearer Token。</div>
+                <div class="step-actions">
+                  <button class="btn btn-sm" data-goto="config">检查配置</button>
+                </div>
+              </div>
+
+              <div class="step-item step-todo" id="stepWs">
+                <div class="row-between">
+                  <div class="row-inline"><span class="step-num">2</span><strong>AstrBot Reverse WS</strong></div>
+                  <span class="badge badge-neutral" id="stepWsBadge">待连接</span>
+                </div>
+                <div class="muted" id="stepWsDesc">启动 Bridge 后自动连接 OneBot v11 反向 WebSocket。</div>
+                <div class="step-actions">
+                  <button class="btn btn-sm btn-primary" id="btnStepStart">启动 Bridge</button>
+                  <button class="btn btn-sm" data-goto="config">核对 WS 地址</button>
+                </div>
+              </div>
+
+              <div class="step-item step-todo" id="stepProbe">
+                <div class="row-between">
+                  <div class="row-inline"><span class="step-num">3</span><strong>filehelper 探针测试</strong></div>
+                  <span class="badge badge-neutral" id="stepProbeBadge">仅限沙盒</span>
+                </div>
+                <div class="muted" id="stepProbeDesc">向文件传输助手发送单条探针消息并测量端到端延迟。</div>
+                <div class="step-actions">
+                  <button class="btn btn-sm btn-primary" id="btnSendProbe">发送探针消息</button>
+                </div>
+              </div>
+            </div>
+            <div id="probeResultBox" class="inline-result hidden"></div>
+          </div>
+
+          <div class="grid-4 section-gap">
+            <div class="card spotlight-card stat-card stagger">
+              <div class="stat-label">入站事件 (WeChat → OneBot)</div>
+              <div class="stat-value" id="statInbound">0</div>
+              <div class="stat-foot">已翻译并上报至 AstrBot</div>
+            </div>
+            <div class="card spotlight-card stat-card stagger">
+              <div class="stat-label">OneBot Action 调用</div>
+              <div class="stat-value" id="statActions">0</div>
+              <div class="stat-foot">发消息、图片、引用、查询等</div>
+            </div>
+            <div class="card spotlight-card stat-card stagger">
+              <div class="stat-label">QQ 专属动作兜底 (Degraded)</div>
+              <div class="stat-value" id="statDegraded" style="color:var(--warn)">0</div>
+              <div class="stat-foot">无异常返回兼容响应，不断连</div>
+            </div>
+            <div class="card spotlight-card stat-card stagger">
+              <div class="stat-label">策略拦截 / 异常</div>
+              <div class="stat-value"><span id="statBlocked">0</span> <span class="muted" style="font-size:16px;">/</span> <span id="statErrors" style="color:var(--danger)">0</span></div>
+              <div class="stat-foot">非白名单、黑名单或暂停拦截</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card spotlight-card card-flex">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">OneBot 兼容与链路自检</h2>
+                  <p class="card-desc">离线检测 HTTP 连通性、WS 通道、NapCat 契约、插件兜底与策略隔离。</p>
+                </div>
+                <div class="row-inline">
+                  <button class="btn btn-ghost btn-sm hidden" id="btnToggleDiagCompact">展开详情</button>
+                  <button class="btn btn-sm" id="btnSelftest">运行自检</button>
+                </div>
+              </div>
+              <div class="diag-list" id="selftestResult">
+                <div class="empty-state">点击右上角「运行自检」查看 5 项核心诊断与修复建议。</div>
+              </div>
+            </div>
+
+            <div class="card spotlight-card card-flex">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">实例与账号概况</h2>
+                  <p class="card-desc">当前绑定账号、有效策略与快速操作</p>
+                </div>
+                <button class="btn btn-sm" data-goto="policy">管理策略</button>
+              </div>
+              <div class="card-body">
+                <div class="kv-list" id="accountSummary">
+                  <div class="kv-row"><span class="kv-key">加载中</span><span class="kv-val">...</span></div>
+                </div>
+                <div id="lastErrorBox" class="inline-result is-err hidden"></div>
+              </div>
+              <div class="card-footer-bar">
+                <div class="row-inline muted" style="font-size:11.5px;">
+                  <span class="mono">OneBot v11</span>
+                  <span>·</span>
+                  <span id="diagLastCheck">待自检</span>
+                </div>
+                <div class="row-inline">
+                  <button class="btn btn-sm" id="btnQuickProbe">发送 filehelper 探针</button>
+                  <button class="btn btn-sm" id="btnOverviewDiag">导出诊断 JSON</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面 2：访问策略与白名单 -->
+        <section class="page" id="page-policy">
+          <div class="card spotlight-card guard-hero mode-sandbox" id="guardHero">
+            <div>
+              <div class="row-inline" style="margin-bottom:3px;">
+                <strong style="font-size:14.5px;letter-spacing:-0.01em;" id="guardHeroTitle">filehelper 沙盒模式已开启</strong>
+                <span class="badge badge-ok" id="guardHeroBadge">Sandbox</span>
+              </div>
+              <div class="muted" id="guardHeroDesc">严格仅放行 filehelper，物理拦截其余全部群聊与私聊；关闭后按下方白名单/黑名单策略热生效。</div>
+            </div>
+            <label class="row-inline" style="cursor:pointer;">
+              <span style="font-size:12.5px;font-weight:550;color:var(--text-secondary);">filehelper 沙盒</span>
+              <span class="switch"><input type="checkbox" id="chkSandbox" checked /><span class="switch-track"></span></span>
+            </label>
+          </div>
+
+          <div class="remote-notice hidden" id="remotePolicyNotice">
+            <span>后台策略有新变化，但你有尚未保存的勾选，已保留你的编辑内容。</span>
+            <button class="btn btn-sm" id="btnSyncRemotePolicy">放弃编辑并同步最新</button>
+          </div>
+
+          <div class="row-between section-gap">
+            <div class="row-inline" style="flex:1;min-width:260px;">
+              <input type="text" class="input" id="chatSearch" placeholder="按群名、备注、昵称或微信 ID 搜索（按 / 聚焦）" style="max-width:340px;" />
+              <div class="filter-tabs" id="chatFilterTabs">
+                <div class="tab-slider" id="tabSlider"></div>
+                <button class="filter-tab active" data-filter="all">全部</button>
+                <button class="filter-tab" data-filter="allowed">仅看已放行</button>
+                <button class="filter-tab" data-filter="blocked">仅看黑名单</button>
+              </div>
+            </div>
+            <div class="row-inline">
+              <span class="muted mono" id="chatFetchedHint">尚未拉取</span>
+              <button class="btn btn-sm" id="btnRefreshChats">从微信刷新列表</button>
+            </div>
+          </div>
+
+          <div class="grid-2" style="padding-bottom:68px;">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">微信群白名单 <span class="badge badge-neutral" id="groupCountTag">已选 0</span></h2>
+                  <p class="card-desc">勾选允许参与转发的微信群 (@chatroom)</p>
+                </div>
+                <select class="select" id="groupMode" style="width:152px;">
+                  <option value="whitelist">仅勾选的群放行</option>
+                  <option value="allow_all">全部群聊放行</option>
+                  <option value="blacklist">除黑名单外放行</option>
+                </select>
+              </div>
+              <div class="chat-toolbar">
+                <div class="row-inline">
+                  <button class="btn btn-sm" id="btnGroupSelectVisible">全选当前</button>
+                  <button class="btn btn-sm btn-ghost" id="btnGroupClear">清空勾选</button>
+                </div>
+                <span class="muted mono" id="groupTotalHint">0 群</span>
+              </div>
+              <div class="chat-list-scroll" id="groupList">
+                <div class="empty-state">正在读取微信群列表...</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">私聊好友白名单 <span class="badge badge-neutral" id="privateCountTag">已选 0</span></h2>
+                  <p class="card-desc">勾选允许参与转发的私聊会话（含 filehelper）</p>
+                </div>
+                <select class="select" id="privateMode" style="width:152px;">
+                  <option value="whitelist">仅勾选的好友放行</option>
+                  <option value="allow_all">全部私聊放行</option>
+                  <option value="blacklist">除黑名单外放行</option>
+                </select>
+              </div>
+              <div class="chat-toolbar">
+                <div class="row-inline">
+                  <button class="btn btn-sm" id="btnPrivateSelectVisible">全选当前</button>
+                  <button class="btn btn-sm btn-ghost" id="btnPrivateClear">清空勾选</button>
+                </div>
+                <span class="muted mono" id="privateTotalHint">0 联系人</span>
+              </div>
+              <div class="chat-list-scroll" id="privateList">
+                <div class="empty-state">正在读取好友列表...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 群聊触发、限流与安静时段规则卡 -->
+          <div class="card card-spaced" style="margin-bottom:76px;">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">精细化控流与触发规则</h2>
+                <p class="card-desc">在白名单放行后生效：控制群聊触发条件、防刷屏限流与夜间安静时段（修改自动留存快照）。</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnSaveGuardRules">保存控流规则</button>
+            </div>
+            <div class="form-grid" style="padding-bottom:16px;">
+              <div class="field">
+                <label>群聊触发模式</label>
+                <select class="select" id="grTriggerMode">
+                  <option value="all">全部群消息转发</option>
+                  <option value="mention_only">仅 @机器人 或引用消息触发</option>
+                  <option value="keyword">命中关键词或 @机器人 触发</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>群聊触发关键词（逗号分隔）</label>
+                <input type="text" class="input" id="grKeywords" placeholder="/ai, 助手" />
+              </div>
+              <div class="field">
+                <label>单会话防刷屏限流（条/分钟，0 为不限）</label>
+                <input type="number" min="0" max="1000" class="input" id="grRateLimit" placeholder="0" />
+              </div>
+              <div class="field">
+                <label>安静时段（24h，支持跨午夜）</label>
+                <div class="row-inline" style="flex-wrap:nowrap;">
+                  <input type="text" class="input mono" id="grQuietStart" placeholder="23:00" />
+                  <span class="muted">至</span>
+                  <input type="text" class="input mono" id="grQuietEnd" placeholder="08:00" />
+                </div>
+              </div>
+            </div>
+            <div class="card-footer-bar">
+              <div class="row-inline" style="gap:18px;">
+                <label class="checkbox-line">
+                  <input type="checkbox" class="custom-check" id="grQuietEnabled" />
+                  <span>启用安静时段拦截</span>
+                </label>
+                <label class="checkbox-line">
+                  <input type="checkbox" class="custom-check" id="grAllowQuote" checked />
+                  <span>允许引用机器人回复触发</span>
+                </label>
+                <label class="checkbox-line">
+                  <input type="checkbox" class="custom-check" id="grExemptFilehelper" checked />
+                  <span>filehelper 永远豁免限流与安静时段</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="sticky-savebar hidden" id="policySavebar">
+            <span style="font-size:12.5px;font-weight:600;" id="policyDirtyText">有未保存的策略更改</span>
+            <div class="row-inline">
+              <button class="btn btn-sm btn-ghost" id="btnDiscardPolicy">放弃更改</button>
+              <button class="btn btn-sm btn-primary" id="btnSavePolicy">保存并立即生效</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面 3：实时抓包 -->
+        <section class="page" id="page-traces">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">实时消息与 OneBot Action 抓包</h2>
+                <p class="card-desc">通过 WebSocket 实时推送入站事件、Action 耗时、降级兜底与拦截记录；点击单条查看 JSON 详情。</p>
+              </div>
+              <div class="row-inline">
+                <button class="btn btn-sm" id="btnExportDiagnostics">导出脱敏诊断包</button>
+                <button class="btn btn-sm btn-ghost" id="btnClearTraces">清空日志</button>
+              </div>
+            </div>
+            <div class="trace-toolbar">
+              <input type="text" class="input" id="traceSearch" placeholder="按 action / threadId / 摘要过滤..." style="max-width:280px;" />
+              <select class="select" id="traceFilter" style="width:168px;">
+                <option value="all">全部事件</option>
+                <option value="inbound">入站消息 (inbound)</option>
+                <option value="action">Action 调用</option>
+                <option value="degraded">降级兜底 (degraded)</option>
+                <option value="blocked">策略拦截 (blocked)</option>
+                <option value="system">系统事件 (system)</option>
+                <option value="error">异常失败 (error)</option>
+              </select>
+              <label class="checkbox-line" style="margin-left:auto;">
+                <input type="checkbox" class="custom-check" id="chkAutoRefreshTrace" checked />
+                <span>自动刷新流</span>
+              </label>
+            </div>
+            <div class="trace-list-scroll" id="traceList">
+              <div class="empty-state">暂无抓包记录</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面 4：配置与运维 -->
+        <section class="page" id="page-config">
+          <div class="card card-spaced">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">桥接连接配置</h2>
+                <p class="card-desc">配置持久化在 data/config.json；密钥字段留空保持原值不变。</p>
+              </div>
+              <div class="row-inline">
+                <button class="btn btn-sm" id="btnTestConn">预检连通性</button>
+                <button class="btn btn-sm" id="btnSaveConfig">仅保存</button>
+                <button class="btn btn-sm btn-primary" id="btnSaveAndReload">保存并重载 Bridge</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label>agent-wechat HTTP API 地址</label>
+                <input type="text" class="input" id="cfgApiBase" placeholder="http://127.0.0.1:6174/v1" />
+              </div>
+              <div class="field">
+                <label>agent-wechat API Token <span class="badge badge-neutral" id="cfgTokenHint">未配置</span></label>
+                <input type="password" class="input" id="cfgToken" placeholder="留空表示保持当前 Token 不变" />
+              </div>
+              <div class="field">
+                <label>微信账号 ID（留空自动选择首个）</label>
+                <div class="row-inline" style="flex-wrap:nowrap;">
+                  <input type="text" class="input" id="cfgAccountId" list="accountOptions" placeholder="account-..." />
+                  <button class="btn btn-sm" id="btnFetchAccounts" style="flex-shrink:0;">检测账号</button>
+                </div>
+                <datalist id="accountOptions"></datalist>
+              </div>
+              <div class="field">
+                <label>AstrBot 反向 WebSocket 地址</label>
+                <input type="text" class="input" id="cfgWsUrl" placeholder="ws://127.0.0.1:6199/ws" />
+              </div>
+            </div>
+
+            <div style="padding:0 18px 8px;">
+              <div id="connTestResult" class="inline-result hidden"></div>
+            </div>
+
+            <details class="advanced-box">
+              <summary>
+                <span>高级协议与连接参数</span>
+                <span class="muted">展开 / 收起</span>
+              </summary>
+              <div class="advanced-body">
+                <div class="form-grid" style="padding:0;">
+                  <div class="field">
+                    <label>AstrBot WS Access Token <span class="badge badge-neutral" id="cfgWsTokenHint">未配置</span></label>
+                    <input type="password" class="input" id="cfgWsToken" placeholder="留空表示保持原值不变" />
+                  </div>
+                  <div class="field">
+                    <label>伪装机器人 self_id（正整数）</label>
+                    <input type="number" class="input" id="cfgSelfId" />
+                  </div>
+                  <div class="field">
+                    <label>心跳间隔（秒）</label>
+                    <input type="number" step="0.5" class="input" id="cfgHeartbeat" />
+                  </div>
+                  <div class="field">
+                    <label>HTTP 失败重试次数</label>
+                    <input type="number" class="input" id="cfgRetries" />
+                  </div>
+                </div>
+                <div style="margin-top:14px;">
+                  <label class="checkbox-line">
+                    <input type="checkbox" class="custom-check" id="cfgAllowFilehelperSelf" />
+                    <span>允许将 filehelper 本机自发消息上报给 AstrBot（已启用 60s 指纹 + serverId 防回环）</span>
+                  </label>
+                </div>
+              </div>
+            </details>
+            <div style="height:16px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card card-flex">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">配置快照与一键回滚</h2>
+                  <p class="card-desc">每次保存自动备份历史版本，支持脱敏导入/导出与回滚。</p>
+                </div>
+                <div class="row-inline">
+                  <button class="btn btn-sm" id="btnExportConfig">导出配置</button>
+                  <button class="btn btn-sm" id="btnImportConfig">导入配置</button>
+                  <input type="file" id="importConfigFile" accept=".json,application/json" class="hidden" />
+                </div>
+              </div>
+              <div id="snapshotList">
+                <div class="empty-state">加载快照记录中...</div>
+              </div>
+            </div>
+
+            <div class="card card-flex">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">存储统计与媒体缓存</h2>
+                  <p class="card-desc">查看 SQLite 映射规模与媒体缓存占用，支持安全清理缓存目录。</p>
+                </div>
+                <div class="row-inline">
+                  <button class="btn btn-sm" id="btnRefreshStorage">刷新</button>
+                  <button class="btn btn-sm btn-warning" id="btnClearCache">清理媒体缓存</button>
+                </div>
+              </div>
+              <div class="storage-grid" id="storageGrid">
+                <div class="storage-metric"><span class="muted">媒体缓存</span><strong id="stMediaSize">--</strong><span class="muted" id="stMediaFiles">0 个文件</span></div>
+                <div class="storage-metric"><span class="muted">SQLite 数据库</span><strong id="stDbSize">--</strong><span class="muted" id="stDbRows">0 条映射</span></div>
+                <div class="storage-metric"><span class="muted">配置快照</span><strong id="stSnapshots">0 份</strong><span class="muted">最多保留 12 份</span></div>
+              </div>
+              <div class="card-footer-bar">
+                <span class="muted mono" id="stPathHint">data/bridge_live.db · data/media_live</span>
+                <label class="row-inline" style="cursor:pointer;" title="仅写入当前 Windows 用户启动项，无需管理员权限">
+                  <span style="font-size:12px;color:var(--text-secondary);">Windows 开机自启</span>
+                  <span class="switch"><input type="checkbox" id="chkAutostart" /><span class="switch-track"></span></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</div>
+
+<!-- 右侧单条动态详情抽屉 -->
+<div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+<aside class="drawer hidden" id="traceDrawer" aria-label="抓包详情">
+  <div class="drawer-head">
+    <strong id="drawerTitle">抓包详情</strong>
+    <div class="row-inline">
+      <button class="btn btn-sm" id="btnCopyTrace">复制 JSON</button>
+      <button class="icon-btn" id="btnCloseDrawer" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="drawer-body">
+    <div class="kv-list" id="drawerSummary"></div>
+    <div>
+      <div class="muted" style="margin-bottom:6px;">完整结构化记录</div>
+      <pre class="code-block" id="drawerJson"></pre>
+    </div>
+  </div>
+</aside>
+
+<!-- 通用二次确认弹窗 -->
+<div class="modal-backdrop hidden" id="confirmModal">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3 id="confirmTitle">请确认操作</h3>
+      <button class="icon-btn" id="btnConfirmClose" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div id="confirmMessage"></div>
+      <label class="checkbox-line hidden" id="confirmCheckWrap">
+        <input type="checkbox" class="custom-check" id="confirmCheckbox" />
+        <span id="confirmCheckText">我已知晓风险，确认执行此操作</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" id="btnConfirmCancel">取消</button>
+      <button class="btn btn-sm btn-primary" id="btnConfirmOk">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<!-- 管理口令登录弹窗 -->
+<div class="modal-backdrop hidden" id="authModal">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3>管理控制台口令验证</h3>
+    </div>
+    <div class="modal-body">
+      <div>当前服务启用了管理口令，请输入 WECHAT_ONEBOT_WEB_TOKEN 后继续。</div>
+      <input type="password" class="input" id="adminTokenInput" placeholder="输入管理口令" />
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" id="btnAdminLogin" style="width:100%;">验证并登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
