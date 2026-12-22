@@ -1,0 +1,248 @@
+// Telegram support inbox: customers message the bot, the webhook stores every
+// message, and logged-in agents reply from the web view.
+//
+// Scaling notes
+// - Telegram ids (user, chat) are BigInt: they can exceed 32 bits.
+// - Message uses a BigInt identity key: compact, monotonic, and the natural
+//   cursor for "load older messages" pagination (WHERE id < cursor).
+// - Inbox list reads come from columns denormalised onto Conversation
+//   (lastMessageAt, lastMessagePreview, unreadCount), so listing chats never
+//   scans the Message table.
+// - TelegramUpdate dedupes webhook retries by update_id and lets the webhook
+//   answer 200 fast, then process the update afterwards.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Agents (web view login) ─────────────────────────────
+
+enum UserRole {
+  ADMIN // manages users, sees every conversation
+  AGENT // replies to customers
+}
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  email        String    @unique @db.VarChar(255) // store lower-cased
+  passwordHash String    @db.VarChar(255) // argon2 / bcrypt hash, never plain text
+  name         String    @db.VarChar(100)
+  role         UserRole  @default(AGENT)
+  isActive     Boolean   @default(true) // deactivate instead of delete, keeps message history intact
+  lastLoginAt  DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  sessions              Session[]
+  assignedConversations Conversation[] @relation("AssignedAgent")
+  messages              Message[]      @relation("SentByAgent")
+
+  @@map("users")
+}
+
+// One row per login (browser/device). Store only a hash of the session token so
+// a database leak does not leak usable sessions. Logout = set revokedAt.
+model Session {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.VarChar(128)
+  ipAddress  String?   @db.VarChar(45)
+  userAgent  String?   @db.VarChar(512)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt]) // cleanup job: delete expired sessions
+  @@map("sessions")
+}
+
+// ───────────────────────────── Customers (Telegram side) ─────────────────────────────
+
+model Customer {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  telegramUserId BigInt   @unique
+  username       String?  @db.VarChar(64)
+  firstName      String?  @db.VarChar(255)
+  lastName       String?  @db.VarChar(255)
+  languageCode   String?  @db.VarChar(16)
+  phone          String?  @db.VarChar(32) // filled in by an agent or from a shared contact
+  note           String?  @db.Text // internal agent note, never sent to the customer
+  hasBlockedBot  Boolean  @default(false) // set when Telegram answers 403 "bot was blocked by the user"
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  conversations Conversation[]
+
+  @@index([username])
+  @@map("customers")
+}
+
+enum ConversationStatus {
+  OPEN // needs a reply
+  PENDING // waiting for the customer
+  RESOLVED // done; a new customer message reopens it
+}
+
+// One conversation per Telegram chat. For a private chat, chat id = user id.
+model Conversation {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  customerId     String             @db.Uuid
+  telegramChatId BigInt             @unique
+  status         ConversationStatus @default(OPEN)
+  assignedToId   String?            @db.Uuid
+  // AI auto-reply on/off. Turn off when a human takes over the chat.
+  botEnabled     Boolean            @default(true)
+
+  // Denormalised for the inbox list; update them in the same transaction that inserts a Message.
+  lastMessageAt      DateTime? @db.Timestamptz(3)
+  lastMessagePreview String?   @db.VarChar(200)
+  lastInboundAt      DateTime? @db.Timestamptz(3) // customer's last message: use for "waiting since"
+  unreadCount        Int       @default(0) // inbound messages no agent has read yet
+  lastReadMessageId  BigInt? // highest Message.id an agent has read
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedTo User?     @relation("AssignedAgent", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages   Message[]
+
+  @@index([customerId])
+  // Inbox: "all open chats, newest first"
+  @@index([status, lastMessageAt(sort: Desc)])
+  // Inbox: "my open chats, newest first"
+  @@index([assignedToId, status, lastMessageAt(sort: Desc)])
+  // Inbox: "all chats, any status, newest first"
+  @@index([lastMessageAt(sort: Desc)])
+  @@map("conversations")
+}
+
+// ───────────────────────────── Messages ─────────────────────────────
+
+enum MessageDirection {
+  INBOUND // customer -> bot
+  OUTBOUND // bot/agent -> customer
+}
+
+enum SenderType {
+  CUSTOMER
+  AGENT // a human in the web view
+  BOT // the AI auto-reply
+  SYSTEM // automated notices (e.g. daily-limit message)
+}
+
+enum MessageType {
+  TEXT
+  PHOTO
+  VOICE
+  AUDIO
+  VIDEO
+  VIDEO_NOTE
+  DOCUMENT
+  STICKER
+  ANIMATION
+  LOCATION
+  CONTACT
+  OTHER
+}
+
+enum MessageStatus {
+  RECEIVED // inbound, stored from the webhook
+  QUEUED // not written any more (earlier flow stored replies before sending)
+  SENT // outbound: stored after Telegram accepted it
+  FAILED // not written any more (earlier flow stored refused replies)
+}
+
+model Message {
+  id                BigInt           @id @default(autoincrement())
+  conversationId    String           @db.Uuid
+  direction         MessageDirection
+  senderType        SenderType
+  senderUserId      String?          @db.Uuid // the agent, when senderType = AGENT
+  type              MessageType      @default(TEXT)
+  status            MessageStatus
+  text              String?          @db.Text // text or caption
+  // Telegram's message_id. Unique within a chat; null until an outbound message is sent.
+  telegramMessageId Int?
+  replyToMessageId  BigInt? // our Message.id this one replies to
+  // Raw Telegram payload for types we don't model yet (location, contact, ...).
+  metadata          Json?
+  errorMessage      String?          @db.VarChar(500)
+  sentAt            DateTime         @db.Timestamptz(3) // Telegram's date for inbound, send time for outbound
+  editedAt          DateTime?        @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUser   User?        @relation("SentByAgent", fields: [senderUserId], references: [id], onDelete: SetNull)
+  replyTo      Message?     @relation("ReplyTo", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies      Message[]    @relation("ReplyTo")
+  attachments  Attachment[]
+
+  // Dedupe + lookup for edited_message / replies. NULLs (unsent outbound) don't collide.
+  @@unique([conversationId, telegramMessageId])
+  // Chat view: WHERE conversationId = ? AND id < cursor ORDER BY id DESC LIMIT 50
+  @@index([conversationId, id(sort: Desc)])
+  @@index([senderUserId])
+  @@index([replyToMessageId])
+  @@map("messages")
+}
+
+// Telegram keeps the file; we store its file_id and fetch with getFile when the
+// web view needs it. storageKey is set only if you copy the file to your own storage (e.g. S3).
+model Attachment {
+  id           BigInt   @id @default(autoincrement())
+  messageId    BigInt
+  fileId       String   @db.VarChar(255) // reusable to re-send the same file
+  fileUniqueId String   @db.VarChar(255)
+  mimeType     String?  @db.VarChar(127)
+  fileName     String?  @db.VarChar(255)
+  fileSize     Int?
+  width        Int?
+  height       Int?
+  duration     Int? // seconds, for voice/audio/video
+  storageKey   String?  @db.VarChar(512)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([fileUniqueId])
+  @@map("attachments")
+}
+
+// ───────────────────────────── Webhook inbox ─────────────────────────────
+
+enum UpdateStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+// Every webhook call lands here first. Telegram retries on non-2xx and may send the
+// same update twice; the update_id primary key makes the insert idempotent
+// (INSERT ... ON CONFLICT DO NOTHING). Prune PROCESSED rows after a few days.
+model TelegramUpdate {
+  updateId    BigInt       @id
+  payload     Json
+  status      UpdateStatus @default(PENDING)
+  attempts    Int          @default(0)
+  error       String?      @db.Text
+  receivedAt  DateTime     @default(now()) @db.Timestamptz(3)
+  processedAt DateTime?    @db.Timestamptz(3)
+
+  // Worker: "next pending updates, oldest first"; cleanup: "processed before X"
+  @@index([status, receivedAt])
+  @@map("telegram_updates")
+}
