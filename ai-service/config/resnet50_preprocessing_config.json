@@ -1,0 +1,104 @@
+{
+    "model_name": "ResNet50_Brain_Tumor",
+    "model_file": "ResNet50_Fine_Tuned.keras",
+    "framework": "tensorflow/keras",
+    "trained_with_tensorflow": "2.20.0",
+    "input": {
+        "image_size": [
+            224,
+            224
+        ],
+        "channels": 3,
+        "color_mode": "RGB",
+        "model_input_shape": [
+            null,
+            224,
+            224,
+            3
+        ],
+        "dtype": "float32",
+        "decode": "tf.io.decode_image(channels=3, expand_animations=False)",
+        "grayscale_handling": "single-channel MRI is replicated to 3 channels by decode_image(channels=3)"
+    },
+    "resize": {
+        "method": "bilinear",
+        "function": "tf.image.resize",
+        "antialias": false,
+        "preserve_aspect_ratio": false,
+        "note": "Images are stretched to 224x224. No center-crop, no padding, no skull-stripping."
+    },
+    "normalization": {
+        "type": "resnet50_caffe_preprocess_input",
+        "function": "tensorflow.keras.applications.resnet50.preprocess_input",
+        "input_range_before": [
+            0,
+            255
+        ],
+        "divide_by_255": false,
+        "rgb_to_bgr": true,
+        "mean_subtracted_bgr": [
+            103.939,
+            116.779,
+            123.68
+        ],
+        "std_divide": null,
+        "output_range_approx": [
+            -124,
+            151
+        ]
+    },
+    "preprocessing_inside_saved_model": false,
+    "preprocessing_note": "preprocess_input was applied in the tf.data pipeline, NOT inside the saved model. At inference you must apply it yourself before model.predict(). Do not rescale by 1/255.",
+    "inference_augmentation": "none",
+    "training_only_layers_inside_model": [
+        {
+            "layer": "RandomRotation",
+            "factor": 0.03
+        },
+        {
+            "layer": "RandomZoom",
+            "height_factor": 0.05,
+            "width_factor": 0.05
+        }
+    ],
+    "training_only_layers_note": "These are inactive when calling model.predict() / model(x, training=False).",
+    "architecture": {
+        "backbone": "ResNet50 (ImageNet weights, include_top=false)",
+        "backbone_layer_name_in_model": "resnet50",
+        "backbone_trainable": false,
+        "head": [
+            "GlobalAveragePooling2D",
+            "Dropout(0.30)",
+            "Dense(4, softmax, name=classification_head)"
+        ],
+        "output": "softmax probabilities, shape (N, 4)"
+    },
+    "training": {
+        "dataset": "Brain Tumor MRI Dataset (masoudnickparvar), official Training folder, exact duplicates removed",
+        "unique_training_images": 5429,
+        "optimizer": "Adam",
+        "learning_rate": 0.001,
+        "loss": "sparse_categorical_crossentropy",
+        "batch_size": 32,
+        "final_epochs": 13,
+        "seed": 42,
+        "fine_tuning_performed": false
+    },
+    "verified_metrics_from_notebook_output": {
+        "source": "Cell 13 / Cell 23 outputs of the saved resnet50_dataset_a.keras model",
+        "dataset_a_official_test_1600": {
+            "accuracy": 0.8719,
+            "macro_f1": 0.8681,
+            "macro_roc_auc_ovr": 0.9710
+        },
+        "dataset_b_all_6000_not_independent": {
+            "accuracy": 0.8950
+        },
+        "five_fold_cv_pooled_oof_5429": {
+            "accuracy": 0.9129,
+            "macro_f1": 0.9129,
+            "macro_roc_auc_ovr": 0.9892
+        }
+    },
+    "reproducibility_warning": "The notebook's summary cell hardcodes 89.25% (Dataset A) and 91.80% (Dataset B), but the computed output of the saved model is 87.19% and 89.50%. Use the verified values above."
+}

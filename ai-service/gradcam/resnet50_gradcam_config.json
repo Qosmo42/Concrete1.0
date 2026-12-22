@@ -1,0 +1,39 @@
+{
+    "method": "Grad-CAM",
+    "model_file": "ResNet50_Fine_Tuned.keras",
+    "nested_backbone_layer": "resnet50",
+    "last_conv_layer": "conv5_block3_out",
+    "last_conv_layer_note": "This is the final output layer of the nested ResNet50 backbone, so the backbone output itself is the Grad-CAM feature map.",
+    "feature_map_shape": [
+        7,
+        7,
+        2048
+    ],
+    "head_layers_after_backbone": [
+        "global_average_pooling2d",
+        "dropout",
+        "classification_head"
+    ],
+    "head_dense_layer_name": "classification_head",
+    "keras_note": "The backbone is a single nested layer, so model.get_layer('conv5_block3_out') fails on the outer model. Run the backbone, then the pooled head manually, inside a GradientTape.",
+    "target_class": "predicted",
+    "target_score": "softmax probability of the target class",
+    "relu_on_cam": true,
+    "normalize": "divide by max (0..1)",
+    "upsample": {
+        "size": [
+            224,
+            224
+        ],
+        "method": "bilinear"
+    },
+    "overlay": {
+        "colormap": "jet",
+        "alpha": 0.4,
+        "base_image": "original image resized to 224x224, RGB, 0-255"
+    },
+    "preprocessing_config": "config/resnet50_preprocessing_config.json",
+    "preprocessing_note": "Grad-CAM must receive the SAME preprocess_input output as prediction. Use the uint8 resized image only for the overlay background.",
+    "class_names_file": "config/resnet50_class_names.json",
+    "interpretation_note": "Heatmaps show where the model focused. They are a visual aid, not tumor segmentation or diagnosis."
+}
