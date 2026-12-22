@@ -1,0 +1,10 @@
+# Source after activating the diffusion-sim Conda environment.
+export DIFFUSION_SDK_ROOT="${DIFFUSION_SDK_ROOT:-$HOME/.local/opt/diffusion-sdk-12.8.1}"
+export CUDA_HOME="${CUDA_HOME:-$DIFFUSION_SDK_ROOT/usr/local/cuda-12.8}"
+export CUDAToolkit_ROOT="$CUDA_HOME"
+export TensorRT_ROOT="${TensorRT_ROOT:-$DIFFUSION_SDK_ROOT/usr}"
+export TensorRT_INCLUDE_DIR="${TensorRT_INCLUDE_DIR:-$TensorRT_ROOT/include/x86_64-linux-gnu}"
+export TensorRT_LIBRARY_DIR="${TensorRT_LIBRARY_DIR:-$TensorRT_ROOT/lib/x86_64-linux-gnu}"
+export PATH="$DIFFUSION_SDK_ROOT/opt/nvidia/nsight-systems/2025.1.3/bin:$DIFFUSION_SDK_ROOT/opt/nvidia/nsight-compute/2025.1.1:$CUDA_HOME/bin:$TensorRT_ROOT/src/tensorrt/bin:$PATH"
+export LD_LIBRARY_PATH="$TensorRT_LIBRARY_DIR:$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PYTHONPATH="$TensorRT_ROOT/lib/python3.10/dist-packages${PYTHONPATH:+:$PYTHONPATH}"
