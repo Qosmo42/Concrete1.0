@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Galáxia em código</title>
+<meta name="claude:search" content="Um vídeo animado feito inteiramente em código: um editor digita JavaScript linha por linha e, a cada trecho, uma galáxia em espiral com estrelas, brilho e um planeta em órbita aparece ao lado. Tem botões de pausar e reiniciar. Parece um screencast de programação criativa.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,500&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{--bg:#070810;--panel:#0d1020;--line:#1e2440;--ink:#e8e6f2;--dim:#7d82a8;--kw:#ff7ab6;--str:#ffd479;--num:#7fe3c4;--fn:#8fb4ff;--cm:#5d6591;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px);color-scheme:dark}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.screen{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:12px;aspect-ratio:16/9;min-height:420px}
+.editor,.stage{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}
+.bar i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+pre{margin:0;padding:14px 16px;font:13px/1.6 "JetBrains Mono",monospace;white-space:pre-wrap;overflow:hidden;height:calc(100% - 34px);display:flex;flex-direction:column;justify-content:flex-end}
+.kw{color:var(--kw)}.st{color:var(--str)}.nu{color:var(--num)}.fn{color:var(--fn)}.cm{color:var(--cm)}
+.cur{display:inline-block;width:8px;height:1.1em;background:var(--ink);vertical-align:text-bottom;animation:b 1s steps(2) infinite}
+@keyframes b{50%{opacity:0}}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.status{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--dim)}
+.status b{color:var(--num);font-weight:600}
+.title{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:var(--bg);font:italic 500 clamp(26px,5vw,54px)/1.15 Fraunces,Georgia,serif;transition:opacity .9s;z-index:2}
+.title.off{opacity:0;pointer-events:none}
+.ctl{display:flex;gap:10px;align-items:center}
+button{font:600 13px "JetBrains Mono",monospace;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--fn)}button:focus-visible{outline:2px solid var(--fn);outline-offset:2px}
+.prog{flex:1;height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.prog div{height:100%;width:0;background:var(--kw)}
+@media(max-width:720px){.screen{grid-template-columns:1fr;aspect-ratio:auto;grid-template-rows:260px 340px}pre{font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="screen">
+    <div class="editor"><div class="bar"><i></i><i></i><i></i>&nbsp;galaxia.js</div><pre id="code"></pre></div>
+    <div class="stage"><canvas id="cv"></canvas><div class="status" id="st">aguardando código…</div></div>
+    <div class="title" id="title">Um vídeo escrito<br>só com código.</div>
+  </div>
+  <div class="ctl"><button id="pp">Pausar</button><button id="rs">Reiniciar</button><div class="prog"><div id="pg"></div></div></div>
+</div>
+<script>
+const STAGES=[
+["// o céu","const estrelas = [];","for (let i = 0; i < 220; i++) {","  estrelas.push({ x: random(), y: random() });","}"],
+["// uma galáxia em espiral","for (let i = 0; i < 1600; i++) {","  const braco = i % 3;","  const r = random() ** 0.7 * raio;","  const ang = braco * 2.094 + r * 0.011;","  galaxia.push({ r, ang });","}"],
+["// luz e rotação",'ctx.globalCompositeOperation = "lighter";',"function frame(t) {","  rotacao = t * 0.00012;","  desenhar(galaxia, rotacao);","}"],
+["// um planeta em órbita","const planeta = { orbita: 0.62, vel: 0.0009 };","planeta.x = cos(t * planeta.vel) * orbita;","requestAnimationFrame(frame);"]
+];
+const LABELS=["estrelas criadas","galáxia gerada","brilho ativado","planeta em órbita"];
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+function hl(line){
+  const re=/(\/\/.*)|("[^"]*")|\b(const|let|for|function|return)\b|\b(\d+\.?\d*)\b|\b([a-zA-Z_]\w*)(?=\()/g;
+  let o="",l=0,m;
+  while((m=re.exec(line))){
+    o+=esc(line.slice(l,m.index));
+    const c=m[1]?"cm":m[2]?"st":m[3]?"kw":m[4]?"nu":"fn";
+    o+=`<span class="${c}">${esc(m[0])}</span>`;l=re.lastIndex;
+  }
+  return o+esc(line.slice(l));
+}
+const codeEl=document.getElementById("code"),st=document.getElementById("st"),title=document.getElementById("title"),pg=document.getElementById("pg");
+const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
+let W,H,dpr;
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener("resize",size);size();
+
+// dados da cena
+const stars=Array.from({length:220},()=>({x:Math.random(),y:Math.random(),tw:Math.random()*6}));
+const gal=Array.from({length:1600},(_,i)=>{const r=Math.pow(Math.random(),.7);return{r,a:(i%3)*2.094+r*5.2+(Math.random()-.5)*.35,c:`hsl(${205+r*110},90%,${72-r*22}%)`}});
+
+// linha do tempo
+const INTRO=2200,SPEED=38,GAP=900,OUTRO=4500;
+const flat=STAGES.map(s=>s.join("\n"));
+const dur=flat.map(t=>t.length/SPEED*1000+GAP);
+const TOTAL=INTRO+dur.reduce((a,b)=>a+b,0)+OUTRO;
+let t0=performance.now(),paused=false,pauseAt=0,now=0;
+
+function stageAt(ms){ // retorna {done, typed text}
+  let e=ms-INTRO,done=0,text="";
+  if(e<0)return{done:0,text:"",typing:false};
+  for(let i=0;i<STAGES.length;i++){
+    const typeMs=flat[i].length/SPEED*1000;
+    if(e<typeMs){text+=(text?"\n\n":"")+flat[i].slice(0,Math.floor(e/1000*SPEED));return{done,text,typing:true,idx:i}}
+    text+=(text?"\n\n":"")+flat[i];
+    if(e<dur[i]){return{done:done+1,text,typing:false,idx:i}}
+    e-=dur[i];done++;
+  }
+  return{done:STAGES.length,text,typing:false,idx:STAGES.length-1};
+}
+
+function draw(ms,done){
+  const fade=done>=3;
+  ctx.globalCompositeOperation="source-over";
+  ctx.fillStyle=fade?"rgba(7,8,16,.22)":"#0d1020";
+  ctx.fillRect(0,0,W,H);
+  const cx=W/2,cy=H/2,R=Math.min(W,H)*.42;
+  if(done>=1){
+    ctx.fillStyle="#fff";
+    for(const s of stars){ctx.globalAlpha=.35+.65*Math.abs(Math.sin(ms/700+s.tw));ctx.fillRect(s.x*W,s.y*H,1.4,1.4)}
+    ctx.globalAlpha=1;
+  }
+  if(done>=2){
+    const rot=done>=3?ms*.00012*6:0.6;
+    if(done>=3)ctx.globalCompositeOperation="lighter";
+    for(const p of gal){
+      const a=p.a+rot,x=cx+Math.cos(a)*p.r*R,y=cy+Math.sin(a)*p.r*R*.5;
+      ctx.fillStyle=p.c;ctx.fillRect(x,y,1.7,1.7);
+    }
+    if(done>=3){
+      const g=ctx.createRadialGradient(cx,cy,0,cx,cy,R*.45);
+      g.addColorStop(0,"rgba(255,220,170,.85)");g.addColorStop(1,"rgba(255,160,120,0)");
+      ctx.fillStyle=g;ctx.fillRect(cx-R,cy-R,R*2,R*2);
+    }
+  }
+  if(done>=4){
+    const a=ms*.0009*3,x=cx+Math.cos(a)*R*.62,y=cy+Math.sin(a)*R*.62*.5;
+    ctx.globalCompositeOperation="source-over";
+    ctx.fillStyle="#ffd479";ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill();
+    ctx.strokeStyle="rgba(255,212,121,.25)";ctx.beginPath();ctx.ellipse(cx,cy,R*.62,R*.31,0,0,7);ctx.stroke();
+  }
+}
+
+function tick(){
+  if(!paused)now=performance.now()-t0;
+  if(now>=TOTAL){t0=performance.now();now=0}
+  const s=stageAt(now);
+  const lines=s.text.split("\n").map(hl).join("\n");
+  codeEl.innerHTML=lines+(s.text||now>INTRO?'<span class="cur"></span>':"");
+  title.classList.toggle("off",now>800&&now<TOTAL-OUTRO+600);
+  if(now>TOTAL-OUTRO+600){title.innerHTML="Fim.<br>Cada pixel veio de código.";title.classList.remove("off")}
+  else if(now<=INTRO){title.innerHTML="Um vídeo escrito<br>só com código."}
+  st.innerHTML=s.done?`<b>✔</b> ${LABELS[s.done-1]}`:"aguardando código…";
+  draw(now,s.done);
+  pg.style.width=(now/TOTAL*100)+"%";
+  requestAnimationFrame(tick);
+}
+document.getElementById("pp").onclick=e=>{
+  if(paused){t0+=performance.now()-pauseAt;paused=false;e.target.textContent="Pausar"}
+  else{paused=true;pauseAt=performance.now();e.target.textContent="Continuar"}
+};
+document.getElementById("rs").onclick=()=>{t0=performance.now();now=0;paused=false;document.getElementById("pp").textContent="Pausar"};
+tick();
+</script>
+</body>
+</html>
