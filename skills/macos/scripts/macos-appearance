@@ -1,0 +1,1287 @@
+#!/usr/bin/python3 -I
+"""Portable macOS themes, display-aware rendering and guarded local restore."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True
+import appearance_runtime as runtime
+import appearance_terminals as terminals
+import appearance_themes as packages
+
+HOME = Path.home()
+ROOT = Path(
+    os.environ.get("MACOS_APPEARANCE_HOME", HOME / "Library/Application Support/macos-appearance")
+).resolve()
+BUILTINS = HERE.parent / "assets/themes"
+DOCK = {
+    k: "dock" + k[0].upper() + k[1:]
+    for k in ("size", "position", "autohide", "magnification", "magnificationSize", "showRecents")
+}
+COLORS = {
+    "red": "ff3b30",
+    "orange": "ff9500",
+    "yellow": "ffcc00",
+    "green": "34c759",
+    "blue": "007aff",
+    "purple": "af52de",
+    "pink": "ff2d55",
+    "graphite": "8e8e93",
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def swift(helper, command=None, payload=None):
+    cmd = ["/usr/bin/swift", str(HERE / f"appearance-{helper}.swift")]
+    if command:
+        cmd.append(command)
+    proc = subprocess.run(cmd, input=json.dumps(payload), text=True, capture_output=True)
+    require(
+        proc.returncode == 0, proc.stderr.strip()[-1500:] or f"{helper} exited {proc.returncode}"
+    )
+    return json.loads(proc.stdout)
+
+
+def current():
+    return swift("native", "status")
+
+
+def render(action, **kw):
+    return swift("render", payload=dict(action=action, **kw))
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    require(not path.is_symlink(), "Refusing to overwrite a symlink")
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, mode="w", encoding="utf-8", delete=False
+    ) as f:
+        f.write(content)
+        os.fchmod(f.fileno(), mode & 0o777)
+    os.replace(f.name, path)
+
+
+def save(path, obj):
+    atomic(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
+
+
+def name(value):
+    require(
+        re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 _-]{0,63}", value) and value == value.strip(),
+        "Choose a name starting with a letter or digit, up to 64 characters",
+    )
+    return value
+
+
+def file(value):
+    p = Path(value).expanduser().resolve()
+    require(
+        p.is_file() and p.stat().st_size <= packages.MAX_BYTES, "Missing or oversized local image"
+    )
+    return p
+
+
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for part in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(part)
+    return checksum.hexdigest()
+
+
+def stable(path):
+    src = file(path)
+    dest = ROOT / "images" / (digest(src) + src.suffix.lower())
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with src.open("rb") as stream, dest.open("xb") as out:
+            shutil.copyfileobj(stream, out)
+    require(digest(dest) == dest.stem, "Local asset integrity check failed")
+    return str(dest)
+
+
+def palette(path):
+    return render("palette", image=str(file(path)))["palette"]
+
+
+def suggested(colors):
+    def channels(hexcode):
+        return tuple(bytes.fromhex(hexcode.lstrip("#")))
+
+    rgb = max(map(channels, colors), key=lambda x: max(x) - min(x))
+    if max(rgb) - min(rgb) < 24:
+        return "graphite"
+    return min(
+        COLORS, key=lambda key: sum((x - y) ** 2 for x, y in zip(rgb, channels(COLORS[key])))
+    )
+
+
+def screens(state):
+    return sorted(
+        [s for s in state["screens"] if not s.get("source")],
+        key=lambda s: (s["x"], s["y"], s["id"]),
+    )
+
+
+def target(items, selector, ordinal=False):
+    if selector in ("left", "right"):
+        bound = (min if selector == "left" else max)(s["x"] for s in items)
+        found = [s for s in items if s["x"] == bound]
+    elif selector == "main":
+        found = [s for s in items if s["main"]]
+    elif ordinal and selector.isdigit():
+        found = [s for n, s in enumerate(items, 1) if n == int(selector)]
+    else:
+        found = [s for s in items if str(s["id"]) == selector]
+    require(len(found) == 1, f"Missing or ambiguous display {selector}")
+    return found[0]
+
+
+def topology(state):
+    return [
+        {
+            k: s.get(k)
+            for k in (
+                "identity",
+                "main",
+                "x",
+                "y",
+                "width",
+                "height",
+                "pixelWidth",
+                "pixelHeight",
+                "mirrored",
+                "source",
+            )
+        }
+        for s in screens(state)
+    ]
+
+
+def theme_dir(label):
+    for base in (BUILTINS, ROOT / "themes"):
+        folder = base / name(label)
+        if folder.is_dir():
+            return folder
+    raise ValueError("Unknown theme. Run theme list.")
+
+
+def manifest_settings(m):
+    fields = {
+        ("mode" if k == "appearance" else k): m[k]
+        for k in (*packages.CHOICES, "screenSaverSeconds", "wallpaperTint")
+        if k in m
+    }
+    fields.update({DOCK[k]: v for k, v in m.get("dock", {}).items()})
+    return fields
+
+
+def create(a):
+    title = name(a.name)
+    require(not (BUILTINS / title).exists(), "Choose a name other than a bundled theme")
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        spec = {"name": title, "version": 1, "appearance": a.mode}
+
+        def asset(label, value):
+            src = file(value)
+            dest = base / (label + src.suffix.lower())
+            shutil.copyfile(src, dest)
+            return dest.name
+
+        require(not (a.image and (a.light or a.dark)), "Choose one image or a pair")
+        if a.image:
+            spec["wallpaper"] = {"layout": a.layout, "image": asset("image", a.image)}
+        elif a.light or a.dark:
+            require(a.light and a.dark, "Both --light and --dark are required")
+            spec["wallpaper"] = {
+                "layout": a.layout,
+                "light": asset("light", a.light),
+                "dark": asset("dark", a.dark),
+            }
+        else:
+            # A useful, editable starter theme even without an image.
+            spec["dock"] = {"autohide": True, "position": "bottom"}
+        if a.fit:
+            require("wallpaper" in spec and a.layout == "span", "--fit requires a span wallpaper")
+            spec["wallpaper"]["fit"] = a.fit
+        if "wallpaper" in spec:
+            labels = [Path(path).stem for path in (a.image, a.light, a.dark) if path]
+            spec["wallpaper"]["intro"] = packages.transition(a.intro, title, *labels)
+        elif a.intro:
+            raise ValueError("--intro requires a wallpaper for theme creation")
+        if "wallpaper" in spec and a.layout == "span":
+            preflight(art_request(spec["wallpaper"], base, current()))
+        if a.image or a.dark:
+            colors = palette(a.image or a.dark)
+            if len(colors) > 1:
+                spec["palette"] = colors
+            spec["accent"] = a.accent or suggested(colors)
+        else:
+            spec["accent"] = a.accent or "purple"
+        save(base / "theme.json", spec)
+        print("CREATED", packages.import_theme(base, ROOT / "themes"))
+
+
+def art_request(wall, folder, state):
+    items = screens(state)
+    require(items, "No screens in this desktop session")
+    layout = wall.get("layout", "repeat")
+    req = {"layout": layout, "screens": items}
+    if layout == "span":
+        req["fit"] = wall.get("fit", "exact")
+    if layout == "per-display":
+        selected = {}
+        for role, relative in wall["displays"].items():
+            s = target(items, role, True)
+            require(s["id"] not in selected, "Two roles refer to the same display")
+            selected[s["id"]] = dict(s, wallpaper=str(folder / relative))
+        req["screens"] = list(selected.values())
+    elif "frames" in wall:
+        req["frames"] = [dict(f, image=str(folder / f["image"])) for f in wall["frames"]]
+    else:
+        for key in ("image", "light", "dark"):
+            if key in wall:
+                req[key] = str(folder / wall[key])
+    return req
+
+
+def preflight(art):
+    if not art or art["layout"] != "span":
+        return
+    report = render("plan", **art)
+    mismatch = False
+    for source in report["sources"]:
+        print("  PANORAMA", source["message"])
+        mismatch |= not source["matches"]
+    require(
+        not mismatch or art["fit"] != "exact",
+        "Wrong panorama ratio. Regenerate or extend the artwork to the target ratio. Use --fit contain for soft padding or --fit cover for intentional cropping.",
+    )
+    if mismatch:
+        print("  EXPLICIT FIT", art["fit"])
+
+
+def references(req, directory):
+    # Keep full-resolution previews separate from the files offered to AppKit.
+    if req["layout"] == "repeat" and "image" in req:
+        files = {s["id"]: req["image"] for s in req["screens"]}
+    elif req["layout"] == "per-display":
+        files = {s["id"]: s["wallpaper"] for s in req["screens"]}
+    else:
+        result = render("render", output=str(directory), **req)
+        files = {int(k): v for k, v in result["files"].items()}
+    require(set(files) == {s["id"] for s in req["screens"]}, "Incomplete render")
+    return {str(k): {"path": v, "sha256": digest(Path(v))} for k, v in files.items()}
+
+
+def verify_files(state, refs):
+    observed = {str(s["id"]): s["wallpaper"] for s in screens(state)}
+    for key, ref in refs.items():
+        src = Path(ref["path"])
+        require(
+            digest(src) == ref["sha256"] and runtime.identical(src, observed[key]),
+            f"Display {key} wallpaper bytes differ from reference",
+        )
+        print("VERIFIED Display", key, "matches full-resolution reference byte for byte")
+
+
+def activation(keys, apps):
+    return runtime.targets(keys, apps, packages.app_paths(HOME)["kitty"])
+
+
+def plan_message(keys, apps, images, refresh):
+    if images or apps:
+        print("  Private backups before changes. Verify wallpaper bytes and edited files.")
+    targets = activation(keys, apps)
+    if targets:
+        print("  Live refresh:" if refresh else "  Deferred refresh:", ", ".join(targets))
+
+
+def app_content(path):
+    require(not path.is_symlink() and path.resolve() == path, "Unsafe app configuration path")
+    if not path.exists():
+        return None
+    require(path.is_file() and path.stat().st_size <= 8 * 1024 * 1024, "Invalid app configuration")
+    return path.read_bytes().decode("utf-8")
+
+
+def change_app(change):
+    path = Path(change["path"])
+    require(packages.allowed_path(HOME, path), "Unknown app config")
+    require(app_content(path) == change["before"], "App settings changed since preview")
+    if change["after"] is None:
+        path.unlink()
+    else:
+        atomic(path, change["after"])
+    require(app_content(path) == change["after"], "App configuration verification failed")
+
+
+def inverse(app):
+    return dict(app, before=app["after"], after=app["before"])
+
+
+def snapshot(state, keys, ids):
+    selected = [s for s in screens(state) if s["id"] in ids]
+    return {
+        "settings": {k: state["settings"].get(k) for k in keys},
+        "raw": {k: state["raw"][k] for k in keys if k in state["raw"]},
+        "screens": [
+            {k: s[k] for k in ("id", "identity", "wallpaper", "options")} for s in selected
+        ],
+    }
+
+
+def same(state, payload):
+    now = {s["id"]: s for s in screens(state)}
+    for k, v in payload["settings"].items():
+        if k in payload.get("raw", {}):
+            if k == "mode" and v == "auto" and state["settings"].get(k) == "auto":
+                continue
+            if state["raw"].get(k) != payload["raw"][k]:
+                return False
+        elif state["settings"].get(k) != v:
+            return False
+    for item in payload["screens"]:
+        actual = now.get(item["id"], {})
+        for key, value in item.items():
+            if actual.get(key) == value:
+                continue
+            if key != "options" or set(actual.get(key, {})) != set(value):
+                return False
+            for option, expected in value.items():
+                observed = actual[key][option]
+                if option == "fillColor":
+                    if len(observed) != len(expected) or any(
+                        abs(x - y) > 0.005 for x, y in zip(observed, expected)
+                    ):
+                        return False
+                elif observed != expected:
+                    return False
+    return True
+
+
+def remap(payload, state):
+    matches = []
+    for saved in payload["screens"]:
+        found = [s for s in screens(state) if s["identity"] == saved["identity"]]
+        require(len(found) == 1, "Missing or ambiguous screen identity")
+        matches.append(dict(saved, id=found[0]["id"]))
+    return dict(payload, screens=matches)
+
+
+def check_images(payload):
+    for s in payload["screens"]:
+        require(
+            s["wallpaper"] and Path(s["wallpaper"]).is_file(),
+            "Cannot restore an unavailable wallpaper",
+        )
+
+
+def save_profile(label, state):
+    path = ROOT / "profiles" / (name(label) + ".json")
+    require(not path.exists(), "Profile already exists")
+    keys = set(state["writable"]) & state["settings"].keys()
+    snap = snapshot(state, sorted(keys), {s["id"] for s in screens(state)})
+    check_images(snap)
+    remap(snap, state)
+    save(path, {"layout": topology(state), "snapshot": snap})
+    print("SAVED", label)
+
+
+def execute(before, desired, apps, dry=False, undo=False, refs=None, refresh=True):
+    """Apply minimal changes. Re-read state so stale previews cannot overwrite edits."""
+    raw = desired.get("raw", {})
+    keys = [
+        k
+        for k, v in desired["settings"].items()
+        if not same(
+            before, {"settings": {k: v}, "raw": {k: raw[k]} if k in raw else {}, "screens": []}
+        )
+    ]
+    images = [s for s in desired["screens"] if not same(before, {"settings": {}, "screens": [s]})]
+    ids = {s["id"] for s in images}
+    require(len(ids) == len(images), "Conflicting wallpaper targets")
+    require(
+        not set(keys) - set(before["writable"]), "An affected setting is now managed or unsupported"
+    )
+    require(not ids or "wallpaper" in before["writable"], "Wallpaper is unavailable")
+    want = {
+        "settings": {k: desired["settings"][k] for k in keys},
+        "raw": {k: raw[k] for k in keys if k in raw},
+        "screens": images,
+    }
+    original = snapshot(before, keys, ids)
+    check_images(original)
+    remap(original, before)
+    check_images(want)
+    if refs is None:
+        refs = {
+            str(s["id"]): {"path": s["wallpaper"], "sha256": digest(Path(s["wallpaper"]))}
+            for s in images
+        }
+    if not keys and not ids and not apps:
+        if not dry and refs:
+            verify_files(before, refs)
+        print("UNCHANGED Already matches")
+        return
+    for key in keys:
+        print(f"  {key}: {original['settings'][key]} → {want['settings'][key]}")
+    for screen in images:
+        print(f"  Display {screen['id']} → {Path(screen['wallpaper']).name}")
+    for item in apps:
+        print(
+            "  Update",
+            Path(item["path"]).name if item["after"] is not None else "remove new color file",
+        )
+    if dry:
+        plan_message(keys, apps, images, refresh)
+        print("PREVIEW No desktop or app settings changed")
+        return
+    folder = runtime.backup(ROOT, original, apps, digest)
+    live = current()
+    require(
+        topology(live) == topology(before) and same(live, original),
+        "Desktop changed while planning. Refresh status.",
+    )
+    for item in apps:
+        require(
+            app_content(Path(item["path"])) == item["before"],
+            "App config changed during preparation",
+        )
+    record = {"before": original, "layout": topology(before), "apps": apps, "backup": folder}
+    save(ROOT / "recovery.json", record)
+    completed = []
+    after = before
+    untouched = snapshot(before, [], {s["id"] for s in screens(before)} - ids)
+    try:
+        if keys or ids:
+            after = swift("native", "apply", want)
+            require(
+                same(after, want) and topology(after) == topology(before),
+                "Native verification failed",
+            )
+            require(not ids or same(after, untouched), "Another display changed too")
+        for item in apps:
+            completed.append(item)
+            change_app(item)
+            if item.get("generated") and item["after"] is not None:
+                atomic(packages.receipt(ROOT, Path(item["path"]), item["after"]), "verified\n")
+        if refs:
+            after = current()
+            require(
+                topology(after) == topology(before)
+                and same(after, want)
+                and same(after, untouched),
+                "Desktop changed during verification",
+            )
+            verify_files(after, refs)
+        record["after"] = snapshot(after, keys, ids)
+        record["hashes"] = {s["identity"]: refs[str(s["id"])]["sha256"] for s in images}
+        if undo:
+            (ROOT / "undo.json").unlink()
+        else:
+            save(ROOT / "undo.json", record)
+    except BaseException as exc:
+        incomplete = []
+        for item in reversed(completed):
+            try:
+                if app_content(Path(item["path"])) != item["before"]:
+                    change_app(inverse(item))
+            except Exception:
+                incomplete.append(Path(item["path"]).name)
+        if keys or ids:
+            try:
+                now = current()
+                require(topology(now) == topology(before), "Display set changed")
+                if not same(now, original):
+                    # Only roll back fields still matching the attempted edit.
+                    for k in keys:
+                        require(
+                            any(
+                                same(
+                                    now,
+                                    {
+                                        "settings": {k: x["settings"][k]},
+                                        "screens": [],
+                                        "raw": {k: x["raw"][k]} if k in x["raw"] else {},
+                                    },
+                                )
+                                for x in (original, want)
+                            ),
+                            "Concurrent preference change",
+                        )
+                    for s in images:
+                        require(
+                            any(
+                                n["id"] == s["id"]
+                                and n["wallpaper"]
+                                in (
+                                    s["wallpaper"],
+                                    next(
+                                        o["wallpaper"]
+                                        for o in original["screens"]
+                                        if o["id"] == s["id"]
+                                    ),
+                                )
+                                for n in screens(now)
+                            ),
+                            "Concurrent wallpaper change",
+                        )
+                    runtime.restore_sources(original, folder, digest)
+                    now = swift("native", "apply", original)
+                require(
+                    same(now, original) and (not ids or same(now, untouched)), "Restore mismatch"
+                )
+            except Exception:
+                incomplete.append("desktop")
+        result = "RESTORE_UNVERIFIED " + ", ".join(incomplete) if incomplete else "ROLLED_BACK"
+        raise ValueError(f"{result}. {exc}") from exc
+    print("PASS Verified saved changes." + (" Undo completed." if undo else " Undo available."))
+    if refresh:
+        runtime.activate(activation(keys, apps), HOME)
+    if (
+        not refresh
+        or any(not k.startswith("dock") for k in keys)
+        or any(Path(x["path"]).name == "settings.json" for x in apps)
+    ):
+        print("Visible refresh may require reopening apps or signing in again.")
+
+    # A global theme edit can change the desktop even with the same wallpaper.
+    return ids or ({s["id"] for s in screens(before)} if keys else set())
+
+
+def change(state, settings, apps, art, args, preview=False, refs=None):
+    pending = {
+        k: v
+        for k, v in settings.items()
+        if k not in state["writable"]
+        and (k in ("icons", "folder") or state["settings"].get(k) != v)
+    }
+    if art:
+        try:
+            require("wallpaper" in state["writable"], "Wallpaper is unavailable")
+            targets = snapshot(state, [], {s["id"] for s in art["screens"]})
+            check_images(targets)
+            remap(targets, state)
+        except ValueError as exc:
+            if not preview:
+                raise
+            print("BLOCKED Wallpaper cannot safely be applied:", exc)
+    if pending:
+        for key, value in pending.items():
+            pane = (
+                "Desktop & Dock"
+                if key.startswith("dock")
+                else ("Lock Screen" if key == "screenSaverSeconds" else "Appearance")
+            )
+            print(
+                f"MANUAL System Settings → {pane} · {key} = {value} (check management restrictions)"
+            )
+        require(
+            preview or args.dry_run or args.allow_partial,
+            "Use --allow-partial only to apply the remaining settings"
+            if args.command == "theme"
+            else "This control requires manual selection or is managed.",
+        )
+    available = {k: v for k, v in settings.items() if k not in pending}
+    if preview or args.dry_run:
+        for k, v in settings.items():
+            if k not in pending:
+                print(f"  {k}: {state['settings'].get(k)} → {v}")
+        if art:
+            print(
+                "  Wallpaper",
+                art["layout"],
+                art.get("fit", ""),
+                "on",
+                [s["id"] for s in art["screens"]],
+            )
+        if (art or available) and getattr(args, "intro", "none") != "none":
+            print("  Desktop introduction:", args.intro, "on change unless Reduce Motion is on")
+        plan_message(
+            [k for k, v in available.items() if state["settings"].get(k) != v],
+            apps,
+            art,
+            not args.no_refresh,
+        )
+        print("  Undo covers supported changes in this operation. Manual steps are excluded.")
+        print("PREVIEW No desktop or app settings changed")
+        return
+    require(available or art or apps or not pending, "No supported changes")
+    with tempfile.TemporaryDirectory() as tmp:
+        images = []
+        if art:
+            if refs is None:
+                refs = references(art, tmp)
+            require(
+                set(refs) == {str(s["id"]) for s in art["screens"]},
+                "Display targets changed. Preview again.",
+            )
+            for screen in art["screens"]:
+                ref = refs[str(screen["id"])]
+                require(
+                    digest(Path(ref["path"])) == ref["sha256"],
+                    "Rendered preview changed. Preview again.",
+                )
+                images.append(
+                    {
+                        "identity": screen["identity"],
+                        "id": screen["id"],
+                        "wallpaper": stable(ref["path"]),
+                    }
+                )
+        changed = execute(
+            state,
+            {"settings": available, "screens": images},
+            apps,
+            refs=refs,
+            refresh=not args.no_refresh,
+        )
+        if changed and getattr(args, "intro", "none") != "none":
+            panels = [s for s in screens(state) if s["id"] in changed]
+            if panels:
+                try:
+                    introduction(panels, args.intro, 6, None)
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    print("INTRO SKIPPED (saved settings unaffected)", exc)
+
+
+def introduction(items, style, duration, output):
+    require(items, "No independent displays")
+    data = {"screens": items, "style": style, "duration": duration}
+    if output:
+        out = Path(output).expanduser().absolute()
+        require(
+            out.suffix.lower() == ".mp4" and not out.exists() and not out.is_symlink(),
+            "Choose a new .mp4 path",
+        )
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+            file = Path(tmp) / "intro.mp4"
+            swift("intro", payload=dict(data, output=str(file)))
+            os.link(file, out)
+        print("EXPORTED", out)
+    else:
+        swift("intro", payload=data)
+        print("INTRO Finished. Desktop files unchanged.")
+
+
+def selection(a):
+    choices = list(terminals.BUNDLES) + list(terminals.ALIAS) + ["all-terminals"]
+    if a == "theme":
+        choices.append("vscode")
+    return choices
+
+
+def inventory():
+    data = terminals.inventory(HOME)
+    for app, info in data.items():
+        path = terminals.select(HOME, app)
+        info.update(
+            target="~/" + str(path.relative_to(HOME)),
+            exists=path.is_file(),
+            activation=terminals.HINTS[app],
+        )
+    print(json.dumps(data, indent=2))
+
+
+def theme(a):
+    if a.action == "list":
+        for base in (BUILTINS, ROOT / "themes"):
+            for f in sorted(base.glob("*/theme.json")):
+                print(f.parent.name, "(bundled)" if base == BUILTINS else "")
+        return
+    if a.action == "create":
+        return create(a)
+    if a.action == "import":
+        with tempfile.TemporaryDirectory() as tmp:
+            imported = packages.import_theme(Path(a.source).expanduser(), Path(tmp))
+            require(not (BUILTINS / imported.name).exists(), "Name already bundled")
+            print("IMPORTED", packages.import_theme(imported, ROOT / "themes"))
+        return
+    folder = theme_dir(a.name)
+    m, paths = packages._files(folder)
+    if a.action == "export":
+        print("EXPORTED", packages.export_theme(folder, Path(a.output).expanduser()))
+        return
+    if a.action == "show":
+        print(json.dumps(m, indent=2))
+        return
+    only = a.command == "terminals"
+    state = current()
+    art = art_request(m["wallpaper"], folder, state) if not only and "wallpaper" in m else None
+    if getattr(a, "fit", None):
+        require(art and art["layout"] == "span", "--fit requires a span wallpaper")
+        art["fit"] = a.fit
+    if not only and hasattr(a, "intro"):
+        wall = m.get("wallpaper", {})
+        labels = [Path(path).stem for path in packages._assets(wall)]
+        a.intro = packages.transition(a.intro or wall.get("intro"), m["name"], *labels)
+    preflight(art)
+    if a.action == "render":
+        require(art, "This theme has no wallpaper")
+        out = Path(a.output).expanduser().absolute()
+        out.mkdir(parents=True, exist_ok=False)
+        print(json.dumps(render("render", output=str(out), **art), indent=2))
+        return
+    settings = {} if only else manifest_settings(m)
+    source_art = art
+    if only and "wallpaper" in m and not m.get("palette"):
+        w = m["wallpaper"]
+        sample = (
+            w.get("dark")
+            or w.get("image")
+            or (w["frames"][0]["image"] if "frames" in w else next(iter(w["displays"].values())))
+        )
+        source_art = {"image": str(folder / sample)}
+    signature = {
+        "layout": topology(state),
+        "files": {
+            p: digest(folder / p)
+            for p in paths
+            if p != "preview.png" or p in packages._assets(m.get("wallpaper"))
+        },
+    }
+    if not only and hasattr(a, "intro"):
+        signature["intro"] = a.intro
+    if art and art.get("fit"):
+        signature["fit"] = art["fit"]
+    previous = ROOT / ("terminal-previews" if only else "previews") / (a.name + ".json")
+    preview = a.action == "preview"
+    affected = snapshot(
+        state, sorted(settings), {s["id"] for s in art["screens"]} if art else set()
+    )
+    signature["affected"] = hashlib.sha256(
+        json.dumps(affected, sort_keys=True).encode()
+    ).hexdigest()
+    refs = None
+    cached = a.action == "apply" and previous.exists()
+    if cached:
+        saved = read(previous)
+        if signature.get("intro") == "none":
+            saved["intro"] = "none"
+        refs = saved.get("renders")
+        if art:
+            require(refs, "Preview again to generate full-resolution references.")
+            for ref in refs.values():
+                require(
+                    digest(Path(ref["path"])) == ref["sha256"],
+                    "Rendered preview changed. Preview again.",
+                )
+        require(
+            all(saved.get(k) == v for k, v in signature.items()),
+            "Layout, settings or assets changed. Preview the theme again.",
+        )
+    colors = m.get("palette", [])
+    if a.action in ("apply", "preview") and art and art.get("fit") == "contain":
+        print("  Fit: entire panorama with soft edges if the aspect ratios differ")
+    if m.get("apps"):
+        print(
+            "Theme suggests", ", ".join(m["apps"]), "· only explicit --apps selections are edited"
+        )
+    plans = []
+    a.apps = terminals.expand(a.apps, HOME)
+    if cached and saved.get("selection") and not a.apps and not a.dry_run:
+        raise ValueError("App selection changed. Preview the intended scope again.")
+    if a.apps:
+        if not colors and source_art:
+            art_for_palette = source_art
+            src = (
+                art_for_palette.get("dark")
+                or art_for_palette.get("image")
+                or (
+                    art_for_palette["frames"][0]["image"]
+                    if "frames" in art_for_palette
+                    else art_for_palette["screens"][0]["wallpaper"]
+                )
+            )
+            colors = palette(src)
+        require(len(colors) >= 2, "Choose a theme with a palette or a multicolor wallpaper")
+        apple_opacity = m.get("appleTerminalOpacity", terminals.APPLE_OPACITY)
+        plans = packages.app_plan(
+            a.apps,
+            colors,
+            HOME,
+            m.get("ansi"),
+            ROOT,
+            m.get("terminalColors"),
+            m.get("kittyExtended"),
+            apple_opacity=apple_opacity,
+        )
+        signature["selection"] = sorted(a.apps)
+        print("  Selected:", ", ".join(a.apps))
+        if "kitty" in a.apps and m.get("kittyExtended"):
+            print("  Kitty also sets indexed colors 16–255. See theme show for values.")
+        if m.get("ansi") and set(a.apps).intersection(terminals.BUNDLES):
+            print("  ANSI 0–15:", " ".join(m["ansi"]))
+        signature["apps"] = hashlib.sha256(json.dumps(plans, sort_keys=True).encode()).hexdigest()
+        if cached:
+            require(
+                saved.get("apps") == signature["apps"]
+                and saved.get("selection", signature["selection"]) == signature["selection"],
+                "Preview again with the same --apps selection and current files.",
+            )
+        for app in a.apps:
+            owner = "ghostty" if app == "cmux" and "ghostty" in a.apps else app
+            plan = next((p for p in plans if p["app"] == owner), None)
+            if app in terminals.BUNDLES:
+                path = Path(plan["path"]) if plan else terminals.select(HOME, app)
+                note = terminals.HINTS[app]
+                if app == "wezterm" and (
+                    path.suffix == ".toml"
+                    or (
+                        not plan
+                        and terminals.wezterm(
+                            packages.app_text(path, HOME) or "",
+                            packages.app_colors(app, colors),
+                            None,
+                            "\n",
+                        )
+                        is None
+                    )
+                ):
+                    note = terminals.TOML_HELP
+                print(f"  {app} · {note}")
+                if owner != app:
+                    print("    Shared Ghostty config, one write.")
+                    continue
+                if app == "terminal":
+                    print(f"    Background: {apple_opacity}% opacity ({100 - apple_opacity}% transparency)")
+                    if not m.get("ansi"):
+                        ui = packages.app_colors(app, colors, m.get("terminalColors"))
+                        print("    Fallback ANSI 0–15:", " ".join(terminals.ansi_palette(ui, None)))
+                if app == "warp" and not m.get("ansi"):
+                    print("    Using fallback ANSI colors for Warp.")
+            if plan:
+                path = Path(plan["path"])
+            if not plan:
+                print(f"  {app} colors unchanged")
+                continue
+            print(
+                f"  {app} · ~/{path.relative_to(HOME)} · {'edit' if plan['before'] is not None else 'create'}"
+            )
+            before = plan["before"] or ""
+            if app == "vscode":
+                old = packages._jsonc(before if before.strip() else "{}")[1].get(
+                    "workbench.colorCustomizations", {}
+                )
+            elif app == "kitty":
+                block = before.partition("# BEGIN macos-appearance")[2].partition(
+                    "# END macos-appearance"
+                )[0]
+                old = dict(line.split() for line in block.splitlines() if line.strip())
+            else:
+                for key, value in packages.app_colors(app, colors, m.get("terminalColors")).items():
+                    if app == "warp" and key.startswith("selection"):
+                        continue
+                    if app == "terminal" and key == "selection_foreground":
+                        continue
+                    print(f"    {key} → {value}")
+                continue
+            for key, new in packages.app_colors(app, colors, m.get("terminalColors")).items():
+                prior = old.get(key, "")
+                if prior != new:
+                    safe = (
+                        prior
+                        if re.fullmatch(r"#[a-fA-F0-9]{3,8}", prior)
+                        else ("custom" if prior else "no override")
+                    )
+                    print(f"    {key}: {safe} → {new}")
+    if a.action == "verify":
+        require(
+            not plans, "Selected terminal files do not match. Review the preview before applying."
+        )
+        print(
+            "PASS Selected color files match. Check profile selection and live windows separately."
+        )
+        return
+    if only and preview:
+        save(previous, signature)
+        plan_message([], plans, None, True)
+        print("PREVIEW No desktop or app settings changed")
+        return
+    if preview:
+        if a.movie:
+            require(
+                art and a.intro != "none", "Movie preview requires wallpaper and an intro style"
+            )
+        out = Path(a.output).expanduser().absolute() if a.output else previous.with_suffix(".png")
+        require(out.suffix.lower() == ".png", "Preview output must be a PNG")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        req = art or {
+            "screens": [dict(s, wallpaper=None) for s in screens(state)],
+            "layout": "per-display",
+        }
+        style = dict(state["settings"], **settings)
+        if a.variant:
+            style["mode"] = a.variant
+        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+            temp = Path(tmp) / "preview.png"
+            render(
+                "preview", **req, settings=style, name=m["name"], output=str(temp), palette=colors
+            )
+            if a.output:
+                require(not out.exists(), "Destination already exists")
+            os.replace(temp, out)
+        if art:
+            cache = ROOT / "previews" / "renders"
+            cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                refs = references(art, tmp)
+                for ref in refs.values():
+                    src = Path(ref["path"])
+                    if src.parent == Path(tmp):
+                        dest = cache / (ref["sha256"] + src.suffix)
+                        os.replace(src, dest)
+                        ref["path"] = str(dest)
+                signature["renders"] = refs
+        if a.movie:
+            require(
+                art and refs and a.intro != "none",
+                "Movie preview requires wallpaper and an intro style",
+            )
+            panels = [dict(s, wallpaper=refs[str(s["id"])]["path"]) for s in art["screens"]]
+            introduction(panels, a.intro, 6, a.movie)
+        save(previous, signature)
+        if len(colors) > 1:
+            bg = packages._luminance(colors[0])
+            ratios = [
+                (max(bg, v) + 0.05) / (min(bg, v) + 0.05)
+                for v in map(packages._luminance, colors[1:])
+            ]
+            print(
+                f"Best text contrast on {colors[0]}: {max(ratios):.2f}:1",
+                "· low contrast" if max(ratios) < 4.5 else "",
+            )
+        print("PREVIEW", out)
+    change(state, settings, plans, art, a, preview, refs)
+    if not preview and not a.dry_run:
+        previous.unlink(missing_ok=True)
+
+
+def wallpaper(a):
+    if a.action == "adaptive":
+        out = Path(a.output).expanduser().absolute()
+        require(out.suffix.lower() == ".heic" and not out.exists(), "Use a fresh .heic destination")
+        if a.frames:
+            require(not a.light and not a.dark, "Choose frames or a light/dark pair")
+            spec = file(a.frames)
+            frames = read(spec)
+            m = {"name": "adaptive", "version": 1, "wallpaper": {"frames": frames}}
+            packages.validate(m, spec.parent)
+            req = {"frames": [dict(f, image=str(spec.parent / f["image"])) for f in frames]}
+        else:
+            require(a.light and a.dark, "Supply --light and --dark, or --frames")
+            req = {"light": str(file(a.light)), "dark": str(file(a.dark))}
+        render("adaptive", output=str(out), **req)
+        print("CREATED", out)
+        return
+    state = current()
+    items = screens(state)
+    if a.action == "plan":
+        req = {"screens": items, "layout": "span"}
+        if a.image:
+            req["image"] = str(file(a.image))
+        print(json.dumps(render("plan", **req), indent=2))
+        return
+    if a.action == "intro":
+        if a.dry_run:
+            print(
+                "PREVIEW",
+                a.style,
+                a.duration,
+                "seconds",
+                len(items),
+                "screens",
+                "movie" if a.output else "desktop",
+            )
+            return
+        return introduction(items, a.style, a.duration, a.output)
+    if a.action == "list":
+        for s in items:
+            print(s["id"], "main" if s["main"] else "extended", s.get("wallpaper") or "unknown")
+        return
+    require(items, "No desktop screens available")
+    if a.action == "set" and a.display:
+        items = [target(items, a.display)]
+    img = file(a.image)
+    a.intro = packages.transition(a.intro, img.stem)
+    packages.validate(
+        {"name": "wallpaper", "version": 1, "wallpaper": {"image": img.name}}, img.parent
+    )
+    art = {
+        "image": str(img),
+        "screens": items,
+        "layout": "span" if a.action == "span" else "repeat",
+    }
+    if a.action == "span":
+        art["fit"] = a.fit
+    preflight(art)
+    change(state, {}, [], art, a)
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="macos-appearance", allow_abbrev=False)
+    commands = p.add_subparsers(dest="command", required=True)
+
+    def add(group, key, dry=False):
+        sub = group.add_parser(key, allow_abbrev=False)
+        if dry:
+            sub.add_argument("--dry-run", action="store_true")
+            if key in ("dock", "apply", "undo", "restore"):
+                sub.add_argument(
+                    "--no-refresh", action="store_true", help="Defer Dock restart and Kitty reload"
+                )
+        return sub
+
+    def actions(command):
+        return add(commands, command).add_subparsers(dest="action", required=True)
+
+    for key in ("status", "capabilities"):
+        add(commands, key)
+    add(commands, "undo", True)
+    for key, choices in packages.CHOICES.items():
+        add(commands, "mode" if key == "appearance" else key, True).add_argument(
+            "value", choices=choices
+        )
+    add(commands, "wallpaper-tint", True).add_argument("value", choices=["on", "off"])
+    add(commands, "screen-saver", True).add_argument("--after", metavar="5m|never")
+    dock = add(commands, "dock", True)
+    dock.add_argument("--position", choices=["left", "right", "bottom"])
+    for key in ("size", "magnification-size"):
+        dock.add_argument("--" + key, type=int)
+    for key in ("autohide", "show-recents", "magnification"):
+        dock.add_argument("--" + key, choices=["on", "off"])
+    add(actions("palette"), "extract").add_argument("image")
+    group = actions("profile")
+    add(group, "list")
+    for action in ("save", "restore"):
+        add(group, action, action == "restore").add_argument("name")
+    group = actions("wallpaper")
+    add(group, "list")
+    add(group, "plan").add_argument("image", nargs="?")
+    intro = add(group, "intro", True)
+    intro.add_argument("--style", choices=packages.STYLES, default="reveal")
+    intro.add_argument("--duration", type=int, choices=range(2, 16), default=6)
+    intro.add_argument(
+        "--output", help="Export current wallpaper imagery to a new MP4 instead of playing"
+    )
+    for action in ("set", "span"):
+        item = add(group, action, True)
+        item.add_argument("image")
+        item.add_argument("--intro", choices=packages.INTROS, default="auto")
+        if action == "span":
+            item.add_argument("--fit", choices=["exact", "contain", "cover"], default="exact")
+        if action == "set":
+            which = item.add_mutually_exclusive_group(required=True)
+            which.add_argument("--display", metavar="main|left|right|ID")
+            which.add_argument("--all", action="store_true")
+    adaptive = add(group, "adaptive")
+    for key in ("light", "dark", "frames", "output"):
+        adaptive.add_argument("--" + key, required=key == "output")
+    group = actions("terminals")
+    add(group, "list")
+    for action in ("preview", "apply", "verify"):
+        item = add(group, action, action == "apply")
+        item.add_argument("name")
+        item.add_argument("--apps", nargs="+", choices=selection("terminals"), required=True)
+    group = actions("theme")
+    add(group, "list")
+    add(group, "import").add_argument("source")
+    for action in ("create", "preview", "show", "export", "apply", "render"):
+        item = add(group, action, action == "apply")
+        item.add_argument("name")
+        if action in ("create", "preview", "render", "apply"):
+            item.add_argument("--fit", choices=["exact", "contain", "cover"])
+        if action in ("create", "preview", "apply"):
+            item.add_argument(
+                "--intro",
+                choices=packages.INTROS,
+                help="Choose a transition or use the theme and scene cues by default",
+            )
+        if action == "create":
+            item.add_argument("--mode", choices=packages.CHOICES["appearance"], default="auto")
+            item.add_argument("--accent", choices=packages.CHOICES["accent"])
+            item.add_argument("--layout", choices=["span", "repeat"], default="repeat")
+            for key in ("image", "light", "dark"):
+                item.add_argument("--" + key)
+        if action in ("export", "render"):
+            item.add_argument("output")
+        if action in ("preview", "apply"):
+            item.add_argument("--apps", nargs="+", choices=selection("theme"), default=[])
+        if action == "preview":
+            item.add_argument("--output")
+            item.add_argument(
+                "--movie", help="Render a six-second MP4 of the proposed wallpaper introduction"
+            )
+            item.add_argument("--variant", choices=["light", "dark"])
+        if action == "apply":
+            item.add_argument("--allow-partial", action="store_true")
+    p.set_defaults(allow_partial=False, dry_run=False, no_refresh=False)
+    return p
+
+
+def dispatch(a):
+    cmd = a.command
+    if cmd == "terminals" and a.action == "list":
+        return inventory()
+    if cmd in ("theme", "terminals"):
+        return theme(a)
+    if cmd == "wallpaper":
+        return wallpaper(a)
+    if cmd == "palette":
+        colors = palette(a.image)
+        print(json.dumps({"palette": colors, "accent": suggested(colors)}, indent=2))
+        return
+    if cmd == "profile" and a.action == "list":
+        for path in sorted((ROOT / "profiles").glob("*.json")):
+            print(path.stem)
+        return
+    state = current()
+    if cmd == "status":
+        print(
+            json.dumps(
+                {
+                    "settings": state["settings"],
+                    "screens": [
+                        {k: v for k, v in s.items() if k not in ("identity", "options")}
+                        for s in screens(state)
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return
+    if cmd == "capabilities":
+        print(
+            json.dumps(
+                {
+                    k: (
+                        "writable"
+                        if k in state["writable"]
+                        else "read-only"
+                        if k in ("effectiveMode", "iconVariant")
+                        else "manual or managed"
+                        if state["settings"].get(k) is not None
+                        else "unknown or unavailable"
+                    )
+                    for k in sorted(set(state["settings"]) | {"wallpaper"})
+                },
+                indent=2,
+            )
+        )
+        return
+    if cmd in ("profile", "undo"):
+        if cmd == "profile" and a.action == "save":
+            return save_profile(a.name, state)
+        undo = cmd == "undo"
+        path = ROOT / "undo.json" if undo else ROOT / "profiles" / (name(a.name) + ".json")
+        require(path.is_file(), "No matching restore record")
+        record = read(path)
+        desired = record["before" if undo else "snapshot"]
+        if desired["screens"]:
+            require(
+                topology(state) == record["layout"],
+                "Restore requires the saved display arrangement",
+            )
+        apps = []
+        if undo:
+            require(
+                same(state, remap(record["after"], state)),
+                "Affected values changed since apply. Undo stopped.",
+            )
+            for screen in record["after"]["screens"]:
+                expected = record.get("hashes", {}).get(screen["identity"])
+                if expected:
+                    require(
+                        digest(Path(screen["wallpaper"])) == expected,
+                        "Wallpaper contents changed since apply. Undo stopped.",
+                    )
+            runtime.restore_sources(desired, record.get("backup"), digest)
+            apps = [inverse(item) for item in record["apps"]]
+            for app in apps:
+                path = Path(app["path"])
+                require(
+                    packages.allowed_path(HOME, path) and app_content(path) == app["before"],
+                    "App file changed since apply. Undo stopped.",
+                )
+        return execute(
+            state, remap(desired, state), apps, a.dry_run, undo, refresh=not a.no_refresh
+        )
+    if cmd == "dock":
+        dock = {}
+        for arg, key in zip(
+            ("size", "position", "autohide", "magnification", "magnification_size", "show_recents"),
+            DOCK,
+        ):
+            value = getattr(a, arg)
+            if value is not None:
+                dock[key] = value == "on" if value in ("on", "off") else value
+        require(dock, "Choose at least one Dock setting. See dock --help.")
+        settings = {"dock": dock}
+    elif cmd == "screen-saver":
+        if not a.after:
+            print(
+                json.dumps(
+                    {k: v for k, v in state["settings"].items() if k.startswith("screenSaver")}
+                )
+            )
+            return
+        require(
+            re.fullmatch(r"never|[1-9][0-9]{0,7}m", a.after), "Use whole minutes like 5m or never"
+        )
+        settings = {"screenSaverSeconds": 0 if a.after == "never" else int(a.after[:-1]) * 60}
+    elif cmd == "wallpaper-tint":
+        settings = {"wallpaperTint": a.value == "on"}
+    else:
+        settings = {"appearance" if cmd == "mode" else cmd: a.value}
+    packages.validate(dict(settings, version=1, name="local"), ROOT)
+    change(state, manifest_settings(settings), [], None, a)
+
+
+def main():
+    a = parser().parse_args()
+    os.umask(0o077)
+    ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        dispatch(a)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        zipfile.BadZipFile,
+        RuntimeError,
+        subprocess.SubprocessError,
+        RecursionError,
+    ) as error:
+        sys.exit(f"ERROR {error}")

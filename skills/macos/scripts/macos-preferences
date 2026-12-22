@@ -1,0 +1,27 @@
+#!/usr/bin/python3 -I
+"""Scoped user overrides for Finder and Dock. No relaunches or arbitrary domains."""
+import os
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from preference_runtime import PreferenceCLI
+
+ROOT = Path(os.environ.get("MACOS_PREFERENCES_HOME",
+                           Path.home() / "Library/Application Support/macos-preferences"))
+DOCK = "com.apple.dock"
+# Public names, exact user/any-host locations and supported input ranges.
+FIELDS = {
+    "extensions": ("NSGlobalDomain", "AppleShowAllExtensions", "on|off"),
+    "dock-autohide": (DOCK, "autohide", "on|off"),
+    "dock-magnification": (DOCK, "magnification", "on|off"),
+    "dock-recents": (DOCK, "show-recents", "on|off"),
+    "dock-position": (DOCK, "orientation", "left|bottom|right"),
+    "dock-size": (DOCK, "tilesize", "16..128"),
+    "dock-magnification-size": (DOCK, "largesize", "16..128"),
+}
+
+cli = PreferenceCLI(FIELDS, ROOT, "com.apple.finder", __doc__)
+if __name__ == "__main__":
+    cli.execute()

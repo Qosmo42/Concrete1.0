@@ -1,0 +1,213 @@
+#!/usr/bin/python3 -I
+"""Inspect local app bundles and plan or run one Homebrew cask operation."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+from xml.parsers.expat import ExpatError
+
+
+def run(args):
+    env = dict(os.environ, HOMEBREW_NO_AUTO_UPDATE='1', HOMEBREW_NO_INSTALL_CLEANUP='1',
+               HOMEBREW_NO_AUTOREMOVE='1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK='1',
+               HOMEBREW_NO_INSTALL_UPGRADE='1')
+    # Let the user see native authorization prompts and vendor warnings.
+    interactive = args[1] in ('install', 'upgrade', 'uninstall')
+    p = subprocess.run(args, text=True, capture_output=not interactive, env=env)
+    if p.returncode:
+        raise RuntimeError((p.stderr or '').strip() or 'Command failed')
+    return (p.stdout or '').strip()
+
+
+def inventory(roots):
+    apps = []
+    for root in roots:
+        try:
+            entries = list(root.iterdir())
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise RuntimeError('Cannot inspect application directory: ' + str(exc))
+        for path in sorted(entries):
+            if path.suffix.lower() != '.app':
+                continue
+            try:
+                if path.is_symlink():
+                    raise ValueError('Linked app requires manual inspection')
+                with (path / 'Contents/Info.plist').open('rb') as f:
+                    info = plistlib.load(f)
+                if not isinstance(info, dict):
+                    raise ValueError('Not a dictionary')
+                def field(key):
+                    value = info.get(key)
+                    return value if isinstance(value, str) else None
+                receipt = path / 'Contents/_MASReceipt/receipt'
+                try:
+                    receipt.stat()
+                    receipt_hint = True
+                except FileNotFoundError:
+                    receipt_hint = False
+                apps.append({'path': str(path), 'name': field('CFBundleName') or path.stem,
+                             'id': field('CFBundleIdentifier'), 'version': field('CFBundleShortVersionString'),
+                             'app_store_receipt_hint': receipt_hint})
+            except (OSError, ValueError, TypeError, plistlib.InvalidFileException, OverflowError, ExpatError):
+                apps.append({'path': str(path), 'error': 'Bundle metadata or receipt unavailable'})
+    return apps
+
+
+def artifacts(raw, token):
+    try:
+        data = json.loads(raw)
+        casks = data['casks']
+        if len(casks) != 1 or casks[0]['token'] != token:
+            raise ValueError('Unexpected cask')
+        names = []
+        for artifact in casks[0]['artifacts']:
+            if not isinstance(artifact, dict) or 'app' not in artifact:
+                continue
+            entry = artifact['app']
+            if not isinstance(entry, list) or not entry or not isinstance(entry[0], str):
+                raise ValueError('Unrecognized app artifact')
+            target = entry[0]
+            if len(entry) > 2:
+                raise ValueError('Unexpected app options')
+            if len(entry) > 1:
+                if not isinstance(entry[1], dict) or set(entry[1]) - {'target'}:
+                    raise ValueError('Unrecognized app options')
+                target = entry[1].get('target', target)
+            if not isinstance(target, str) or Path(target).name != target or not target.endswith('.app'):
+                raise ValueError('Unsafe app target')
+            names.append(target)
+        if len(names) != 1:
+            raise ValueError('Expected exactly one app artifact')
+        return names
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise RuntimeError('Cannot interpret cask app artifacts: ' + str(exc))
+
+
+def compare_ownership(names, rows, installed):
+    if any('error' in row for row in rows):
+        raise RuntimeError('Incomplete bundle metadata; ownership cannot be checked')
+    matches = [row for row in rows if Path(row['path']).name.casefold() == names[0].casefold()]
+    if installed and (len(matches) != 1 or matches[0]['app_store_receipt_hint']):
+        raise RuntimeError('App bundle missing, duplicated, or has an App Store receipt hint; resolve ownership manually')
+    if not installed and matches:
+        raise RuntimeError('A matching app bundle already exists; resolve its ownership before installation')
+    if matches:
+        identity = matches[0]['id']
+        if not identity or sum(row.get('id') == identity for row in rows) != 1:
+            raise RuntimeError('Missing or duplicated bundle identifier. Resolve the app manually.')
+    return matches
+
+
+def bundles():
+    return inventory([Path('/Applications'), Path.home() / 'Applications'])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('list', help='List top-level application bundles')
+    sub.add_parser('outdated', help='Inspect outdated casks')
+    for name in ('info', 'install', 'upgrade', 'remove'):
+        p = sub.add_parser(name)
+        p.add_argument('token', help='Exact Homebrew cask token')
+        if name != 'info':
+            p.add_argument('--dry-run', action='store_true', help='Show the proposed command without executing it')
+    a = parser.parse_args(argv)
+    try:
+        if a.command == 'list':
+            rows = bundles()
+            print(json.dumps(rows, indent=2))
+            if any('error' in row for row in rows):
+                raise RuntimeError('Partial inventory. Review unreadable or linked bundles manually.')
+            return 0
+        if a.command == 'outdated':
+            brew = shutil.which('brew')
+            if not brew:
+                raise RuntimeError('Homebrew is unavailable')
+            print(run([brew, 'outdated', '--cask', '--verbose']))
+            return 0
+        if not re.fullmatch(r'[a-z0-9][a-z0-9+@._-]*', a.token):
+            raise RuntimeError('Use an exact, unqualified cask token')
+        brew = shutil.which('brew')
+        if not brew:
+            raise RuntimeError('Homebrew is unavailable; use the app’s existing installation channel')
+        installed = run([brew, 'list', '--cask', '--versions'])
+        owned = {line.split()[0]: line for line in installed.splitlines() if line.split()}
+        raw = run([brew, 'info', '--json=v2', '--cask', a.token])
+        names = artifacts(raw, a.token)
+        rows = bundles()
+        if a.command == 'info':
+            print('Installed record:', owned.get(a.token, 'none'))
+            print('Cask app target:', names[0])
+            print('Matching bundles:', json.dumps([r for r in rows if Path(r['path']).name.casefold() == names[0].casefold()], indent=2))
+            print('Record and name are hints, not proof of ownership; inspect cask details and actual bundle.')
+            return 0
+        if os.environ.get('HOMEBREW_CASK_OPTS'):
+            raise RuntimeError('Custom Homebrew cask options detected. Review this operation manually.')
+        if a.command == 'install' and a.token in owned:
+            raise RuntimeError('Cask already installed; inspect before choosing an upgrade')
+        if a.command in ('upgrade', 'remove') and a.token not in owned:
+            raise RuntimeError('Cask is not recorded as installed; ownership is unconfirmed')
+        matches = compare_ownership(names, rows, a.token in owned)
+        if matches:
+            print('Matched bundle:', json.dumps(matches[0]))
+        cmd = [brew, {'install': 'install', 'upgrade': 'upgrade', 'remove': 'uninstall'}[a.command], '--cask', a.token]
+        if a.dry_run:
+            print('Plan only:', ' '.join(cmd))
+            print('Review cask info, app identity, dependencies, uninstall actions and recovery before running.')
+            return 0
+        print('Before:', owned.get(a.token, 'not installed'))
+        failure = None
+        try:
+            run(cmd)
+        except (RuntimeError, OSError) as exc:
+            failure = str(exc)
+        try:
+            after = run([brew, 'list', '--cask', '--versions'])
+        except (RuntimeError, OSError) as exc:
+            raise RuntimeError('Operation failed or completed but post-state is unreadable: ' + str(exc))
+        if failure is not None:
+            print('Operation failed:', failure, file=sys.stderr)
+            print('Post-failure record:', next((line for line in after.splitlines() if line.split() and line.split()[0] == a.token), 'none'))
+            raise RuntimeError('Inspect bundle, cask state and vendor recovery before retrying; changes may be partial')
+        # The installed record is evidence, not proof of a functioning app.
+        records = {line.split()[0]: line for line in after.splitlines() if line.split()}
+        print('After:', records.get(a.token, 'no installed cask record'))
+        if a.command == 'upgrade':
+            print('Cask record:', 'unchanged' if records.get(a.token) == owned.get(a.token) else 'changed; verify actual app version')
+        expected = a.token not in records if a.command == 'remove' else a.token in records
+        if not expected:
+            raise RuntimeError('Postcondition not confirmed; inspect Homebrew and the app before recovery')
+        try:
+            updated = bundles()
+            current = compare_ownership(names, updated, a.command != 'remove')
+            if matches and a.command == 'remove' and any(r.get('id') == matches[0]['id'] for r in updated):
+                raise RuntimeError('Original identifier still present')
+            if current:
+                if matches and matches[0]['id'] != current[0]['id']:
+                    raise RuntimeError('Bundle identifier changed')
+                print('Observed bundle:', json.dumps(current[0]))
+                if matches:
+                    old, new = matches[0]['version'], current[0]['version']
+                    print('Bundle version:', 'unknown' if not old or not new else
+                          'unchanged' if old == new else 'changed')
+            else:
+                print('Target bundle no longer in inventory.')
+        except RuntimeError as exc:
+            raise RuntimeError('Post-operation bundle check failed. Inspect before recovery: ' + str(exc))
+        print('Verify the running app separately. Reinstalling may not restore data or an older version.')
+        return 0
+    except (RuntimeError, OSError) as exc:
+        print('Error:', exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

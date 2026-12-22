@@ -1,0 +1,64 @@
+#!/usr/bin/python3 -I
+"""Inspect input devices and manage selected account-wide input overrides."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+from preference_runtime import PreferenceCLI, require
+
+ROOT = Path(os.environ.get("MACOS_INPUT_HOME", Path.home() / "Library/Application Support/macos-input"))
+# Conservative CLI limits. Confirm implementation keys and slider positions on the target release.
+FIELDS = {
+    "repeat": ("NSGlobalDomain", "KeyRepeat", "2..6"),
+    "delay": ("NSGlobalDomain", "InitialKeyRepeat", "15..60"),
+    "mouse-speed": ("NSGlobalDomain", "com.apple.mouse.scaling", "0.125..3"),
+    "trackpad-speed": ("NSGlobalDomain", "com.apple.trackpad.scaling", "0.125..3"),
+    "natural-scroll": ("NSGlobalDomain", "com.apple.swipescrolldirection", "on|off"),
+}
+
+TIMING = """
+import AppKit
+let timing = ["delay_seconds": NSEvent.keyRepeatDelay, "interval_seconds": NSEvent.keyRepeatInterval]
+let result = try JSONSerialization.data(withJSONObject: timing)
+FileHandle.standardOutput.write(result)
+"""
+
+
+def inspect(script, source=None):
+    require(os.geteuid() != 0, "Run as the desktop user without sudo")
+    result = subprocess.run(["/usr/bin/swift", script], input=source, text=True, capture_output=True)
+    require(result.returncode == 0 and not result.stderr.strip(), "Input inspection unavailable")
+    return json.loads(result.stdout)
+
+
+class InputCLI(PreferenceCLI):
+    integer_keys = ("repeat", "delay")
+    real_keys = ("mouse-speed", "trackpad-speed")
+    inspections = {"devices": lambda: inspect(str(HERE / "input-devices.swift")),
+                   "timing": lambda: inspect("-", TIMING)}
+
+    def extend(self, actions):
+        for action in actions:
+            action.add_argument("--verified", action="store_true",
+                                help="Confirmed key mapping and scope on this Mac")
+            action.add_argument("--shared-scroll", action="store_true",
+                                help="Apply scrolling direction to both mouse and trackpad")
+
+    def check_plan(self, args, changed, report):
+        report["scope"] = "current user across devices"
+        if "natural-scroll" in changed:
+            report["scrolling"] = "may affect both mouse and trackpad"
+        if changed and not args.dry_run and args.command != "undo":
+            require(args.verified, "Confirm control mappings and scope before using --verified")
+            require("natural-scroll" not in changed or args.shared_scroll,
+                    "Use --shared-scroll only when both mouse and trackpad may change")
+
+
+cli = InputCLI(FIELDS, ROOT, "com.apple.systempreferences", __doc__)
+if __name__ == "__main__":
+    cli.execute()

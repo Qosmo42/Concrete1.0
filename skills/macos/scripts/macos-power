@@ -1,0 +1,399 @@
+#!/usr/bin/python3 -I
+"""macOS power inspection, bounded wake assertions and reversible pmset edits."""
+import argparse
+import collections
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+PM = "/usr/bin/pmset"
+CAFFEINATE = "/usr/bin/caffeinate"
+SOURCES = {"ac": "-c", "battery": "-b"}
+TIMERS = {"display-sleep": "displaysleep", "system-sleep": "sleep", "disk-sleep": "disksleep"}
+KEYS = {**TIMERS, "low-power": "lowpowermode", "network-wake": "womp",
+        "dim-on-battery": "lessbright", "terminal-awake": "ttyskeepawake"}
+DAYS = {"weekdays only": "MTWRF", "weekends only": "SU", "every day": "MTWRFSU",
+        **dict(zip("monday tuesday wednesday thursday friday saturday sunday".split(), "MTWRFSU"))}
+ROOT = Path.home() / "Library/Application Support/macos-power"
+
+
+class PowerError(Exception):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise PowerError(message)
+
+
+def run(*args):
+    result = subprocess.run(args, text=True, errors="replace", capture_output=True,
+                            env={**os.environ, "LC_ALL": "C"})
+    require(result.returncode == 0, result.stderr.strip() or "Command failed: " + args[0])
+    return result.stdout.strip()
+
+
+def read(key):
+    return run(PM, "-g", key)
+
+
+def write(*args):
+    # Only the individual, validated pmset invocation can receive elevation.
+    sudo = ["/usr/bin/sudo"] + ([] if sys.stdin.isatty() else ["-n"])
+    run(*sudo, PM, *args)
+
+
+def profiles():
+    raw = {}
+    source = None
+    for line in read("custom").splitlines():
+        line = line.strip()
+        if line.endswith(":"):
+            source = {"AC Power:": "ac", "Battery Power:": "battery"}.get(line)
+            if source:
+                raw[source] = {}
+            continue
+        parts = line.split()
+        if source and len(parts) == 2 and parts[1].isdigit():
+            raw[source][parts[0]] = int(parts[1])
+    result = {src: {k: values[field] for k, field in KEYS.items()
+                    if field in values and (k != "dim-on-battery" or src == "battery")}
+              for src, values in raw.items()}
+    require(result and all(result.values()), "Cannot read AC or battery settings")
+    validate(result)
+    return result
+
+
+def validate(settings):
+    require(isinstance(settings, dict) and settings and set(settings) <= SOURCES.keys(),
+            "Invalid power sources")
+    for src, group in settings.items():
+        require(isinstance(group, dict) and group and set(group) <= KEYS.keys(), "Invalid keys")
+        for key, value in group.items():
+            require(type(value) is int and 0 <= value <= (2147483647 if key in TIMERS else 1)
+                    and (key != "dim-on-battery" or src == "battery"), "Unsupported setting value")
+
+
+def value_text(key, value):
+    if key in TIMERS:
+        return f"{value}m" if value else "never"
+    return "on" if value else "off"
+
+
+def duration(value):
+    match = re.fullmatch(r"([1-9][0-9]{0,9})([smh])", value)
+    require(match, "Use a positive whole duration such as 30s, 15m or 2h")
+    seconds = int(match[1]) * {"s": 1, "m": 60, "h": 3600}[match[2]]
+    require(seconds <= 2147483647, "Duration too large")
+    return seconds
+
+
+def parse_value(key, value):
+    if key in TIMERS:
+        if value == "never":
+            return 0
+        seconds = duration(value)
+        require(seconds % 60 == 0, "Timers require whole minutes. Use never to disable.")
+        return seconds // 60
+    require(value in ("on", "off"), "Use on or off")
+    return int(value == "on")
+
+
+def battery():
+    print(re.sub(r"\s*\(id=\d+\)", "", read("batt")))
+    info = run("/usr/sbin/system_profiler", "SPPowerDataType")
+    for line in info.splitlines():
+        if re.match(r"^\s*(Cycle Count|Maximum Capacity|Condition|Wattage \(W\)|Fully Charged):", line):
+            print(line.strip())
+
+
+def blockers():
+    found = False
+    for line in read("assertions").splitlines():
+        match = re.search(r"pid (\d+)\((.+?)\):.*?\s(\w+) named:", line)
+        if not match:
+            continue
+        pid, name, kind = match.groups()
+        if kind in ("NoIdleSleepAssertion", "PreventUserIdleSystemSleep", "PreventSystemSleep",
+                    "PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion", "InternalPreventDisplaySleep"):
+            # Avoid printing arbitrary assertion strings, which may contain serials or paths.
+            hint = next((x for x in ("Video Wake Lock", "Playing audio", "DisplayLink",
+                                     "Prevent sleep while display is on") if x in line), "")
+            print(f"{name} ({pid}) · {kind}" + (f" · {hint}" if hint else ""))
+            found = True
+    if not found:
+        print("No recognized process sleep blockers observed")
+
+
+def history(limit):
+    require(1 <= limit <= 500, "Use --limit 1 through 500")
+    # Stream potentially large logs and avoid printing application assertions.
+    events = collections.deque(maxlen=limit)
+    with subprocess.Popen([PM, "-g", "log"], stdout=subprocess.PIPE, text=True,
+                          errors="replace") as proc:
+        for line in proc.stdout:
+            m = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d+)\s+(Sleep|Wake|DarkWake)\s+(.*)", line)
+            if m and not m[3].startswith("Requests"):
+                reason = re.search(r"due to\s+(.+?)(?: Using |:TCPKeepAlive|$)", m[3])
+                events.append(f"{m[1]} · {m[2]}" + (" · " + reason[1][:95] if reason else ""))
+        require(proc.wait() == 0, "Power history unavailable")
+    print("\n".join(events) or "No sleep/wake transitions found")
+
+
+def awake(args):
+    seconds = duration(args.duration)
+    flags = "-di" if args.display else "-i"
+    if args.dry_run:
+        print(f"PREVIEW caffeinate {flags} -t {seconds}")
+        return
+    proc = subprocess.Popen([CAFFEINATE, flags, "-t", str(seconds)], start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(10):
+            time.sleep(0.06)
+            if proc.poll() is not None:
+                break
+            owned = [line for line in read("assertions").splitlines()
+                     if f"pid {proc.pid}(caffeinate)" in line]
+            if any("PreventUserIdleSystemSleep" in l for l in owned) and (
+                    not args.display or any("PreventUserIdleDisplaySleep" in l for l in owned)):
+                end = datetime.datetime.now().astimezone() + datetime.timedelta(seconds=seconds)
+                print(f"ACTIVE pid={proc.pid} system{' + display' if args.display else ''} · expires about {end.isoformat(timespec='seconds')}")
+                return
+        raise PowerError("Could not verify the new assertion")
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+        raise
+
+
+def repeat_events():
+    # Keep one-off events outside this command's scope. pmset repeat replaces both slots.
+    text = read("sched").split("Scheduled power events:", 1)[0].strip()
+    if not text:
+        return {}
+    lines = text.splitlines()
+    require(lines[0].strip() == "Repeating power events:" and len(lines) > 1, "Unrecognized schedule")
+    events = {}
+    for line in lines[1:]:
+        m = re.fullmatch(r"(wake|poweron|wakeorpoweron|shutdown|sleep|restart) at (\d{1,2}):([0-5]\d)\s*([AP]M) (.+)", line.strip(), re.I)
+        require(m and int(m[2]) <= 12 and m[5].lower() in DAYS, "Cannot safely preserve this recurring schedule")
+        action = m[1].lower()
+        hour = int(m[2]) % 12 + (12 if m[4].upper() == "PM" else 0)
+        slot = "on" if action in ("wake", "poweron", "wakeorpoweron") else "off"
+        require(slot not in events, "Duplicate recurring event")
+        events[slot] = [action, DAYS[m[5].lower()], f"{hour:02d}:{m[3]}:00"]
+    return events
+
+
+def repeat_args(events):
+    require(isinstance(events, dict) and set(events) <= {"on", "off"}, "Invalid schedule")
+    command = ["repeat"]
+    for slot, valid in (("on", ("wake", "poweron", "wakeorpoweron")), ("off", ("sleep", "shutdown", "restart"))):
+        if slot in events:
+            event = events[slot]
+            require(isinstance(event, list) and len(event) == 3 and event[0] in valid
+                    and event[1] in DAYS.values() and isinstance(event[2], str)
+                    and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d:00", event[2]), "Invalid recurring event")
+            command.extend(event)
+    return command if events else ["repeat", "cancel"]
+
+
+def changes(before, after):
+    validate(before)
+    validate(after)
+    require(before.keys() == after.keys() and all(before[s].keys() == after[s].keys() for s in before),
+            "Profile capabilities differ from this Mac. No changes applied.")
+    return [(s, k) for s in before for k in before[s] if after[s][k] != before[s][k]]
+
+
+def commands(before, after):
+    diff = changes(before, after)
+    for src in SOURCES:
+        fields = []
+        for s, key in diff:
+            if src == s:
+                fields.extend((KEYS[key], str(after[s][key])))
+        if fields:
+            yield [SOURCES[src], *fields]
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as f:
+        json.dump(data, f, sort_keys=True)
+    os.replace(f.name, path)
+
+
+def load(path):
+    require(path.is_file(), f"Missing {path.stem}")
+    return json.loads(path.read_text())
+
+
+def apply(kind, before, after, *, undo=False, dry=False):
+    schedule = kind == "schedule"
+    require(schedule or kind == "settings", "Unknown operation")
+    observe = repeat_events if schedule else profiles
+    if schedule:
+        repeat_args(before)
+        steps = [repeat_args(after)]
+    else:
+        steps = list(commands(before, after))
+    if before == after:
+        print("UNCHANGED Already matches")
+        return
+    if dry:
+        for args in steps:
+            print("PREVIEW pmset", *args)
+        return
+    record = {"kind": kind, "before": before, "after": after}
+    undo_file = ROOT / "undo.json"
+    require(observe() == before, "Power state changed during preparation")
+    save(ROOT / "recovery.json", record)
+    try:
+        for step in steps:
+            write(*step)
+        require(observe() == after, "Read-back differs from requested settings")
+        if undo:
+            undo_file.unlink()
+        else:
+            save(undo_file, record)
+    except (PowerError, OSError, KeyboardInterrupt) as exc:
+        # Only revert known writes. Never replace unexpected concurrent edits.
+        try:
+            current = observe()
+            if current == before:
+                raise PowerError(f"UNCHANGED {exc}")
+            if schedule:
+                require(current == after, "Schedule changed externally")
+                write(*repeat_args(before))
+            else:
+                touched = changes(before, current)
+                require(all(current[s][k] == after[s][k] for s, k in touched), "External settings change")
+                for step in commands(current, before):
+                    write(*step)
+            require(observe() == before, "Rollback mismatch")
+        except (PowerError, OSError) as recovery:
+            if str(recovery).startswith("UNCHANGED "):
+                raise
+            raise PowerError(f"RESTORE_UNVERIFIED {exc}. Check status and {ROOT / 'recovery.json'}") from recovery
+        raise PowerError(f"ROLLED_BACK {exc}") from exc
+    print("PASS Verified", kind, "(undone)" if undo else "(undo available)")
+
+
+def manage(a):
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if a.command == "undo":
+            record = load(ROOT / "undo.json")
+            kind = record["kind"]
+            current = repeat_events() if kind == "schedule" else profiles()
+            require(record["after"] == current, "State changed since last operation. Undo stopped.")
+            return apply(kind, current, record["before"], undo=True, dry=a.dry_run)
+        if a.command == "schedule":
+            require(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", a.at), "Use local HH:MM (24 hour)")
+            before = repeat_events()
+            after = dict(before, on=["wake", a.days, a.at + ":00"])
+            require("on" not in before or before == after or a.replace, "Existing wake/power-on event. Inspect schedule list before using --replace.")
+            return apply("schedule", before, after, dry=a.dry_run)
+        if a.command == "profile" and a.action == "list":
+            for path in sorted(ROOT.glob("profile-*.json")):
+                print(path.stem[8:])
+            return
+        before = profiles()
+        if a.command == "profile":
+            require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", a.name), "Invalid profile name")
+            path = ROOT / f"profile-{a.name}.json"
+            if a.action == "save":
+                require(not path.exists(), "Profile already exists")
+                save(path, before)
+                print("SAVED", a.name)
+                return
+            after = load(path)
+        else:
+            require(a.key in before.get(a.source, {}), "Setting unavailable for this source")
+            after = {src: group.copy() for src, group in before.items()}
+            after[a.source][a.key] = parse_value(a.key, a.value)
+        return apply("settings", before, after, dry=a.dry_run)
+
+
+def main(argv=None):
+    def parser(*args, **kwargs):
+        return argparse.ArgumentParser(*args, allow_abbrev=False, **kwargs)
+
+    def actions(p, *names):
+        sub = p.add_subparsers(dest="action", required=True, parser_class=parser)
+        return [sub.add_parser(name) for name in names]
+
+    cli = parser(prog="macos-power", description=__doc__)
+    group = cli.add_subparsers(dest="command", required=True, parser_class=parser)
+    for name in ("status", "battery", "capabilities", "blockers"):
+        group.add_parser(name)
+    group.add_parser("history").add_argument("--limit", type=int, default=10)
+    awake_cmd = group.add_parser("awake")
+    awake_cmd.add_argument("--duration", required=True, help="Positive duration with s, m or h")
+    awake_cmd.add_argument("--display", action="store_true")
+    sleep = group.add_parser("sleep")
+    sleep.add_argument("when", choices=["now"])
+    setting = group.add_parser("set")
+    setting.add_argument("key", choices=KEYS)
+    setting.add_argument("value", help="Whole minutes with m or h, never, on or off")
+    source = setting.add_mutually_exclusive_group(required=True)
+    for key in SOURCES:
+        source.add_argument("--" + key, dest="source", action="store_const", const=key)
+    _, wake = actions(group.add_parser("schedule"), "list", "wake")
+    wake.add_argument("at", help="HH:MM local time")
+    wake.add_argument("--replace", action="store_true", help="Replace an existing recurring wake/power-on event")
+    days = wake.add_mutually_exclusive_group(required=True)
+    for name, mask in (("weekdays", "MTWRF"), ("weekends", "SU"), ("daily", "MTWRFSU")):
+        days.add_argument("--" + name, dest="days", action="store_const", const=mask)
+    _, snapshot, restore = actions(group.add_parser("profile"), "list", "save", "restore")
+    for p in (snapshot, restore):
+        p.add_argument("name")
+    for p in (awake_cmd, sleep, setting, wake, restore, group.add_parser("undo")):
+        p.add_argument("--dry-run", action="store_true", help="Print intended action without applying it")
+    a = cli.parse_args(argv)
+    if a.command == "battery":
+        return battery()
+    if a.command == "status":
+        print(re.sub(r"\s*\(id=\d+\)", "", read("batt")))
+        for src, values in profiles().items():
+            print(src.upper(), " ".join(f"{key}={value_text(key, value)}" for key, value in values.items()))
+        for line in read("live").splitlines():
+            if "prevented by" in line:
+                print(line.strip())
+    elif a.command == "capabilities":
+        print(read("cap"))
+        for src, values in profiles().items():
+            print(f"CLI --{src}:", ", ".join(values))
+    elif a.command == "blockers":
+        blockers()
+    elif a.command == "history":
+        history(a.limit)
+    elif a.command == "schedule" and a.action == "list":
+        print(read("sched") or "No scheduled events")
+    elif a.command == "awake":
+        awake(a)
+    elif a.command == "sleep":
+        if a.dry_run:
+            print("PREVIEW pmset sleepnow")
+        else:
+            run(PM, "sleepnow")
+            print("REQUESTED Immediate system sleep")
+    else:
+        manage(a)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (PowerError, OSError, ValueError, KeyError, TypeError) as error:
+        sys.exit(f"ERROR {error}")

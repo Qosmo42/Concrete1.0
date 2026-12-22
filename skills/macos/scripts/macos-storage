@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Measure a volume or review local files without reading content or deleting anything."""
+import argparse
+from collections import Counter
+import hashlib
+import heapq
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import time
+import unicodedata
+
+# Darwin sys/stat.h. Keep cloud placeholders out even on older Python builds.
+DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)
+DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+PACKAGES = (".app", ".bundle", ".photoslibrary", ".musiclibrary", ".photolibrary",
+            ".sparsebundle", ".framework", ".pkg", ".rtfd", ".pages", ".key",
+            ".numbers", ".backupbundle", ".timemachine", ".xcodeproj", ".vmwarevm")
+PROTECTED = {"library", "cloudstorage", "mobile documents", "backups.backupdb",
+             "system", "applications", ".trash", ".trashes", ".git"}
+CATEGORIES = {
+    "installers": ".dmg .pkg .iso",
+    "archives": ".zip .tar .gz .xz .bz2 .rar .7z",
+    "media": ".mp4 .mov .mkv .m4v .mp3 .wav .flac .m4a",
+    "images": ".png .heic .jpeg .jpg .tif .tiff .raw",
+    "documents": ".pdf .txt .docx .xlsx .pptx .pages .key .numbers",
+}
+
+
+def category(name):
+    suffix = Path(name).suffix.lower()
+    return next((key for key, values in CATEGORIES.items() if suffix in values.split()), "other")
+
+
+def size(value):
+    match = re.fullmatch(r"([1-9][0-9]{0,17})((?:[KMGT]i?)?B)", value, re.I)
+    if not match:
+        raise argparse.ArgumentTypeError("Use a positive whole size such as 10GB or 500MiB")
+    amount, unit = match.groups()
+    unit = unit.upper()
+    return int(amount) * (1024 if "I" in unit else 1000) ** ("BKMGT".index(unit[0]))
+
+
+def relative(value):
+    if not value or any(p in {"", ".", ".."} for p in value.split("/")):
+        raise argparse.ArgumentTypeError("Provide a path relative to the scan root")
+    return value
+
+
+def normalized(path):
+    return unicodedata.normalize("NFD", path.casefold())
+
+
+def protected(name):
+    return name.casefold() in PROTECTED or name.casefold().endswith(PACKAGES)
+
+
+def placeholder(info):
+    return getattr(info, "st_flags", 0) & DATALESS
+
+
+def open_root(root, scan):
+    # Walk each component without following links, including aliases like /tmp.
+    if not root.is_absolute() or ".." in root.parts:
+        raise ValueError("Use an absolute physical directory without '..' or symlinks")
+    if scan and root in (Path("/"), Path.home(), Path("/Users"), Path("/Volumes"),
+                         Path("/private"), Path("/var"), Path("/usr")):
+        raise ValueError("Choose a narrower local directory")
+    fd = os.open("/", DIRECTORY)
+    try:
+        for name in root.parts[1:]:
+            if scan and protected(name):
+                raise ValueError("Select a local folder outside protected trees and packages")
+            before = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(before.st_mode):
+                raise ValueError("Path contains a symlink. Verify the physical directory before scanning.")
+            if placeholder(before):
+                raise ValueError("Cloud placeholder directory, use Finder")
+            child = os.open(name, DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            if not os.path.samestat(before, os.fstat(fd)):
+                raise ValueError("Directory changed while opening it")
+            if placeholder(os.fstat(fd)):
+                raise ValueError("Cloud placeholder directory, use Finder")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def volume(fd):
+    usage = os.fstatvfs(fd)
+    return {"available_bytes": usage.f_bavail * usage.f_frsize,
+            "capacity_bytes": usage.f_blocks * usage.f_frsize}
+
+
+def review(fd, args):
+    root = os.fstat(fd)
+    planning = args.command == "plan"
+    cutoff = time.time() - args.older_than * 86400
+    skipped, totals, counts = Counter(), Counter(), Counter()
+    excluded = {normalized(p) for p in args.exclude}
+    ranked = []
+    errors = 0
+
+    def visit(parent, prefix, depth):
+        nonlocal errors
+        try:
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    name = entry.name
+                    path = prefix + name
+                    if normalized(path) in excluded:
+                        skipped["excluded"] += 1
+                        continue
+                    try:
+                        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                        if info.st_dev != root.st_dev:
+                            skipped["other_volume"] += 1
+                        elif placeholder(info):
+                            skipped["placeholder"] += 1
+                        elif name.startswith(".") or name.casefold() in PROTECTED:
+                            skipped["hidden_or_protected"] += 1
+                        elif stat.S_ISDIR(info.st_mode):
+                            if protected(name):
+                                skipped["package"] += 1
+                            elif depth >= 64:
+                                errors += 1
+                            else:
+                                child = os.open(name, DIRECTORY, dir_fd=parent)
+                                try:
+                                    opened = os.fstat(child)
+                                    if not os.path.samestat(info, opened) or placeholder(opened):
+                                        errors += 1
+                                    else:
+                                        visit(child, path + "/", depth + 1)
+                                finally:
+                                    os.close(child)
+                        elif not stat.S_ISREG(info.st_mode):
+                            skipped["link_or_special"] += 1
+                        elif info.st_nlink != 1:
+                            skipped["hard_link"] += 1
+                        elif planning and info.st_uid != os.getuid():
+                            skipped["other_owner"] += 1
+                        else:
+                            allocated = info.st_blocks * 512
+                            kind = category(name)
+                            if (allocated < args.minimum or
+                                    (args.older_than and info.st_mtime > cutoff) or
+                                    (args.category and kind not in args.category)):
+                                skipped["filtered"] += 1
+                                continue
+                            totals[kind] += allocated
+                            counts[kind] += 1
+                            item = (allocated, path, info.st_size, info.st_ino,
+                                    info.st_mtime_ns, info.st_ctime_ns, kind)
+                            if len(ranked) < args.limit:
+                                heapq.heappush(ranked, item)
+                            else:
+                                heapq.heappushpop(ranked, item)
+                    except OSError:
+                        errors += 1
+        except OSError:
+            errors += 1
+
+    visit(fd, "", 0)
+    selection, total = [], 0
+    for item in sorted(ranked, reverse=True):
+        selection.append(item)
+        total += item[0]
+        if planning and args.target and total >= args.target:
+            break
+    report = dict(coverage="partial" if errors else "complete within filters",
+                  errors=errors, skipped=dict(skipped), matched_files=sum(counts.values()),
+                  matched_bytes=sum(totals.values()), bytes_by_category=dict(totals),
+                  ranked_bytes=total, ranked=[])
+    for allocated, path, logical, *_, kind in selection:
+        row = dict(category=kind, allocated_bytes=allocated, logical_bytes=logical)
+        if args.paths:
+            row["relative_path"] = path
+        report["ranked"].append(row)
+    if planning:
+        if args.target:
+            report.update(target_bytes=args.target, shortfall_bytes=max(0, args.target - total))
+        if not errors:
+            payload = [str(args.directory), root.st_dev, root.st_ino, selection]
+            report["review_id"] = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+        if args.check:
+            report["unchanged_selection"] = args.check == report.get("review_id")
+        report["action"] = "Review only. Check ownership, syncing, backups and use before Finder actions."
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, summary in (("status", "Available bytes on the target volume"),
+                          ("scan", "Summarize files and rank by allocated bytes"),
+                          ("plan", "Rank review candidates owned by this user")):
+        sub = commands.add_parser(name, help=summary, allow_abbrev=False)
+        sub.add_argument("directory", type=Path, help="Absolute physical local folder")
+        if name == "status":
+            continue
+        sub.add_argument("--paths", action="store_true", help="Include private relative filenames")
+        sub.add_argument("--limit", type=int, default=20, help="Top 1–1000 files (default 20)")
+        sub.add_argument("--exclude", type=relative, action="append", default=[],
+                         help="Skip a relative path and its descendants. Repeat as needed")
+        sub.add_argument("--minimum", type=size, default=1, help="Minimum allocation, e.g. 50MB")
+        sub.add_argument("--older-than", type=int, default=0, metavar="DAYS",
+                         help="Filter by last modification, in 24-hour days")
+        sub.add_argument("--category", action="append", choices=[*CATEGORIES, "other"])
+        if name == "plan":
+            sub.add_argument("--target", type=size, help="Stop ranking at e.g. 10GB, up to --limit")
+            sub.add_argument("--check", help="Compare the ranked selection with a prior review ID")
+    args = parser.parse_args()
+    if args.command != "status" and (not 1 <= args.limit <= 1000 or not 0 <= args.older_than <= 365000):
+        parser.error("Use a limit of 1–1000 and an age of 0–365000 days")
+    try:
+        fd = open_root(args.directory, args.command != "status")
+        try:
+            result = volume(fd)
+            if args.command != "status":
+                result.update(review(fd, args))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError) as exc:
+        print(exc.strerror if isinstance(exc, OSError) else exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 1 if result.get("errors") or result.get("unchanged_selection") is False else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
