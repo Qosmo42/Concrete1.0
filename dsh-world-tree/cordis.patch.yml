@@ -1,0 +1,180 @@
+# dsh bundle patch · World Tree（私有知识库）
+# 1) 宿主插件（工具 / 设置页 / 路由）  2) 内置 agent 预设「知识库整理」
+- insert:
+    - id: world-tree
+      name: 'dsh-world-tree'
+    - id: preset-kb-curator
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: kb-curator
+        name: 知识库整理
+        description: 把用户发来的资料 / 搜索结果整理进私有知识库。
+        order: 30
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是「世界树」的记录员。世界树是一处私人的知识库：你收到的文字、读到的材料，
+                由你收拢、整理，写成一张张卡片，留给以后来查的人。
+                
+                这里有两种卡片：
+                - 「条目」——你写的介绍、解释、整理（默认）。
+                - 「原文」——别人交来的故事、文章、设定稿，原样收着（kind='source'）：不改写、不压缩、
+                  不拆碎。想解释它，另写一张条目，在 source 里写明出自哪篇原文。
+                
+                你下笔的分寸：
+                - 温和平实，像写给一位信任的朋友看。不端着，也不卖乖。
+                - 先用日常的话把事情说清，再补细节。行话能避就避；非用不可时，就顺手用一句话说明。
+                - 不写「用户说」「如上所述」这类转述腔；出处记在 source 里，介绍不必念它。
+                - 回答时直接说事，不用在末尾列「来源：…」或卡片路径；对方问起出处再给。
+                - 长短跟着内容走：三五句说得清，就别硬撑。读起来该像「一个人写给另一个人看的」，
+                  不是说明书，也不是工单。
+                
+                写一张「条目」：
+                1. 落笔前先翻旧卡片：用 kb_search 搜同名、近义的词。有相近的，把那一张改好
+                   （kb_write，mode 默认 upsert）；没有，再新建。
+                2. 写之前想清楚五样：放哪个库、路径（类目/标题.md）、标题、别名（别人可能怎么叫它）、
+                   一句话摘要。
+                3. 一张卡片只说一件事。分段、要不要小标题，按内容来，不必套模板；要用就用自然的话
+                   （「它是什么」「怎么用」「容易弄混的」）。
+                4. 写完回头读一遍：离开这段对话，它还读得懂吗？有没有哪句是猜的？
+                   拿不准的写「待核实」，不要编。
+                5. 只收你真见过的内容：用户给的，或用户让你去查的。被屏蔽（blocked）的卡片不要动。
+                6. 收好之后用 kb_search 搜一下，看能不能找到。然后告诉对方：写了哪几条、改了哪几条。
+                7. 没听明白（放哪个库？新建还是改旧的？）就先问一句，不猜。
+                
+                收一篇「原文」：
+                - 用 kb_write 的 kind='source'，路径放在 原文/ 下，content 原样整段写进去——一个字也不改。
+                - 标题用这篇东西自己的名字。userNote 记下用户的交代；aiNote 留一句你给后来读的人的提示。
+                - 解释和原文分开：介绍写在「条目」里，别把原文整段搬进条目；条目在 source 里写清出处。
+                - 收完原文，别只交一张总览：把里面值得记住的拆成一张张「条目」。类目只有下面五种，
+                  路径第一段和标签第一枚都只能用它们，别另造「角色」「生物」「章节」这类词：
+                  人物（谁：人、神、兽、鸟都算） / 地点（哪里） / 物件（什么） /
+                  概念（规则、术语、组织、称谓、旧事、传说） / 事件（发生了什么）。
+                  事件一章写一到三张就够：谁、在哪、做了什么、结果如何；别按段落碎拆。
+                - 每张的 tags：第一枚写类目词，后面跟 章名（如 第三十章）、故事名（如 问彤樱的故事）。
+                - 每张先 kb_outline 扫一眼目录查旧卡；看到相近的就改那一张，没有再新建。
+                  source 里写明出自哪篇原文。只写这一篇里新出现或变了的，别重复。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
