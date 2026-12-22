@@ -1,0 +1,67 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Incidencias360: web lista para presentar a una empresa</title>
+<style>
+@page{size:A4;margin:20mm 18mm}
+body{font:10.5pt/1.5 "Segoe UI",Arial,sans-serif;color:#1b2428}
+h1{font-size:22pt;color:#163e47;margin:0 0 4pt;line-height:1.15}
+h2{font-size:14pt;color:#163e47;border-bottom:2px solid #163e47;padding-bottom:3pt;margin-top:20pt;break-after:avoid}
+table{border-collapse:collapse;width:100%;font-size:9.4pt;margin:8pt 0}
+th{background:#163e47;color:#fff;text-align:left;padding:5pt 6pt}
+td{border:1px solid #cfd4d0;padding:4pt 6pt;vertical-align:top}
+tr{break-inside:avoid}
+code{font:9pt Consolas,monospace;background:#eef1ec;padding:0 3px}
+img{max-width:100%;border:1px solid #cfd4d0;margin:6pt 0;break-inside:avoid}
+.note{border:1.5px solid #b4470a;padding:7pt 10pt;break-inside:avoid}
+</style></head><body>
+<h1>Incidencias360: web de producto y aplicación</h1>
+<p>Desarrollo de Interfaces · 2.º DAM · Andrés Fernández Benito · 20-12-2026</p>
+<p><b>Web publicada:</b> <a href="https://demo-web-eight-flax.vercel.app/">https://demo-web-eight-flax.vercel.app</a><br><b>Repositorio:</b> <a href="https://github.com/andress256/Demo-Web">github.com/andress256/Demo-Web</a></p>
+
+<h2>1. Qué se entrega</h2>
+<p>Se parte de Incidencias360 (Ionic + Angular), en una copia para no tocar la entrega anterior. Se le añade una <b>landing comercial</b> en la raíz, estática e indexable; la aplicación sigue en <code>/login</code>, <code>/dashboard</code> e <code>/incidencias</code>.</p>
+<img src="../src/landing/img/panel.webp" alt="Cuadro de mando">
+<div class="note"><b>Alcance real:</b> está lista para <b>enseñarla y venderla como proyecto de implantación</b>. No está lista para meter datos reales de una empresa: el inicio de sesión es simulado y las políticas de la base de datos son abiertas (ver apartado 4).</div>
+
+<h2>2. Modern Web Guidance (Google): cómo se ha implementado</h2>
+<p>Antes de escribir la landing se buscó cada patrón con <code>npx modern-web-guidance search "…"</code> y se leyeron las guías con <code>retrieve</code>.</p>
+<table>
+<tr><th>Guía / patrón</th><th>Dónde se aplica</th><th>Efecto</th></tr>
+<tr><td><code>scroll-entry-exit-effects</code></td><td><code>.reveal</code> con <code>animation-timeline: view()</code>, dentro de <code>@supports</code> y <code>prefers-reduced-motion</code></td><td>Aparición al desplazarse sin JavaScript; sin soporte, el contenido se ve igual</td></tr>
+<tr><td><code>dark-mode</code></td><td><code>color-scheme: light dark</code>, meta y tokens <code>light-dark()</code></td><td>Modo claro y oscuro del sistema con un solo juego de variables</td></tr>
+<tr><td><code>validate-input-after-interaction</code>, <code>accessible-error-announcement</code></td><td>Formulario: <code>:user-invalid</code> y <code>aria-invalid</code></td><td>El error sale al terminar de escribir, no antes</td></tr>
+<tr><td><code>defer-rendering-heavy-content</code></td><td><code>content-visibility: auto</code> con <code>contain-intrinsic-size</code></td><td>No se maqueta lo que está lejos de la pantalla</td></tr>
+<tr><td>Prioridad del LCP (resultados de búsqueda)</td><td><code>fetchpriority="high"</code> en la captura principal, <code>loading="lazy"</code> en el resto, fuente precargada</td><td>Lighthouse rendimiento 100</td></tr>
+<tr><td>Menú y diálogos nativos</td><td>Atributo <code>popover</code> en el menú móvil; <code>&lt;details name&gt;</code> en las preguntas</td><td>Cierre con Escape y clic fuera sin librerías</td></tr>
+</table>
+
+<h2>3. Las herramientas de IA</h2>
+<p>El enunciado dice «5 IAs» y enumera seis. Se han tratado las seis.</p>
+<table>
+<tr><th>Herramienta</th><th>Uso real</th><th>Resultado</th></tr>
+<tr><td><b>Claude SEO</b></td><td>Instalada en el proyecto. Se siguió su enfoque técnico a mano y se midió con Lighthouse; no se ejecutaron sus scripts de Python</td><td>Título, descripción, canonical, Open Graph, JSON-LD, <code>robots.txt</code>, <code>sitemap.xml</code>, <code>llms.txt</code>, <code>noindex</code> en la app. Lighthouse SEO 100</td></tr>
+<tr><td><b>Claude Mem</b> («Claude Memo»)</td><td>Plugin instalado solo para este proyecto</td><td>Empieza a guardar memoria en la <b>siguiente</b> sesión; en esta no ha intervenido. El instalador avisó de que no instaló sus paquetes, así que hay que comprobar que arranca</td></tr>
+<tr><td><b>Taste Skill</b></td><td>Instalada; se aplicaron sus criterios (sin ejecutar su kit de generación)</td><td>Capturas reales, lenguaje llano, ocho secciones, sin cifras inventadas ni tríos de tarjetas</td></tr>
+<tr><td><b>Hallmark</b></td><td>Pasada de su linter <code>sloplint</code> (sin la fase visual, falta Puppeteer)</td><td>De 6 fallos a 1: solo queda su firma obligatoria en el CSS, que no aplica porque la página no la generó Hallmark. Avisos: párrafo principal largo y ningún estado <code>:disabled</code></td></tr>
+<tr><td><b>Impeccable</b></td><td><code>npx impeccable detect</code> sobre la página servida</td><td>0 antipatrones; 1 aviso menor de salto de línea</td></tr>
+<tr><td><b>Security Audit (Cloudflare)</b></td><td>Instalada; revisión en modo orientación</td><td>Ver apartado 4 y <code>AUDITORIA_SEGURIDAD.md</code></td></tr>
+</table>
+
+<h2>4. Seguridad</h2>
+<p><b>Corregido:</b> inyección de fórmulas en el CSV, <code>jspdf</code> vulnerable, <code>websocket-driver</code>, cabeceras CSP y HSTS.</p>
+<p><b>Sin resolver y bloquea el uso con datos reales:</b> autenticación solo en el navegador (cualquiera puede hacerse administrador) y políticas de Supabase abiertas a anónimos.</p>
+
+<h2>5. Comprobaciones</h2>
+<table>
+<tr><th>Prueba</th><th>Resultado</th></tr>
+<tr><td>Tests y lint</td><td>47/47 tests; lint sin errores</td></tr>
+<tr><td>Lighthouse de la landing</td><td>En la web publicada: rendimiento 100, accesibilidad 100, buenas prácticas 100, SEO 100, navegación por agentes 75</td></tr>
+<tr><td>Navegador</td><td>Escritorio y móvil, menú, formulario y panel sin errores de consola</td></tr>
+</table>
+
+<h2>6. Antes de entregarla a una empresa</h2>
+<ol>
+<li>Autenticación real y políticas por rol.</li>
+<li>Cambiar <code>ventas@example.com</code> por el correo comercial.</li>
+
+<li>Textos legales (aviso legal y privacidad).</li>
+</ol>
+</body></html>

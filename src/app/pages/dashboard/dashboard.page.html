@@ -1,0 +1,175 @@
+<ion-header class="app-header">
+  <ion-toolbar>
+    <ion-buttons slot="start">
+      <ion-menu-button aria-label="Abrir menú de navegación" />
+    </ion-buttons>
+    <ion-title>Cuadro de mando</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <main tabindex="-1" class="page">
+    <header class="page-header">
+      <div>
+        <h1>Cuadro de mando</h1>
+        <p class="subtitle">Resumen de las incidencias y de la actividad reciente.</p>
+      </div>
+      @if (!loading() && !error()) {
+        <div class="actions">
+          <app-export-buttons [rows]="filtered()" [filter]="filter()" />
+        </div>
+      }
+    </header>
+
+    @if (loading()) {
+      <div role="status" class="surface-card state">
+        <ion-spinner name="crescent" aria-hidden="true" />
+        <p>Cargando datos de la base de datos y del feed en tiempo real…</p>
+      </div>
+    } @else if (error()) {
+      <div role="alert" class="surface-card state error">
+        <ion-icon name="alert-circle-outline" aria-hidden="true" />
+        <p>{{ error() }}</p>
+        <ion-button (click)="load()">
+          <ion-icon slot="start" name="refresh-outline" aria-hidden="true" />
+          Reintentar
+        </ion-button>
+      </div>
+    } @else {
+      <!-- Tablero de estado: total, barra proporcional por estado y una casilla por estado. -->
+      <section aria-labelledby="kpi-title" class="surface-card status-board block">
+        <div class="board-head">
+          <h2 id="kpi-title" class="card-title">Estado de las incidencias</h2>
+          <p class="board-total">
+            <span class="total-number">{{ filtered().length }}</span>
+            <span>incidencias con los filtros actuales</span>
+          </p>
+        </div>
+        <div class="status-bar" aria-hidden="true">
+          @for (s of statuses; track s; let i = $index) {
+            @if (statusCounts()[i] > 0) {
+              <span
+                class="segment"
+                [class.dimmed]="status() !== 'all' && status() !== s"
+                [style.flex-grow]="statusCounts()[i]"
+                [style.background]="statusColors[i]"
+              ></span>
+            }
+          }
+        </div>
+        <p class="board-hint">Pulsa un estado para filtrar por él; púlsalo otra vez para quitar el filtro.</p>
+        <div class="kpis">
+          @for (s of statuses; track s; let i = $index) {
+            <app-stat-card
+              [label]="statusLabels[s]"
+              [icon]="statusIcons[i]"
+              [value]="statusCounts()[i]"
+              [hint]="percent(statusCounts()[i])"
+              [accent]="statusColors[i]"
+              [selectable]="true"
+              [active]="status() === s"
+              (selected)="toggleStatus(s)"
+            />
+          }
+        </div>
+      </section>
+
+      <section aria-labelledby="filters-title" class="surface-card block">
+        <div class="filters-head">
+          <h2 id="filters-title" class="card-title">Filtros</h2>
+          <ion-button fill="clear" size="small" (click)="clearFilters()">Limpiar filtros</ion-button>
+        </div>
+        <div class="filters">
+          <ion-input
+            class="search"
+            label="Buscar"
+            labelPlacement="stacked"
+            fill="outline"
+            placeholder="Título, código o departamento"
+            [(ngModel)]="search"
+            [debounce]="200"
+          />
+          <ion-select label="Estado" labelPlacement="stacked" fill="outline" interface="popover" [(ngModel)]="status">
+            <ion-select-option value="all">Todos</ion-select-option>
+            @for (s of statuses; track s) {
+              <ion-select-option [value]="s">{{ statusLabels[s] }}</ion-select-option>
+            }
+          </ion-select>
+          <ion-select label="Prioridad" labelPlacement="stacked" fill="outline" interface="popover" [(ngModel)]="priority">
+            <ion-select-option value="all">Todas</ion-select-option>
+            @for (p of priorities; track p) {
+              <ion-select-option [value]="p">{{ priorityLabels[p] }}</ion-select-option>
+            }
+          </ion-select>
+          <ion-input type="date" label="Desde" labelPlacement="stacked" fill="outline" [(ngModel)]="from" />
+          <ion-input type="date" label="Hasta" labelPlacement="stacked" fill="outline" [(ngModel)]="to" />
+        </div>
+        <p class="sr-only" aria-live="polite">{{ filtered().length }} incidencias con los filtros actuales.</p>
+      </section>
+
+      <section aria-labelledby="charts-title" class="block">
+        <h2 id="charts-title" class="sr-only">Gráficos</h2>
+        <div class="charts">
+          <app-chart-widget
+            title="Incidencias por estado"
+            type="doughnut"
+            [labels]="statusChartLabels"
+            [values]="statusCounts()"
+            [colors]="statusColors"
+            (segmentSelected)="onStatusSegment($event)"
+          />
+          <app-chart-widget
+            title="Incidencias por prioridad"
+            type="bar"
+            [labels]="priorityChartLabels"
+            [values]="priorityCounts()"
+            [colors]="priorityColors"
+            (segmentSelected)="onPrioritySegment($event)"
+          />
+          <app-chart-widget
+            title="Incidencias creadas por mes"
+            type="line"
+            [labels]="monthly().labels"
+            [values]="monthly().values"
+          />
+        </div>
+      </section>
+
+      <div class="bottom">
+        <section aria-labelledby="table-title" class="surface-card">
+          <h2 id="table-title" class="card-title">Incidencias filtradas</h2>
+          <app-incident-table
+            caption="Incidencias que cumplen los filtros"
+            [incidents]="filtered()"
+            [(search)]="search"
+            (rowSelected)="open($event)"
+          />
+        </section>
+
+        <section aria-labelledby="activity-title" class="surface-card activity">
+          <h2 id="activity-title" class="card-title">Actividad en tiempo real</h2>
+          <p class="provider">
+            <span class="live-dot" aria-hidden="true"></span>
+            {{ provider }}
+          </p>
+          <ol aria-live="polite">
+            @for (item of activity(); track item.id) {
+              <li>
+                <span class="dot type-{{ item.type }}" aria-hidden="true"></span>
+                <div>
+                  <p class="message">{{ item.message }}</p>
+                  <p class="meta">
+                    <span class="who">{{ item.user }}</span>
+                    <time [attr.datetime]="item.at">{{ item.at | date: 'dd/MM, HH:mm' }}</time>
+                  </p>
+                </div>
+              </li>
+            } @empty {
+              <li class="empty">Sin actividad reciente.</li>
+            }
+          </ol>
+        </section>
+      </div>
+    }
+  </main>
+</ion-content>
