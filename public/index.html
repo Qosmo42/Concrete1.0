@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تواصل — برنامج المحادثة</title>
+<style>
+  :root{
+    --wa-green:#008069; --wa-green-dark:#075e54; --wa-teal:#25d366;
+    --bg:#eae6df; --panel:#ffffff; --panel-head:#f0f2f5; --chat-bg:#efeae2;
+    --text:#111b21; --muted:#667781; --border:#e9edef;
+    --bubble-me:#d9fdd3; --bubble-them:#ffffff; --tick:#53bdeb;
+    --shadow:0 1px 3px rgba(11,20,26,.13);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',system-ui,Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+  .hidden{display:none!important}
+  ::-webkit-scrollbar{width:6px}::-webkit-scrollbar-thumb{background:#c3ccd1;border-radius:3px}
+
+  /* ===== شاشة الدخول ===== */
+  #auth{height:100vh;display:flex;flex-direction:column}
+  #authTop{background:var(--wa-green);height:222px;flex-shrink:0}
+  #authTop .brand{max-width:1000px;margin:0 auto;padding:28px 24px;color:#fff;display:flex;align-items:center;gap:14px;font-size:15px;font-weight:600;letter-spacing:.5px}
+  .logo{width:40px;height:40px;border-radius:50%;background:#fff;color:var(--wa-green);display:flex;align-items:center;justify-content:center;font-size:22px}
+  #authCard{background:var(--panel);max-width:560px;width:calc(100% - 40px);margin:-130px auto 0;border-radius:4px;box-shadow:0 17px 50px 0 rgba(11,20,26,.19),0 12px 15px 0 rgba(11,20,26,.24);padding:48px 52px 40px;text-align:center;z-index:1}
+  #authCard h1{font-size:28px;font-weight:300;color:#41525d;margin-bottom:12px}
+  #authCard p{color:var(--muted);font-size:15px;line-height:1.7;margin-bottom:28px}
+  #authCard input{width:100%;padding:14px 16px;margin-bottom:14px;border:1px solid #d1d7db;border-radius:8px;font-size:16px;color:var(--text);outline:none;transition:border-color .15s}
+  #authCard input:focus{border-color:var(--wa-teal)}
+  #authCard button{width:100%;padding:14px;border:0;border-radius:24px;background:var(--wa-teal);color:#fff;font-size:16px;font-weight:600;cursor:pointer;margin-bottom:10px;transition:background .15s}
+  #authCard button:hover{background:#1eb85a}
+  #authCard button.alt{background:transparent;color:var(--wa-green);border:1px solid #d1d7db}
+  #authMsg,#codeMsg{min-height:22px;font-size:14px;margin-bottom:8px;color:#d93025}
+  #codeMsg{color:var(--muted)}
+  .authFoot{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
+  .authFoot b{color:var(--wa-green)}
+
+  /* ===== التطبيق ===== */
+  #app{display:grid;grid-template-columns:400px 1fr;height:100vh;max-width:1600px;margin:0 auto;background:var(--panel);box-shadow:var(--shadow)}
+  /* القائمة الجانبية */
+  #side{display:flex;flex-direction:column;border-inline-end:1px solid var(--border);min-width:0}
+  #sideHead{background:var(--panel-head);padding:10px 16px;display:flex;align-items:center;gap:10px}
+  #myAvatar{width:40px;height:40px;border-radius:50%;background:var(--wa-green);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;flex-shrink:0}
+  #sideHead .title{font-size:19px;font-weight:700;flex:1}
+  .iconBtn{width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#54656f;font-size:19px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .iconBtn:hover{background:#e2e6e9}
+  #searchBox{padding:8px 12px;background:var(--panel)}
+  #search{width:100%;padding:9px 16px;border:0;border-radius:8px;background:var(--panel-head);font-size:15px;outline:none;color:var(--text)}
+  #search::placeholder{color:var(--muted)}
+  #list{flex:1;overflow-y:auto}
+  .sec{color:var(--wa-green);font-size:13px;font-weight:700;padding:16px 20px 6px}
+  .item{padding:10px 16px;cursor:pointer;display:flex;gap:14px;align-items:center}
+  .item:hover{background:#f5f6f6}
+  .item.active{background:var(--panel-head)}
+  .avatar{width:49px;height:49px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;flex-shrink:0}
+  .item .meta{flex:1;min-width:0;border-bottom:1px solid var(--border);padding-bottom:12px}
+  .item .row1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .item .name{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .when{font-size:12px;color:var(--muted);flex-shrink:0}
+  .item small{color:var(--muted);font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .emptyNote{color:var(--muted);font-size:14px;padding:8px 20px 14px;line-height:1.7}
+
+  /* منطقة المحادثة */
+  #main{display:flex;flex-direction:column;min-width:0;background:var(--chat-bg)}
+  #chatHead{background:var(--panel-head);padding:8px 16px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--border)}
+  #backBtn{display:none}
+  #chatAvatar{width:40px;height:40px;font-size:17px}
+  #chatHead .who{flex:1;min-width:0}
+  #chatTitle{font-size:16.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #chatSub{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #msgs{flex:1;overflow-y:auto;padding:20px 7%;display:flex;flex-direction:column;gap:3px;
+    background-color:var(--chat-bg);
+    background-image:radial-gradient(rgba(11,20,26,.045) 1.2px,transparent 1.3px),radial-gradient(rgba(11,20,26,.03) 1px,transparent 1.1px);
+    background-size:34px 34px,22px 22px;background-position:0 0,11px 13px}
+  .dayChip{align-self:center;background:#fff;color:#54656f;font-size:12.5px;padding:6px 14px;border-radius:8px;box-shadow:var(--shadow);margin:10px 0}
+  .msg{max-width:65%;padding:7px 9px 5px;border-radius:8px;background:var(--bubble-them);align-self:flex-start;box-shadow:var(--shadow);line-height:1.55;font-size:15.5px;word-break:break-word;position:relative}
+  .msg.me{background:var(--bubble-me);align-self:flex-end}
+  .msg .sender{font-size:13px;font-weight:700;margin-bottom:2px}
+  .msg .foot{float:left;display:flex;align-items:center;gap:4px;margin:8px 0 0 10px;font-size:11.5px;color:var(--muted)}
+  .ticks{color:var(--tick);font-size:13px;letter-spacing:-4px}
+  #empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#f8f9fa;border-bottom:6px solid var(--wa-teal);text-align:center;padding:30px}
+  #empty .big{font-size:64px}
+  #empty h2{font-size:32px;font-weight:300;color:#41525d}
+  #empty p{color:var(--muted);font-size:15px;line-height:1.8;max-width:460px}
+  #composer{display:flex;gap:8px;align-items:center;padding:8px 14px;background:var(--panel-head)}
+  #composer input{flex:1;padding:12px 18px;border:0;border-radius:24px;background:#fff;font-size:16px;outline:none;color:var(--text)}
+  #sendBtn{width:48px;height:48px;border:0;border-radius:50%;background:var(--wa-teal);color:#fff;font-size:20px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:background .15s}
+  #sendBtn:hover{background:#1eb85a}
+  .emojiBtn{width:44px;height:44px;border:0;border-radius:50%;background:transparent;font-size:23px;cursor:pointer;color:#54656f;flex-shrink:0}
+
+  .badge{background:#25d366;color:#fff;font-size:12px;font-weight:700;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;flex-shrink:0}
+  .item .when.unread{color:#00a884;font-weight:700}
+  .avatarWrap{position:relative;flex-shrink:0}
+  .dot{position:absolute;bottom:2px;inset-inline-end:2px;width:13px;height:13px;border-radius:50%;background:#25d366;border:2.5px solid #fff}
+  .typing{color:#00a884!important;font-weight:600}
+  .msg{animation:pop .18s ease-out}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .item{transition:background .12s}
+  #chatSub.online{color:#00a884}
+  @media(max-width:760px){
+    #app{grid-template-columns:1fr}
+    #side{display:flex}
+    #main{display:none}
+    #app.chatting #side{display:none}
+    #app.chatting #main{display:flex}
+    #backBtn{display:flex}
+    .msg{max-width:82%}
+    #msgs{padding:16px 4%}
+    #authCard{padding:36px 24px 30px}
+    #authTop{height:170px}
+  }
+</style>
+</head>
+<body>
+
+<div id="auth">
+  <div id="authTop"><div class="brand"><span class="logo">💬</span> تواصل</div></div>
+  <div id="authCard">
+    <h1>أهلًا بيك في تواصل</h1>
+    <p>سجل برقم موبايلك وهيوصلك كود تحقق.<br>من غير إعلانات، ومن غير بيع بيانات.</p>
+    <div id="stepPhone">
+      <input id="name" placeholder="اسمك (يظهر لصحابك)">
+      <input id="phone" placeholder="رقم الموبايل 01xxxxxxxxx" inputmode="tel">
+      <div id="authMsg"></div>
+      <button onclick="requestCode()">ابعت كود التحقق</button>
+    </div>
+    <div id="stepCode" class="hidden">
+      <input id="code" placeholder="كود التحقق من 6 أرقام" inputmode="numeric">
+      <div id="codeMsg"></div>
+      <button onclick="verifyCode()">تأكيد ودخول</button>
+      <button class="alt" onclick="backToPhone()">تغيير الرقم</button>
+    </div>
+  </div>
+  <div class="authFoot">🔒 محادثاتك خاصة بيك — <b>تواصل</b> لا يبيع بياناتك أبدًا</div>
+</div>
+
+<div id="app" class="hidden">
+  <aside id="side">
+    <div id="sideHead">
+      <div id="myAvatar">؟</div>
+      <div class="title">تواصل</div>
+      <button class="iconBtn" title="جروب جديد" onclick="newRoom()">👥</button>
+      <button class="iconBtn" title="تسجيل خروج" onclick="logout()">⏻</button>
+    </div>
+    <div id="searchBox"><input id="search" placeholder="🔍  ابحث عن محادثة" oninput="renderList()"></div>
+    <div id="list"></div>
+  </aside>
+  <main id="main">
+    <div id="chatHead" class="hidden">
+      <button id="backBtn" class="iconBtn" onclick="goBack()">➜</button>
+      <div id="chatAvatar" class="avatar">؟</div>
+      <div class="who"><div id="chatTitle"></div><div id="chatSub"></div></div>
+      <button class="iconBtn" title="مكالمة صوتية (قريبًا)">📞</button>
+      <button class="iconBtn" title="مكالمة فيديو (قريبًا)">🎥</button>
+    </div>
+    <div id="empty">
+      <div class="big">💬</div>
+      <h2>تواصل</h2>
+      <p>اختار محادثة من القائمة وابدأ الكلام مع صحابك وجروباتك، بسرعة وبخصوصية كاملة.</p>
+    </div>
+    <div id="msgs" class="hidden"></div>
+    <form id="composer" class="hidden">
+      <button type="button" class="emojiBtn" title="إيموجي" onclick="addEmoji()">😊</button>
+      <input id="text" placeholder="اكتب رسالة" autocomplete="off">
+      <button id="sendBtn" type="submit" title="إرسال">➤</button>
+    </form>
+  </main>
+</div>
+
+<script>
+let token = localStorage.getItem('chat_token') || '';
+let me = localStorage.getItem('chat_me') || '';
+let current = null;
+let state = { users: [], rooms: [] };
+let typingFrom = null, typingTimer = null, lastTypingSent = 0;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS = ['#00a884','#e91e63','#9c27b0','#3f51b5','#009688','#ff5722','#795548','#607d8b','#f44336','#4caf50'];
+function colorFor(s){ let h=0; for(const c of String(s)) h=(h*31+c.charCodeAt(0))>>>0; return COLORS[h%COLORS.length]; }
+function initial(s){ return (String(s||'؟').trim()[0]||'؟').toUpperCase(); }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { ok: res.ok, data: await res.json() };
+}
+
+async function requestCode() {
+  const phone = $('phone').value.trim();
+  const { ok, data } = await api('/api/phone/request', { phone });
+  if (!ok) { $('authMsg').textContent = data.error || 'حصلت مشكلة'; return; }
+  $('stepPhone').classList.add('hidden');
+  $('stepCode').classList.remove('hidden');
+  $('codeMsg').textContent = data.devCode
+    ? `وضع التجربة: الكود هو ${data.devCode}`
+    : 'الكود اتبعت لرقمك، اكتبه هنا';
+}
+async function verifyCode() {
+  const phone = $('phone').value.trim();
+  const name = $('name').value.trim();
+  const code = $('code').value.trim();
+  const { ok, data } = await api('/api/phone/verify', { phone, code, name });
+  if (!ok) { $('codeMsg').textContent = data.error || 'حصلت مشكلة'; $('codeMsg').style.color = '#d93025'; return; }
+  token = data.token; me = data.username;
+  localStorage.setItem('chat_token', token);
+  localStorage.setItem('chat_me', me);
+  startApp();
+}
+function backToPhone() {
+  $('stepCode').classList.add('hidden');
+  $('stepPhone').classList.remove('hidden');
+}
+function logout() {
+  localStorage.removeItem('chat_token'); localStorage.removeItem('chat_me');
+  location.reload();
+}
+function updateChatSub(){
+  if(!current) return;
+  const sub = $('chatSub');
+  if(typingFrom && current.kind==='user' && typingFrom===current.name){
+    sub.textContent = 'بيكتب دلوقتي…'; sub.className='typing'; return;
+  }
+  sub.className='';
+  if(current.kind==='room'){
+    sub.textContent = (state.rooms.find(r => r.name === current.name)?.members.length || 0) + ' عضو';
+  } else {
+    const u = state.users.find(x=>x.id===current.name);
+    sub.textContent = u?.online ? 'متصل الآن' : current.name;
+    if(u?.online) sub.className='online';
+  }
+}
+function addEmoji(){ $('text').value += '😊'; $('text').focus(); }
+function goBack(){ $('app').classList.remove('chatting'); }
+
+async function refreshState() {
+  const { ok, data } = await api('/api/state');
+  if (!ok) return logout();
+  state = data;
+  const mine = state.users.find(u => u.id === me);
+  $('myAvatar').textContent = initial(mine?.name || me);
+  $('myAvatar').style.background = colorFor(me);
+  renderList();
+}
+function fmtWhen(at){
+  if(!at) return '';
+  const d=new Date(at), now=new Date();
+  if(d.toDateString()===now.toDateString())
+    return d.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
+  const y=new Date(now); y.setDate(now.getDate()-1);
+  if(d.toDateString()===y.toDateString()) return 'أمس';
+  return d.toLocaleDateString('ar-EG',{day:'numeric',month:'numeric',year:'numeric'});
+}
+function preview(item, fallback){
+  if(typingFrom && ((item.id && typingFrom===item.id))) return '<span class="typing">بيكتب دلوقتي…</span>';
+  if(!item.last) return esc(fallback);
+  const who = item.last.from===me ? 'أنت: ' : '';
+  return esc(who + item.last.text);
+}
+function renderList() {
+  const q = ($('search').value || '').trim();
+  const users = state.users.filter(u => u.id !== me && (!q || u.name.includes(q) || u.id.includes(q)))
+    .sort((a,b)=>(b.last?.at||0)-(a.last?.at||0));
+  const rooms = state.rooms.filter(r => !q || r.name.includes(q))
+    .sort((a,b)=>(b.last?.at||0)-(a.last?.at||0));
+  let html = '<div class="sec">المحادثات</div>';
+  if (!users.length) html += '<div class="emptyNote">لسه مفيش مستخدمين تانيين.<br>ادعُ صاحبك يسجل برقمه وابدأوا الكلام.</div>';
+  for (const u of users)
+    html += `<div class="item ${current?.kind==='user'&&current.name===u.id?'active':''}" onclick="openChat('user','${esc(u.id)}','${esc(u.name)}')">
+      <div class="avatarWrap"><div class="avatar" style="background:${colorFor(u.id)}">${esc(initial(u.name))}</div>${u.online?'<span class="dot"></span>':''}</div>
+      <div class="meta"><div class="row1"><span class="name">${esc(u.name)}</span><span class="when ${u.unread?'unread':''}">${fmtWhen(u.last?.at)}</span></div>
+      <div class="row1"><small>${preview(u,u.id)}</small>${u.unread?`<span class="badge">${u.unread}</span>`:''}</div></div></div>`;
+  html += '<div class="sec">الجروبات</div>';
+  if (!rooms.length) html += '<div class="emptyNote">اعمل أول جروب من زرار 👥 فوق.</div>';
+  for (const r of rooms) {
+    const joined = r.members.includes(me);
+    html += `<div class="item ${current?.kind==='room'&&current.name===r.name?'active':''}" onclick="openChat('room','${esc(r.name)}')">
+      <div class="avatar" style="background:${colorFor(r.name)}">👥</div>
+      <div class="meta"><div class="row1"><span class="name">${esc(r.name)}</span><span class="when ${r.unread?'unread':''}">${fmtWhen(r.last?.at)}</span></div>
+      <div class="row1"><small>${preview(r, r.members.length+' عضو'+(joined?'':' — دوس للانضمام'))}</small>${r.unread?`<span class="badge">${r.unread}</span>`:''}</div></div></div>`;
+  }
+  $('list').innerHTML = html;
+}
+
+async function newRoom() {
+  const name = prompt('اسم الجروب الجديد؟');
+  if (!name) return;
+  const { ok, data } = await api('/api/rooms', { name: name.trim() });
+  if (!ok) alert(data.error);
+  refreshState();
+}
+
+async function openChat(kind, name, label) {
+  if (kind === 'room') {
+    const room = state.rooms.find(r => r.name === name);
+    if (room && !room.members.includes(me)) {
+      await api('/api/rooms/join', { name });
+      await refreshState();
+    }
+  }
+  current = { kind, name, label: label || name };
+  $('chatTitle').textContent = current.label;
+  updateChatSub();
+  const av = $('chatAvatar');
+  av.textContent = kind === 'room' ? '👥' : initial(current.label);
+  av.style.background = colorFor(name);
+  $('chatHead').classList.remove('hidden');
+  $('empty').classList.add('hidden');
+  $('msgs').classList.remove('hidden');
+  $('composer').classList.remove('hidden');
+  $('app').classList.add('chatting');
+  renderList();
+  const q = kind === 'room' ? `room=${encodeURIComponent(name)}` : `with=${encodeURIComponent(name)}`;
+  const { data } = await api('/api/history?' + q);
+  $('msgs').innerHTML = '<div class="dayChip">اليوم</div>';
+  (data.messages || []).forEach(addMsg);
+  scrollDown();
+  $('text').focus();
+}
+function addMsg(m) {
+  const div = document.createElement('div');
+  const mine = m.from === me;
+  div.className = 'msg' + (mine ? ' me' : '');
+  const time = new Date(m.at).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+  const sender = state.users.find(u => u.id === m.from);
+  let html = '';
+  if (m.room && !mine) html += `<div class="sender" style="color:${colorFor(m.from)}">${esc(sender?.name || m.from)}</div>`;
+  html += `<span class="body"></span><span class="foot">${esc(time)}${mine ? ' <span class="ticks">✓✓</span>' : ''}</span>`;
+  div.innerHTML = html;
+  div.querySelector('.body').textContent = m.text;
+  $('msgs').appendChild(div);
+}
+function scrollDown() { $('msgs').scrollTop = $('msgs').scrollHeight; }
+
+$('text').addEventListener('input', () => {
+  const now = Date.now();
+  if(!current || now - lastTypingSent < 2500) return;
+  lastTypingSent = now;
+  api('/api/typing', current.kind==='room' ? {room: current.name} : {to: current.name});
+});
+$('composer').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text || !current) return;
+  $('text').value = '';
+  const body = current.kind === 'room' ? { room: current.name, text } : { to: current.name, text };
+  await api('/api/send', body);
+});
+
+function connectEvents() {
+  const es = new EventSource('/api/events?token=' + token);
+  es.onmessage = e => {
+    const event = JSON.parse(e.data);
+    if (event.type === 'users') { refreshState().then(updateChatSub); }
+    if (event.type === 'typing' && event.from !== me) {
+      typingFrom = event.from;
+      updateChatSub(); renderList();
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => { typingFrom = null; updateChatSub(); renderList(); }, 3500);
+    }
+    if (event.type === 'message' && current) {
+      const m = event.message;
+      const inChat = current.kind === 'room' ? m.room === current.name
+        : !m.room && (m.from === current.name || m.to === current.name);
+      if (inChat) { addMsg(m); scrollDown(); }
+      refreshState();
+    }
+  };
+  es.onerror = () => { es.close(); setTimeout(connectEvents, 3000); };
+}
+
+async function startApp() {
+  $('auth').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  await refreshState();
+  connectEvents();
+}
+if (token && me) startApp();
+</script>
+</body>
+</html>
