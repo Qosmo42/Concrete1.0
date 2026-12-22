@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Sonoff Zigbee Local Automation</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" id="bridge-dot" aria-hidden="true"></span>
+      <div>
+        <h1>Sonoff Zigbee Local</h1>
+        <p class="subtitle" id="bridge-meta">Connecting to local MQTT broker…</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="sun-pill" id="sun-pill" title="Offline local sun calculation">
+        <span id="sun-label">Sun: —</span>
+      </div>
+      <div class="pairing-controls">
+        <select id="permit-router" aria-label="Pair via router">
+          <option value="">Pair via Any Router</option>
+        </select>
+        <button type="button" class="btn btn-primary" id="btn-permit-join">
+          Pair Devices (2m)
+        </button>
+      </div>
+      <a class="btn btn-ghost" id="z2m-link" href="http://localhost:8080" target="_blank" rel="noopener">
+        Zigbee2MQTT Map ↗
+      </a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="banner hidden" id="sim-banner" aria-label="Simulator controls">
+      <div>
+        <strong>Simulator Mode Active</strong> — Testing with virtual Sonoff devices (`SNZB-03P`, `ZBMINIR2`, `S26R2ZB`, `S60ZBTPF`).
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="btn btn-small" id="sim-motion-on">Simulate PIR Motion</button>
+        <button type="button" class="btn btn-small" id="sim-motion-off">Clear PIR Motion</button>
+        <button type="button" class="btn btn-small" id="sim-power-low">Set Desk Plug 2W (Idle)</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="devices-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="devices-heading">Zigbee Devices</h2>
+          <p class="hint">Tip: Pair mains-powered smart plugs &amp; lights first to build your mesh, then pair battery PIR sensors in their final room.</p>
+        </div>
+        <span class="count-pill" id="device-count">0 devices</span>
+      </div>
+      <div class="device-grid" id="device-grid">
+        <p class="empty-state">Waiting for Zigbee2MQTT devices…</p>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="panel" aria-labelledby="automations-heading">
+        <div class="panel-header">
+          <h2 id="automations-heading">Local Automations</h2>
+          <button type="button" class="btn btn-primary btn-small" id="btn-new-rule">+ New Rule</button>
+        </div>
+        <div class="rules-list" id="rules-list">
+          <p class="empty-state">No automation rules configured yet.</p>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="logs-heading">
+        <div class="panel-header">
+          <h2 id="logs-heading">Live Activity Log</h2>
+          <span class="count-pill" id="ws-status">Connecting…</span>
+        </div>
+        <ul class="log-list" id="log-list" aria-live="polite">
+          <li class="empty-state">Events will appear here as sensors and automations fire.</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="automation-dialog" aria-labelledby="dialog-title" closedby="any">
+    <form id="automation-form" class="dialog-form">
+      <div class="dialog-header">
+        <h1 id="dialog-title">New Automation Rule</h1>
+        <button type="button" class="btn-icon" id="btn-close-dialog" aria-label="Close dialog">✕</button>
+      </div>
+
+      <input type="hidden" id="rule-id">
+
+      <div class="field">
+        <label for="rule-name">Rule Name</label>
+        <input id="rule-name" name="name" type="text" required autofocus placeholder="e.g. Hallway Motion Light at Night">
+      </div>
+
+      <div class="field">
+        <label for="rule-type">Automation Type</label>
+        <select id="rule-type" name="type">
+          <option value="motion_light">PIR Motion → Turn On Light / Plug (Auto-Off)</option>
+          <option value="schedule">Smart Plug / Light Schedule (Clock or Sunset/Sunrise)</option>
+          <option value="idle_power_off">Smart Plug Auto-Off When Idle (Power Monitor)</option>
+        </select>
+      </div>
+
+      <div class="field" id="field-trigger">
+        <label for="rule-trigger">Trigger Device (PIR Sensor or Power-Monitoring Plug)</label>
+        <input id="rule-trigger" name="triggerDevice" list="device-names" placeholder="e.g. hallway_pir">
+      </div>
+
+      <div class="field">
+        <label for="rule-targets">Target Device(s) (comma-separated friendly names)</label>
+        <input id="rule-targets" name="targetDevices" required list="device-names" placeholder="e.g. hallway_light">
+      </div>
+
+      <datalist id="device-names"></datalist>
+
+      <!-- Motion-Light specific options -->
+      <div class="type-group" data-for="motion_light">
+        <div class="field-row">
+          <div class="field">
+            <label for="rule-off-delay">Auto-Off Delay (seconds)</label>
+            <input id="rule-off-delay" name="offDelaySeconds" type="number" min="1" value="180">
+          </div>
+          <div class="field">
+            <label for="rule-brightness">Brightness (1–254, optional)</label>
+            <input id="rule-brightness" name="brightness" type="number" min="1" max="254" value="254">
+          </div>
+        </div>
+        <div class="checkbox-row">
+          <label><input type="checkbox" id="rule-night" name="onlyAtNight" checked> Only at night (sunset to sunrise)</label>
+          <label><input type="checkbox" id="rule-dim" name="onlyWhenDim"> Only when PIR reports dim/low light</label>
+        </div>
+      </div>
+
+      <!-- Schedule specific options -->
+      <div class="type-group hidden" data-for="schedule">
+        <div class="field-row">
+          <div class="field">
+            <label for="rule-on-time">Turn ON Time (HH:MM, sunset-15, sunrise+10)</label>
+            <input id="rule-on-time" name="onTime" type="text" value="sunset-15" placeholder="sunset-15 or 18:30">
+          </div>
+          <div class="field">
+            <label for="rule-off-time">Turn OFF Time (HH:MM or sunrise)</label>
+            <input id="rule-off-time" name="offTime" type="text" value="23:00" placeholder="23:00">
+          </div>
+        </div>
+      </div>
+
+      <!-- Idle Power specific options -->
+      <div class="type-group hidden" data-for="idle_power_off">
+        <div class="field-row">
+          <div class="field">
+            <label for="rule-watts">Idle Power Threshold (Watts)</label>
+            <input id="rule-watts" name="thresholdWatts" type="number" min="0" step="0.5" value="5">
+          </div>
+          <div class="field">
+            <label for="rule-idle-delay">Idle Duration Before Shutoff (seconds)</label>
+            <input id="rule-idle-delay" name="delaySeconds" type="number" min="5" value="900">
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Rule</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
