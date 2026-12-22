@@ -1,0 +1,57 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="erp-card p-4 mb-4 text-white border-0" style="background:linear-gradient(135deg,#0F172A 0%,#1E3A8A 100%);">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+    <div>
+      <div class="small text-white-50 mb-1">{{ today|date:"l, F j, Y" }} &middot; {{ institute.name }}</div>
+      <h2 class="h4 fw-bold mb-1">Welcome, {{ request.user.full_name }}</h2>
+      <p class="small mb-0 text-white-50">{% if profile %}{{ profile.enrollment_number }}{% if profile.course %} &middot; {{ profile.course.name }}{% endif %}{% if profile.semester %} &middot; Sem {{ profile.semester.number }}{% endif %}{% else %}Student Portal{% endif %}</p>
+    </div>
+    <div class="text-md-end">
+      <div class="small text-white-50">Attendance</div>
+      <div class="display-6 fw-bold tabular-nums">{{ attendance_pct }}%</div>
+    </div>
+  </div>
+  <div class="progress mt-3" style="height:8px;background:rgba(255,255,255,0.2);">
+    <div class="progress-bar bg-success" style="width:{{ attendance_pct }}%;"></div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Published Performance</h3></div>
+      <div class="erp-card-body">
+        {% if marks %}
+          <div style="height:240px;"><canvas id="studentPerfChart"></canvas></div>
+        {% else %}
+          {% include "components/empty_state.html" with icon="bar-chart-3" title="No published results yet" message="Exam results will appear here once published by your institute." %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Recent Notices</h3><a href="{% url 'dashboards:institute_notices' %}" class="btn btn-sm btn-outline-secondary">All</a></div>
+      <div class="erp-card-body py-2">
+        {% for n in recent_notices %}
+          <div class="activity-item"><div class="activity-dot primary"><i data-lucide="megaphone" style="width:14px;height:14px;"></i></div><div><div class="fw-bold small">{{ n.title }}</div><div class="text-muted" style="font-size:0.75rem;">{{ n.published_at|date:"M d, Y" }}</div></div></div>
+        {% empty %}
+          {% include "components/empty_state.html" with icon="megaphone" title="No notices" message="Student announcements appear here." %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% if marks %}
+{% block extra_js %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    EduCharts.renderBarChart("studentPerfChart", {{ marks_labels_json|safe }}, [
+      { label: "Score (%)", data: {{ marks_data_json|safe }}, backgroundColor: "#2563EB", borderRadius: 6 }
+    ]);
+  });
+</script>
+{% endblock %}
+{% endif %}

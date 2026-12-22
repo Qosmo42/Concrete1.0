@@ -1,0 +1,52 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="mb-4">
+  <h2 class="h4 fw-bold mb-1">Subscription Management</h2>
+  <p class="text-muted small mb-0">Monitor plans, trial expirations, seat limits, and billing status for every institute.</p>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Plans</div><div class="stat-value tabular-nums">{{ summary.total }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Active Paid</div><div class="stat-value tabular-nums text-success">{{ summary.active }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">In Free Trial</div><div class="stat-value tabular-nums text-primary">{{ summary.trialing }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Past Due / Expired</div><div class="stat-value tabular-nums text-danger">{{ summary.expired_or_due }}</div></div></div>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header">
+    <form method="get" class="d-flex flex-wrap gap-2">
+      <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Search institute..." style="min-width:210px;">
+      <select name="plan" class="form-select form-select-sm" style="width:150px;">
+        <option value="">All Plans</option>
+        {% for val, lbl in plan_choices %}<option value="{{ val }}" {% if plan_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+      </select>
+      <select name="status" class="form-select form-select-sm" style="width:150px;">
+        <option value="">All Statuses</option>
+        {% for val, lbl in status_choices %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table">
+      <thead><tr><th>Institute</th><th>Plan</th><th>Max Students / Faculty</th><th>Start Date</th><th>Renewal / End</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+      <tbody>
+        {% for sub in page_obj %}
+        <tr>
+          <td><div class="fw-bold">{{ sub.institute.name }}</div><div class="text-muted small">{{ sub.institute.code }}</div></td>
+          <td class="fw-semibold small">{{ sub.get_plan_display }}</td>
+          <td class="small tabular-nums">{{ sub.max_students }} / {{ sub.max_faculty }}</td>
+          <td class="small text-muted">{{ sub.start_date|date:"M d, Y" }}</td>
+          <td class="small {% if sub.is_expired %}text-danger fw-bold{% else %}text-muted{% endif %}">{{ sub.end_date|date:"M d, Y"|default:"—" }}</td>
+          <td><span class="badge-pill {{ sub.status_badge_class }}">{{ sub.get_status_display }}</span></td>
+          <td class="text-end"><a href="{% url 'institutes:owner_institute_detail' sub.institute.pk %}" class="btn btn-sm btn-soft-primary">Edit Plan</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7">{% include "components/empty_state.html" with icon="credit-card" title="No subscriptions found" message="Subscriptions are created automatically when institutes register." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/pagination.html" %}
+</div>
+{% endblock %}

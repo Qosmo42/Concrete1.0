@@ -1,0 +1,43 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="mb-4">
+  <div class="text-muted small fw-semibold mb-1">{{ today|date:"l, F j, Y" }} &middot; {{ institute.code }}</div>
+  <h2 class="h4 fw-bold mb-1">Welcome, {{ request.user.full_name }}</h2>
+  <p class="text-muted small mb-0">{{ institute.name }} — Principal Academic Overview</p>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Students</div><div class="stat-value tabular-nums text-primary">{{ stats.total_students }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Faculty</div><div class="stat-value tabular-nums text-success">{{ stats.total_faculty }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Departments</div><div class="stat-value tabular-nums">{{ stats.department_count }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Overall Attendance</div><div class="stat-value tabular-nums">{{ stats.attendance_pct }}%</div></div></div>
+</div>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Students by Department</h3></div>
+      <div class="erp-card-body"><div style="height:260px;"><canvas id="principalDeptChart"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Recent College Notices</h3><a href="{% url 'dashboards:institute_notices' %}" class="btn btn-sm btn-outline-secondary">All</a></div>
+      <div class="erp-card-body py-2">
+        {% for n in recent_notices %}
+          <div class="activity-item"><div class="activity-dot primary"><i data-lucide="megaphone" style="width:14px;height:14px;"></i></div><div><div class="fw-bold small">{{ n.title }}</div><div class="text-muted" style="font-size:0.75rem;">{{ n.published_at|date:"M d, Y" }}</div></div></div>
+        {% empty %}
+          {% include "components/empty_state.html" with icon="megaphone" title="No notices yet" message="College-wide notices appear here." %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    EduCharts.renderBarChart("principalDeptChart", {{ dept_labels_json|safe }}, [
+      { label: "Students", data: {{ dept_students_json|safe }}, backgroundColor: "#2563EB", borderRadius: 6 }
+    ]);
+  });
+</script>
+{% endblock %}

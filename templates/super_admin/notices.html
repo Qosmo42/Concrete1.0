@@ -1,0 +1,41 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="row g-4">
+  {% if can_publish %}
+  <div class="col-lg-4">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Publish Notice</h3></div>
+      <div class="erp-card-body">
+        <form method="post">
+          {% csrf_token %}
+          {% for field in form %}
+            <div class="mb-3"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
+          {% endfor %}
+          <button type="submit" class="btn btn-primary w-100">Publish Announcement</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <div class="{% if can_publish %}col-lg-8{% else %}col-12{% endif %}">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Notices &amp; Announcements</h3></div>
+      <div class="erp-card-body py-2">
+        {% for n in page_obj %}
+          <div class="p-3 border rounded-3 mb-2 {% if n.is_pinned %}border-primary bg-primary-subtle bg-opacity-10{% endif %}">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+              <div class="fw-bold">{{ n.title }} {% if n.is_pinned %}<span class="badge-pill primary ms-1">Pinned</span>{% endif %}</div>
+              <span class="badge-pill info">{{ n.get_audience_display }}</span>
+            </div>
+            <p class="small text-muted mb-2">{{ n.content }}</p>
+            <div class="text-muted" style="font-size:0.74rem;">By {{ n.author.full_name|default:"Admin" }} &middot; {{ n.published_at|date:"M d, Y H:i" }}</div>
+          </div>
+        {% empty %}
+          {% include "components/empty_state.html" with icon="megaphone" title="No notices posted" message="Announcements for your institute will appear here." %}
+        {% endfor %}
+      </div>
+      {% include "components/pagination.html" %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,97 @@
+<header class="erp-topbar no-print">
+  <div class="d-flex align-items-center gap-3 min-w-0">
+    <button type="button" id="sidebarToggleBtn" class="erp-icon-btn" aria-label="Toggle sidebar">
+      <i data-lucide="panel-left" style="width:18px;height:18px;"></i>
+    </button>
+    <div class="min-w-0">
+      <h1 class="h5 mb-0 fw-bold text-truncate" style="letter-spacing:-0.015em;">{% block page_heading %}{{ page_title|default:"Dashboard" }}{% endblock %}</h1>
+      <nav aria-label="breadcrumb" class="d-none d-sm-block">
+        <ol class="breadcrumb mb-0" style="font-size:0.75rem;">
+          <li class="breadcrumb-item"><a href="{% url 'dashboards:redirect' %}" class="text-muted">Home</a></li>
+          <li class="breadcrumb-item active text-primary fw-semibold" aria-current="page">{{ page_title|default:"Dashboard" }}</li>
+        </ol>
+      </nav>
+    </div>
+  </div>
+
+  <div class="d-flex align-items-center gap-2 gap-md-3">
+    <form action="{% url 'dashboards:search' %}" method="get" class="erp-search d-none d-md-block">
+      <i data-lucide="search" class="search-icon"></i>
+      <input type="text" name="q" value="{{ request.GET.q|default:'' }}" class="form-control" placeholder="Search institutes, users, records...">
+    </form>
+
+    <!-- Notification Bell Dropdown -->
+    <div class="dropdown">
+      <button type="button" class="erp-icon-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notifications">
+        <i data-lucide="bell" style="width:18px;height:18px;"></i>
+        {% if unread_notifications_count %}
+          <span class="erp-notif-dot">{{ unread_notifications_count }}</span>
+        {% endif %}
+      </button>
+      <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 p-0 mt-2" style="width:330px;overflow:hidden;">
+        <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center">
+          <span class="fw-bold small">Notifications</span>
+          {% if unread_notifications_count %}
+            <form method="post" action="{% url 'notifications:mark_all_read' %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.75rem;">Mark all read</button>
+            </form>
+          {% endif %}
+        </div>
+        <div style="max-height:280px;overflow-y:auto;">
+          {% for n in recent_notifications %}
+            <form method="post" action="{% url 'notifications:mark_read' n.pk %}" class="border-bottom">
+              {% csrf_token %}
+              <input type="hidden" name="follow" value="1">
+              <button type="submit" class="dropdown-item py-2 px-3 text-wrap" style="white-space:normal;">
+                <div class="fw-semibold small text-dark">{{ n.title }}</div>
+                <div class="text-muted" style="font-size:0.75rem;">{{ n.message|truncatechars:90 }}</div>
+                <div class="text-primary mt-1" style="font-size:0.7rem;">{{ n.created_at|timesince }} ago</div>
+              </button>
+            </form>
+          {% empty %}
+            <div class="py-4 text-center text-muted small">You're all caught up!</div>
+          {% endfor %}
+        </div>
+        <a href="{% url 'notifications:list' %}" class="d-block text-center py-2 bg-light small fw-semibold text-primary">View all notifications</a>
+      </div>
+    </div>
+
+    <!-- User Profile Dropdown -->
+    <div class="dropdown">
+      <button type="button" class="btn p-1 pe-2 d-flex align-items-center gap-2 border rounded-3 bg-white" data-bs-toggle="dropdown" aria-expanded="false">
+        <div class="erp-avatar" style="width:34px;height:34px;font-size:0.76rem;">
+          {% if request.user.avatar %}
+            <img src="{{ request.user.avatar.url }}" alt="{{ request.user.full_name }}">
+          {% else %}
+            {{ request.user.initials }}
+          {% endif %}
+        </div>
+        <div class="text-start d-none d-lg-block lh-sm">
+          <div class="fw-bold text-dark" style="font-size:0.82rem;">{{ request.user.full_name }}</div>
+          <div class="text-muted" style="font-size:0.7rem;">{{ request.user.display_designation }}</div>
+        </div>
+        <i data-lucide="chevron-down" class="text-muted d-none d-lg-block" style="width:15px;height:15px;"></i>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 py-2 mt-2" style="min-width:210px;">
+        <li class="px-3 py-2 border-bottom">
+          <div class="fw-bold small text-dark">{{ request.user.full_name }}</div>
+          <div class="text-muted" style="font-size:0.75rem;">{{ request.user.email }}</div>
+        </li>
+        <li><a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{% url 'accounts:profile' %}"><i data-lucide="user" style="width:15px;height:15px;"></i> My Profile</a></li>
+        {% if request.user.is_platform_owner %}
+        <li><a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{% url 'institutes:owner_settings' %}"><i data-lucide="settings" style="width:15px;height:15px;"></i> Platform Settings</a></li>
+        {% endif %}
+        <li><hr class="dropdown-divider my-1"></li>
+        <li>
+          <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="dropdown-item py-2 text-danger fw-semibold d-flex align-items-center gap-2">
+              <i data-lucide="log-out" style="width:15px;height:15px;"></i> Logout
+            </button>
+          </form>
+        </li>
+      </ul>
+    </div>
+  </div>
+</header>

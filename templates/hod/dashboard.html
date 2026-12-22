@@ -1,0 +1,43 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="mb-4">
+  <div class="text-muted small fw-semibold mb-1">{{ today|date:"l, F j, Y" }}</div>
+  <h2 class="h4 fw-bold mb-1">Welcome, {{ request.user.full_name }}</h2>
+  <p class="text-muted small mb-0">{% if department %}{{ department.name }} ({{ department.code }}){% else %}No department assigned yet — contact Director General{% endif %}</p>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Department Faculty</div><div class="stat-value tabular-nums text-success">{{ stats.faculty_count }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Department Students</div><div class="stat-value tabular-nums text-primary">{{ stats.student_count }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Subjects</div><div class="stat-value tabular-nums">{{ stats.subject_count }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Courses</div><div class="stat-value tabular-nums">{{ stats.course_count }}</div></div></div>
+</div>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Department Faculty</h3></div>
+      <div class="table-responsive"><table class="table erp-table">
+        <thead><tr><th>Name</th><th>Employee ID</th><th>Specialization</th></tr></thead>
+        <tbody>
+          {% for f in faculty_list %}
+          <tr><td class="fw-bold">{{ f.user.full_name }}</td><td class="small">{{ f.employee_id }}</td><td class="small text-muted">{{ f.specialization|default:"—" }}</td></tr>
+          {% empty %}
+          <tr><td colspan="3">{% include "components/empty_state.html" with icon="users" title="No faculty assigned" message="Faculty added to your department will appear here." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Department Notices</h3><a href="{% url 'dashboards:institute_notices' %}" class="btn btn-sm btn-outline-secondary">Publish</a></div>
+      <div class="erp-card-body py-2">
+        {% for n in recent_notices %}
+          <div class="activity-item"><div class="activity-dot primary"><i data-lucide="megaphone" style="width:14px;height:14px;"></i></div><div><div class="fw-bold small">{{ n.title }}</div><div class="text-muted" style="font-size:0.75rem;">{{ n.published_at|date:"M d, Y" }}</div></div></div>
+        {% empty %}
+          {% include "components/empty_state.html" with icon="megaphone" title="No notices yet" message="Department announcements appear here." %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

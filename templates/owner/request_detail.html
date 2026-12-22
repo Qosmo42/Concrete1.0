@@ -1,0 +1,122 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+  <div>
+    <a href="{% url 'institutes:owner_requests_list' %}" class="small text-muted d-inline-flex align-items-center gap-1 mb-2">
+      <i data-lucide="arrow-left" style="width:14px;height:14px;"></i> Back to Institute Requests
+    </a>
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <h2 class="h4 fw-bold mb-0">{{ institute.name }}</h2>
+      <span class="badge-pill {% if reg_request.decision == 'approved' %}success{% elif reg_request.decision == 'pending' %}warning{% else %}danger{% endif %}">
+        {{ reg_request.get_decision_display }}
+      </span>
+    </div>
+    <p class="text-muted small mb-0 mt-1">Code: <strong>{{ institute.code }}</strong> &middot; Submitted {{ reg_request.submitted_at|date:"F j, Y, g:i a" }}</p>
+  </div>
+  {% if reg_request.decision == 'pending' %}
+  <div class="d-flex gap-2">
+    <button type="button" class="btn btn-success"
+      data-confirm-modal
+      data-action-url="{% url 'institutes:owner_approve_request' reg_request.pk %}"
+      data-title="Approve Institute Registration"
+      data-message="Approve '{{ institute.name }}'? The Director General will immediately gain full access to their ERP workspace."
+      data-btn-text="Approve & Activate"
+      data-btn-class="btn-success"
+      data-show-reason="1"
+      data-reason-name="notes"
+      data-reason-label="Approval Notes (optional)">
+      <i data-lucide="check-circle-2" style="width:16px;height:16px;"></i> Approve
+    </button>
+    <button type="button" class="btn btn-danger"
+      data-confirm-modal
+      data-action-url="{% url 'institutes:owner_reject_request' reg_request.pk %}"
+      data-title="Reject Institute Registration"
+      data-message="Provide a clear reason for rejecting '{{ institute.name }}'."
+      data-btn-text="Reject Request"
+      data-btn-class="btn-danger"
+      data-show-reason="1"
+      data-reason-required="1"
+      data-reason-name="reason"
+      data-reason-label="Rejection Reason *">
+      <i data-lucide="x-circle" style="width:16px;height:16px;"></i> Reject
+    </button>
+  </div>
+  {% else %}
+    <a href="{% url 'institutes:owner_institute_detail' institute.pk %}" class="btn btn-outline-primary">Open Institute Workspace</a>
+  {% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="erp-card mb-4">
+      <div class="erp-card-header"><h3 class="erp-card-title">Institute Information</h3></div>
+      <div class="erp-card-body">
+        <div class="row g-3 small">
+          <div class="col-md-6"><div class="text-muted">Institute Type</div><div class="fw-semibold">{{ institute.get_institute_type_display }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Institute Code</div><div class="fw-semibold">{{ institute.code }}</div></div>
+          <div class="col-md-6"><div class="text-muted">University Affiliation</div><div class="fw-semibold">{{ institute.university_affiliation }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Registration Number</div><div class="fw-semibold">{{ institute.registration_number }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Official Email</div><div class="fw-semibold">{{ institute.official_email }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Contact Number</div><div class="fw-semibold">{{ institute.contact_number }}</div></div>
+          <div class="col-md-6"><div class="text-muted">City / State</div><div class="fw-semibold">{{ institute.city|default:"—" }}{% if institute.state %}, {{ institute.state }}{% endif %}</div></div>
+          <div class="col-md-6"><div class="text-muted">Campus Address</div><div class="fw-semibold">{{ institute.address }}</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Supporting Verification Document</h3></div>
+      <div class="erp-card-body">
+        {% if institute.supporting_document %}
+          <div class="d-flex justify-content-between align-items-center p-3 bg-light border rounded-3 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-3">
+              <div class="stat-icon blue"><i data-lucide="file-text" style="width:20px;height:20px;"></i></div>
+              <div>
+                <div class="fw-bold small">{{ institute.document_filename }}</div>
+                <div class="text-muted" style="font-size:0.75rem;">Secure authorized download only</div>
+              </div>
+            </div>
+            <a href="{% url 'institutes:download_document' institute.pk %}" class="btn btn-sm btn-primary">
+              <i data-lucide="download" style="width:14px;height:14px;"></i> Download
+            </a>
+          </div>
+        {% else %}
+          <p class="text-muted small mb-0">No supporting document was uploaded with this registration.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="erp-card mb-4">
+      <div class="erp-card-header"><h3 class="erp-card-title">Director General</h3></div>
+      <div class="erp-card-body">
+        {% if reg_request.submitted_by %}
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <div class="erp-avatar" style="width:46px;height:46px;">{{ reg_request.submitted_by.initials }}</div>
+            <div>
+              <div class="fw-bold">{{ reg_request.submitted_by.full_name }}</div>
+              <div class="text-muted small">@{{ reg_request.submitted_by.username }}</div>
+            </div>
+          </div>
+          <div class="small mb-2"><span class="text-muted">Email:</span> <strong>{{ reg_request.submitted_by.email }}</strong></div>
+          <div class="small"><span class="text-muted">Phone:</span> <strong>{{ reg_request.submitted_by.phone|default:"—" }}</strong></div>
+        {% else %}
+          <p class="text-muted small mb-0">Director record unavailable.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if reg_request.reviewed_at %}
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Review History</h3></div>
+      <div class="erp-card-body small">
+        <div class="mb-2"><span class="text-muted">Reviewed By:</span> <strong>{{ reg_request.reviewed_by.full_name|default:"—" }}</strong></div>
+        <div class="mb-2"><span class="text-muted">Reviewed On:</span> <strong>{{ reg_request.reviewed_at|date:"M d, Y H:i" }}</strong></div>
+        <div><span class="text-muted">Notes / Reason:</span><br>{{ reg_request.reviewer_notes|default:"No notes provided." }}</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

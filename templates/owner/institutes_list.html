@@ -1,0 +1,100 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <div>
+    <h2 class="h4 fw-bold mb-0">{{ page_title }}</h2>
+    <p class="text-muted small mb-0">Manage registered colleges, monitor usage, and control active access.</p>
+  </div>
+  <a href="?{% for k, v in request.GET.items %}{% if k != 'export' %}{{ k }}={{ v }}&{% endif %}{% endfor %}export=csv" class="btn btn-outline-secondary btn-sm">
+    <i data-lucide="download" style="width:15px;height:15px;"></i> Export CSV
+  </a>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header">
+    <form method="get" class="d-flex flex-wrap gap-2 w-100 justify-content-between align-items-center">
+      <div class="d-flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Search name, code, city, director..." style="min-width:230px;">
+        {% if not forced_status %}
+        <select name="status" class="form-select form-select-sm" style="width:160px;">
+          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+          <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+          <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
+          <option value="suspended" {% if status_filter == 'suspended' %}selected{% endif %}>Suspended</option>
+          <option value="rejected" {% if status_filter == 'rejected' %}selected{% endif %}>Rejected</option>
+        </select>
+        {% endif %}
+        <select name="type" class="form-select form-select-sm" style="width:185px;">
+          <option value="">All Institute Types</option>
+          {% for val, lbl in institute_types %}
+            <option value="{{ val }}" {% if type_filter == val %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table erp-table">
+      <thead>
+        <tr>
+          <th><a href="?q={{ q }}&status={{ status_filter }}&type={{ type_filter }}&sort={% if sort == 'name' %}-name{% else %}name{% endif %}" class="text-reset">Institute</a></th>
+          <th>Director</th>
+          <th>Plan</th>
+          <th class="text-center">Depts</th>
+          <th class="text-center">Students</th>
+          <th class="text-center">Faculty</th>
+          <th>Status</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inst in page_obj %}
+        <tr>
+          <td>
+            <div class="fw-bold">{{ inst.name }}</div>
+            <div class="text-muted small">{{ inst.code }} &middot; {{ inst.city|default:inst.get_institute_type_display }}</div>
+          </td>
+          <td class="small">{{ inst.director.full_name|default:"—" }}</td>
+          <td class="small">{% if inst.subscription %}{{ inst.subscription.get_plan_display }}{% else %}Trial{% endif %}</td>
+          <td class="text-center tabular-nums">{{ inst.total_departments }}</td>
+          <td class="text-center tabular-nums">{{ inst.total_students }}</td>
+          <td class="text-center tabular-nums">{{ inst.total_faculty }}</td>
+          <td><span class="badge-pill {{ inst.status_badge_class }}">{{ inst.get_status_display }}</span></td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              <a href="{% url 'institutes:owner_institute_detail' inst.pk %}" class="btn btn-sm btn-soft-primary">Manage</a>
+              {% if inst.status == 'active' %}
+                <button type="button" class="btn btn-sm btn-soft-warning"
+                  data-confirm-modal
+                  data-action-url="{% url 'institutes:owner_suspend_institute' inst.pk %}"
+                  data-title="Suspend Institute"
+                  data-message="Suspend '{{ inst.name }}'? All active sessions for this institute will terminate immediately."
+                  data-btn-text="Suspend Now"
+                  data-btn-class="btn-danger"
+                  data-show-reason="1"
+                  data-reason-required="1"
+                  data-reason-name="reason"
+                  data-reason-label="Suspension Reason *">Suspend</button>
+              {% elif inst.status == 'suspended' %}
+                <button type="button" class="btn btn-sm btn-soft-success"
+                  data-confirm-modal
+                  data-action-url="{% url 'institutes:owner_reactivate_institute' inst.pk %}"
+                  data-title="Reactivate Institute"
+                  data-message="Restore full ERP access for '{{ inst.name }}'?"
+                  data-btn-text="Reactivate"
+                  data-btn-class="btn-success">Reactivate</button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8">{% include "components/empty_state.html" with icon="building-2" title="No institutes found" message="No institutes match your current filters." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/pagination.html" %}
+</div>
+{% endblock %}

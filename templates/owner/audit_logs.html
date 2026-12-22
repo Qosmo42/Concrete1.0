@@ -1,0 +1,49 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <div>
+    <h2 class="h4 fw-bold mb-0">Activity &amp; Audit Logs</h2>
+    <p class="text-muted small mb-0">Immutable record of authentication, approvals, suspensions, and system changes.</p>
+  </div>
+  <a href="?{% for k, v in request.GET.items %}{% if k != 'export' %}{{ k }}={{ v }}&{% endif %}{% endfor %}export=csv" class="btn btn-outline-secondary btn-sm">
+    <i data-lucide="download" style="width:15px;height:15px;"></i> Export CSV
+  </a>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header">
+    <form method="get" class="d-flex flex-wrap gap-2">
+      <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Search description, actor, IP..." style="min-width:220px;">
+      <select name="action" class="form-select form-select-sm" style="width:170px;">
+        <option value="">All Actions</option>
+        {% for val, lbl in actions %}<option value="{{ val }}" {% if action_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+      </select>
+      <select name="institute" class="form-select form-select-sm" style="width:200px;">
+        <option value="">All Institutes</option>
+        {% for inst in institutes %}<option value="{{ inst.pk }}" {% if institute_filter == inst.pk|stringformat:"s" %}selected{% endif %}>{{ inst.name }} ({{ inst.code }})</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table">
+      <thead><tr><th>Timestamp</th><th>Action</th><th>Actor</th><th>Institute</th><th>Description</th><th>IP</th></tr></thead>
+      <tbody>
+        {% for log in page_obj %}
+        <tr>
+          <td class="small text-muted text-nowrap">{{ log.created_at|date:"M d, Y H:i:s" }}</td>
+          <td><span class="badge-pill {{ log.badge_class }}">{{ log.get_action_display }}</span></td>
+          <td class="small fw-semibold">{{ log.actor.username|default:"System" }}</td>
+          <td class="small">{% if log.institute %}{{ log.institute.code }}{% else %}<span class="text-muted">Platform</span>{% endif %}</td>
+          <td class="small">{{ log.description }}</td>
+          <td class="small text-muted font-monospace">{{ log.ip_address|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">{% include "components/empty_state.html" with icon="shield-check" title="No audit logs found" message="Try broadening your filter criteria." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/pagination.html" %}
+</div>
+{% endblock %}

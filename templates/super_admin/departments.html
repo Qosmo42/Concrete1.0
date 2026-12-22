@@ -1,0 +1,43 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Add Department</h3></div>
+      <div class="erp-card-body">
+        <form method="post">
+          {% csrf_token %}
+          {% for field in form %}
+            <div class="mb-3"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.errors %}<div class="text-danger small mt-1">{{ field.errors.0 }}</div>{% endif %}</div>
+          {% endfor %}
+          <button type="submit" class="btn btn-primary w-100">Create Department</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Departments Directory</h3></div>
+      <div class="table-responsive">
+        <table class="table erp-table">
+          <thead><tr><th>Department</th><th>HOD</th><th class="text-center">Courses</th><th class="text-center">Faculty</th><th class="text-center">Students</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for d in departments %}
+            <tr>
+              <td><div class="fw-bold">{{ d.name }}</div><div class="small text-muted">{{ d.code }}</div></td>
+              <td class="small">{{ d.hod.full_name|default:"Unassigned" }}</td>
+              <td class="text-center tabular-nums">{{ d.course_count }}</td>
+              <td class="text-center tabular-nums">{{ d.faculty_count }}</td>
+              <td class="text-center tabular-nums">{{ d.student_count }}</td>
+              <td><span class="badge-pill {% if d.is_active %}success{% else %}danger{% endif %}">{% if d.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">{% include "components/empty_state.html" with icon="layers" title="No departments yet" message="Add your first academic department using the form." %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

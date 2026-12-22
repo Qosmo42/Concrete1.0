@@ -1,0 +1,236 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+
+<!-- Row 1: Welcome Heading & Date -->
+<div class="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-4">
+  <div>
+    <div class="text-muted small fw-semibold mb-1">{{ today|date:"l, F j, Y" }}</div>
+    <h2 class="h4 fw-bold mb-1" style="letter-spacing:-0.02em;">Welcome back, {{ request.user.full_name }}</h2>
+    <p class="text-muted small mb-0">Monitor institute onboarding, platform health, tenant activity, and system security.</p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="{% url 'institutes:owner_requests_list' %}?status=pending" class="btn btn-primary">
+      <i data-lucide="inbox" style="width:16px;height:16px;"></i>
+      Review Requests
+      {% if stats.pending_requests %}<span class="badge bg-white text-primary ms-1">{{ stats.pending_requests }}</span>{% endif %}
+    </a>
+    <a href="{% url 'reports:owner_reports' %}" class="btn btn-outline-secondary">
+      <i data-lucide="bar-chart-3" style="width:16px;height:16px;"></i>
+      Reports
+    </a>
+  </div>
+</div>
+
+<!-- Row 2: Statistics Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="stat-label">Total Institutes</div>
+          <div class="stat-value tabular-nums">{{ stats.total_institutes }}</div>
+        </div>
+        <div class="stat-icon blue"><i data-lucide="building-2" style="width:22px;height:22px;"></i></div>
+      </div>
+      <div class="stat-meta"><i data-lucide="layers" style="width:14px;height:14px;"></i> All registered tenants</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="stat-label">Pending Requests</div>
+          <div class="stat-value tabular-nums text-warning">{{ stats.pending_requests }}</div>
+        </div>
+        <div class="stat-icon amber"><i data-lucide="clock" style="width:22px;height:22px;"></i></div>
+      </div>
+      <div class="stat-meta"><a href="{% url 'institutes:owner_requests_list' %}?status=pending" class="text-warning fw-semibold">Awaiting approval &rarr;</a></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="stat-label">Active Institutes</div>
+          <div class="stat-value tabular-nums text-success">{{ stats.active_institutes }}</div>
+        </div>
+        <div class="stat-icon green"><i data-lucide="check-circle-2" style="width:22px;height:22px;"></i></div>
+      </div>
+      <div class="stat-meta"><i data-lucide="shield-check" style="width:14px;height:14px;" class="text-success"></i> Live ERP workspaces</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="stat-label">Suspended Institutes</div>
+          <div class="stat-value tabular-nums text-danger">{{ stats.suspended_institutes }}</div>
+        </div>
+        <div class="stat-icon red"><i data-lucide="ban" style="width:22px;height:22px;"></i></div>
+      </div>
+      <div class="stat-meta"><i data-lucide="users" style="width:14px;height:14px;"></i> {{ stats.total_students }} students &middot; {{ stats.total_faculty }} faculty</div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 3: Charts -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="erp-card h-100">
+      <div class="erp-card-header">
+        <div>
+          <h3 class="erp-card-title">Institute Registration Growth</h3>
+          <p class="erp-card-subtitle">Monthly new institute submissions over the last 6 months</p>
+        </div>
+        <span class="badge-pill primary">Live Data</span>
+      </div>
+      <div class="erp-card-body">
+        <div style="height:260px;"><canvas id="ownerGrowthChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="erp-card h-100">
+      <div class="erp-card-header">
+        <div>
+          <h3 class="erp-card-title">Institute Status</h3>
+          <p class="erp-card-subtitle">Distribution across approval states</p>
+        </div>
+      </div>
+      <div class="erp-card-body d-flex flex-column justify-content-center">
+        <div style="height:240px;"><canvas id="ownerStatusChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 4: Recent Institute Registration Requests Table -->
+<div class="erp-card mb-4">
+  <div class="erp-card-header">
+    <div>
+      <h3 class="erp-card-title">Recent Institute Registration Requests</h3>
+      <p class="erp-card-subtitle">Latest colleges awaiting review or recently processed</p>
+    </div>
+    <a href="{% url 'institutes:owner_requests_list' %}?status=all" class="btn btn-sm btn-outline-secondary">View All</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table">
+      <thead>
+        <tr>
+          <th>Institute Name</th>
+          <th>Director Name</th>
+          <th>Registration Date</th>
+          <th>Contact Email</th>
+          <th>Status</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in recent_requests %}
+        <tr>
+          <td>
+            <div class="fw-bold text-dark">{{ req.institute.name }}</div>
+            <div class="text-muted" style="font-size:0.75rem;">{{ req.institute.code }} &middot; {{ req.institute.get_institute_type_display }}</div>
+          </td>
+          <td>{{ req.submitted_by.full_name|default:"—" }}</td>
+          <td class="text-muted small">{{ req.submitted_at|date:"M d, Y" }}</td>
+          <td class="small">{{ req.institute.official_email }}</td>
+          <td>
+            <span class="badge-pill {% if req.decision == 'approved' %}success{% elif req.decision == 'pending' %}warning{% else %}danger{% endif %}">
+              {{ req.get_decision_display }}
+            </span>
+          </td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              <a href="{% url 'institutes:owner_request_detail' req.pk %}" class="btn btn-sm btn-soft-primary" title="View Details">
+                <i data-lucide="eye" style="width:14px;height:14px;"></i> View
+              </a>
+              {% if req.decision == 'pending' %}
+                <button type="button" class="btn btn-sm btn-soft-success"
+                  data-confirm-modal
+                  data-action-url="{% url 'institutes:owner_approve_request' req.pk %}"
+                  data-title="Approve Institute Registration"
+                  data-message="Approve '{{ req.institute.name }}' and grant immediate Director General ERP access?"
+                  data-btn-text="Approve Institute"
+                  data-btn-class="btn-success"
+                  data-show-reason="1"
+                  data-reason-name="notes"
+                  data-reason-label="Reviewer Notes (optional)">
+                  Approve
+                </button>
+                <button type="button" class="btn btn-sm btn-soft-danger"
+                  data-confirm-modal
+                  data-action-url="{% url 'institutes:owner_reject_request' req.pk %}"
+                  data-title="Reject Institute Registration"
+                  data-message="Reject '{{ req.institute.name }}'? Please state the reason below."
+                  data-btn-text="Reject Request"
+                  data-btn-class="btn-danger"
+                  data-show-reason="1"
+                  data-reason-required="1"
+                  data-reason-name="reason"
+                  data-reason-label="Rejection Reason *">
+                  Reject
+                </button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">{% include "components/empty_state.html" with icon="inbox" title="No registration requests yet" message="New colleges submitting registrations will appear here." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Row 5: Recent Platform Activity -->
+<div class="erp-card">
+  <div class="erp-card-header">
+    <div>
+      <h3 class="erp-card-title">Recent Platform Activity</h3>
+      <p class="erp-card-subtitle">Audit trail of recent approvals, logins, suspensions, and updates</p>
+    </div>
+    <a href="{% url 'audit_logs:owner_logs' %}" class="btn btn-sm btn-outline-secondary">Full Audit Log</a>
+  </div>
+  <div class="erp-card-body py-2">
+    {% for log in recent_activity %}
+      <div class="activity-item">
+        <div class="activity-dot {{ log.badge_class }}">
+          <i data-lucide="activity" style="width:15px;height:15px;"></i>
+        </div>
+        <div class="flex-grow-1 min-w-0">
+          <div class="small fw-semibold text-dark">{{ log.description }}</div>
+          <div class="text-muted" style="font-size:0.75rem;">
+            {{ log.actor.username|default:"System" }}
+            {% if log.institute %} &middot; <span class="text-primary">{{ log.institute.code }}</span>{% endif %}
+            &middot; {{ log.created_at|timesince }} ago
+          </div>
+        </div>
+        <span class="badge-pill {{ log.badge_class }} align-self-center d-none d-sm-inline-flex">{{ log.get_action_display }}</span>
+      </div>
+    {% empty %}
+      {% include "components/empty_state.html" with icon="shield" title="No activity recorded yet" message="Security and administrative events will appear here automatically." %}
+    {% endfor %}
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    EduCharts.renderLineChart(
+      "ownerGrowthChart",
+      {{ growth_labels_json|safe }},
+      {{ growth_data_json|safe }},
+      "New Institutes"
+    );
+    EduCharts.renderDoughnutChart(
+      "ownerStatusChart",
+      ["Active", "Pending", "Suspended", "Rejected"],
+      {{ status_chart_json|safe }},
+      ["#16A34A", "#F59E0B", "#DC2626", "#64748B"]
+    );
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,76 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="mb-4">
+  <h2 class="h4 fw-bold mb-1">Search Results{% if q %} for "{{ q }}"{% endif %}</h2>
+  <p class="text-muted small mb-0">Results are automatically scoped to your role and institute.</p>
+</div>
+
+{% if not q %}
+  <div class="erp-card">{% include "components/empty_state.html" with icon="search" title="Enter a search term" message="Use the search bar above to find institutes, users, departments, courses, or notices." %}</div>
+{% else %}
+  {% if results.institutes %}
+  <div class="erp-card mb-3">
+    <div class="erp-card-header"><h3 class="erp-card-title">Institutes</h3></div>
+    <div class="list-group list-group-flush">
+      {% for inst in results.institutes %}
+        <a href="{% url 'institutes:owner_institute_detail' inst.pk %}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3">
+          <div><div class="fw-bold">{{ inst.name }}</div><div class="small text-muted">{{ inst.code }} &middot; {{ inst.official_email }}</div></div>
+          <span class="badge-pill {{ inst.status_badge_class }}">{{ inst.get_status_display }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if results.users %}
+  <div class="erp-card mb-3">
+    <div class="erp-card-header"><h3 class="erp-card-title">Users</h3></div>
+    <div class="list-group list-group-flush">
+      {% for u in results.users %}
+        <div class="list-group-item d-flex justify-content-between align-items-center py-3">
+          <div><div class="fw-bold">{{ u.full_name }}</div><div class="small text-muted">{{ u.email }} &middot; @{{ u.username }}</div></div>
+          <span class="badge-pill primary">{{ u.get_role_display }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if results.departments %}
+  <div class="erp-card mb-3">
+    <div class="erp-card-header"><h3 class="erp-card-title">Departments</h3></div>
+    <div class="list-group list-group-flush">
+      {% for d in results.departments %}
+        <div class="list-group-item py-3"><div class="fw-bold">{{ d.name }}</div><div class="small text-muted">{{ d.code }}</div></div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if results.courses %}
+  <div class="erp-card mb-3">
+    <div class="erp-card-header"><h3 class="erp-card-title">Courses</h3></div>
+    <div class="list-group list-group-flush">
+      {% for c in results.courses %}
+        <div class="list-group-item py-3"><div class="fw-bold">{{ c.name }}</div><div class="small text-muted">{{ c.code }}</div></div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if results.notices %}
+  <div class="erp-card mb-3">
+    <div class="erp-card-header"><h3 class="erp-card-title">Notices</h3></div>
+    <div class="list-group list-group-flush">
+      {% for n in results.notices %}
+        <div class="list-group-item py-3"><div class="fw-bold">{{ n.title }}</div><div class="small text-muted">{{ n.content|truncatechars:120 }}</div></div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if not results.institutes and not results.users and not results.departments and not results.courses and not results.notices %}
+    <div class="erp-card">{% include "components/empty_state.html" with icon="search-x" title="No matches found" message="Try a different keyword." %}</div>
+  {% endif %}
+{% endif %}
+{% endblock %}

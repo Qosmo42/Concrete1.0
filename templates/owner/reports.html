@@ -1,0 +1,65 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <h2 class="h4 fw-bold mb-1">Platform Reports &amp; Analytics</h2>
+    <p class="text-muted small mb-0">Live database aggregations across all registered institutes.</p>
+  </div>
+  <div class="d-flex gap-2 no-print">
+    <button type="button" onclick="window.print()" class="btn btn-outline-secondary btn-sm"><i data-lucide="printer" style="width:15px;height:15px;"></i> Print</button>
+    <a href="?export=csv" class="btn btn-primary btn-sm"><i data-lucide="download" style="width:15px;height:15px;"></i> Export CSV</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Institutes</div><div class="stat-value tabular-nums">{{ summary.total_institutes }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Active Institutes</div><div class="stat-value tabular-nums text-success">{{ summary.active_institutes }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Students</div><div class="stat-value tabular-nums text-primary">{{ summary.total_students }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="stat-label">Total Faculty</div><div class="stat-value tabular-nums">{{ summary.total_faculty }}</div></div></div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Registration Trend (6 Months)</h3></div>
+      <div class="erp-card-body"><div style="height:260px;"><canvas id="repGrowthChart"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="erp-card h-100">
+      <div class="erp-card-header"><h3 class="erp-card-title">Institutes by Type</h3></div>
+      <div class="erp-card-body"><div style="height:260px;"><canvas id="repTypeChart"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header"><h3 class="erp-card-title">Active Institutes Breakdown</h3></div>
+  <div class="table-responsive">
+    <table class="table erp-table">
+      <thead><tr><th>Institute</th><th>Code</th><th class="text-center">Departments</th><th class="text-center">Faculty</th><th class="text-center">Students</th></tr></thead>
+      <tbody>
+        {% for inst in top_institutes %}
+        <tr>
+          <td class="fw-bold"><a href="{% url 'institutes:owner_institute_detail' inst.pk %}" class="text-dark">{{ inst.name }}</a></td>
+          <td class="small text-muted">{{ inst.code }}</td>
+          <td class="text-center tabular-nums">{{ inst.department_count }}</td>
+          <td class="text-center tabular-nums">{{ inst.faculty_count }}</td>
+          <td class="text-center tabular-nums fw-semibold text-primary">{{ inst.student_count }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">{% include "components/empty_state.html" with icon="bar-chart-3" title="No active institutes yet" message="Approved institutes will appear in this analytics report." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    EduCharts.renderLineChart("repGrowthChart", {{ monthly_labels_json|safe }}, {{ monthly_counts_json|safe }}, "Registrations");
+    EduCharts.renderDoughnutChart("repTypeChart", {{ type_labels_json|safe }}, {{ type_counts_json|safe }}, ["#2563EB", "#1E3A8A", "#16A34A", "#F59E0B", "#0284C7", "#64748B", "#DC2626"]);
+  });
+</script>
+{% endblock %}

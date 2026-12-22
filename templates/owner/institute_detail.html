@@ -1,0 +1,161 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+  <div>
+    <a href="{% url 'institutes:owner_all_institutes' %}" class="small text-muted d-inline-flex align-items-center gap-1 mb-2">
+      <i data-lucide="arrow-left" style="width:14px;height:14px;"></i> Back to All Institutes
+    </a>
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <h2 class="h4 fw-bold mb-0">{{ institute.name }}</h2>
+      <span class="badge-pill {{ institute.status_badge_class }}">{{ institute.get_status_display }}</span>
+    </div>
+    <p class="text-muted small mb-0 mt-1">{{ institute.code }} &middot; {{ institute.get_institute_type_display }} &middot; Affiliated with {{ institute.university_affiliation }}</p>
+  </div>
+  <div class="d-flex gap-2">
+    {% if institute.status == 'active' %}
+      <button type="button" class="btn btn-danger"
+        data-confirm-modal
+        data-action-url="{% url 'institutes:owner_suspend_institute' institute.pk %}"
+        data-title="Suspend Institute"
+        data-message="Suspend '{{ institute.name }}'? Every active user session for this college will immediately lose access."
+        data-btn-text="Suspend Institute"
+        data-btn-class="btn-danger"
+        data-show-reason="1"
+        data-reason-required="1"
+        data-reason-name="reason"
+        data-reason-label="Suspension Reason *">
+        <i data-lucide="ban" style="width:16px;height:16px;"></i> Suspend Institute
+      </button>
+    {% elif institute.status == 'suspended' %}
+      <button type="button" class="btn btn-success"
+        data-confirm-modal
+        data-action-url="{% url 'institutes:owner_reactivate_institute' institute.pk %}"
+        data-title="Reactivate Institute"
+        data-message="Restore ERP access for '{{ institute.name }}'?"
+        data-btn-text="Reactivate Now"
+        data-btn-class="btn-success">
+        <i data-lucide="check-circle-2" style="width:16px;height:16px;"></i> Reactivate Institute
+      </button>
+    {% endif %}
+  </div>
+</div>
+
+{% if institute.status == 'suspended' and institute.suspension_reason %}
+<div class="alert alert-danger border-0 rounded-3 small mb-4">
+  <strong>Suspension Reason:</strong> {{ institute.suspension_reason }}
+  {% if institute.suspended_at %}<span class="text-muted ms-2">({{ institute.suspended_at|date:"M d, Y H:i" }})</span>{% endif %}
+</div>
+{% endif %}
+
+<!-- Metrics Row -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">Total Users</div><div class="stat-value tabular-nums">{{ role_counts.total_users }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">Departments</div><div class="stat-value tabular-nums">{{ role_counts.departments }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">Principals</div><div class="stat-value tabular-nums">{{ role_counts.principals }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">HODs</div><div class="stat-value tabular-nums">{{ role_counts.hods }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">Faculty</div><div class="stat-value tabular-nums text-success">{{ role_counts.faculty }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="stat-card"><div class="stat-label">Students</div><div class="stat-value tabular-nums text-primary">{{ role_counts.students }}</div></div></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <!-- Institute Profile Card -->
+    <div class="erp-card mb-4">
+      <div class="erp-card-header"><h3 class="erp-card-title">Institute Profile &amp; Contact</h3></div>
+      <div class="erp-card-body">
+        <div class="row g-3 small">
+          <div class="col-md-6"><div class="text-muted">Official Email</div><div class="fw-semibold">{{ institute.official_email }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Contact Number</div><div class="fw-semibold">{{ institute.contact_number }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Registration No.</div><div class="fw-semibold">{{ institute.registration_number }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Registered On</div><div class="fw-semibold">{{ institute.created_at|date:"M d, Y" }}</div></div>
+          <div class="col-12"><div class="text-muted">Address</div><div class="fw-semibold">{{ institute.address }}{% if institute.city %}, {{ institute.city }}{% endif %}{% if institute.state %}, {{ institute.state }}{% endif %}</div></div>
+          {% if institute.supporting_document %}
+          <div class="col-12 pt-2 border-top">
+            <a href="{% url 'institutes:download_document' institute.pk %}" class="btn btn-sm btn-soft-primary">
+              <i data-lucide="download" style="width:14px;height:14px;"></i> Download Supporting Document ({{ institute.document_filename }})
+            </a>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin Accounts Card -->
+    <div class="erp-card mb-4">
+      <div class="erp-card-header"><h3 class="erp-card-title">Institute Administrator Accounts</h3></div>
+      <div class="table-responsive">
+        <table class="table erp-table">
+          <thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+          <tbody>
+            {% for u in admin_users %}
+            <tr>
+              <td><div class="fw-bold">{{ u.full_name }}</div><div class="text-muted small">@{{ u.username }}</div></td>
+              <td class="small">{{ u.get_role_display }}</td>
+              <td class="small">{{ u.email }}</td>
+              <td><span class="badge-pill {% if u.is_active %}success{% else %}danger{% endif %}">{% if u.is_active %}Active{% else %}Disabled{% endif %}</span></td>
+              <td class="text-end">
+                <form method="post" action="{% url 'institutes:owner_toggle_admin_user' institute.pk u.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm {% if u.is_active %}btn-soft-danger{% else %}btn-soft-success{% endif %}">
+                    {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
+                  </button>
+                </form>
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-center text-muted small py-3">No administrator accounts found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Recent Institute Activity -->
+    <div class="erp-card">
+      <div class="erp-card-header"><h3 class="erp-card-title">Recent Tenant Audit Logs</h3></div>
+      <div class="erp-card-body py-2">
+        {% for log in recent_logs %}
+          <div class="activity-item">
+            <div class="activity-dot {{ log.badge_class }}"><i data-lucide="activity" style="width:14px;height:14px;"></i></div>
+            <div class="flex-grow-1">
+              <div class="small fw-semibold">{{ log.description }}</div>
+              <div class="text-muted" style="font-size:0.74rem;">{{ log.actor.username|default:"System" }} &middot; {{ log.created_at|date:"M d, Y H:i" }}</div>
+            </div>
+          </div>
+        {% empty %}
+          <p class="text-muted small py-3 mb-0 text-center">No audit entries for this institute yet.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Subscription Management -->
+  <div class="col-lg-5">
+    <div class="erp-card">
+      <div class="erp-card-header">
+        <div>
+          <h3 class="erp-card-title">Subscription Plan</h3>
+          <p class="erp-card-subtitle">Manage tenant billing status &amp; capacity limits</p>
+        </div>
+        <span class="badge-pill {{ subscription.status_badge_class }}">{{ subscription.get_status_display }}</span>
+      </div>
+      <div class="erp-card-body">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="form_type" value="subscription">
+          <div class="row g-3">
+            {% for field in sub_form %}
+              <div class="{% if field.name == 'notes' %}col-12{% else %}col-md-6{% endif %}">
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors.0 }}</div>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+          <button type="submit" class="btn btn-primary w-100 mt-4">Save Subscription Changes</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

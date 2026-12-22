@@ -1,0 +1,55 @@
+{% extends "base_dashboard.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <div>
+    <h2 class="h4 fw-bold mb-0">Notifications</h2>
+    <p class="text-muted small mb-0">{{ unread_count }} unread notification(s)</p>
+  </div>
+  {% if unread_count %}
+  <form method="post" action="{% url 'notifications:mark_all_read' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-primary"><i data-lucide="check-check" style="width:15px;height:15px;"></i> Mark All Read</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header">
+    <div class="d-flex gap-2">
+      <a href="?filter=all" class="btn btn-sm {% if status_filter == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">All</a>
+      <a href="?filter=unread" class="btn btn-sm {% if status_filter == 'unread' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Unread ({{ unread_count }})</a>
+      <a href="?filter=read" class="btn btn-sm {% if status_filter == 'read' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Read</a>
+    </div>
+  </div>
+  <div class="erp-card-body py-1">
+    {% for n in page_obj %}
+    <div class="activity-item {% if not n.is_read %}bg-primary-subtle bg-opacity-25 px-3 rounded-3 my-1{% endif %}">
+      <div class="activity-dot {% if n.category == 'success' %}success{% elif n.category == 'danger' %}danger{% elif n.category == 'warning' %}warning{% else %}primary{% endif %}">
+        <i data-lucide="bell" style="width:15px;height:15px;"></i>
+      </div>
+      <div class="flex-grow-1">
+        <div class="fw-bold small text-dark">{{ n.title }} {% if not n.is_read %}<span class="badge bg-primary ms-1" style="font-size:0.62rem;">New</span>{% endif %}</div>
+        <div class="small text-muted">{{ n.message }}</div>
+        <div class="text-muted mt-1" style="font-size:0.74rem;">{{ n.created_at|date:"M d, Y H:i" }}</div>
+      </div>
+      <div class="d-flex gap-2 align-self-center">
+        {% if n.link_url %}
+          <form method="post" action="{% url 'notifications:mark_read' n.pk %}">
+            {% csrf_token %}<input type="hidden" name="follow" value="1">
+            <button type="submit" class="btn btn-sm btn-soft-primary">Open</button>
+          </form>
+        {% elif not n.is_read %}
+          <form method="post" action="{% url 'notifications:mark_read' n.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Mark read</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+      {% include "components/empty_state.html" with icon="bell-off" title="No notifications" message="You have no notifications in this view." %}
+    {% endfor %}
+  </div>
+  {% include "components/pagination.html" %}
+</div>
+{% endblock %}
