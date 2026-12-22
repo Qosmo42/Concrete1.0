@@ -1,0 +1,119 @@
+--- v1/converter.py
++++ v2/converter.py
+@@ -17,7 +17,6 @@
+ OPCUA_NAMESPACE_URI = "urn:pcl:zinc-smelting-case:expanded-v2"
+ 
+ EXECUTION_CYCLE_MS = 1000
+-MAX_RETRY = 3
+ 
+ # --- Logging Setup ---
+ logging.basicConfig(
+@@ -28,11 +27,9 @@
+ log = logging.getLogger("M2U-Converter")
+ 
+ # --- Modbus Source Mappings ---
+-# Read group: start address 2000, count 30 (covers 2000-2029)
+ MODBUS_READ_START = 2000
+ MODBUS_READ_COUNT = 30
+ 
+-# Mapping definitions: name -> (start_offset_from_2000, count, transform_type, target_node_id, variant_type)
+ MAPPINGS = [
+     {
+         "name": "m2u_co_stirrer_speed",
+@@ -114,15 +111,15 @@
+         self.mb_client = None
+         self.ua_client = None
+         self.ua_ns_index = None
+-        self.shutdown_event = asyncio.Event()
++        self.shutdown_event = None
+ 
+     def setup_signal_handlers(self):
+         loop = asyncio.get_running_loop()
++        self.shutdown_event = asyncio.Event()
+         for sig in (signal.SIGINT, signal.SIGTERM):
+             try:
+                 loop.add_signal_handler(sig, self.shutdown_event.set)
+             except NotImplementedError:
+-                # Fallback for platforms where add_signal_handler is not supported
+                 signal.signal(sig, lambda s, f: self.shutdown_event.set())
+ 
+     async def connect_modbus(self):
+@@ -151,6 +148,11 @@
+             return True
+         except Exception as e:
+             log.error(f"OPC UA connection failed: {e}")
++            if self.ua_client:
++                try:
++                    await self.ua_client.disconnect()
++                except Exception:
++                    pass
+             self.ua_client = None
+             self.ua_ns_index = None
+             return False
+@@ -191,25 +193,21 @@
+             words = registers[offset : offset + count]
+             
+             if m["transform"] == "float32x5_be":
+-                # 10 words -> 5 float32 (ABCD / big-endian)
+                 vals = []
+                 for i in range(5):
+                     hi = words[i * 2]
+                     lo = words[i * 2 + 1]
+-                    # Pack as big-endian unsigned int, unpack as float
+                     packed = struct.pack(">HH", hi, lo)
+                     val = struct.unpack(">f", packed)[0]
+                     vals.append(val)
+                 transformed.append((m, vals))
+             elif m["transform"] == "float32_be":
+-                # 2 words -> 1 float32 (ABCD / big-endian)
+                 hi = words[0]
+                 lo = words[1]
+                 packed = struct.pack(">HH", hi, lo)
+                 val = struct.unpack(">f", packed)[0]
+                 transformed.append((m, val))
+             elif m["transform"] == "int16_signed":
+-                # 1 word -> 1 int16 (signed, big-endian)
+                 val = struct.unpack(">h", struct.pack(">H", words[0]))[0]
+                 transformed.append((m, val))
+         return transformed
+@@ -234,7 +232,6 @@
+         return success
+ 
+     async def run_cycle(self):
+-        # Ensure connections
+         if not self.mb_client or not self.mb_client.connected:
+             if not await self.connect_modbus():
+                 return
+@@ -242,24 +239,20 @@
+             if not await self.connect_opcua():
+                 return
+ 
+-        # Acquire
+         registers = self.read_modbus_data()
+         if registers is None:
+             log.warning("Failed to read Modbus data, will retry next cycle.")
+-            # Force reconnect next cycle
+             if self.mb_client:
+                 self.mb_client.close()
+                 self.mb_client = None
+             return
+ 
+-        # Transform
+         try:
+             data = self.transform_data(registers)
+         except Exception as e:
+             log.error(f"Transformation error: {e}")
+             return
+ 
+-        # Deliver
+         if not await self.write_opcua_data(data):
+             log.warning("OPC UA write failed, will reconnect next cycle.")
+             if self.ua_client:
+@@ -286,7 +279,6 @@
+                     timeout=EXECUTION_CYCLE_MS / 1000.0,
+                 )
+             except asyncio.TimeoutError:
+-                # Normal timeout, continue to next cycle
+                 pass
+ 
+         log.info("Shutting down M2U Converter...")

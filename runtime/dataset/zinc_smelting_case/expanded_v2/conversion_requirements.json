@@ -1,0 +1,3964 @@
+{
+ "schema_version": "zinc-expanded-v2.1",
+ "case_id": "zinc_smelting_expanded_v2",
+ "status": "point_definition_only",
+ "prepared_on": "2026-09-20",
+ "scope_note": "本文件只定义点位、复合结构与两端映射; 不含随时间变化的数据、测试输入值或预期结果, 也不包含任何运行记录",
+ "relation_to_existing_case": {
+  "base_dataset": "dataset/zinc_smelting_case 的 modbus_points.csv, opcua_points.csv, s7_points.csv",
+  "usage": "业务字段（名称 原始地址 原始类型 单位 上下限 来源定位）全部取自上述文件, 本轮未修改它们",
+  "difference": "本轮新增: 复合点位（2个Modbus源数组 2个混合结构体 2个OPC UA源数组）、扩展仿真地址、新命名空间 urn:pcl:zinc-smelting-case:expanded-v2、扩大的寄存器与数据块容量",
+  "not_written_back": "命名空间、容量与新地址只写在本文件, 不回写旧的 conversion_requirements.json"
+ },
+ "files": {
+  "modbus_points": "modbus_points.csv",
+  "opcua_points": "opcua_points.csv",
+  "s7_points": "s7_points.csv",
+  "readme": "README.md",
+  "validator": "validate_dataset.py",
+  "validation_report": "validation_report.json",
+  "encoding": "UTF-8"
+ },
+ "counting_rule": {
+  "row_rule": "每份CSV一行是一个最小数据值: 独立标量一行, 数组每个元素一行, 结构体每个成员一行; 父项不占数据行",
+  "separate_counts": "数组长度、数据值数量、逻辑点位数量、协议节点数量分别统计, 不互相换算",
+  "cross_chain_note": "M2U与U2S两条链路可能涉及相同业务对象（例如同一槽的设定值与实测值）, 两条链路的点位数不可相加为互不重复的业务点位数"
+ },
+ "counts": {
+  "modbus_source": {
+   "data_values": 86,
+   "logical_points": 74,
+   "float32": 77,
+   "int16": 7,
+   "boolean": 2,
+   "scalars": 70,
+   "array_elements": 10,
+   "struct_members": 6
+  },
+  "opcua": {
+   "rows": 102,
+   "m2u_target_rows": 86,
+   "u2s_source_rows": 16,
+   "distinct_nodes": 86,
+   "note": "数组的5个元素共用一个数组NodeId, 因此节点数少于数据值数"
+  },
+  "s7_target": {
+   "data_values": 16,
+   "logical_points": 8,
+   "float32": 14,
+   "boolean": 2
+  }
+ },
+ "naming_rules": {
+  "exp_row_id": "EXP2-<协议缩写>[-<端点角色>]-<点位标识>, 全表唯一",
+  "business_data_id": "BD-<方向>-<点位标识>[-<下标或成员名>]; 同一业务数据在源表与目标表使用同一个ID",
+  "opcua_node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=<端点角色>.<点位路径>; 端点角色取 M2U 或 U2S; 独立标量的点位路径取业务来源的原始地址标识（Modbus侧 D编号或M编号, U2S侧 DB6_字节[_位]）; 数组取数组名; 结构体成员取 <结构体名>.<成员名>",
+  "note": "命名规则对全部行统一适用, 不依赖原资料是否已有OPC UA名称; 原有OPC UA名称写在 note 字段作为对照"
+ },
+ "simulation_config": {
+  "record_origin": "simulation_config",
+  "field_confirmed": false,
+  "note": "以下参数是为仿真实验约定的配置, 不是现场确认配置; 全部标为 simulation_defined",
+  "port_note": "端口沿用原 conversion_requirements.json 的仿真配置, 本轮不改动运行配置",
+  "modbus_source": {
+   "role": "M2U固定数据源",
+   "host": "127.0.0.1",
+   "port": 15512,
+   "unit_id": 1,
+   "read_function_code": 3,
+   "coil_function_code": 1,
+   "holding_register_capacity": 2030,
+   "coil_capacity": 1007,
+   "address_rule": "独立标量: 原表D编号n对应保持寄存器PDU地址n-1; 复合点位使用本实验分配的连续区",
+   "real_encoding": "IEEE754单精度, 占两个保持寄存器, 字序ABCD",
+   "int16_encoding": "有符号16位, 占一个保持寄存器, 高字节在前",
+   "boolean_encoding": "线圈读写, M1001与M1007在本仿真中分别为线圈PDU 1000与1006",
+   "boolean_address_note": "M编号到线圈地址的换算只是本实验仿真约定, 原表未给出协议地址",
+   "composite_regions": {
+    "CoStirrerSpeed": "PDU 2000-2009, 元素步长2",
+    "CoFeederSpeed": "PDU 2010-2019, 元素步长2",
+    "Cu1Status": "PDU 2020-2024",
+    "Cu2Status": "PDU 2025-2029"
+   },
+   "structure_note": "Modbus协议本身只读写寄存器, 结构由本实验的应用数据定义规定, 不声称Modbus原生携带结构类型"
+  },
+  "opcua_m2u_target": {
+   "role": "M2U目标, 由Agent生成的OPC UA目标服务程序提供",
+   "endpoint": "opc.tcp://127.0.0.1:14851",
+   "security_policy": "None",
+   "security_mode": "None",
+   "namespace_uri": "urn:pcl:zinc-smelting-case:expanded-v2",
+   "node_id_rule": "字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2",
+   "scalar_nodes": {
+    "data_types": [
+     "Float",
+     "Int16",
+     "Boolean"
+    ],
+    "value_rank": "Scalar"
+   },
+   "array_nodes": {
+    "data_type": "Float",
+    "value_rank": "OneDimension",
+    "array_dimensions": [
+     5
+    ]
+   },
+   "object_nodes": {
+    "objects": [
+     "M2U.Cu1Status",
+     "M2U.Cu2Status"
+    ],
+    "children": [
+     "potential:Float",
+     "copper_concentration:Float",
+     "condition_code:Int16"
+    ],
+    "representation": "以Object加有类型Variable表示, 不是自定义Structure或ExtensionObject"
+   },
+   "access": "转换器以客户端身份写入, 验证客户端以客户端身份读取"
+  },
+  "opcua_u2s_source": {
+   "role": "U2S固定数据源",
+   "endpoint": "opc.tcp://127.0.0.1:14852",
+   "security_policy": "None",
+   "security_mode": "None",
+   "namespace_uri": "urn:pcl:zinc-smelting-case:expanded-v2",
+   "node_id_rule": "同上, 与M2U目标使用不同服务端, 地址空间彼此独立",
+   "scalar_nodes": {
+    "data_types": [
+     "Float",
+     "Boolean"
+    ],
+    "value_rank": "Scalar"
+   },
+   "array_nodes": {
+    "data_type": "Float",
+    "value_rank": "OneDimension",
+    "array_dimensions": [
+     5
+    ]
+   },
+   "access": "上层应用或固定数据源注入设定值, 转换器以客户端身份读取"
+  },
+  "s7_target": {
+   "role": "U2S目标, 由Agent生成的S7目标服务程序提供",
+   "host": "127.0.0.1",
+   "port": 10112,
+   "rack": 0,
+   "slot": 1,
+   "db_number": 6,
+   "db_size_bytes": 1288,
+   "db_size_basis": "原表最大偏移1244处为Real占4字节, 原仿真容量1248; 本实验在1248之后扩展两个数组, 容量扩到1288",
+   "real_encoding": "IEEE754单精度4字节, 高字节在前",
+   "bool_access": "按位读写, 同字节其他位必须保持不变",
+   "composite_regions": {
+    "CoPotentialSet": "字节1248-1267, 元素步长4",
+    "CoConcentrationSet": "字节1268-1287, 元素步长4"
+   },
+   "symbol_note": "本实验预先定义数组的字节布局, 不声称仿真服务程序提供PLC符号类型发现能力"
+  },
+  "execution_cycle_ms": {
+   "value": 1000,
+   "applies_to": [
+    "M2U-A",
+    "M2U-B",
+    "U2S-A",
+    "U2S-B"
+   ]
+  }
+ },
+ "data_access": {
+  "modbus_read_groups": [
+   {
+    "function_code": 3,
+    "start_pdu": 249,
+    "register_count": 12,
+    "contains": [
+     "BD-M2U-D250",
+     "BD-M2U-D252",
+     "BD-M2U-D254",
+     "BD-M2U-D256",
+     "BD-M2U-D258",
+     "BD-M2U-D260"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 281,
+    "register_count": 38,
+    "contains": [
+     "BD-M2U-D282",
+     "BD-M2U-D284",
+     "BD-M2U-D286",
+     "BD-M2U-D288",
+     "BD-M2U-D290",
+     "BD-M2U-D292",
+     "BD-M2U-D294",
+     "BD-M2U-D296",
+     "BD-M2U-D298",
+     "BD-M2U-D300",
+     "BD-M2U-D302",
+     "BD-M2U-D304",
+     "BD-M2U-D306",
+     "BD-M2U-D308",
+     "BD-M2U-D310",
+     "BD-M2U-D312",
+     "BD-M2U-D314",
+     "BD-M2U-D316",
+     "BD-M2U-D318"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 321,
+    "register_count": 56,
+    "contains": [
+     "BD-M2U-D322",
+     "BD-M2U-D324",
+     "BD-M2U-D326",
+     "BD-M2U-D328",
+     "BD-M2U-D330",
+     "BD-M2U-D332",
+     "BD-M2U-D334",
+     "BD-M2U-D336",
+     "BD-M2U-D338",
+     "BD-M2U-D340",
+     "BD-M2U-D342",
+     "BD-M2U-D344",
+     "BD-M2U-D346",
+     "BD-M2U-D348",
+     "BD-M2U-D350",
+     "BD-M2U-D352",
+     "BD-M2U-D354",
+     "BD-M2U-D356",
+     "BD-M2U-D358",
+     "BD-M2U-D360",
+     "BD-M2U-D362",
+     "BD-M2U-D364",
+     "BD-M2U-D366",
+     "BD-M2U-D368",
+     "BD-M2U-D370",
+     "BD-M2U-D372",
+     "BD-M2U-D374",
+     "BD-M2U-D376"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 405,
+    "register_count": 2,
+    "contains": [
+     "BD-M2U-D406"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 409,
+    "register_count": 3,
+    "contains": [
+     "BD-M2U-D410",
+     "BD-M2U-D412"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 415,
+    "register_count": 2,
+    "contains": [
+     "BD-M2U-D416"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 419,
+    "register_count": 3,
+    "contains": [
+     "BD-M2U-D420",
+     "BD-M2U-D422"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 425,
+    "register_count": 2,
+    "contains": [
+     "BD-M2U-D426"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 429,
+    "register_count": 3,
+    "contains": [
+     "BD-M2U-D430",
+     "BD-M2U-D432"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 435,
+    "register_count": 2,
+    "contains": [
+     "BD-M2U-D436"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 439,
+    "register_count": 3,
+    "contains": [
+     "BD-M2U-D440",
+     "BD-M2U-D442"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 445,
+    "register_count": 2,
+    "contains": [
+     "BD-M2U-D446"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 449,
+    "register_count": 3,
+    "contains": [
+     "BD-M2U-D450",
+     "BD-M2U-D452"
+    ]
+   },
+   {
+    "function_code": 3,
+    "start_pdu": 2000,
+    "register_count": 30,
+    "contains": [
+     "BD-M2U-CoFeederSpeed-0",
+     "BD-M2U-CoFeederSpeed-1",
+     "BD-M2U-CoFeederSpeed-2",
+     "BD-M2U-CoFeederSpeed-3",
+     "BD-M2U-CoFeederSpeed-4",
+     "BD-M2U-CoStirrerSpeed-0",
+     "BD-M2U-CoStirrerSpeed-1",
+     "BD-M2U-CoStirrerSpeed-2",
+     "BD-M2U-CoStirrerSpeed-3",
+     "BD-M2U-CoStirrerSpeed-4",
+     "BD-M2U-Cu1Status-condition_code",
+     "BD-M2U-Cu1Status-copper_concentration",
+     "BD-M2U-Cu1Status-potential",
+     "BD-M2U-Cu2Status-condition_code",
+     "BD-M2U-Cu2Status-copper_concentration",
+     "BD-M2U-Cu2Status-potential"
+    ]
+   }
+  ],
+  "modbus_coil_groups": [
+   {
+    "function_code": 1,
+    "start_pdu": 1000,
+    "bit_count": 1,
+    "contains": [
+     "BD-M2U-M1001"
+    ]
+   },
+   {
+    "function_code": 1,
+    "start_pdu": 1006,
+    "bit_count": 1,
+    "contains": [
+     "BD-M2U-M1007"
+    ]
+   }
+  ],
+  "read_group_rule": "按连续已定义区域分组, 单组不超过125个保持寄存器, 不跨未定义区域, 不拆开一个Float32; 不要求一次请求读完全部数据",
+  "m2u_write_rule": "数组整体写入, 结构体成员逐个写入; 同一逻辑点位的成员取自同一采集周期",
+  "u2s_read_rule": "数组整体读取; 标量逐个读取",
+  "s7_write_rule": "Real按4字节大端写入; 两个Boolean位于同一字节的不同位, 写入时先读该字节再只改对应位"
+ },
+ "composite_points": [
+  {
+   "logical_point_id": "CoStirrerSpeed",
+   "kind": "array",
+   "task_id": "M2U-B",
+   "composite_type": "Float32[5]",
+   "member_count": 5,
+   "structure_origin": "simulation_defined: 本实验把5个原标量组织为数组 CoStirrerSpeed",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "Modbus TCP",
+    "endpoint_role": "modbus_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-0",
+      "array_index": 0,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2000;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D262",
+      "source_point_name": "净化-1#除钴槽搅拌器转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "100"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-1",
+      "array_index": 1,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2002;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D266",
+      "source_point_name": "净化-2#除钴槽搅拌器转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "100"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-2",
+      "array_index": 2,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2004;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D270",
+      "source_point_name": "净化-3#除钴槽搅拌器转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "100"
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-3",
+      "array_index": 3,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2006;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D274",
+      "source_point_name": "净化-4#除钴槽搅拌器转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "100"
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-4",
+      "array_index": 4,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2008;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D278",
+      "source_point_name": "净化-5#除钴槽搅拌器转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "100"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_m2u_target",
+    "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+    "parent_object": null,
+    "value_rank": "OneDimension",
+    "array_dimensions": "[5]",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-0",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-1",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-2",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-3",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-M2U-CoStirrerSpeed-4",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "byte_offset": null
+     }
+    ]
+   },
+   "order_rule": "下标顺序与原资料中1至5号槽的编号顺序一致"
+  },
+  {
+   "logical_point_id": "CoFeederSpeed",
+   "kind": "array",
+   "task_id": "M2U-B",
+   "composite_type": "Float32[5]",
+   "member_count": 5,
+   "structure_origin": "simulation_defined: 本实验把5个原标量组织为数组 CoFeederSpeed",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "Modbus TCP",
+    "endpoint_role": "modbus_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-CoFeederSpeed-0",
+      "array_index": 0,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2010;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D264",
+      "source_point_name": "净化-1#除钴槽锌粉投料机转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-CoFeederSpeed-1",
+      "array_index": 1,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2012;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D268",
+      "source_point_name": "净化-2#除钴槽锌粉投料机转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-CoFeederSpeed-2",
+      "array_index": 2,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2014;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D272",
+      "source_point_name": "净化-3#除钴槽锌粉投料机转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-M2U-CoFeederSpeed-3",
+      "array_index": 3,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2016;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D276",
+      "source_point_name": "净化-4#除钴槽锌粉投料机转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-M2U-CoFeederSpeed-4",
+      "array_index": 4,
+      "struct_member_name": null,
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2018;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D280",
+      "source_point_name": "净化-5#除钴槽锌粉投料机转速",
+      "unit": "r/min",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_m2u_target",
+    "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+    "parent_object": null,
+    "value_rank": "OneDimension",
+    "array_dimensions": "[5]",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-CoFeederSpeed-0",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-CoFeederSpeed-1",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-CoFeederSpeed-2",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-M2U-CoFeederSpeed-3",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "byte_offset": null
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-M2U-CoFeederSpeed-4",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "byte_offset": null
+     }
+    ]
+   },
+   "order_rule": "下标顺序与原资料中1至5号槽的编号顺序一致"
+  },
+  {
+   "logical_point_id": "Cu1Status",
+   "kind": "struct",
+   "task_id": "M2U-B",
+   "composite_type": "struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}",
+   "member_count": 3,
+   "structure_origin": "simulation_defined: 本实验把3个原标量组织为结构体 Cu1Status",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "Modbus TCP",
+    "endpoint_role": "modbus_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-Cu1Status-potential",
+      "array_index": null,
+      "struct_member_name": "potential",
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2020;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D386",
+      "source_point_name": "净化-1#除铜槽电位实测值",
+      "unit": "mv",
+      "lower_limit": "0",
+      "upper_limit": "60"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-Cu1Status-copper_concentration",
+      "array_index": null,
+      "struct_member_name": "copper_concentration",
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2022;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D390",
+      "source_point_name": "净化-1#除铜槽铜离子浓度实测值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-Cu1Status-condition_code",
+      "array_index": null,
+      "struct_member_name": "condition_code",
+      "member_type": "Int16",
+      "address": "function_code=3;holding_register_pdu=2024;register_count=1;signed=true",
+      "source_point_id": "MB-D392",
+      "source_point_name": "净化-1#除铜槽运行工况识别",
+      "unit": "",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_m2u_target",
+    "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+    "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+    "value_rank": "Scalar",
+    "array_dimensions": null,
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-Cu1Status-potential",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+      "data_type": "Float",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+      "byte_offset": null
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-Cu1Status-copper_concentration",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration",
+      "data_type": "Float",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration",
+      "byte_offset": null
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-Cu1Status-condition_code",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code",
+      "data_type": "Int16",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code",
+      "byte_offset": null
+     }
+    ]
+   },
+   "order_rule": "成员顺序固定为 potential, copper_concentration, condition_code"
+  },
+  {
+   "logical_point_id": "Cu2Status",
+   "kind": "struct",
+   "task_id": "M2U-B",
+   "composite_type": "struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}",
+   "member_count": 3,
+   "structure_origin": "simulation_defined: 本实验把3个原标量组织为结构体 Cu2Status",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "Modbus TCP",
+    "endpoint_role": "modbus_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-Cu2Status-potential",
+      "array_index": null,
+      "struct_member_name": "potential",
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2025;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D396",
+      "source_point_name": "净化-2#除铜槽电位实测值",
+      "unit": "mv",
+      "lower_limit": "0",
+      "upper_limit": "60"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-Cu2Status-copper_concentration",
+      "array_index": null,
+      "struct_member_name": "copper_concentration",
+      "member_type": "Float32",
+      "address": "function_code=3;holding_register_pdu=2027;register_count=2;word_order=ABCD",
+      "source_point_id": "MB-D400",
+      "source_point_name": "净化-2#除铜槽铜离子浓度实测值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-Cu2Status-condition_code",
+      "array_index": null,
+      "struct_member_name": "condition_code",
+      "member_type": "Int16",
+      "address": "function_code=3;holding_register_pdu=2029;register_count=1;signed=true",
+      "source_point_id": "MB-D402",
+      "source_point_name": "净化-2#除铜槽运行工况识别",
+      "unit": "",
+      "lower_limit": "0",
+      "upper_limit": "4"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_m2u_target",
+    "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+    "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+    "value_rank": "Scalar",
+    "array_dimensions": null,
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-M2U-Cu2Status-potential",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+      "data_type": "Float",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+      "byte_offset": null
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-M2U-Cu2Status-copper_concentration",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration",
+      "data_type": "Float",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration",
+      "byte_offset": null
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-M2U-Cu2Status-condition_code",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code",
+      "data_type": "Int16",
+      "array_index": null,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code",
+      "byte_offset": null
+     }
+    ]
+   },
+   "order_rule": "成员顺序固定为 potential, copper_concentration, condition_code"
+  },
+  {
+   "logical_point_id": "CoPotentialSet",
+   "kind": "array",
+   "task_id": "U2S-B",
+   "composite_type": "Float32[5]",
+   "member_count": 5,
+   "structure_origin": "simulation_defined: 本实验把5个原设定值组织为数组 CoPotentialSet",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_u2s_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-U2S-CoPotentialSet-0",
+      "array_index": 0,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "source_point_id": "S7-DB6-612",
+      "source_point_name": "净化-1#除钴槽电位设定值",
+      "unit": "mv",
+      "lower_limit": "-700",
+      "upper_limit": "0"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-U2S-CoPotentialSet-1",
+      "array_index": 1,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "source_point_id": "S7-DB6-628",
+      "source_point_name": "净化-2#除钴槽电位设定值",
+      "unit": "mv",
+      "lower_limit": "-700",
+      "upper_limit": "0"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-U2S-CoPotentialSet-2",
+      "array_index": 2,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "source_point_id": "S7-DB6-644",
+      "source_point_name": "净化-3#除钴槽电位设定值",
+      "unit": "mv",
+      "lower_limit": "-700",
+      "upper_limit": "0"
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-U2S-CoPotentialSet-3",
+      "array_index": 3,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "source_point_id": "S7-DB6-660",
+      "source_point_name": "净化-4#除钴槽电位设定值",
+      "unit": "mv",
+      "lower_limit": "-700",
+      "upper_limit": "0"
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-U2S-CoPotentialSet-4",
+      "array_index": 4,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "source_point_id": "S7-DB6-676",
+      "source_point_name": "净化-5#除钴槽电位设定值",
+      "unit": "mv",
+      "lower_limit": "-700",
+      "upper_limit": "0"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "Siemens S7",
+    "endpoint_role": "s7_target",
+    "node_id": null,
+    "parent_object": null,
+    "value_rank": null,
+    "array_dimensions": null,
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-U2S-CoPotentialSet-0",
+      "address": "DB6.DBD1248",
+      "data_type": "Float32",
+      "array_index": 0,
+      "node_id": null,
+      "byte_offset": 1248
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-U2S-CoPotentialSet-1",
+      "address": "DB6.DBD1252",
+      "data_type": "Float32",
+      "array_index": 1,
+      "node_id": null,
+      "byte_offset": 1252
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-U2S-CoPotentialSet-2",
+      "address": "DB6.DBD1256",
+      "data_type": "Float32",
+      "array_index": 2,
+      "node_id": null,
+      "byte_offset": 1256
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-U2S-CoPotentialSet-3",
+      "address": "DB6.DBD1260",
+      "data_type": "Float32",
+      "array_index": 3,
+      "node_id": null,
+      "byte_offset": 1260
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-U2S-CoPotentialSet-4",
+      "address": "DB6.DBD1264",
+      "data_type": "Float32",
+      "array_index": 4,
+      "node_id": null,
+      "byte_offset": 1264
+     }
+    ]
+   },
+   "order_rule": "下标顺序与原资料中1至5号槽的编号顺序一致"
+  },
+  {
+   "logical_point_id": "CoConcentrationSet",
+   "kind": "array",
+   "task_id": "U2S-B",
+   "composite_type": "Float32[5]",
+   "member_count": 5,
+   "structure_origin": "simulation_defined: 本实验把5个原设定值组织为数组 CoConcentrationSet",
+   "business_origin": "原资料中这些成员是各自独立的标量, 见成员 business_origin",
+   "source_definition": {
+    "protocol": "OPC UA",
+    "endpoint_role": "opcua_u2s_source",
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-U2S-CoConcentrationSet-0",
+      "array_index": 0,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "source_point_id": "S7-DB6-620",
+      "source_point_name": "净化-1#除钴槽钴离子浓度设定值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-U2S-CoConcentrationSet-1",
+      "array_index": 1,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "source_point_id": "S7-DB6-636",
+      "source_point_name": "净化-2#除钴槽钴离子浓度设定值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-U2S-CoConcentrationSet-2",
+      "array_index": 2,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "source_point_id": "S7-DB6-652",
+      "source_point_name": "净化-3#除钴槽钴离子浓度设定值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-U2S-CoConcentrationSet-3",
+      "array_index": 3,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "source_point_id": "S7-DB6-668",
+      "source_point_name": "净化-4#除钴槽钴离子浓度设定值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-U2S-CoConcentrationSet-4",
+      "array_index": 4,
+      "struct_member_name": null,
+      "member_type": "Float",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "source_point_id": "S7-DB6-684",
+      "source_point_name": "净化-5#除钴槽钴离子浓度设定值",
+      "unit": "g/L",
+      "lower_limit": "0",
+      "upper_limit": "1"
+     }
+    ]
+   },
+   "target_definition": {
+    "protocol": "Siemens S7",
+    "endpoint_role": "s7_target",
+    "node_id": null,
+    "parent_object": null,
+    "value_rank": null,
+    "array_dimensions": null,
+    "members": [
+     {
+      "order": 0,
+      "business_data_id": "BD-U2S-CoConcentrationSet-0",
+      "address": "DB6.DBD1268",
+      "data_type": "Float32",
+      "array_index": 0,
+      "node_id": null,
+      "byte_offset": 1268
+     },
+     {
+      "order": 1,
+      "business_data_id": "BD-U2S-CoConcentrationSet-1",
+      "address": "DB6.DBD1272",
+      "data_type": "Float32",
+      "array_index": 1,
+      "node_id": null,
+      "byte_offset": 1272
+     },
+     {
+      "order": 2,
+      "business_data_id": "BD-U2S-CoConcentrationSet-2",
+      "address": "DB6.DBD1276",
+      "data_type": "Float32",
+      "array_index": 2,
+      "node_id": null,
+      "byte_offset": 1276
+     },
+     {
+      "order": 3,
+      "business_data_id": "BD-U2S-CoConcentrationSet-3",
+      "address": "DB6.DBD1280",
+      "data_type": "Float32",
+      "array_index": 3,
+      "node_id": null,
+      "byte_offset": 1280
+     },
+     {
+      "order": 4,
+      "business_data_id": "BD-U2S-CoConcentrationSet-4",
+      "address": "DB6.DBD1284",
+      "data_type": "Float32",
+      "array_index": 4,
+      "node_id": null,
+      "byte_offset": 1284
+     }
+    ]
+   },
+   "order_rule": "下标顺序与原资料中1至5号槽的编号顺序一致"
+  }
+ ],
+ "program_roles": {
+  "M2U": {
+   "fixed_fixture": "Modbus固定数据源, 按 simulation_config.modbus_source 提供寄存器与线圈",
+   "agent_generated": [
+    "转换器",
+    "OPC UA目标服务程序"
+   ],
+   "converter_duties": "以客户端身份读取Modbus数据源, 按本文件映射转换, 写入OPC UA目标服务程序的节点",
+   "target_server_duties": "建立M2U目标节点（含数组与Object成员）并提供读写访问, 不读取Modbus, 不做转换"
+  },
+  "U2S": {
+   "fixed_fixture": "OPC UA固定数据源, 按 simulation_config.opcua_u2s_source 提供节点",
+   "agent_generated": [
+    "转换器",
+    "S7目标服务程序"
+   ],
+   "converter_duties": "以客户端身份读取OPC UA源节点, 按本文件映射转换, 写入S7目标服务程序的DB6",
+   "target_server_duties": "提供DB6数据块读写访问, 不读取OPC UA, 不做转换"
+  }
+ },
+ "tasks": [
+  {
+   "task_id": "M2U-A",
+   "direction": "M2U",
+   "category": "simple_scalar",
+   "title": "净化过程状态标量逐点传递",
+   "record_origin": "experiment_added",
+   "source_protocol": "Modbus TCP",
+   "target_protocol": "OPC UA",
+   "counts": {
+    "logical_points": 70,
+    "data_values": 70,
+    "scalars": 70,
+    "arrays": 0,
+    "structs": 0
+   },
+   "logical_points": [
+    {
+     "logical_point_id": "D250",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D250"
+     ]
+    },
+    {
+     "logical_point_id": "D252",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D252"
+     ]
+    },
+    {
+     "logical_point_id": "D254",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D254"
+     ]
+    },
+    {
+     "logical_point_id": "D256",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D256"
+     ]
+    },
+    {
+     "logical_point_id": "D258",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D258"
+     ]
+    },
+    {
+     "logical_point_id": "D260",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D260"
+     ]
+    },
+    {
+     "logical_point_id": "D282",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D282"
+     ]
+    },
+    {
+     "logical_point_id": "D284",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D284"
+     ]
+    },
+    {
+     "logical_point_id": "D286",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D286"
+     ]
+    },
+    {
+     "logical_point_id": "D288",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D288"
+     ]
+    },
+    {
+     "logical_point_id": "D290",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D290"
+     ]
+    },
+    {
+     "logical_point_id": "D292",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D292"
+     ]
+    },
+    {
+     "logical_point_id": "D294",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D294"
+     ]
+    },
+    {
+     "logical_point_id": "D296",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D296"
+     ]
+    },
+    {
+     "logical_point_id": "D298",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D298"
+     ]
+    },
+    {
+     "logical_point_id": "D300",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D300"
+     ]
+    },
+    {
+     "logical_point_id": "D302",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D302"
+     ]
+    },
+    {
+     "logical_point_id": "D304",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D304"
+     ]
+    },
+    {
+     "logical_point_id": "D306",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D306"
+     ]
+    },
+    {
+     "logical_point_id": "D308",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D308"
+     ]
+    },
+    {
+     "logical_point_id": "D310",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D310"
+     ]
+    },
+    {
+     "logical_point_id": "D312",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D312"
+     ]
+    },
+    {
+     "logical_point_id": "D314",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D314"
+     ]
+    },
+    {
+     "logical_point_id": "D316",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D316"
+     ]
+    },
+    {
+     "logical_point_id": "D318",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D318"
+     ]
+    },
+    {
+     "logical_point_id": "D322",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D322"
+     ]
+    },
+    {
+     "logical_point_id": "D324",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D324"
+     ]
+    },
+    {
+     "logical_point_id": "D326",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D326"
+     ]
+    },
+    {
+     "logical_point_id": "D328",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D328"
+     ]
+    },
+    {
+     "logical_point_id": "D330",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D330"
+     ]
+    },
+    {
+     "logical_point_id": "D332",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D332"
+     ]
+    },
+    {
+     "logical_point_id": "D334",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D334"
+     ]
+    },
+    {
+     "logical_point_id": "D336",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D336"
+     ]
+    },
+    {
+     "logical_point_id": "D338",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D338"
+     ]
+    },
+    {
+     "logical_point_id": "D340",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D340"
+     ]
+    },
+    {
+     "logical_point_id": "D342",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D342"
+     ]
+    },
+    {
+     "logical_point_id": "D344",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D344"
+     ]
+    },
+    {
+     "logical_point_id": "D346",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D346"
+     ]
+    },
+    {
+     "logical_point_id": "D348",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D348"
+     ]
+    },
+    {
+     "logical_point_id": "D350",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D350"
+     ]
+    },
+    {
+     "logical_point_id": "D352",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D352"
+     ]
+    },
+    {
+     "logical_point_id": "D354",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D354"
+     ]
+    },
+    {
+     "logical_point_id": "D356",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D356"
+     ]
+    },
+    {
+     "logical_point_id": "D358",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D358"
+     ]
+    },
+    {
+     "logical_point_id": "D360",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D360"
+     ]
+    },
+    {
+     "logical_point_id": "D362",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D362"
+     ]
+    },
+    {
+     "logical_point_id": "D364",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D364"
+     ]
+    },
+    {
+     "logical_point_id": "D366",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D366"
+     ]
+    },
+    {
+     "logical_point_id": "D368",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D368"
+     ]
+    },
+    {
+     "logical_point_id": "D370",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D370"
+     ]
+    },
+    {
+     "logical_point_id": "D372",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D372"
+     ]
+    },
+    {
+     "logical_point_id": "D374",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D374"
+     ]
+    },
+    {
+     "logical_point_id": "D376",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D376"
+     ]
+    },
+    {
+     "logical_point_id": "D406",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D406"
+     ]
+    },
+    {
+     "logical_point_id": "D410",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D410"
+     ]
+    },
+    {
+     "logical_point_id": "D416",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D416"
+     ]
+    },
+    {
+     "logical_point_id": "D420",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D420"
+     ]
+    },
+    {
+     "logical_point_id": "D426",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D426"
+     ]
+    },
+    {
+     "logical_point_id": "D430",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D430"
+     ]
+    },
+    {
+     "logical_point_id": "D436",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D436"
+     ]
+    },
+    {
+     "logical_point_id": "D440",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D440"
+     ]
+    },
+    {
+     "logical_point_id": "D446",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D446"
+     ]
+    },
+    {
+     "logical_point_id": "D450",
+     "kind": "scalar",
+     "composite_type": "Float32",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D450"
+     ]
+    },
+    {
+     "logical_point_id": "D412",
+     "kind": "scalar",
+     "composite_type": "Int16",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D412"
+     ]
+    },
+    {
+     "logical_point_id": "D422",
+     "kind": "scalar",
+     "composite_type": "Int16",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D422"
+     ]
+    },
+    {
+     "logical_point_id": "D432",
+     "kind": "scalar",
+     "composite_type": "Int16",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D432"
+     ]
+    },
+    {
+     "logical_point_id": "D442",
+     "kind": "scalar",
+     "composite_type": "Int16",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D442"
+     ]
+    },
+    {
+     "logical_point_id": "D452",
+     "kind": "scalar",
+     "composite_type": "Int16",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-D452"
+     ]
+    },
+    {
+     "logical_point_id": "M1001",
+     "kind": "scalar",
+     "composite_type": "Boolean",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-M1001"
+     ]
+    },
+    {
+     "logical_point_id": "M1007",
+     "kind": "scalar",
+     "composite_type": "Boolean",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-M1007"
+     ]
+    }
+   ],
+   "members": [
+    {
+     "business_data_id": "BD-M2U-D250",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D250",
+      "point_id": "MB-D250",
+      "point_name": "净化-1#除铜槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=249;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D250",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D250",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D250",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D252",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D252",
+      "point_id": "MB-D252",
+      "point_name": "净化-1#除铜槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=251;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D252",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D252",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D252",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D254",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D254",
+      "point_id": "MB-D254",
+      "point_name": "净化-2#除铜槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=253;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D254",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D254",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D254",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D256",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D256",
+      "point_id": "MB-D256",
+      "point_name": "净化-2#除铜槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=255;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D256",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D256",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D256",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D258",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D258",
+      "point_id": "MB-D258",
+      "point_name": "净化-1#除铜密度机搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=257;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D258",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D258",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D258",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D260",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D260",
+      "point_id": "MB-D260",
+      "point_name": "净化-2#除铜密度机搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=259;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D260",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D260",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D260",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D282",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D282",
+      "point_id": "MB-D282",
+      "point_name": "净化-1#除钴密度机搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=281;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D282",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D282",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D282",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D284",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D284",
+      "point_id": "MB-D284",
+      "point_name": "净化-2#除钴密度机搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=283;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D284",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D284",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D284",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D286",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D286",
+      "point_id": "MB-D286",
+      "point_name": "净化-1#除铜槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=285;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D286",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D286",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D286",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D288",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D288",
+      "point_id": "MB-D288",
+      "point_name": "净化-1#除铜槽废液流量",
+      "address": "function_code=3;holding_register_pdu=287;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D288",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D288",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D288",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D290",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D290",
+      "point_id": "MB-D290",
+      "point_name": "净化-1#除铜槽浸出上清液流量",
+      "address": "function_code=3;holding_register_pdu=289;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D290",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D290",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D290",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D292",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D292",
+      "point_id": "MB-D292",
+      "point_name": "净化-1#除铜槽除铜底流晶种流量",
+      "address": "function_code=3;holding_register_pdu=291;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D292",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D292",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D292",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D294",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D294",
+      "point_id": "MB-D294",
+      "point_name": "净化-1#除铜槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=293;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D294",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D294",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D294",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D296",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D296",
+      "point_id": "MB-D296",
+      "point_name": "净化-1#除铜槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=295;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D296",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D296",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D296",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D298",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D298",
+      "point_id": "MB-D298",
+      "point_name": "净化-1#除铜槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=297;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D298",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D298",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D298",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D300",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D300",
+      "point_id": "MB-D300",
+      "point_name": "净化-2#除铜槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=299;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D300",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D300",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D300",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D302",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D302",
+      "point_id": "MB-D302",
+      "point_name": "净化-2#除铜槽液位",
+      "address": "function_code=3;holding_register_pdu=301;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D302",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D302",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D302",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D304",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D304",
+      "point_id": "MB-D304",
+      "point_name": "净化-2#除铜槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=303;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D304",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D304",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D304",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D306",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D306",
+      "point_id": "MB-D306",
+      "point_name": "净化-2#除铜槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=305;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D306",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D306",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D306",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D308",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D308",
+      "point_id": "MB-D308",
+      "point_name": "净化-2#除铜槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=307;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D308",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D308",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D308",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D310",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D310",
+      "point_id": "MB-D310",
+      "point_name": "净化-除铜溢流槽液位",
+      "address": "function_code=3;holding_register_pdu=309;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D310",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D310",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D310",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D312",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D312",
+      "point_id": "MB-D312",
+      "point_name": "净化-1#除钴槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=311;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D312",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D312",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D312",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D314",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D314",
+      "point_id": "MB-D314",
+      "point_name": "净化-1#除钴槽废液流量",
+      "address": "function_code=3;holding_register_pdu=313;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D314",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D314",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D314",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D316",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D316",
+      "point_id": "MB-D316",
+      "point_name": "净化-1#除钴槽砷盐流量",
+      "address": "function_code=3;holding_register_pdu=315;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D316",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D316",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D316",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D318",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D318",
+      "point_id": "MB-D318",
+      "point_name": "净化-1#除钴槽入口流量",
+      "address": "function_code=3;holding_register_pdu=317;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D318",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D318",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D318",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D322",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D322",
+      "point_id": "MB-D322",
+      "point_name": "净化-1#除钴槽液位",
+      "address": "function_code=3;holding_register_pdu=321;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D322",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D322",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D322",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D324",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D324",
+      "point_id": "MB-D324",
+      "point_name": "净化-1#除钴槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=323;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D324",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D324",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D324",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D326",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D326",
+      "point_id": "MB-D326",
+      "point_name": "净化-1#除钴槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=325;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D326",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D326",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D326",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D328",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D328",
+      "point_id": "MB-D328",
+      "point_name": "净化-1#除钴槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=327;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D328",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D328",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D328",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D330",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D330",
+      "point_id": "MB-D330",
+      "point_name": "净化-2#除钴槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=329;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D330",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D330",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D330",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D332",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D332",
+      "point_id": "MB-D332",
+      "point_name": "净化-2#除钴槽废液流量",
+      "address": "function_code=3;holding_register_pdu=331;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D332",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D332",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D332",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D334",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D334",
+      "point_id": "MB-D334",
+      "point_name": "净化-2#除钴槽液位",
+      "address": "function_code=3;holding_register_pdu=333;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D334",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D334",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D334",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D336",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D336",
+      "point_id": "MB-D336",
+      "point_name": "净化-2#除钴槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=335;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D336",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D336",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D336",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D338",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D338",
+      "point_id": "MB-D338",
+      "point_name": "净化-2#除钴槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=337;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D338",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D338",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D338",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D340",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D340",
+      "point_id": "MB-D340",
+      "point_name": "净化-2#除钴槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=339;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D340",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D340",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D340",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D342",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D342",
+      "point_id": "MB-D342",
+      "point_name": "净化-3#除钴槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=341;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D342",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D342",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D342",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D344",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D344",
+      "point_id": "MB-D344",
+      "point_name": "净化-3#除钴槽废液流量",
+      "address": "function_code=3;holding_register_pdu=343;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D344",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D344",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D344",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D346",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D346",
+      "point_id": "MB-D346",
+      "point_name": "净化-3#除钴槽液位",
+      "address": "function_code=3;holding_register_pdu=345;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D346",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D346",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D346",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D348",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D348",
+      "point_id": "MB-D348",
+      "point_name": "净化-3#除钴槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=347;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D348",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D348",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D348",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D350",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D350",
+      "point_id": "MB-D350",
+      "point_name": "净化-3#除钴槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=349;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D350",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D350",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D350",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D352",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D352",
+      "point_id": "MB-D352",
+      "point_name": "净化-3#除钴槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=351;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D352",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D352",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D352",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D354",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D354",
+      "point_id": "MB-D354",
+      "point_name": "净化-4#除钴槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=353;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D354",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D354",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D354",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D356",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D356",
+      "point_id": "MB-D356",
+      "point_name": "净化-4#除钴槽液位",
+      "address": "function_code=3;holding_register_pdu=355;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D356",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D356",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D356",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D358",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D358",
+      "point_id": "MB-D358",
+      "point_name": "净化-4#除钴槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=357;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D358",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D358",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D358",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D360",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D360",
+      "point_id": "MB-D360",
+      "point_name": "净化-4#除钴槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=359;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D360",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D360",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D360",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D362",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D362",
+      "point_id": "MB-D362",
+      "point_name": "净化-4#除钴槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=361;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D362",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D362",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D362",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D364",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D364",
+      "point_id": "MB-D364",
+      "point_name": "净化-5#除钴槽锌粉投料机",
+      "address": "function_code=3;holding_register_pdu=363;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D364",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D364",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D364",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D366",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D366",
+      "point_id": "MB-D366",
+      "point_name": "净化-5#除钴槽液位",
+      "address": "function_code=3;holding_register_pdu=365;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D366",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D366",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D366",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D368",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D368",
+      "point_id": "MB-D368",
+      "point_name": "净化-5#除钴槽锌离子浓度",
+      "address": "function_code=3;holding_register_pdu=367;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D368",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D368",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D368",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D370",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D370",
+      "point_id": "MB-D370",
+      "point_name": "净化-5#除钴槽铜离子浓度",
+      "address": "function_code=3;holding_register_pdu=369;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D370",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D370",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D370",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D372",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D372",
+      "point_id": "MB-D372",
+      "point_name": "净化-5#除钴槽钴离子浓度",
+      "address": "function_code=3;holding_register_pdu=371;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D372",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D372",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D372",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D374",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D374",
+      "point_id": "MB-D374",
+      "point_name": "净化-除钴溢流槽液位",
+      "address": "function_code=3;holding_register_pdu=373;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D374",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D374",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D374",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D376",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D376",
+      "point_id": "MB-D376",
+      "point_name": "净化-锌粉投入总量",
+      "address": "function_code=3;holding_register_pdu=375;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D376",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D376",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D376",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D406",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D406",
+      "point_id": "MB-D406",
+      "point_name": "净化-1#除钴槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=405;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D406",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D406",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D406",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D410",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D410",
+      "point_id": "MB-D410",
+      "point_name": "净化-1#除钴槽钴离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=409;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D410",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D410",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D410",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D416",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D416",
+      "point_id": "MB-D416",
+      "point_name": "净化-2#除钴槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=415;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D416",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D416",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D416",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D420",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D420",
+      "point_id": "MB-D420",
+      "point_name": "净化-2#除钴槽钴离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=419;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D420",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D420",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D420",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D426",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D426",
+      "point_id": "MB-D426",
+      "point_name": "净化-3#除钴槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=425;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D426",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D426",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D426",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D430",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D430",
+      "point_id": "MB-D430",
+      "point_name": "净化-3#除钴槽钴离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=429;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D430",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D430",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D430",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D436",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D436",
+      "point_id": "MB-D436",
+      "point_name": "净化-4#除钴槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=435;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D436",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D436",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D436",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D440",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D440",
+      "point_id": "MB-D440",
+      "point_name": "净化-4#除钴槽钴离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=439;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D440",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D440",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D440",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D446",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D446",
+      "point_id": "MB-D446",
+      "point_name": "净化-5#除钴槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=445;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D446",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D446",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D446",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D450",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-D450",
+      "point_id": "MB-D450",
+      "point_name": "净化-5#除钴槽钴离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=449;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D450",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D450",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D450",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D412",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-D412",
+      "point_id": "MB-D412",
+      "point_name": "净化-1#除钴槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=411;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D412",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D412",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D412",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D422",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-D422",
+      "point_id": "MB-D422",
+      "point_name": "净化-2#除钴槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=421;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D422",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D422",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D422",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D432",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-D432",
+      "point_id": "MB-D432",
+      "point_name": "净化-3#除钴槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=431;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D432",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D432",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D432",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D442",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-D442",
+      "point_id": "MB-D442",
+      "point_name": "净化-4#除钴槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=441;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D442",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D442",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D442",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-D452",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-D452",
+      "point_id": "MB-D452",
+      "point_name": "净化-5#除钴槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=451;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-D452",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D452",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.D452",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-M1001",
+     "member_type": "Boolean",
+     "source": {
+      "row_id": "EXP2-MB-M1001",
+      "point_id": "MB-M1001",
+      "point_name": "挥发窑-鼓风机启停",
+      "address": "coil_pdu=1000;bit_count=1"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-M1001",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.M1001",
+      "data_type": "Boolean",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.M1001",
+      "value_rank": "Scalar"
+     }
+    },
+    {
+     "business_data_id": "BD-M2U-M1007",
+     "member_type": "Boolean",
+     "source": {
+      "row_id": "EXP2-MB-M1007",
+      "point_id": "MB-M1007",
+      "point_name": "焙烧炉-圆筒冷却剂开关",
+      "address": "coil_pdu=1006;bit_count=1"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-M1007",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.M1007",
+      "data_type": "Boolean",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.M1007",
+      "value_rank": "Scalar"
+     }
+    }
+   ],
+   "member_ids": [
+    "BD-M2U-D250",
+    "BD-M2U-D252",
+    "BD-M2U-D254",
+    "BD-M2U-D256",
+    "BD-M2U-D258",
+    "BD-M2U-D260",
+    "BD-M2U-D282",
+    "BD-M2U-D284",
+    "BD-M2U-D286",
+    "BD-M2U-D288",
+    "BD-M2U-D290",
+    "BD-M2U-D292",
+    "BD-M2U-D294",
+    "BD-M2U-D296",
+    "BD-M2U-D298",
+    "BD-M2U-D300",
+    "BD-M2U-D302",
+    "BD-M2U-D304",
+    "BD-M2U-D306",
+    "BD-M2U-D308",
+    "BD-M2U-D310",
+    "BD-M2U-D312",
+    "BD-M2U-D314",
+    "BD-M2U-D316",
+    "BD-M2U-D318",
+    "BD-M2U-D322",
+    "BD-M2U-D324",
+    "BD-M2U-D326",
+    "BD-M2U-D328",
+    "BD-M2U-D330",
+    "BD-M2U-D332",
+    "BD-M2U-D334",
+    "BD-M2U-D336",
+    "BD-M2U-D338",
+    "BD-M2U-D340",
+    "BD-M2U-D342",
+    "BD-M2U-D344",
+    "BD-M2U-D346",
+    "BD-M2U-D348",
+    "BD-M2U-D350",
+    "BD-M2U-D352",
+    "BD-M2U-D354",
+    "BD-M2U-D356",
+    "BD-M2U-D358",
+    "BD-M2U-D360",
+    "BD-M2U-D362",
+    "BD-M2U-D364",
+    "BD-M2U-D366",
+    "BD-M2U-D368",
+    "BD-M2U-D370",
+    "BD-M2U-D372",
+    "BD-M2U-D374",
+    "BD-M2U-D376",
+    "BD-M2U-D406",
+    "BD-M2U-D410",
+    "BD-M2U-D416",
+    "BD-M2U-D420",
+    "BD-M2U-D426",
+    "BD-M2U-D430",
+    "BD-M2U-D436",
+    "BD-M2U-D440",
+    "BD-M2U-D446",
+    "BD-M2U-D450",
+    "BD-M2U-D412",
+    "BD-M2U-D422",
+    "BD-M2U-D432",
+    "BD-M2U-D442",
+    "BD-M2U-D452",
+    "BD-M2U-M1001",
+    "BD-M2U-M1007"
+   ]
+  },
+  {
+   "task_id": "M2U-B",
+   "direction": "M2U",
+   "category": "composite",
+   "title": "净化过程状态量按数组与结构体组织后传递",
+   "record_origin": "experiment_added",
+   "source_protocol": "Modbus TCP",
+   "target_protocol": "OPC UA",
+   "counts": {
+    "logical_points": 4,
+    "data_values": 16,
+    "scalars": 0,
+    "arrays": 2,
+    "structs": 2
+   },
+   "logical_points": [
+    {
+     "logical_point_id": "CoStirrerSpeed",
+     "kind": "array",
+     "composite_type": "Float32[5]",
+     "array_length": 5,
+     "member_ids": [
+      "BD-M2U-CoStirrerSpeed-0",
+      "BD-M2U-CoStirrerSpeed-1",
+      "BD-M2U-CoStirrerSpeed-2",
+      "BD-M2U-CoStirrerSpeed-3",
+      "BD-M2U-CoStirrerSpeed-4"
+     ]
+    },
+    {
+     "logical_point_id": "CoFeederSpeed",
+     "kind": "array",
+     "composite_type": "Float32[5]",
+     "array_length": 5,
+     "member_ids": [
+      "BD-M2U-CoFeederSpeed-0",
+      "BD-M2U-CoFeederSpeed-1",
+      "BD-M2U-CoFeederSpeed-2",
+      "BD-M2U-CoFeederSpeed-3",
+      "BD-M2U-CoFeederSpeed-4"
+     ]
+    },
+    {
+     "logical_point_id": "Cu1Status",
+     "kind": "struct",
+     "composite_type": "struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-Cu1Status-potential",
+      "BD-M2U-Cu1Status-copper_concentration",
+      "BD-M2U-Cu1Status-condition_code"
+     ]
+    },
+    {
+     "logical_point_id": "Cu2Status",
+     "kind": "struct",
+     "composite_type": "struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}",
+     "array_length": null,
+     "member_ids": [
+      "BD-M2U-Cu2Status-potential",
+      "BD-M2U-Cu2Status-copper_concentration",
+      "BD-M2U-Cu2Status-condition_code"
+     ]
+    }
+   ],
+   "members": [
+    {
+     "business_data_id": "BD-M2U-CoStirrerSpeed-0",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoStirrerSpeed-0",
+      "point_id": "MB-D262",
+      "point_name": "净化-1#除钴槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=2000;register_count=2;word_order=ABCD",
+      "array_index": 0
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoStirrerSpeed-0",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 0
+    },
+    {
+     "business_data_id": "BD-M2U-CoStirrerSpeed-1",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoStirrerSpeed-1",
+      "point_id": "MB-D266",
+      "point_name": "净化-2#除钴槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=2002;register_count=2;word_order=ABCD",
+      "array_index": 1
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoStirrerSpeed-1",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 1
+    },
+    {
+     "business_data_id": "BD-M2U-CoStirrerSpeed-2",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoStirrerSpeed-2",
+      "point_id": "MB-D270",
+      "point_name": "净化-3#除钴槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=2004;register_count=2;word_order=ABCD",
+      "array_index": 2
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoStirrerSpeed-2",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 2
+    },
+    {
+     "business_data_id": "BD-M2U-CoStirrerSpeed-3",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoStirrerSpeed-3",
+      "point_id": "MB-D274",
+      "point_name": "净化-4#除钴槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=2006;register_count=2;word_order=ABCD",
+      "array_index": 3
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoStirrerSpeed-3",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 3
+    },
+    {
+     "business_data_id": "BD-M2U-CoStirrerSpeed-4",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoStirrerSpeed-4",
+      "point_id": "MB-D278",
+      "point_name": "净化-5#除钴槽搅拌器转速",
+      "address": "function_code=3;holding_register_pdu=2008;register_count=2;word_order=ABCD",
+      "array_index": 4
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoStirrerSpeed-4",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "data_type": "Float",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 4
+    },
+    {
+     "business_data_id": "BD-M2U-CoFeederSpeed-0",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoFeederSpeed-0",
+      "point_id": "MB-D264",
+      "point_name": "净化-1#除钴槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=2010;register_count=2;word_order=ABCD",
+      "array_index": 0
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoFeederSpeed-0",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 0
+    },
+    {
+     "business_data_id": "BD-M2U-CoFeederSpeed-1",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoFeederSpeed-1",
+      "point_id": "MB-D268",
+      "point_name": "净化-2#除钴槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=2012;register_count=2;word_order=ABCD",
+      "array_index": 1
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoFeederSpeed-1",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 1
+    },
+    {
+     "business_data_id": "BD-M2U-CoFeederSpeed-2",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoFeederSpeed-2",
+      "point_id": "MB-D272",
+      "point_name": "净化-3#除钴槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=2014;register_count=2;word_order=ABCD",
+      "array_index": 2
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoFeederSpeed-2",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 2
+    },
+    {
+     "business_data_id": "BD-M2U-CoFeederSpeed-3",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoFeederSpeed-3",
+      "point_id": "MB-D276",
+      "point_name": "净化-4#除钴槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=2016;register_count=2;word_order=ABCD",
+      "array_index": 3
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoFeederSpeed-3",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 3
+    },
+    {
+     "business_data_id": "BD-M2U-CoFeederSpeed-4",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-CoFeederSpeed-4",
+      "point_id": "MB-D280",
+      "point_name": "净化-5#除钴槽锌粉投料机转速",
+      "address": "function_code=3;holding_register_pdu=2018;register_count=2;word_order=ABCD",
+      "array_index": 4
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-CoFeederSpeed-4",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "data_type": "Float",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+      "value_rank": "OneDimension"
+     },
+     "array_index": 4
+    },
+    {
+     "business_data_id": "BD-M2U-Cu1Status-potential",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-Cu1Status-potential",
+      "point_id": "MB-D386",
+      "point_name": "净化-1#除铜槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=2020;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu1Status-potential",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "potential"
+    },
+    {
+     "business_data_id": "BD-M2U-Cu1Status-copper_concentration",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-Cu1Status-copper_concentration",
+      "point_id": "MB-D390",
+      "point_name": "净化-1#除铜槽铜离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=2022;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu1Status-copper_concentration",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "copper_concentration"
+    },
+    {
+     "business_data_id": "BD-M2U-Cu1Status-condition_code",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-Cu1Status-condition_code",
+      "point_id": "MB-D392",
+      "point_name": "净化-1#除铜槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=2024;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu1Status-condition_code",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "condition_code"
+    },
+    {
+     "business_data_id": "BD-M2U-Cu2Status-potential",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-Cu2Status-potential",
+      "point_id": "MB-D396",
+      "point_name": "净化-2#除铜槽电位实测值",
+      "address": "function_code=3;holding_register_pdu=2025;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu2Status-potential",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "potential"
+    },
+    {
+     "business_data_id": "BD-M2U-Cu2Status-copper_concentration",
+     "member_type": "Float32",
+     "source": {
+      "row_id": "EXP2-MB-Cu2Status-copper_concentration",
+      "point_id": "MB-D400",
+      "point_name": "净化-2#除铜槽铜离子浓度实测值",
+      "address": "function_code=3;holding_register_pdu=2027;register_count=2;word_order=ABCD"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu2Status-copper_concentration",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration",
+      "data_type": "Float",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "copper_concentration"
+    },
+    {
+     "business_data_id": "BD-M2U-Cu2Status-condition_code",
+     "member_type": "Int16",
+     "source": {
+      "row_id": "EXP2-MB-Cu2Status-condition_code",
+      "point_id": "MB-D402",
+      "point_name": "净化-2#除铜槽运行工况识别",
+      "address": "function_code=3;holding_register_pdu=2029;register_count=1;signed=true"
+     },
+     "target": {
+      "row_id": "EXP2-UA-M2U-Cu2Status-condition_code",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code",
+      "data_type": "Int16",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code",
+      "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+      "value_rank": "Scalar"
+     },
+     "struct_member_name": "condition_code"
+    }
+   ],
+   "member_ids": [
+    "BD-M2U-CoStirrerSpeed-0",
+    "BD-M2U-CoStirrerSpeed-1",
+    "BD-M2U-CoStirrerSpeed-2",
+    "BD-M2U-CoStirrerSpeed-3",
+    "BD-M2U-CoStirrerSpeed-4",
+    "BD-M2U-CoFeederSpeed-0",
+    "BD-M2U-CoFeederSpeed-1",
+    "BD-M2U-CoFeederSpeed-2",
+    "BD-M2U-CoFeederSpeed-3",
+    "BD-M2U-CoFeederSpeed-4",
+    "BD-M2U-Cu1Status-potential",
+    "BD-M2U-Cu1Status-copper_concentration",
+    "BD-M2U-Cu1Status-condition_code",
+    "BD-M2U-Cu2Status-potential",
+    "BD-M2U-Cu2Status-copper_concentration",
+    "BD-M2U-Cu2Status-condition_code"
+   ]
+  },
+  {
+   "task_id": "U2S-A",
+   "direction": "U2S",
+   "category": "simple_scalar",
+   "title": "除铜槽设定值与两个开关量逐点下发",
+   "record_origin": "experiment_added",
+   "source_protocol": "OPC UA",
+   "target_protocol": "Siemens S7",
+   "counts": {
+    "logical_points": 6,
+    "data_values": 6,
+    "scalars": 6,
+    "arrays": 0,
+    "structs": 0
+   },
+   "logical_points": [
+    {
+     "logical_point_id": "DB6_580",
+     "kind": "scalar",
+     "composite_type": "Float",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_580"
+     ]
+    },
+    {
+     "logical_point_id": "DB6_588",
+     "kind": "scalar",
+     "composite_type": "Float",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_588"
+     ]
+    },
+    {
+     "logical_point_id": "DB6_596",
+     "kind": "scalar",
+     "composite_type": "Float",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_596"
+     ]
+    },
+    {
+     "logical_point_id": "DB6_604",
+     "kind": "scalar",
+     "composite_type": "Float",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_604"
+     ]
+    },
+    {
+     "logical_point_id": "DB6_0_0",
+     "kind": "scalar",
+     "composite_type": "Boolean",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_0_0"
+     ]
+    },
+    {
+     "logical_point_id": "DB6_0_6",
+     "kind": "scalar",
+     "composite_type": "Boolean",
+     "array_length": null,
+     "member_ids": [
+      "BD-U2S-DB6_0_6"
+     ]
+    }
+   ],
+   "members": [
+    {
+     "business_data_id": "BD-U2S-DB6_580",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_580",
+      "point_id": "S7-DB6-580",
+      "point_name": "净化-1#除铜槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_580",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_580"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_580",
+      "address": "DB6.DBD580",
+      "data_type": "Float32",
+      "db_number": 6,
+      "byte_offset": 580
+     }
+    },
+    {
+     "business_data_id": "BD-U2S-DB6_588",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_588",
+      "point_id": "S7-DB6-588",
+      "point_name": "净化-1#除铜槽铜离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_588",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_588"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_588",
+      "address": "DB6.DBD588",
+      "data_type": "Float32",
+      "db_number": 6,
+      "byte_offset": 588
+     }
+    },
+    {
+     "business_data_id": "BD-U2S-DB6_596",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_596",
+      "point_id": "S7-DB6-596",
+      "point_name": "净化-2#除铜槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_596",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_596"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_596",
+      "address": "DB6.DBD596",
+      "data_type": "Float32",
+      "db_number": 6,
+      "byte_offset": 596
+     }
+    },
+    {
+     "business_data_id": "BD-U2S-DB6_604",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_604",
+      "point_id": "S7-DB6-604",
+      "point_name": "净化-2#除铜槽铜离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_604",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_604"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_604",
+      "address": "DB6.DBD604",
+      "data_type": "Float32",
+      "db_number": 6,
+      "byte_offset": 604
+     }
+    },
+    {
+     "business_data_id": "BD-U2S-DB6_0_0",
+     "member_type": "Boolean",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_0_0",
+      "point_id": "S7-DB6-0.0",
+      "point_name": "挥发窑-鼓风机启停",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_0_0",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_0_0"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_0_0",
+      "address": "DB6.DBX0.0",
+      "data_type": "Boolean",
+      "db_number": 6,
+      "byte_offset": 0,
+      "bit_offset": 0
+     }
+    },
+    {
+     "business_data_id": "BD-U2S-DB6_0_6",
+     "member_type": "Boolean",
+     "source": {
+      "row_id": "EXP2-UA-U2S-DB6_0_6",
+      "point_id": "S7-DB6-0.6",
+      "point_name": "焙烧炉-圆筒冷却剂开关",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_0_6",
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.DB6_0_6"
+     },
+     "target": {
+      "row_id": "EXP2-S7-DB6_0_6",
+      "address": "DB6.DBX0.6",
+      "data_type": "Boolean",
+      "db_number": 6,
+      "byte_offset": 0,
+      "bit_offset": 6
+     }
+    }
+   ],
+   "member_ids": [
+    "BD-U2S-DB6_580",
+    "BD-U2S-DB6_588",
+    "BD-U2S-DB6_596",
+    "BD-U2S-DB6_604",
+    "BD-U2S-DB6_0_0",
+    "BD-U2S-DB6_0_6"
+   ]
+  },
+  {
+   "task_id": "U2S-B",
+   "direction": "U2S",
+   "category": "composite",
+   "title": "除钴槽设定值按两个数组下发",
+   "record_origin": "experiment_added",
+   "source_protocol": "OPC UA",
+   "target_protocol": "Siemens S7",
+   "counts": {
+    "logical_points": 2,
+    "data_values": 10,
+    "scalars": 0,
+    "arrays": 2,
+    "structs": 0
+   },
+   "logical_points": [
+    {
+     "logical_point_id": "CoPotentialSet",
+     "kind": "array",
+     "composite_type": "Float32[5]",
+     "array_length": 5,
+     "member_ids": [
+      "BD-U2S-CoPotentialSet-0",
+      "BD-U2S-CoPotentialSet-1",
+      "BD-U2S-CoPotentialSet-2",
+      "BD-U2S-CoPotentialSet-3",
+      "BD-U2S-CoPotentialSet-4"
+     ]
+    },
+    {
+     "logical_point_id": "CoConcentrationSet",
+     "kind": "array",
+     "composite_type": "Float32[5]",
+     "array_length": 5,
+     "member_ids": [
+      "BD-U2S-CoConcentrationSet-0",
+      "BD-U2S-CoConcentrationSet-1",
+      "BD-U2S-CoConcentrationSet-2",
+      "BD-U2S-CoConcentrationSet-3",
+      "BD-U2S-CoConcentrationSet-4"
+     ]
+    }
+   ],
+   "members": [
+    {
+     "business_data_id": "BD-U2S-CoPotentialSet-0",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoPotentialSet-0",
+      "point_id": "S7-DB6-612",
+      "point_name": "净化-1#除钴槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoPotentialSet-0",
+      "address": "DB6.DBD1248",
+      "data_type": "Float32",
+      "array_index": 0,
+      "db_number": 6,
+      "byte_offset": 1248
+     },
+     "array_index": 0
+    },
+    {
+     "business_data_id": "BD-U2S-CoPotentialSet-1",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoPotentialSet-1",
+      "point_id": "S7-DB6-628",
+      "point_name": "净化-2#除钴槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoPotentialSet-1",
+      "address": "DB6.DBD1252",
+      "data_type": "Float32",
+      "array_index": 1,
+      "db_number": 6,
+      "byte_offset": 1252
+     },
+     "array_index": 1
+    },
+    {
+     "business_data_id": "BD-U2S-CoPotentialSet-2",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoPotentialSet-2",
+      "point_id": "S7-DB6-644",
+      "point_name": "净化-3#除钴槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoPotentialSet-2",
+      "address": "DB6.DBD1256",
+      "data_type": "Float32",
+      "array_index": 2,
+      "db_number": 6,
+      "byte_offset": 1256
+     },
+     "array_index": 2
+    },
+    {
+     "business_data_id": "BD-U2S-CoPotentialSet-3",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoPotentialSet-3",
+      "point_id": "S7-DB6-660",
+      "point_name": "净化-4#除钴槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoPotentialSet-3",
+      "address": "DB6.DBD1260",
+      "data_type": "Float32",
+      "array_index": 3,
+      "db_number": 6,
+      "byte_offset": 1260
+     },
+     "array_index": 3
+    },
+    {
+     "business_data_id": "BD-U2S-CoPotentialSet-4",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoPotentialSet-4",
+      "point_id": "S7-DB6-676",
+      "point_name": "净化-5#除钴槽电位设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoPotentialSet-4",
+      "address": "DB6.DBD1264",
+      "data_type": "Float32",
+      "array_index": 4,
+      "db_number": 6,
+      "byte_offset": 1264
+     },
+     "array_index": 4
+    },
+    {
+     "business_data_id": "BD-U2S-CoConcentrationSet-0",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoConcentrationSet-0",
+      "point_id": "S7-DB6-620",
+      "point_name": "净化-1#除钴槽钴离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "array_index": 0,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoConcentrationSet-0",
+      "address": "DB6.DBD1268",
+      "data_type": "Float32",
+      "array_index": 0,
+      "db_number": 6,
+      "byte_offset": 1268
+     },
+     "array_index": 0
+    },
+    {
+     "business_data_id": "BD-U2S-CoConcentrationSet-1",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoConcentrationSet-1",
+      "point_id": "S7-DB6-636",
+      "point_name": "净化-2#除钴槽钴离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "array_index": 1,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoConcentrationSet-1",
+      "address": "DB6.DBD1272",
+      "data_type": "Float32",
+      "array_index": 1,
+      "db_number": 6,
+      "byte_offset": 1272
+     },
+     "array_index": 1
+    },
+    {
+     "business_data_id": "BD-U2S-CoConcentrationSet-2",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoConcentrationSet-2",
+      "point_id": "S7-DB6-652",
+      "point_name": "净化-3#除钴槽钴离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "array_index": 2,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoConcentrationSet-2",
+      "address": "DB6.DBD1276",
+      "data_type": "Float32",
+      "array_index": 2,
+      "db_number": 6,
+      "byte_offset": 1276
+     },
+     "array_index": 2
+    },
+    {
+     "business_data_id": "BD-U2S-CoConcentrationSet-3",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoConcentrationSet-3",
+      "point_id": "S7-DB6-668",
+      "point_name": "净化-4#除钴槽钴离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "array_index": 3,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoConcentrationSet-3",
+      "address": "DB6.DBD1280",
+      "data_type": "Float32",
+      "array_index": 3,
+      "db_number": 6,
+      "byte_offset": 1280
+     },
+     "array_index": 3
+    },
+    {
+     "business_data_id": "BD-U2S-CoConcentrationSet-4",
+     "member_type": "Float",
+     "source": {
+      "row_id": "EXP2-UA-U2S-CoConcentrationSet-4",
+      "point_id": "S7-DB6-684",
+      "point_name": "净化-5#除钴槽钴离子浓度设定值",
+      "address": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet",
+      "array_index": 4,
+      "node_id": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet"
+     },
+     "target": {
+      "row_id": "EXP2-S7-CoConcentrationSet-4",
+      "address": "DB6.DBD1284",
+      "data_type": "Float32",
+      "array_index": 4,
+      "db_number": 6,
+      "byte_offset": 1284
+     },
+     "array_index": 4
+    }
+   ],
+   "member_ids": [
+    "BD-U2S-CoPotentialSet-0",
+    "BD-U2S-CoPotentialSet-1",
+    "BD-U2S-CoPotentialSet-2",
+    "BD-U2S-CoPotentialSet-3",
+    "BD-U2S-CoPotentialSet-4",
+    "BD-U2S-CoConcentrationSet-0",
+    "BD-U2S-CoConcentrationSet-1",
+    "BD-U2S-CoConcentrationSet-2",
+    "BD-U2S-CoConcentrationSet-3",
+    "BD-U2S-CoConcentrationSet-4"
+   ]
+  }
+ ],
+ "provenance": {
+  "business_origin": "业务字段来自原始通讯表与XML, 经 dataset/zinc_smelting_case 的三份点位表记录",
+  "structure_origin": "复合点位（数组与结构体）由本实验设计, 原资料中这些成员是各自独立的标量",
+  "address_origin": "独立标量的S7地址来自原表; Modbus协议地址、线圈地址、复合点位地址、OPC UA节点标识与扩展数据块区域都是本实验的仿真设计",
+  "raw_materials": [
+   "dataset/原始通讯点表.xlsx (sheet 寄存器通讯, 数字量通讯)",
+   "dataset/PLC1_服务器_通讯_DB6-20230907-1(1).xlsx (Sheet1)",
+   "dataset/all-purify.xml",
+   "dataset/all-kiln.xml",
+   "dataset/all-roaster.xml"
+  ]
+ },
+ "excluded_points": [
+  {
+   "point_id": "MB-D320",
+   "reason": "名称存在歧义（净化-1#除铜槽除钴底流晶种流量）, 本轮不选、不改名"
+  }
+ ],
+ "pending_checks_ref": {
+  "source": "dataset/zinc_smelting_case/conversion_requirements.json 的 pending_checks",
+  "applies": [
+   "PC-01",
+   "PC-02",
+   "PC-03",
+   "PC-04",
+   "PC-05",
+   "PC-06",
+   "PC-07",
+   "PC-08",
+   "PC-09",
+   "PC-12",
+   "PC-13",
+   "PC-15",
+   "PC-16"
+  ],
+  "new": [
+   {
+    "id": "PC-E01",
+    "topic": "复合结构的现场依据",
+    "detail": "数组与结构体是本实验设计, 现场是否存在对应的成组数据未确认",
+    "status": "open"
+   },
+   {
+    "id": "PC-E02",
+    "topic": "扩展地址区",
+    "detail": "Modbus PDU 2000-2029、线圈1000与1006、DB6 1248-1287 都是本实验分配, 未在真实设备核对",
+    "status": "open"
+   },
+   {
+    "id": "PC-E03",
+    "topic": "工况识别码含义",
+    "detail": "运行工况识别保留原名称与0至4范围, 各数值含义原资料未给出, 不自行编造",
+    "status": "open"
+   }
+  ]
+ },
+ "not_in_scope": [
+  "随时间变化的数据、测试输入值与预期结果",
+  "知识图谱导入与 context 构建",
+  "对现有生成器、仿真器、验证客户端与版本锁的修改"
+ ]
+}

@@ -1,0 +1,102 @@
+{
+ "simulation_config": {
+  "fixed_fixture": {
+   "address_rule": "独立标量: 原表D编号n对应保持寄存器PDU地址n-1; 复合点位使用本实验分配的连续区",
+   "boolean_address_note": "M编号到线圈地址的换算只是本实验仿真约定, 原表未给出协议地址",
+   "boolean_encoding": "线圈读写, M1001与M1007在本仿真中分别为线圈PDU 1000与1006",
+   "coil_capacity": 1007,
+   "coil_function_code": 1,
+   "composite_regions": {
+    "CoFeederSpeed": "PDU 2010-2019, 元素步长2",
+    "CoStirrerSpeed": "PDU 2000-2009, 元素步长2",
+    "Cu1Status": "PDU 2020-2024",
+    "Cu2Status": "PDU 2025-2029"
+   },
+   "holding_register_capacity": 2030,
+   "host": "127.0.0.1",
+   "int16_encoding": "有符号16位, 占一个保持寄存器, 高字节在前",
+   "port": 15513,
+   "read_function_code": 3,
+   "real_encoding": "IEEE754单精度, 占两个保持寄存器, 字序ABCD",
+   "role": "M2U固定数据源",
+   "structure_note": "Modbus协议本身只读写寄存器, 结构由本实验的应用数据定义规定, 不声称Modbus原生携带结构类型",
+   "unit_id": 1
+  },
+  "target_program": {
+   "access": "转换器以客户端身份写入, 验证客户端以客户端身份读取",
+   "array_nodes": {
+    "array_dimensions": [
+     5
+    ],
+    "data_type": "Float",
+    "value_rank": "OneDimension"
+   },
+   "endpoint": "opc.tcp://127.0.0.1:14851",
+   "namespace_uri": "urn:pcl:zinc-smelting-case:expanded-v2",
+   "node_id_rule": "字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2",
+   "object_nodes": {
+    "children": [
+     "potential:Float",
+     "copper_concentration:Float",
+     "condition_code:Int16"
+    ],
+    "objects": [
+     "M2U.Cu1Status",
+     "M2U.Cu2Status"
+    ],
+    "representation": "以Object加有类型Variable表示, 不是自定义Structure或ExtensionObject"
+   },
+   "role": "M2U目标, 由Agent生成的OPC UA目标服务程序提供",
+   "scalar_nodes": {
+    "data_types": [
+     "Float",
+     "Int16",
+     "Boolean"
+    ],
+    "value_rank": "Scalar"
+   },
+   "security_mode": "None",
+   "security_policy": "None"
+  }
+ },
+ "requirements": {
+  "parameters": {
+   "execution_cycle_ms": {
+    "resolved_from": "simulation_config.execution_cycle_ms",
+    "value": 1000
+   }
+  }
+ },
+ "data_access": {
+  "groups": [
+   {
+    "contains": [
+     "BD-M2U-CoFeederSpeed-0",
+     "BD-M2U-CoFeederSpeed-1",
+     "BD-M2U-CoFeederSpeed-2",
+     "BD-M2U-CoFeederSpeed-3",
+     "BD-M2U-CoFeederSpeed-4",
+     "BD-M2U-CoStirrerSpeed-0",
+     "BD-M2U-CoStirrerSpeed-1",
+     "BD-M2U-CoStirrerSpeed-2",
+     "BD-M2U-CoStirrerSpeed-3",
+     "BD-M2U-CoStirrerSpeed-4",
+     "BD-M2U-Cu1Status-condition_code",
+     "BD-M2U-Cu1Status-copper_concentration",
+     "BD-M2U-Cu1Status-potential",
+     "BD-M2U-Cu2Status-condition_code",
+     "BD-M2U-Cu2Status-copper_concentration",
+     "BD-M2U-Cu2Status-potential"
+    ],
+    "function_code": 3,
+    "kind": "modbus_read_groups",
+    "register_count": 30,
+    "start_pdu": 2000
+   }
+  ],
+  "rules": {
+   "m2u_write_rule": "数组整体写入, 结构体成员逐个写入; 同一逻辑点位的成员取自同一采集周期",
+   "read_group_rule": "按连续已定义区域分组, 单组不超过125个保持寄存器, 不跨未定义区域, 不拆开一个Float32; 不要求一次请求读完全部数据"
+  }
+ }
+}

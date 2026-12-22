@@ -1,0 +1,1670 @@
+{
+  "schema_version": "zinc_smelting_case.conversion_requirements.v1",
+  "case_id": "zinc_smelting_case",
+  "status": "revised_after_review",
+  "prepared_on": "2026-09-16",
+  "review_note": "已按第一轮审核意见调整",
+  "relation_to_stage10": "M2U-A M2U-B U2S-A U2S-B 为本场景暂用标识, 与阶段10的T-A T-B任务和结果相互独立, 不复用也不覆盖阶段10文件",
+  "task_set_note": "四类任务是后续任务集的基本类别, 不表示正式实验只求解四次; 本轮不安排批量生成或重复运行",
+  "prompt_scope_note": "生成流程按任务组装输入: 该任务的inputs outputs mappings parameters update_requirements checks; program_scope中roles_ref引用的程序职责原文; program_scope中fixed_fixture和generated_programs的config_ref, 以及任务内endpoint_ref s7_endpoint_ref所引用的simulation_config条目, 需解析为具体参数值后放入输入, 不能只传引用名称; 不注入三份点位表全文; 本说明只约定资料用法, 生成器尚未按此实现",
+  "scenario": {
+    "name": "锌冶炼实验室验证平台",
+    "processes": [
+      "挥发窑",
+      "焙烧炉",
+      "浸出",
+      "净化",
+      "电解"
+    ],
+    "process_note": "五道工序名称来自两份点位表的名称前缀和五份XML文件名; 平台介绍材料描述了以锌冶炼智能工厂为原型的物理沙盘与数字工厂",
+    "focus_process": "挥发窑"
+  },
+  "files": {
+    "modbus_points": "modbus_points.csv",
+    "opcua_points": "opcua_points.csv",
+    "s7_points": "s7_points.csv",
+    "readme": "README.md",
+    "encoding": "UTF-8, 无BOM, 逗号分隔"
+  },
+  "legend": {
+    "record_origin": {
+      "source_record": "原始记录, 字段值直接取自Excel或XML",
+      "experiment_derived": "实验派生, 在原始记录基础上为实验确定的表示, 例如拟用NodeId和实验数据类型; 行内由derived_fields列出派生字段",
+      "experiment_added": "实验新增, 原资料中不存在, 为实验设计的节点",
+      "simulation_config": "仿真实验配置, 为本轮仿真实验明确约定的访问参数, 不是现场确认配置, 接真机前需按对应待确认项核对; CSV的derived_fields中以字段名加:simulation_config标出"
+    },
+    "value_kind": {
+      "actual": "名称含实际或实测值的反馈量",
+      "measured": "未写明实际或设定的工艺测量量, 按名称判断",
+      "setpoint": "名称含设定的设定值",
+      "switch": "开关量",
+      "display_code": "INT类型的展示或工况代码",
+      "display_control": "管道灯效等展示控制量",
+      "spare": "备用点位",
+      "unclear": "仅凭名称无法判断用途"
+    },
+    "role": {
+      "status_acquisition": "状态采集",
+      "setpoint_delivery": "设定值下发",
+      "switch_signal": "开关量, 方向未确认",
+      "display_aux": "展示辅助",
+      "spare": "备用",
+      "unclear": "未明确"
+    },
+    "selected_for_experiment": {
+      "yes": "本轮任务的传输点位",
+      "check_only": "只用于隔离检查或邻近地址不受影响检查",
+      "no": "未选用"
+    },
+    "classification_note": "选用点位已逐项人工核对名称 单位 地址和用途"
+  },
+  "connections": {
+    "modbus_tcp": {
+      "source_records": [
+        {
+          "file": "原始通讯点表.xlsx",
+          "location": "sheet=寄存器通讯;cell=B2",
+          "text": "PLC1与服务器通讯地址表, 寄存器部分, 通讯采用MODBUS-TCP标准协议"
+        },
+        {
+          "file": "all-kiln.xml",
+          "location": "line=17;request_id=16",
+          "fb": "Kilin",
+          "param_raw": "modbus[tcp:127.0.0.1:502:1000:3:1:101..137,139:]"
+        },
+        {
+          "file": "all-kiln.xml",
+          "location": "line=20;request_id=19",
+          "fb": "MotorSetValue",
+          "param_raw": "modbus[tcp:127.0.0.1:502:1000:3:1::107..112]"
+        }
+      ],
+      "xml_param_reading": {
+        "fields_as_read": {
+          "host": "127.0.0.1",
+          "port": 502,
+          "poll_interval_ms": 1000,
+          "function_code": 3,
+          "unit_id": 1,
+          "read_addresses": "101..137,139",
+          "write_addresses": ""
+        },
+        "record_origin": "experiment_derived",
+        "status": "按IEC 61499网关Modbus客户端参数的位置顺序理解, 字段含义待核对",
+        "observed_pattern": "挥发窑 焙烧炉 净化 电解各完整读取组中, 按REAL占2个地址 INT占1个地址顺序展开后, 每个点位首地址都等于名称数字前缀减1, 例如102.MainMotorSpeed对应101; 这是换算线索, 尚未被设备资料确认"
+      },
+      "experiment_endpoint": "simulation_config.modbus_source",
+      "experiment_endpoint_note": "实验端点见simulation_config; XML中的127.0.0.1:502只是原网关配置记录",
+      "pending": [
+        "PC-01",
+        "PC-02",
+        "PC-03"
+      ]
+    },
+    "opcua": {
+      "source_records": [
+        {
+          "file": "all-kiln.xml",
+          "location": "line=18;request_id=17",
+          "fb": "PUBLISHER_20",
+          "param_raw": "opcua[LN|127.0.0.1:4840||||||None|None]"
+        },
+        {
+          "file": "all-kiln.xml",
+          "location": "line=12;request_id=11",
+          "fb": "SUBSCRIBE_3",
+          "param_raw": "opcua[LN|127.0.0.1:4840||||||None|None]"
+        }
+      ],
+      "per_process_xml_ports": {
+        "挥发窑": 4840,
+        "焙烧炉": 4841,
+        "净化": 4842,
+        "电解": 4843,
+        "浸出": 4844
+      },
+      "xml_limits": "XML只给出网关OPC UA功能块的参数串和点位名称, 没有NodeId 命名空间 浏览路径 数据类型定义, 不能当作NodeSet使用",
+      "proposed_namespace_uri": {
+        "value": "urn:pcl:zinc-smelting-case:experiment",
+        "record_origin": "simulation_config"
+      },
+      "experiment_endpoint": [
+        "simulation_config.opcua_m2u_target",
+        "simulation_config.opcua_source"
+      ],
+      "experiment_endpoint_note": "实验端点见simulation_config; 4840端口在阶段10编排脚本中列为用户既有服务的受保护端口, 实验不得占用或连接该端口上的既有服务; XML中其余端口同样只作来源记录",
+      "pending": [
+        "PC-05",
+        "PC-06",
+        "PC-15"
+      ]
+    },
+    "s7": {
+      "source_records": [
+        {
+          "file": "PLC1_服务器_通讯_DB6-20230907-1(1).xlsx",
+          "location": "sheet=Sheet1;cell=A1",
+          "text": "PLC与服务器通讯表, 采用S7协议, PLC IP地址192.0.2.10, 机架号为0, 槽位号为1, PLC全局DB为DB6"
+        }
+      ],
+      "fields_as_recorded": {
+        "plc_ip": "192.0.2.10",
+        "rack": 0,
+        "slot": 1,
+        "db_number": 6
+      },
+      "excel_aux_columns_note": "J列为按变量类型拼接偏移的辅助公式, 列标题string; K列和L列标题为float, 数值多与上下限一致, 备用Real为0和10000; 三列均不作为变量类型或地址使用",
+      "experiment_endpoint": "simulation_config.s7_target",
+      "experiment_endpoint_note": "实验只连接simulation_config中的S7目标服务程序; 原表中的PLC地址属于平台现场设备, 测试不得向该地址写入",
+      "pending": [
+        "PC-07",
+        "PC-08"
+      ]
+    }
+  },
+  "simulation_config": {
+    "record_origin": "simulation_config",
+    "field_confirmed": false,
+    "note": "以下参数是为仿真实验明确约定的配置, 不是现场确认配置; 接入真机前需按resolves_for_simulation列出的待确认项逐一核对",
+    "port_rule": "端口避开4840 1883 和本机图数据库所用端口, 以及仓库已有测试用过的502 5502 5503 4841 10102 14841; 启动前只读检查占用情况, 发现占用时换用其他空闲端口并同步本文件, 不得结束占用端口的进程",
+    "modbus_source": {
+      "role": "M2U固定数据源",
+      "host": "127.0.0.1",
+      "port": 15512,
+      "unit_id": 1,
+      "read_function_code": 3,
+      "register_table": "holding_registers",
+      "address_rule": "原表D编号n对应保持寄存器PDU地址n-1, Modicon写法为40000+n, 例如D102对应PDU地址101",
+      "address_rule_basis": "与XML各完整读取组呈现的D编号减1规律一致",
+      "real_encoding": "IEEE754单精度, 占两个寄存器, 高位字在前, 字内高字节在前, 记作ABCD",
+      "real_encoding_basis": "与阶段10用例的寄存器字序一致, 便于复用验证方法",
+      "int16_encoding": "有符号16位, 高字节在前",
+      "poll_interval_ms": 1000,
+      "resolves_for_simulation": [
+        "PC-01",
+        "PC-02",
+        "PC-03"
+      ]
+    },
+    "opcua_m2u_target": {
+      "role": "M2U目标, 由Agent生成的OPC UA目标服务程序提供",
+      "endpoint": "opc.tcp://127.0.0.1:14851",
+      "security_policy": "None",
+      "security_mode": "None",
+      "namespace_uri": "urn:pcl:zinc-smelting-case:experiment",
+      "node_ids": "见opcua_points.csv中experiment_group为Kiln.Status的address_proposed",
+      "scalar_nodes": {
+        "data_type": "Float",
+        "value_rank": "Scalar",
+        "access": "可读可写: 转换器以客户端身份写入转换结果, 上层应用以客户端身份读取"
+      },
+      "array_nodes": {
+        "data_type": "Float",
+        "value_rank": "OneDimension",
+        "array_dimensions": [
+          3
+        ],
+        "access": "可读可写: 转换器以客户端身份写入转换结果, 上层应用以客户端身份读取"
+      },
+      "initial_value": "服务程序启动时置0, 转换器首次写入后以写入值为准",
+      "resolves_for_simulation": [
+        "PC-05",
+        "PC-06",
+        "PC-15"
+      ],
+      "access_note": "目标服务程序只建立节点并提供读写访问, 不读取Modbus数据源也不做转换; 转换器只作为客户端写入, 不自带OPC UA服务器"
+    },
+    "opcua_source": {
+      "role": "U2S固定数据源",
+      "endpoint": "opc.tcp://127.0.0.1:14852",
+      "security_policy": "None",
+      "security_mode": "None",
+      "namespace_uri": "urn:pcl:zinc-smelting-case:experiment",
+      "node_ids": "见opcua_points.csv中experiment_group为Kiln.Setpoint的address_proposed",
+      "scalar_nodes": {
+        "data_type": "Float",
+        "value_rank": "Scalar",
+        "access": "可读可写"
+      },
+      "array_nodes": {
+        "data_type": "Float",
+        "value_rank": "OneDimension",
+        "array_dimensions": [
+          2
+        ],
+        "access": "可读可写"
+      },
+      "resolves_for_simulation": [
+        "PC-05",
+        "PC-06",
+        "PC-15"
+      ]
+    },
+    "s7_target": {
+      "role": "U2S目标, 由Agent生成的S7目标服务程序提供",
+      "host": "127.0.0.1",
+      "port": 10112,
+      "rack": 0,
+      "slot": 1,
+      "db_number": 6,
+      "db_size_bytes": 1248,
+      "db_size_basis": "原表最大偏移1244处为Real, 占4字节",
+      "access": "按DB6绝对字节偏移读写",
+      "real_encoding": "IEEE754单精度4字节, 高字节在前",
+      "int_encoding": "有符号16位, 高字节在前",
+      "encoding_basis": "按S7协议惯例设定, 知识图谱接入时以官方资料核对",
+      "resolves_for_simulation": [
+        "PC-07",
+        "PC-08"
+      ]
+    },
+    "execution_cycle_ms": {
+      "value": 1000,
+      "applies_to": [
+        "M2U-A",
+        "M2U-B",
+        "U2S-A",
+        "U2S-B"
+      ],
+      "note": "M2U方向即轮询周期; U2S方向用于失败重试和轮询方式下的读取"
+    }
+  },
+  "directions": [
+    {
+      "direction_id": "M2U",
+      "source_protocol": "Modbus TCP",
+      "target_protocol": "OPC UA",
+      "purpose": "采集设备状态, 供上层应用通过OPC UA访问",
+      "allowed_value_kinds": [
+        "actual",
+        "measured"
+      ],
+      "forbidden_value_kinds": [
+        "setpoint"
+      ],
+      "tasks": [
+        "M2U-A",
+        "M2U-B"
+      ],
+      "program_roles": {
+        "fixed_fixture": "Modbus数据源, 固定装置, 按simulation_config.modbus_source提供寄存器",
+        "agent_generated": [
+          "转换器",
+          "OPC UA目标服务程序"
+        ],
+        "converter_duties": "以客户端身份读取Modbus数据源, 按映射转换, 写入OPC UA目标服务程序中的目标节点",
+        "target_server_duties": "建立M2U目标节点并对上层应用提供OPC UA数据访问服务",
+        "decision_status": "decided",
+        "record_origin": "experiment_derived"
+      }
+    },
+    {
+      "direction_id": "U2S",
+      "source_protocol": "OPC UA",
+      "target_protocol": "Siemens S7",
+      "purpose": "把上层应用给出的设定值写入PLC指定地址",
+      "allowed_value_kinds": [
+        "setpoint"
+      ],
+      "forbidden_value_kinds": [
+        "actual",
+        "measured"
+      ],
+      "tasks": [
+        "U2S-A",
+        "U2S-B"
+      ],
+      "program_roles": {
+        "fixed_fixture": "OPC UA数据源, 固定装置, 按simulation_config.opcua_source提供源节点, 由测试端代替上层应用写入设定值",
+        "agent_generated": [
+          "转换器",
+          "S7目标服务程序"
+        ],
+        "converter_duties": "以客户端身份读取OPC UA数据源中的设定值节点, 按映射转换, 写入S7目标服务程序的DB6",
+        "target_server_duties": "提供DB6数据块的S7访问服务, 偏移布局与原表一致",
+        "decision_status": "decided",
+        "record_origin": "experiment_derived"
+      }
+    }
+  ],
+  "pending_checks": [
+    {
+      "id": "PC-01",
+      "topic": "Modbus地址换算",
+      "detail": "原表地址为D102这类PLC软元件写法, 与Modbus协议PDU地址或4xxxx编号的对应关系没有资料说明。XML读取组呈现D编号减1的规律, 仍需设备手册或现场核对确认",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B"
+      ],
+      "resolve_before": "搭建Modbus仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验按D编号n对应PDU地址n-1配置, 现场换算仍待设备资料确认"
+    },
+    {
+      "id": "PC-02",
+      "topic": "Modbus REAL字序",
+      "detail": "REAL在XML中占两个地址, 可确定为跨两个寄存器的32位数据; 两个寄存器的先后顺序和字节序没有资料",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B"
+      ],
+      "resolve_before": "搭建Modbus仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验按ABCD字序配置, 现场字序仍待确认"
+    },
+    {
+      "id": "PC-03",
+      "topic": "Modbus从站号 功能码 端点",
+      "detail": "XML参数串中读到从站1 功能码3 端口502, 字段含义按位置理解; 实验端点尚未分配",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B"
+      ],
+      "resolve_before": "搭建Modbus仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验按从站1 功能码3 端口15512配置, 现场参数仍待确认"
+    },
+    {
+      "id": "PC-04",
+      "topic": "数字量M编号",
+      "detail": "M1001这类编号对应线圈还是离散输入未说明; XML开关量组参数为功能码1 地址1000, 点位名称写作M100, 与表中M1001的关系未确认",
+      "affects_tasks": [],
+      "resolve_before": "使用数字量点位之前",
+      "status": "open",
+      "blocks_next_step": false
+    },
+    {
+      "id": "PC-05",
+      "topic": "OPC UA节点标识",
+      "detail": "XML只有点位名称, 没有NodeId 命名空间 浏览路径; 本文件中的nsu和s形式标识是实验拟用值",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B",
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "搭建OPC UA仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验NodeId按opcua_points.csv的address_proposed配置"
+    },
+    {
+      "id": "PC-06",
+      "topic": "OPC UA端点 安全设置 转换器角色",
+      "detail": "OPC UA端点与安全设置未见资料确认; XML参数串末尾两项None的含义未确认; 4840端口不得占用",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B",
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "搭建OPC UA仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "程序职责已固定, 见directions.program_roles; 端点和安全设置按simulation_config配置"
+    },
+    {
+      "id": "PC-07",
+      "topic": "S7实验端点与DB访问方式",
+      "detail": "实验仿真器地址未分配; DB6总长度 是否允许按绝对偏移访问 仿真器是否按原表偏移建立DB6均需确认; 原表最大偏移1244且为Real, 覆盖到第1247字节",
+      "affects_tasks": [
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "搭建S7仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验按127.0.0.1:10112 机架0 槽位1 DB6共1248字节 绝对偏移访问配置"
+    },
+    {
+      "id": "PC-08",
+      "topic": "S7多字节编码",
+      "detail": "Real按4字节 Int按2字节由原表偏移步长印证; 字节序和浮点编码需以知识图谱中的官方资料确认后再用于生成",
+      "affects_tasks": [
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "知识图谱接入阶段",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验按高字节在前配置, 知识图谱接入时以官方资料核对"
+    },
+    {
+      "id": "PC-09",
+      "topic": "上下限执行策略",
+      "detail": "原表给出设定值上下限, 转换器是否限幅 拒写或原样写入未确定; 本轮不把限幅作为必检项",
+      "affects_tasks": [
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "编写测试之前",
+      "status": "open",
+      "blocks_next_step": false,
+      "resolution": "本轮不作必检项"
+    },
+    {
+      "id": "PC-10",
+      "topic": "鼓风机实际角度单位",
+      "detail": "Modbus表D106单位为°C, 与角度名称不符, 本轮未选用该点位",
+      "affects_tasks": [],
+      "resolve_before": "使用该点位之前",
+      "status": "open",
+      "blocks_next_step": false
+    },
+    {
+      "id": "PC-11",
+      "topic": "舵机角度设定语义",
+      "detail": "Modbus表D112备注为0对应右 1对应左, 类型REAL 上限1 小数位1; 是否只取0和1两个值未确认; S7表同名点位无备注",
+      "affects_tasks": [],
+      "resolve_before": "编写测试之前",
+      "status": "open",
+      "blocks_next_step": false,
+      "resolution": "舵机角度设定不再纳入本轮任务"
+    },
+    {
+      "id": "PC-12",
+      "topic": "原平台数据来源方向",
+      "detail": "D114至D140等地址在XML中既被Modbus读取组发布到OPC UA, 也由OPC UA订阅后写回同一批地址, 说明原平台中这些值可能来自数据源再写入PLC显示; 实验中按Modbus仿真器提供的状态值处理",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B"
+      ],
+      "resolve_before": "解释实验场景时",
+      "status": "open",
+      "blocks_next_step": false,
+      "resolution": "实验中按Modbus数据源提供的状态值处理"
+    },
+    {
+      "id": "PC-13",
+      "topic": "两份点位表的对应关系",
+      "detail": "Modbus表题为PLC1与服务器通讯地址表, S7表文件名含PLC1和DB6; 同名点位是否为同一PLC变量未确认, related_points只表示名称相同",
+      "affects_tasks": [],
+      "resolve_before": "需要跨表对应时",
+      "status": "open",
+      "blocks_next_step": false
+    },
+    {
+      "id": "PC-14",
+      "topic": "XML内部不一致",
+      "detail": "存在同一数字前缀对应不同名称 端口序号超出功能块声明数量 名称后逗号写法 浸出文件出现净化命名 功能块缺少CREATE记录等情况, 明细见opcua_points.csv的pending_checks和README",
+      "affects_tasks": [],
+      "resolve_before": "使用非挥发窑XML点位之前",
+      "status": "open",
+      "blocks_next_step": false
+    },
+    {
+      "id": "PC-15",
+      "topic": "实验OPC UA节点属性",
+      "detail": "拟用NodeId 数组ValueRank为1 访问级别 初值 均为实验设计; ArrayDimensions在M2U-B为[3], 在U2S-B为[2]; 需在搭建OPC UA仿真器时固定",
+      "affects_tasks": [
+        "M2U-A",
+        "M2U-B",
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "搭建OPC UA仿真器之前",
+      "status": "simulation_config_set",
+      "blocks_next_step": false,
+      "resolution": "仿真实验节点属性按simulation_config配置"
+    },
+    {
+      "id": "PC-16",
+      "topic": "触发方式与异常处理",
+      "detail": "U2S方向的读取机制; M2U-B任一元素读取失败时是否整体不更新; U2S-B数组长度不为2时的处理",
+      "affects_tasks": [
+        "M2U-B",
+        "U2S-A",
+        "U2S-B"
+      ],
+      "resolve_before": "编写测试之前",
+      "status": "partially_decided",
+      "blocks_next_step": false,
+      "resolution": "写入失败后在下一执行周期重试最新设定值, 已确定; 订阅或轮询由生成程序选择; M2U-B部分读取失败和U2S-B长度不符的处理为建议值, 不阻塞下一步"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "M2U-A",
+      "direction": "M2U",
+      "category": "scalar",
+      "title": "挥发窑状态标量采集",
+      "record_origin": "experiment_added",
+      "program_scope": {
+        "fixed_fixture": {
+          "name": "modbus_source",
+          "config_ref": "simulation_config.modbus_source"
+        },
+        "generated_programs": [
+          {
+            "name": "converter"
+          },
+          {
+            "name": "opcua_target_server",
+            "config_ref": "simulation_config.opcua_m2u_target"
+          }
+        ],
+        "roles_ref": "directions.M2U.program_roles"
+      },
+      "description": "从Modbus读取挥发窑主电机实际转速 鼓风机压力 余热锅炉入口温度三个状态量, 分别写入三个OPC UA标量节点",
+      "selection_rationale": [
+        "主电机实际转速D102是名称明确的实际值, 在XML中只被读取组发布到OPC UA, 未被写回",
+        "鼓风机压力D114代表压力类状态量, 单位Kpa, 上下限0至200",
+        "余热锅炉入口温度D128代表温度类状态量; 窑头 窑中 窑尾温度留给M2U-B, 两类任务不共用源点位",
+        "上料电机实际转速D104同样可用, 为保持每类状态量一个代表点位未选入"
+      ],
+      "inputs": [
+        {
+          "point_id": "MB-D102",
+          "point_name": "挥发窑-主电机实际转速",
+          "value_kind": "actual",
+          "address_raw": "D102",
+          "addr_area": "D",
+          "addr_offset": "102",
+          "data_type_raw": "REAL",
+          "unit": "r/min",
+          "lower_limit": "/",
+          "upper_limit": "/",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 101,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "address_proposed": "function_code=3;holding_register_pdu=101;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "MB-D114",
+          "point_name": "挥发窑-鼓风机压力",
+          "value_kind": "measured",
+          "address_raw": "D114",
+          "addr_area": "D",
+          "addr_offset": "114",
+          "data_type_raw": "REAL",
+          "unit": "Kpa",
+          "lower_limit": "0",
+          "upper_limit": "200",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 113,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "address_proposed": "function_code=3;holding_register_pdu=113;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "MB-D128",
+          "point_name": "挥发窑-余热锅炉入口温度",
+          "value_kind": "measured",
+          "address_raw": "D128",
+          "addr_area": "D",
+          "addr_offset": "128",
+          "data_type_raw": "REAL",
+          "unit": "°C",
+          "lower_limit": "0",
+          "upper_limit": "800",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 127,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "address_proposed": "function_code=3;holding_register_pdu=127;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        }
+      ],
+      "outputs": [
+        {
+          "point_id": "UA-KILN-102.MainMotorSpeed",
+          "point_name": "102.MainMotorSpeed",
+          "value_kind": "actual",
+          "address_raw": "102.MainMotorSpeed",
+          "data_type_raw": "REAL",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=102.MainMotorSpeed",
+          "data_type_experiment": "Float",
+          "experiment_group": "Kiln.Status",
+          "record_origin": "source_record",
+          "derived_fields": "address_proposed:simulation_config;data_type_experiment;experiment_group",
+          "value_rank": "Scalar",
+          "data_type_basis": "源记录类型REAL为32位浮点, 实验节点取Float保持位宽",
+          "endpoint_ref": "simulation_config.opcua_m2u_target"
+        },
+        {
+          "point_id": "UA-KILN-114.Blower.Press",
+          "point_name": "114.Blower.Press",
+          "value_kind": "measured",
+          "address_raw": "114.Blower.Press",
+          "data_type_raw": "REAL",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=114.Blower.Press",
+          "data_type_experiment": "Float",
+          "experiment_group": "Kiln.Status",
+          "record_origin": "source_record",
+          "derived_fields": "address_proposed:simulation_config;data_type_experiment;experiment_group",
+          "value_rank": "Scalar",
+          "data_type_basis": "源记录类型REAL为32位浮点, 实验节点取Float保持位宽",
+          "endpoint_ref": "simulation_config.opcua_m2u_target"
+        },
+        {
+          "point_id": "UA-KILN-128.Boiler.Temp",
+          "point_name": "128.Boiler.Temp",
+          "value_kind": "measured",
+          "address_raw": "128.Boiler.Temp",
+          "data_type_raw": "REAL",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=128.Boiler.Temp",
+          "data_type_experiment": "Float",
+          "experiment_group": "Kiln.Status",
+          "record_origin": "source_record",
+          "derived_fields": "address_proposed:simulation_config;data_type_experiment;experiment_group",
+          "value_rank": "Scalar",
+          "data_type_basis": "源记录类型REAL为32位浮点, 实验节点取Float保持位宽",
+          "endpoint_ref": "simulation_config.opcua_m2u_target"
+        }
+      ],
+      "mappings": [
+        {
+          "mapping_id": "M2U-A-1",
+          "source": "MB-D102",
+          "target": "UA-KILN-102.MainMotorSpeed",
+          "operation": "scalar_copy",
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整"
+        },
+        {
+          "mapping_id": "M2U-A-2",
+          "source": "MB-D114",
+          "target": "UA-KILN-114.Blower.Press",
+          "operation": "scalar_copy",
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整"
+        },
+        {
+          "mapping_id": "M2U-A-3",
+          "source": "MB-D128",
+          "target": "UA-KILN-128.Boiler.Temp",
+          "operation": "scalar_copy",
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整"
+        }
+      ],
+      "excluded_points": [
+        {
+          "point_id": "MB-D108",
+          "reason": "设定值, 不属于状态采集"
+        },
+        {
+          "point_id": "MB-D110",
+          "reason": "设定值, 不属于状态采集"
+        },
+        {
+          "point_id": "MB-D112",
+          "reason": "设定值, 不属于状态采集"
+        }
+      ],
+      "parameters": {
+        "poll_interval_ms": {
+          "value": 1000,
+          "unit": "ms",
+          "record_origin": "simulation_config",
+          "basis": "all-kiln.xml第17行Kilin组参数串中的1000, 按轮询周期理解"
+        }
+      },
+      "update_requirements": {
+        "mode": "periodic_poll",
+        "per_cycle": "每个周期读取三个源点位并写入对应节点, 源值不变时允许不重复写入",
+        "latest_value_wins": true,
+        "max_update_latency": {
+          "value": "不超过3个轮询周期",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        }
+      },
+      "checks": [
+        {
+          "check_id": "M2U-A-C1",
+          "category": "address",
+          "requirement": "读取的协议地址与D102 D114 D128按simulation_config的换算规则一致, 每个REAL读取两个寄存器",
+          "depends_on": [
+            "PC-01",
+            "PC-02"
+          ]
+        },
+        {
+          "check_id": "M2U-A-C2",
+          "category": "data_type",
+          "requirement": "三个目标节点的DataType为Float, ValueRank为Scalar",
+          "depends_on": [
+            "PC-15"
+          ]
+        },
+        {
+          "check_id": "M2U-A-C3",
+          "category": "mapping",
+          "requirement": "三个源点位与三个目标节点一一对应, 三个源点位取互不相同的值时目标节点不交叉"
+        },
+        {
+          "check_id": "M2U-A-C4",
+          "category": "value",
+          "requirement": "目标节点读数与源寄存器所表示的浮点值一致, 按32位浮点往返后的数值比较, 不按原表小数位数取整"
+        },
+        {
+          "check_id": "M2U-A-C5",
+          "category": "dynamic_update",
+          "requirement": "源值至少连续改变两轮, 每轮目标节点在更新时限内反映最新值, 不停留在旧值"
+        },
+        {
+          "check_id": "M2U-A-C6",
+          "category": "actual_setpoint_isolation",
+          "requirement": "设定值寄存器D108 D110 D112取与状态值不同的数值时, 这些数值不出现在任何状态节点中"
+        }
+      ],
+      "pending_refs": [
+        "PC-01",
+        "PC-02",
+        "PC-03",
+        "PC-05",
+        "PC-06",
+        "PC-12",
+        "PC-15"
+      ]
+    },
+    {
+      "task_id": "M2U-B",
+      "direction": "M2U",
+      "category": "complex",
+      "complexity": "array_composition",
+      "title": "挥发窑区段温度组合为数组",
+      "record_origin": "experiment_added",
+      "program_scope": {
+        "fixed_fixture": {
+          "name": "modbus_source",
+          "config_ref": "simulation_config.modbus_source"
+        },
+        "generated_programs": [
+          {
+            "name": "converter"
+          },
+          {
+            "name": "opcua_target_server",
+            "config_ref": "simulation_config.opcua_m2u_target"
+          }
+        ],
+        "roles_ref": "directions.M2U.program_roles"
+      },
+      "description": "在同一采集周期内读取窑头 窑中 窑尾三个REAL标量, 按固定顺序组合成一个长度为3的Float数组写入实验新增的OPC UA数组节点",
+      "complexity_statement": "源侧是三个独立地址上的标量, 目标侧是一个带固定元素顺序的数组值; 转换需要完成同周期取值 按序组装和整体写入, 不是把三个标量节点并列放置",
+      "selection_rationale": [
+        "三个温度点位同属挥发窑窑体, 单位均为°C, 上下限均为0至800, 类型均为REAL",
+        "窑头 窑中 窑尾的物理顺序与原表地址顺序D116 D118 D120一致, 也与all-kiln.xml中Kilin组RD_8 RD_9 RD_10的顺序一致, 元素顺序有资料依据"
+      ],
+      "inputs": [
+        {
+          "point_id": "MB-D116",
+          "point_name": "挥发窑-窑头温度",
+          "value_kind": "measured",
+          "address_raw": "D116",
+          "addr_area": "D",
+          "addr_offset": "116",
+          "data_type_raw": "REAL",
+          "unit": "°C",
+          "lower_limit": "0",
+          "upper_limit": "800",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 115,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "array_index": 0,
+          "address_proposed": "function_code=3;holding_register_pdu=115;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "MB-D118",
+          "point_name": "挥发窑-窑中温度",
+          "value_kind": "measured",
+          "address_raw": "D118",
+          "addr_area": "D",
+          "addr_offset": "118",
+          "data_type_raw": "REAL",
+          "unit": "°C",
+          "lower_limit": "0",
+          "upper_limit": "800",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 117,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "array_index": 1,
+          "address_proposed": "function_code=3;holding_register_pdu=117;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "MB-D120",
+          "point_name": "挥发窑-窑尾温度",
+          "value_kind": "measured",
+          "address_raw": "D120",
+          "addr_area": "D",
+          "addr_offset": "120",
+          "data_type_raw": "REAL",
+          "unit": "°C",
+          "lower_limit": "0",
+          "upper_limit": "800",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "encoding": {
+            "bit_width": 32,
+            "register_count": 2,
+            "register_count_basis": "XML读取组中REAL占两个地址, 原表REAL地址步长为2",
+            "protocol_address": null,
+            "word_order": null,
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-01",
+              "PC-02"
+            ],
+            "simulation": {
+              "function_code": 3,
+              "holding_register_pdu": 119,
+              "register_count": 2,
+              "word_order": "ABCD",
+              "record_origin": "simulation_config"
+            }
+          },
+          "array_index": 2,
+          "address_proposed": "function_code=3;holding_register_pdu=119;register_count=2;word_order=ABCD",
+          "derived_fields": "address_proposed:simulation_config"
+        }
+      ],
+      "outputs": [
+        {
+          "point_id": "UA-EXP-KILN-REGION-TEMP-ARRAY",
+          "point_name": "Exp.Kiln.RegionTemp.Array",
+          "value_kind": "measured",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.RegionTemp.Array",
+          "data_type_experiment": "Float[3]",
+          "experiment_group": "Kiln.Status",
+          "record_origin": "experiment_added",
+          "derived_fields": "all",
+          "value_rank": "OneDimension",
+          "data_type_basis": "三个源记录类型均为REAL, 数组元素取Float保持位宽",
+          "array_length": 3,
+          "element_type": "Float",
+          "unit": "°C",
+          "endpoint_ref": "simulation_config.opcua_m2u_target"
+        }
+      ],
+      "mappings": [
+        {
+          "mapping_id": "M2U-B-1",
+          "operation": "compose_array",
+          "target": "UA-EXP-KILN-REGION-TEMP-ARRAY",
+          "array_length": 3,
+          "index_base": 0,
+          "elements": [
+            {
+              "index": 0,
+              "source": "MB-D116",
+              "point_name": "挥发窑-窑头温度"
+            },
+            {
+              "index": 1,
+              "source": "MB-D118",
+              "point_name": "挥发窑-窑中温度"
+            },
+            {
+              "index": 2,
+              "source": "MB-D120",
+              "point_name": "挥发窑-窑尾温度"
+            }
+          ],
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整",
+          "source_types_unchanged": "三个源点位在Modbus侧仍是各自独立的REAL, 不修改源端类型和地址"
+        }
+      ],
+      "not_required": [
+        "不要求同时写入XML中的116.HeadRegion.Temp 118.MidRegion.Temp 120.TailRegion.Temp标量节点"
+      ],
+      "excluded_points": [
+        {
+          "point_id": "MB-D108",
+          "reason": "设定值, 不属于状态采集"
+        },
+        {
+          "point_id": "MB-D110",
+          "reason": "设定值, 不属于状态采集"
+        },
+        {
+          "point_id": "MB-D112",
+          "reason": "设定值, 不属于状态采集"
+        }
+      ],
+      "parameters": {
+        "poll_interval_ms": {
+          "value": 1000,
+          "unit": "ms",
+          "record_origin": "simulation_config",
+          "basis": "all-kiln.xml第17行Kilin组参数串中的1000, 按轮询周期理解"
+        },
+        "array_length": 3,
+        "element_order": [
+          "MB-D116",
+          "MB-D118",
+          "MB-D120"
+        ]
+      },
+      "update_requirements": {
+        "mode": "periodic_poll",
+        "snapshot": "数组的三个元素来自同一轮读取",
+        "write_granularity": "整个数组作为一个值写入, 不逐元素写入",
+        "on_partial_read_failure": {
+          "value": "本轮不更新数组, 保留上一次写入的值并记录错误",
+          "record_origin": "experiment_derived",
+          "decision_status": "proposed",
+          "pending": [
+            "PC-16"
+          ]
+        },
+        "latest_value_wins": true,
+        "max_update_latency": {
+          "value": "不超过3个轮询周期",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        }
+      },
+      "checks": [
+        {
+          "check_id": "M2U-B-C1",
+          "category": "address",
+          "requirement": "读取的协议地址与D116 D118 D120按simulation_config的换算规则一致",
+          "depends_on": [
+            "PC-01",
+            "PC-02"
+          ]
+        },
+        {
+          "check_id": "M2U-B-C2",
+          "category": "data_type",
+          "requirement": "目标节点DataType为Float, ValueRank为一维数组",
+          "depends_on": [
+            "PC-15"
+          ]
+        },
+        {
+          "check_id": "M2U-B-C3",
+          "category": "array_length",
+          "requirement": "目标数组长度恒为3"
+        },
+        {
+          "check_id": "M2U-B-C4",
+          "category": "element_order",
+          "requirement": "三个源点位取互不相同的值时, 下标0 1 2依次等于窑头 窑中 窑尾温度"
+        },
+        {
+          "check_id": "M2U-B-C5",
+          "category": "value",
+          "requirement": "各元素与对应源寄存器所表示的浮点值一致, 按32位浮点往返后的数值比较, 不按原表小数位数取整"
+        },
+        {
+          "check_id": "M2U-B-C6",
+          "category": "dynamic_update",
+          "requirement": "只改变其中一个源点位时, 数组中对应下标更新, 其余下标保持当前源值; 多轮改变后数组始终反映最新值"
+        },
+        {
+          "check_id": "M2U-B-C7",
+          "category": "actual_setpoint_isolation",
+          "requirement": "设定值寄存器D108 D110 D112的数值不出现在数组元素中"
+        }
+      ],
+      "pending_refs": [
+        "PC-01",
+        "PC-02",
+        "PC-03",
+        "PC-05",
+        "PC-06",
+        "PC-12",
+        "PC-15",
+        "PC-16"
+      ]
+    },
+    {
+      "task_id": "U2S-A",
+      "direction": "U2S",
+      "category": "scalar",
+      "title": "挥发窑电机转速设定标量下发",
+      "record_origin": "experiment_added",
+      "program_scope": {
+        "fixed_fixture": {
+          "name": "opcua_source",
+          "config_ref": "simulation_config.opcua_source"
+        },
+        "generated_programs": [
+          {
+            "name": "converter"
+          },
+          {
+            "name": "s7_target_server",
+            "config_ref": "simulation_config.s7_target"
+          }
+        ],
+        "roles_ref": "directions.U2S.program_roles"
+      },
+      "description": "上层应用分别写入主电机转速设定和上料电机转速设定两个OPC UA标量节点, 转换器把每个值写入S7 DB6中对应的Real地址",
+      "selection_rationale": [
+        "S7表中挥发窑只有三个设定值: 主电机转速设定DB6偏移36 上料电机转速设定偏移40 舵机角度设定偏移44",
+        "主电机和上料电机两个设定值单位同为r/min, 上下限分别为0至20和0至15, 语义清楚",
+        "OPC UA侧名称108.MainMotorSpeed.CmdValue和110.FeedMotorSpeed.CmdValue见于all-kiln.xml, 且在原平台中由SUBSCRIBE_3订阅后下发, 与本方向用途一致",
+        "S7表中没有挥发窑实际转速点位, 下发目标只可能是设定值地址"
+      ],
+      "inputs": [
+        {
+          "point_id": "UA-KILN-108.MainMotorSpeed.CmdValue",
+          "point_name": "108.MainMotorSpeed.CmdValue",
+          "value_kind": "setpoint",
+          "address_raw": "108.MainMotorSpeed.CmdValue",
+          "data_type_raw": "REAL",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=108.MainMotorSpeed.CmdValue",
+          "data_type_experiment": "Float",
+          "experiment_group": "Kiln.Setpoint",
+          "record_origin": "source_record",
+          "derived_fields": "address_proposed:simulation_config;data_type_experiment;experiment_group",
+          "value_rank": "Scalar",
+          "data_type_basis": "源记录类型REAL为32位浮点, 实验节点取Float保持位宽",
+          "endpoint_ref": "simulation_config.opcua_source"
+        },
+        {
+          "point_id": "UA-KILN-110.FeedMotorSpeed.CmdValue",
+          "point_name": "110.FeedMotorSpeed.CmdValue",
+          "value_kind": "setpoint",
+          "address_raw": "110.FeedMotorSpeed.CmdValue",
+          "data_type_raw": "REAL",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=110.FeedMotorSpeed.CmdValue",
+          "data_type_experiment": "Float",
+          "experiment_group": "Kiln.Setpoint",
+          "record_origin": "source_record",
+          "derived_fields": "address_proposed:simulation_config;data_type_experiment;experiment_group",
+          "value_rank": "Scalar",
+          "data_type_basis": "源记录类型REAL为32位浮点, 实验节点取Float保持位宽",
+          "endpoint_ref": "simulation_config.opcua_source"
+        }
+      ],
+      "outputs": [
+        {
+          "point_id": "S7-DB6-36",
+          "point_name": "挥发窑-主电机转速设定",
+          "value_kind": "setpoint",
+          "address_raw": "36",
+          "addr_area": "DB6",
+          "addr_offset": "36",
+          "data_type_raw": "Real",
+          "unit": "r/min",
+          "lower_limit": "0",
+          "upper_limit": "20",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "access": {
+            "db_number": 6,
+            "byte_offset": 36,
+            "bit_offset": null,
+            "s7_type": "Real",
+            "size_bytes": 4,
+            "size_basis": "原表Real偏移步长为4",
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-07",
+              "PC-08"
+            ],
+            "simulation": {
+              "byte_order": "big_endian",
+              "record_origin": "simulation_config"
+            }
+          },
+          "address_proposed": "db=6;byte_offset=36;size_bytes=4;byte_order=big_endian",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "S7-DB6-40",
+          "point_name": "挥发窑-上料电机转速设定",
+          "value_kind": "setpoint",
+          "address_raw": "40",
+          "addr_area": "DB6",
+          "addr_offset": "40",
+          "data_type_raw": "Real",
+          "unit": "r/min",
+          "lower_limit": "0",
+          "upper_limit": "15",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "access": {
+            "db_number": 6,
+            "byte_offset": 40,
+            "bit_offset": null,
+            "s7_type": "Real",
+            "size_bytes": 4,
+            "size_basis": "原表Real偏移步长为4",
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-07",
+              "PC-08"
+            ],
+            "simulation": {
+              "byte_order": "big_endian",
+              "record_origin": "simulation_config"
+            }
+          },
+          "address_proposed": "db=6;byte_offset=40;size_bytes=4;byte_order=big_endian",
+          "derived_fields": "address_proposed:simulation_config"
+        }
+      ],
+      "mappings": [
+        {
+          "mapping_id": "U2S-A-1",
+          "source": "UA-KILN-108.MainMotorSpeed.CmdValue",
+          "target": "S7-DB6-36",
+          "operation": "scalar_copy",
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整"
+        },
+        {
+          "mapping_id": "U2S-A-2",
+          "source": "UA-KILN-110.FeedMotorSpeed.CmdValue",
+          "target": "S7-DB6-40",
+          "operation": "scalar_copy",
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整"
+        }
+      ],
+      "neighbor_points": [
+        {
+          "point_id": "S7-DB6-34",
+          "point_name": "电解-二系列运行工况识别",
+          "value_kind": "display_code",
+          "address_raw": "34",
+          "addr_area": "DB6",
+          "addr_offset": "34",
+          "data_type_raw": "Int",
+          "unit": "---",
+          "lower_limit": "---",
+          "upper_limit": "---",
+          "decimals": "---",
+          "record_origin": "source_record"
+        },
+        {
+          "point_id": "S7-DB6-44",
+          "point_name": "挥发窑-舵机角度设定",
+          "value_kind": "setpoint",
+          "address_raw": "44",
+          "addr_area": "DB6",
+          "addr_offset": "44",
+          "data_type_raw": "Real",
+          "unit": "角度",
+          "lower_limit": "0",
+          "upper_limit": "1",
+          "decimals": "1",
+          "record_origin": "source_record"
+        }
+      ],
+      "parameters": {
+        "s7_db_number": 6,
+        "s7_rack_slot_as_recorded": {
+          "rack": 0,
+          "slot": 1,
+          "record_origin": "source_record",
+          "note": "原表PLC的机架和槽位, 仿真器是否沿用待PC-07确认"
+        },
+        "execution_cycle_ms": {
+          "value": 1000,
+          "unit": "ms",
+          "record_origin": "simulation_config"
+        },
+        "s7_endpoint_ref": "simulation_config.s7_target"
+      },
+      "update_requirements": {
+        "trigger": {
+          "value": "OPC UA源节点值变化后写入S7",
+          "mechanism": "订阅或轮询由生成程序选择, 验证只看写入结果和时限",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        },
+        "latest_value_wins": true,
+        "write_scope": "每次只写入对应的4字节, 不整块改写DB6",
+        "max_write_latency": {
+          "value": "不超过3个执行周期",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        },
+        "limit_policy": {
+          "value": null,
+          "note": "原表上下限供参考, 执行策略未定, 本轮不作必检项",
+          "pending": [
+            "PC-09"
+          ]
+        },
+        "on_write_failure": {
+          "value": "写入失败时, 在下一执行周期重试写入该地址的最新设定值, 不等待源值再次变化",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        }
+      },
+      "checks": [
+        {
+          "check_id": "U2S-A-C1",
+          "category": "address",
+          "requirement": "主电机转速设定写入DB6字节36至39, 上料电机转速设定写入DB6字节40至43",
+          "depends_on": [
+            "PC-07"
+          ]
+        },
+        {
+          "check_id": "U2S-A-C2",
+          "category": "data_type",
+          "requirement": "按S7 Real的4字节编码写入, 回读解码为同一浮点值",
+          "depends_on": [
+            "PC-08"
+          ]
+        },
+        {
+          "check_id": "U2S-A-C3",
+          "category": "mapping",
+          "requirement": "两个源节点取互不相同的值时, 两个目标地址不交叉"
+        },
+        {
+          "check_id": "U2S-A-C4",
+          "category": "value",
+          "requirement": "目标地址回读值与源节点值一致, 按32位浮点往返后的数值比较, 不按原表小数位数取整"
+        },
+        {
+          "check_id": "U2S-A-C5",
+          "category": "dynamic_update",
+          "requirement": "源节点连续写入至少两轮不同值, 目标地址在时限内更新为最新值"
+        },
+        {
+          "check_id": "U2S-A-C6",
+          "category": "non_interference",
+          "requirement": "邻近地址DB6偏移34的Int和偏移44的Real在写入前后保持不变"
+        },
+        {
+          "check_id": "U2S-A-C7",
+          "category": "actual_setpoint_isolation",
+          "requirement": "转换器只写设定值地址, 不向S7表中任何实际值或测量值地址写入"
+        }
+      ],
+      "pending_refs": [
+        "PC-05",
+        "PC-06",
+        "PC-07",
+        "PC-08",
+        "PC-09",
+        "PC-15",
+        "PC-16"
+      ]
+    },
+    {
+      "task_id": "U2S-B",
+      "direction": "U2S",
+      "category": "complex",
+      "complexity": "array_split",
+      "title": "挥发窑转速设定数组拆分下发",
+      "record_origin": "experiment_added",
+      "program_scope": {
+        "fixed_fixture": {
+          "name": "opcua_source",
+          "config_ref": "simulation_config.opcua_source"
+        },
+        "generated_programs": [
+          {
+            "name": "converter"
+          },
+          {
+            "name": "s7_target_server",
+            "config_ref": "simulation_config.s7_target"
+          }
+        ],
+        "roles_ref": "directions.U2S.program_roles"
+      },
+      "description": "测试端代替上层应用向OPC UA数据源中的实验数组节点写入长度为2的Float数组, 转换器按下标把两个元素分别写入S7 DB6中原有的两个Real转速设定值地址",
+      "complexity_statement": "源侧是一个数组值, 目标侧是两个独立地址上的标量; 转换需要校验长度 按下标拆分 并逐一写到不同偏移, 不修改S7 DB布局",
+      "selection_rationale": [
+        "主电机转速设定和上料电机转速设定单位同为r/min, 类型均为Real, DB6偏移36和40相邻",
+        "all-kiln.xml中SUBSCRIBE_3到MotorSetValue的RD_1 RD_2依次为108和110, 给出元素顺序依据",
+        "与U2S-A使用相同目标点位, 便于比较标量下发与数组拆分",
+        "舵机角度设定原表备注为左右两个状态, 取值含义未确认, 不纳入数组, 继续保留在s7_points.csv中"
+      ],
+      "inputs": [
+        {
+          "point_id": "UA-EXP-KILN-MOTOR-SETPOINT-ARRAY",
+          "point_name": "Exp.Kiln.MotorSetValue.Array",
+          "value_kind": "setpoint",
+          "address_proposed": "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.MotorSetValue.Array",
+          "data_type_experiment": "Float[2]",
+          "experiment_group": "Kiln.Setpoint",
+          "record_origin": "experiment_added",
+          "derived_fields": "all",
+          "value_rank": "OneDimension",
+          "data_type_basis": "两个目标记录类型均为Real, 数组元素取Float保持位宽",
+          "array_length": 2,
+          "element_type": "Float",
+          "endpoint_ref": "simulation_config.opcua_source"
+        }
+      ],
+      "outputs": [
+        {
+          "point_id": "S7-DB6-36",
+          "point_name": "挥发窑-主电机转速设定",
+          "value_kind": "setpoint",
+          "address_raw": "36",
+          "addr_area": "DB6",
+          "addr_offset": "36",
+          "data_type_raw": "Real",
+          "unit": "r/min",
+          "lower_limit": "0",
+          "upper_limit": "20",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "access": {
+            "db_number": 6,
+            "byte_offset": 36,
+            "bit_offset": null,
+            "s7_type": "Real",
+            "size_bytes": 4,
+            "size_basis": "原表Real偏移步长为4",
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-07",
+              "PC-08"
+            ],
+            "simulation": {
+              "byte_order": "big_endian",
+              "record_origin": "simulation_config"
+            }
+          },
+          "array_index": 0,
+          "address_proposed": "db=6;byte_offset=36;size_bytes=4;byte_order=big_endian",
+          "derived_fields": "address_proposed:simulation_config"
+        },
+        {
+          "point_id": "S7-DB6-40",
+          "point_name": "挥发窑-上料电机转速设定",
+          "value_kind": "setpoint",
+          "address_raw": "40",
+          "addr_area": "DB6",
+          "addr_offset": "40",
+          "data_type_raw": "Real",
+          "unit": "r/min",
+          "lower_limit": "0",
+          "upper_limit": "15",
+          "decimals": "1",
+          "record_origin": "source_record",
+          "access": {
+            "db_number": 6,
+            "byte_offset": 40,
+            "bit_offset": null,
+            "s7_type": "Real",
+            "size_bytes": 4,
+            "size_basis": "原表Real偏移步长为4",
+            "record_origin": "experiment_derived",
+            "pending": [
+              "PC-07",
+              "PC-08"
+            ],
+            "simulation": {
+              "byte_order": "big_endian",
+              "record_origin": "simulation_config"
+            }
+          },
+          "array_index": 1,
+          "address_proposed": "db=6;byte_offset=40;size_bytes=4;byte_order=big_endian",
+          "derived_fields": "address_proposed:simulation_config"
+        }
+      ],
+      "mappings": [
+        {
+          "mapping_id": "U2S-B-1",
+          "operation": "split_array",
+          "source": "UA-EXP-KILN-MOTOR-SETPOINT-ARRAY",
+          "array_length": 2,
+          "index_base": 0,
+          "elements": [
+            {
+              "index": 0,
+              "target": "S7-DB6-36",
+              "point_name": "挥发窑-主电机转速设定",
+              "unit": "r/min"
+            },
+            {
+              "index": 1,
+              "target": "S7-DB6-40",
+              "point_name": "挥发窑-上料电机转速设定",
+              "unit": "r/min"
+            }
+          ],
+          "value_transform": "none",
+          "precision_rule": "原表小数位数列视为显示精度, 转换时不缩放 不取整",
+          "target_layout_unchanged": "两个目标仍是DB6中原有的独立Real, 不为实验增加数组或改动偏移"
+        }
+      ],
+      "related_scalar_nodes_note": "XML中的108 110两个CmdValue标量节点不是本任务输入",
+      "neighbor_points": [
+        {
+          "point_id": "S7-DB6-34",
+          "point_name": "电解-二系列运行工况识别",
+          "value_kind": "display_code",
+          "address_raw": "34",
+          "addr_area": "DB6",
+          "addr_offset": "34",
+          "data_type_raw": "Int",
+          "record_origin": "source_record"
+        },
+        {
+          "point_id": "S7-DB6-44",
+          "point_name": "挥发窑-舵机角度设定",
+          "value_kind": "setpoint",
+          "address_raw": "44",
+          "addr_area": "DB6",
+          "addr_offset": "44",
+          "data_type_raw": "Real",
+          "unit": "角度",
+          "lower_limit": "0",
+          "upper_limit": "1",
+          "decimals": "1",
+          "record_origin": "source_record"
+        }
+      ],
+      "parameters": {
+        "s7_db_number": 6,
+        "array_length": 2,
+        "element_order": [
+          "S7-DB6-36",
+          "S7-DB6-40"
+        ],
+        "execution_cycle_ms": {
+          "value": 1000,
+          "unit": "ms",
+          "record_origin": "simulation_config"
+        },
+        "s7_endpoint_ref": "simulation_config.s7_target"
+      },
+      "update_requirements": {
+        "trigger": {
+          "value": "数组节点值变化后写入S7",
+          "mechanism": "订阅或轮询由生成程序选择, 验证只看写入结果和时限",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        },
+        "write_scope": "只写字节36至43, 可逐个元素写入, 也可一次写入这8个连续字节",
+        "on_length_mismatch": {
+          "value": "长度不等于2时不写入任何元素并记录错误",
+          "record_origin": "experiment_derived",
+          "decision_status": "proposed",
+          "pending": [
+            "PC-16"
+          ]
+        },
+        "on_write_failure": {
+          "value": "任一元素写入失败时, 在下一执行周期按最新数组值重新写入两个元素, 不等待数组再次变化",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        },
+        "latest_value_wins": true,
+        "max_write_latency": {
+          "value": "不超过3个执行周期",
+          "record_origin": "experiment_derived",
+          "decision_status": "decided"
+        },
+        "limit_policy": {
+          "value": null,
+          "note": "原表上下限供参考, 执行策略未定, 本轮不作必检项",
+          "pending": [
+            "PC-09"
+          ]
+        }
+      },
+      "checks": [
+        {
+          "check_id": "U2S-B-C1",
+          "category": "address",
+          "requirement": "下标0 1分别写入DB6字节36至39 40至43",
+          "depends_on": [
+            "PC-07"
+          ]
+        },
+        {
+          "check_id": "U2S-B-C2",
+          "category": "data_type",
+          "requirement": "源节点DataType为Float一维数组; 目标按S7 Real的4字节编码写入",
+          "depends_on": [
+            "PC-08",
+            "PC-15"
+          ]
+        },
+        {
+          "check_id": "U2S-B-C3",
+          "category": "array_length",
+          "requirement": "长度为2的数组被完整拆分; 按审核确认的策略处理长度不为2的写入",
+          "depends_on": [
+            "PC-16"
+          ]
+        },
+        {
+          "check_id": "U2S-B-C4",
+          "category": "element_order",
+          "requirement": "两个元素取不同的值时, 两个目标地址回读值依次等于下标0 1的元素"
+        },
+        {
+          "check_id": "U2S-B-C5",
+          "category": "value",
+          "requirement": "各目标地址回读值与对应元素一致, 按32位浮点往返后的数值比较, 不按原表小数位数取整"
+        },
+        {
+          "check_id": "U2S-B-C6",
+          "category": "dynamic_update",
+          "requirement": "数组连续写入至少两轮不同值, 其中一轮只改变一个元素, 两个目标地址均在时限内反映最新数组"
+        },
+        {
+          "check_id": "U2S-B-C7",
+          "category": "non_interference",
+          "requirement": "邻近地址DB6偏移34的Int和偏移44的Real在写入前后保持不变"
+        },
+        {
+          "check_id": "U2S-B-C8",
+          "category": "actual_setpoint_isolation",
+          "requirement": "转换器只写两个转速设定值地址, 不向实际值或测量值地址写入"
+        }
+      ],
+      "pending_refs": [
+        "PC-05",
+        "PC-06",
+        "PC-07",
+        "PC-08",
+        "PC-09",
+        "PC-15",
+        "PC-16"
+      ]
+    }
+  ],
+  "supplementary_design_note": "本轮未为提高复杂度增加设备编号 时间戳 字符串等字段; 两个数组节点是仅有的实验新增定义, M2U-B为Float[3], U2S-B为Float[2], 说明见README",
+  "revision": {
+    "round": 2,
+    "basis": "审核意见: 固定程序职责; U2S-B改为两个电机转速组成的Float[2]; 写入失败改为下一执行周期重试最新设定值; 地址换算 字序 端口先确定为仿真实验配置"
+  }
+}

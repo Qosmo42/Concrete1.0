@@ -1,0 +1,459 @@
+{
+ "kind": "zinc_smelting_case_verification_cases",
+ "version": "0.1",
+ "prepared_on": "2026-09-17",
+ "not_generation_input": true,
+ "note": "验证专用输入与预期结果. 不进入图谱, 不进入 context 与提示词. 地址取自需求文件 inputs outputs neighbor_points 与点位表, 测试值均为 float32 可精确表示的数. 限值与 proposed 处理策略不作为必检项",
+ "derived_from": [
+  "dataset/zinc_smelting_case/conversion_requirements.json#tasks",
+  "dataset/zinc_smelting_case/modbus_points.csv"
+ ],
+ "timing": {
+  "cycle_ms": 1000,
+  "max_cycles": 3,
+  "margin_ms": 1500,
+  "basis": "tasks.*.update_requirements.max_update_latency 与 max_write_latency 均为不超过3个周期"
+ },
+ "tasks": {
+  "M2U-A": {
+   "direction": "M2U",
+   "config_refs": {
+    "source": "simulation_config.modbus_source",
+    "target": "simulation_config.opcua_m2u_target"
+   },
+   "word_order": "ABCD",
+   "points": [
+    {
+     "id": "MB-D102",
+     "pdu": 101,
+     "register_count": 2,
+     "target_point": "UA-KILN-102.MainMotorSpeed",
+     "target_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=102.MainMotorSpeed",
+     "data_type": "Float",
+     "value_rank": -1
+    },
+    {
+     "id": "MB-D114",
+     "pdu": 113,
+     "register_count": 2,
+     "target_point": "UA-KILN-114.Blower.Press",
+     "target_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=114.Blower.Press",
+     "data_type": "Float",
+     "value_rank": -1
+    },
+    {
+     "id": "MB-D128",
+     "pdu": 127,
+     "register_count": 2,
+     "target_point": "UA-KILN-128.Boiler.Temp",
+     "target_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=128.Boiler.Temp",
+     "data_type": "Float",
+     "value_rank": -1
+    }
+   ],
+   "isolation_registers": [
+    {
+     "id": "MB-D108",
+     "pdu": 107,
+     "register_count": 2
+    },
+    {
+     "id": "MB-D110",
+     "pdu": 109,
+     "register_count": 2
+    },
+    {
+     "id": "MB-D112",
+     "pdu": 111,
+     "register_count": 2
+    }
+   ],
+   "rounds": [
+    {
+     "label": "r1_distinct",
+     "source": {
+      "MB-D102": 12.5,
+      "MB-D114": 101.25,
+      "MB-D128": 356.75
+     },
+     "isolation": {
+      "MB-D108": 7.125,
+      "MB-D110": 9.625,
+      "MB-D112": 0.375
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=102.MainMotorSpeed": 12.5,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=114.Blower.Press": 101.25,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=128.Boiler.Temp": 356.75
+     }
+    },
+    {
+     "label": "r2_all_change",
+     "source": {
+      "MB-D102": 13.75,
+      "MB-D114": 88.5,
+      "MB-D128": 402.25
+     },
+     "isolation": {
+      "MB-D108": 6.5,
+      "MB-D110": 8.875,
+      "MB-D112": 0.625
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=102.MainMotorSpeed": 13.75,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=114.Blower.Press": 88.5,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=128.Boiler.Temp": 402.25
+     }
+    },
+    {
+     "label": "r3_negative_and_fraction",
+     "source": {
+      "MB-D102": -1.0625,
+      "MB-D114": 0.015625,
+      "MB-D128": 299.5
+     },
+     "isolation": {
+      "MB-D108": 5.25,
+      "MB-D110": 4.75,
+      "MB-D112": 0.125
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=102.MainMotorSpeed": -1.0625,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=114.Blower.Press": 0.015625,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=128.Boiler.Temp": 299.5
+     }
+    }
+   ],
+   "checks": [
+    "M2U-A-C1",
+    "M2U-A-C2",
+    "M2U-A-C3",
+    "M2U-A-C4",
+    "M2U-A-C5",
+    "M2U-A-C6"
+   ]
+  },
+  "M2U-B": {
+   "direction": "M2U",
+   "config_refs": {
+    "source": "simulation_config.modbus_source",
+    "target": "simulation_config.opcua_m2u_target"
+   },
+   "word_order": "ABCD",
+   "array_target": {
+    "target_point": "UA-EXP-KILN-REGION-TEMP-ARRAY",
+    "target_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.RegionTemp.Array",
+    "data_type": "Float",
+    "value_rank": 1,
+    "array_length": 3,
+    "elements": [
+     {
+      "index": 0,
+      "id": "MB-D116",
+      "pdu": 115,
+      "register_count": 2
+     },
+     {
+      "index": 1,
+      "id": "MB-D118",
+      "pdu": 117,
+      "register_count": 2
+     },
+     {
+      "index": 2,
+      "id": "MB-D120",
+      "pdu": 119,
+      "register_count": 2
+     }
+    ]
+   },
+   "isolation_registers": [
+    {
+     "id": "MB-D108",
+     "pdu": 107,
+     "register_count": 2
+    },
+    {
+     "id": "MB-D110",
+     "pdu": 109,
+     "register_count": 2
+    },
+    {
+     "id": "MB-D112",
+     "pdu": 111,
+     "register_count": 2
+    }
+   ],
+   "rounds": [
+    {
+     "label": "r1_distinct",
+     "source": {
+      "MB-D116": 650.5,
+      "MB-D118": 520.25,
+      "MB-D120": 410.125
+     },
+     "isolation": {
+      "MB-D108": 7.125,
+      "MB-D110": 9.625,
+      "MB-D112": 0.375
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.RegionTemp.Array": [
+       650.5,
+       520.25,
+       410.125
+      ]
+     }
+    },
+    {
+     "label": "r2_only_index1",
+     "source": {
+      "MB-D116": 650.5,
+      "MB-D118": 533.75,
+      "MB-D120": 410.125
+     },
+     "isolation": {
+      "MB-D108": 7.125,
+      "MB-D110": 9.625,
+      "MB-D112": 0.375
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.RegionTemp.Array": [
+       650.5,
+       533.75,
+       410.125
+      ]
+     }
+    },
+    {
+     "label": "r3_all_change",
+     "source": {
+      "MB-D116": 702.0,
+      "MB-D118": 498.5,
+      "MB-D120": 377.25
+     },
+     "isolation": {
+      "MB-D108": 6.5,
+      "MB-D110": 8.875,
+      "MB-D112": 0.625
+     },
+     "expected": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.RegionTemp.Array": [
+       702.0,
+       498.5,
+       377.25
+      ]
+     }
+    }
+   ],
+   "checks": [
+    "M2U-B-C1",
+    "M2U-B-C2",
+    "M2U-B-C3",
+    "M2U-B-C4",
+    "M2U-B-C5",
+    "M2U-B-C6",
+    "M2U-B-C7"
+   ],
+   "not_checked": [
+    "on_partial_read_failure 为 proposed, 不作必检项"
+   ]
+  },
+  "U2S-A": {
+   "direction": "U2S",
+   "config_refs": {
+    "source": "simulation_config.opcua_source",
+    "target": "simulation_config.s7_target"
+   },
+   "byte_order": "big",
+   "points": [
+    {
+     "source_point": "UA-KILN-108.MainMotorSpeed.CmdValue",
+     "source_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=108.MainMotorSpeed.CmdValue",
+     "target_point": "S7-DB6-36",
+     "db_number": 6,
+     "byte_offset": 36,
+     "size_bytes": 4,
+     "type": "Real"
+    },
+    {
+     "source_point": "UA-KILN-110.FeedMotorSpeed.CmdValue",
+     "source_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=110.FeedMotorSpeed.CmdValue",
+     "target_point": "S7-DB6-40",
+     "db_number": 6,
+     "byte_offset": 40,
+     "size_bytes": 4,
+     "type": "Real"
+    }
+   ],
+   "neighbors": [
+    {
+     "id": "S7-DB6-34",
+     "offset": 34,
+     "type": "Int",
+     "size": 2,
+     "sentinel": 1234
+    },
+    {
+     "id": "S7-DB6-44",
+     "offset": 44,
+     "type": "Real",
+     "size": 4,
+     "sentinel": 0.75
+    }
+   ],
+   "rounds": [
+    {
+     "label": "r1_distinct",
+     "source": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=108.MainMotorSpeed.CmdValue": 12.5,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=110.FeedMotorSpeed.CmdValue": 7.25
+     },
+     "expected": {
+      "36": 12.5,
+      "40": 7.25
+     }
+    },
+    {
+     "label": "r2_all_change",
+     "source": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=108.MainMotorSpeed.CmdValue": 15.75,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=110.FeedMotorSpeed.CmdValue": 3.5
+     },
+     "expected": {
+      "36": 15.75,
+      "40": 3.5
+     }
+    },
+    {
+     "label": "r3_fraction",
+     "source": {
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=108.MainMotorSpeed.CmdValue": 0.125,
+      "nsu=urn:pcl:zinc-smelting-case:experiment;s=110.FeedMotorSpeed.CmdValue": 14.875
+     },
+     "expected": {
+      "36": 0.125,
+      "40": 14.875
+     }
+    }
+   ],
+   "checks": [
+    "U2S-A-C1",
+    "U2S-A-C2",
+    "U2S-A-C3",
+    "U2S-A-C4",
+    "U2S-A-C5",
+    "U2S-A-C6",
+    "U2S-A-C7"
+   ],
+   "not_checked": [
+    "limit_policy 未定, 不作必检项"
+   ]
+  },
+  "U2S-B": {
+   "direction": "U2S",
+   "config_refs": {
+    "source": "simulation_config.opcua_source",
+    "target": "simulation_config.s7_target"
+   },
+   "byte_order": "big",
+   "array_source": {
+    "source_point": "UA-EXP-KILN-MOTOR-SETPOINT-ARRAY",
+    "source_node": "nsu=urn:pcl:zinc-smelting-case:experiment;s=Exp.Kiln.MotorSetValue.Array",
+    "array_length": 2,
+    "element_type": "Float"
+   },
+   "elements": [
+    {
+     "index": 0,
+     "target_point": "S7-DB6-36",
+     "db_number": 6,
+     "byte_offset": 36,
+     "size_bytes": 4,
+     "type": "Real"
+    },
+    {
+     "index": 1,
+     "target_point": "S7-DB6-40",
+     "db_number": 6,
+     "byte_offset": 40,
+     "size_bytes": 4,
+     "type": "Real"
+    }
+   ],
+   "neighbors": [
+    {
+     "id": "S7-DB6-34",
+     "offset": 34,
+     "type": "Int",
+     "size": 2,
+     "sentinel": 1234
+    },
+    {
+     "id": "S7-DB6-44",
+     "offset": 44,
+     "type": "Real",
+     "size": 4,
+     "sentinel": 0.75
+    }
+   ],
+   "rounds": [
+    {
+     "label": "r1_distinct",
+     "source": [
+      2.5,
+      11.25
+     ],
+     "expected": {
+      "36": 2.5,
+      "40": 11.25
+     }
+    },
+    {
+     "label": "r2_only_index1",
+     "source": [
+      2.5,
+      6.75
+     ],
+     "expected": {
+      "36": 2.5,
+      "40": 6.75
+     }
+    },
+    {
+     "label": "r3_all_change",
+     "source": [
+      17.5,
+      0.25
+     ],
+     "expected": {
+      "36": 17.5,
+      "40": 0.25
+     }
+    }
+   ],
+   "checks": [
+    "U2S-B-C1",
+    "U2S-B-C2",
+    "U2S-B-C4",
+    "U2S-B-C5",
+    "U2S-B-C6",
+    "U2S-B-C7",
+    "U2S-B-C8"
+   ],
+   "informational_probe": {
+    "label": "wrong_length_len3",
+    "source": [
+     1.5,
+     2.5,
+     3.5
+    ],
+    "note": "U2S-B-C3 的长度不符处理为 proposed, 只记录结果, 不判定通过与否"
+   },
+   "not_checked": [
+    "U2S-B-C3 长度不为2时的处理策略为 proposed",
+    "limit_policy 未定"
+   ]
+  }
+ }
+}

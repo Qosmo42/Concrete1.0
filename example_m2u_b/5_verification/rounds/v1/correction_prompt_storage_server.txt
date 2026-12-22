@@ -1,0 +1,535 @@
+你是工业协议转换程序的修正器。下面这份程序在运行验证中未通过，请在原生成要求下修正，输出修正后的完整源码。
+只输出一个 ```python 代码围栏，不要任何解释文字。程序内不得出现除源码之外的构建/运行命令。
+
+# 【修正-1】需要修改的程序：storage_server（storage_server.py；另一份程序保持不变，不在本次修改范围）
+本程序是**目标服务程序**，对应目标端点 zinc_v2_opcua_m2u_target（OPC UA，端点角色 server）。本程序**就是**该端点，以 OPC UA 服务器 的身份运行。
+  · 本协议下的具体职责：按任务要求建立目标数据描述给出的节点并提供服务。
+  · 存储程序作为 OPC UA 服务器，按『目标数据描述』为每个 NodeId 建立一个 Variable 节点，一个不多一个不少，不得额外暴露未列出的节点。
+  · 每个节点的数据类型按该绑定『绑定属性』里的 local_type 建立（Float/UInt16/UInt32/String/DateTime 等），使其读出的 Variant 类型与之一致。
+  · 绑定属性给出 array_length 时，该节点必须建成对应元素类型的**定长一维数组**，并按该长度声明数组维度；读出的值必须是长度相符、顺序一致的序列，不是标量。
+  · 【必须可写】所有这些节点都要由转换程序写入，因此建好后必须设为可写；否则转换程序写入会被服务端拒绝。
+  · 绑定属性的 binding_json 给出 parent_object 时，按该 NodeId 先建对应的父对象节点，再把变量挂在它下面；父对象 NodeId 同样逐字使用。
+  · 节点建好后按存储策略的初值初始化。
+  · 服务就绪后向标准输出打印一行独立 JSON：{"event": "serving", "node_ids": ["<实际建立的 NodeId 原文>", ...]}。
+  · 本任务的目标节点用到这些 local_type：Float、Int16；整数与布尔必须按各自类型写入与建立，不得当成浮点。
+  · 地址写成 nsu=<命名空间URI>;<标识符> 时，先注册该命名空间 URI，用注册返回的索引建立ns=<该索引>;<标识符> 节点；不得假定索引为 2 或任何固定值。serving 行打印地址原文。
+  · 【职责红线】本程序**不执行**源侧取数，也不执行任何数值变换（组字、位提取、枚举、时间戳换算等已由转换程序完成）；只负责按目标协议提供服务并保存收到的当前值。
+  · 连接/监听参数：host=127.0.0.1, port=14851, transport=tcp。只用部署配置给出的值。
+
+# 【修正-2】运行验证未通过的检查项（外部独立验证客户端按实际读值判定）
+- startup（未通过）：程序按部署配置启动并持续运行
+
+# 【修正-3】失败观测（运行记录原样摘录）
+- startup：{"detail": "目标服务程序启动后退出（退出码 1），未在 127.0.0.1:14851 持续提供服务"}
+- 程序 storage_server 运行日志最后 15 行：
+    Traceback (most recent call last):
+      File "metamodel/experiments/zinc_smelting_expanded_v2/formal_experiment/batches/pilot_20260921T082948Z/runs/M2U-B/C-M2U-B-01/versions/v0/storage_server.py", line 183, in <module>
+        asyncio.run(main())
+      File "<python>/lib/python3.9/asyncio/runners.py", line 44, in run
+        return loop.run_until_complete(main)
+      File "<python>/lib/python3.9/asyncio/base_events.py", line 647, in run_until_complete
+        return future.result()
+      File "metamodel/experiments/zinc_smelting_expanded_v2/formal_experiment/batches/pilot_20260921T082948Z/runs/M2U-B/C-M2U-B-01/versions/v0/storage_server.py", line 153, in main
+        await node.write_array_dimensions(None)
+      File "<python>/lib/python3.9/site-packages/asyncua/common/node.py", line 227, in write_array_dimensions
+        v = ua.Variant(value, ua.VariantType.UInt32)
+      File "<string>", line 7, in __init__
+      File "<python>/lib/python3.9/site-packages/asyncua/ua/uatypes.py", line 961, in __post_init__
+        raise UaError(
+    asyncua.ua.uaerrors._base.UaError: Non array Variant of type VariantType.UInt32 cannot have value None
+- 异常诊断（工具在相同工作目录、相同命令参数与环境下，以记录异常的方式把 storage_server.py 重跑一次，源码未改动）：
+    复现启动失败：是；首次运行退出码 1，重跑退出码 1
+    异常类型：asyncua.ua.uaerrors._base.UaError
+    错误消息：Non array Variant of type VariantType.UInt32 cannot have value None
+    抛出位置：<site-packages>/asyncua/ua/uatypes.py 第 961 行，函数 __post_init__：raise UaError(
+    生成程序内经过的位置（由外到内）：
+      storage_server.py 第 183 行，函数 <module>：asyncio.run(main())
+      storage_server.py 第 153 行，函数 main：await node.write_array_dimensions(None)
+    处理该异常期间的输出（位置未知，stderr）：Traceback (most recent call last):
+    处理该异常期间的输出（位置未知，stderr）：File "./storage_server.py", line 183, in <module>
+    处理该异常期间的输出（位置未知，stderr）：asyncio.run(main())
+    处理该异常时退出：storage_server.py 第 153 行，uncaught，退出码 1
+    调用堆栈（工具采集，最近一次调用在最后）：
+      Traceback (most recent call last):
+        File "storage_server.py", line 183, in <module>
+          asyncio.run(main())
+        File "<stdlib>/asyncio/runners.py", line 44, in run
+          return loop.run_until_complete(main)
+        File "<stdlib>/asyncio/base_events.py", line 647, in run_until_complete
+          return future.result()
+        File "storage_server.py", line 153, in main
+          await node.write_array_dimensions(None)
+        File "<site-packages>/asyncua/common/node.py", line 227, in write_array_dimensions
+          v = ua.Variant(value, ua.VariantType.UInt32)
+        File "<string>", line 7, in __init__
+        File "<site-packages>/asyncua/ua/uatypes.py", line 961, in __post_init__
+          raise UaError(
+      asyncua.ua.uaerrors._base.UaError: Non array Variant of type VariantType.UInt32 cannot have value None
+
+# 【修正-4】原生成要求（首次生成时发送的完整提示词原文，其中的任务要求、目标数据描述、映射与规则、规范事实、部署配置与实现库要求仍然有效）
+<<<原生成提示词开始>>>
+你是工业协议存储服务器生成器。请生成一个完整可运行的 Python 3 目标端存储服务器（单文件）。
+只输出一个 ```python 代码围栏，不要任何解释文字。
+
+# 任务
+在目标端点提供存储服务：接收转换程序交付的数据，按存储策略保存，并允许监控客户端读回。
+源侧的数值变换（组字、位提取、枚举、时间戳换算等）已由转换程序完成，**本程序不得重复执行**；
+但必须保留解析目标侧负载与处理其数据类型所需的全部信息。
+
+# 任务级要求（任务 M2U-B，两份程序共用同一段；取值已从需求与仿真配置解析）
+- title: 净化过程状态量按数组与结构体组织后传递
+- category: composite
+- 程序职责（需求原文）:
+    · agent_generated: 转换器、OPC UA目标服务程序
+    · converter_duties: 以客户端身份读取Modbus数据源, 按本文件映射转换, 写入OPC UA目标服务程序的节点
+    · fixed_fixture: Modbus固定数据源, 按 simulation_config.modbus_source 提供寄存器与线圈
+    · target_server_duties: 建立M2U目标节点（含数组与Object成员）并提供读写访问, 不读取Modbus, 不做转换
+- 固定装置 modbus_source（已在运行，不由本次生成，也不得由生成程序代替）配置:
+    · address_rule = 独立标量: 原表D编号n对应保持寄存器PDU地址n-1; 复合点位使用本实验分配的连续区
+    · boolean_address_note = M编号到线圈地址的换算只是本实验仿真约定, 原表未给出协议地址
+    · boolean_encoding = 线圈读写, M1001与M1007在本仿真中分别为线圈PDU 1000与1006
+    · coil_capacity = 1007
+    · coil_function_code = 1
+    · composite_regions.CoFeederSpeed = PDU 2010-2019, 元素步长2
+    · composite_regions.CoStirrerSpeed = PDU 2000-2009, 元素步长2
+    · composite_regions.Cu1Status = PDU 2020-2024
+    · composite_regions.Cu2Status = PDU 2025-2029
+    · holding_register_capacity = 2030
+    · host = 127.0.0.1
+    · int16_encoding = 有符号16位, 占一个保持寄存器, 高字节在前
+    · port = 15512
+    · read_function_code = 3
+    · real_encoding = IEEE754单精度, 占两个保持寄存器, 字序ABCD
+    · role = M2U固定数据源
+    · structure_note = Modbus协议本身只读写寄存器, 结构由本实验的应用数据定义规定, 不声称Modbus原生携带结构类型
+    · unit_id = 1
+- 生成程序 converter（无单独配置条目）
+- 生成程序 opcua_target_server 配置:
+    · access = 转换器以客户端身份写入, 验证客户端以客户端身份读取
+    · array_nodes.array_dimensions = [5]
+    · array_nodes.data_type = Float
+    · array_nodes.value_rank = OneDimension
+    · endpoint = opc.tcp://127.0.0.1:14851
+    · namespace_uri = urn:pcl:zinc-smelting-case:expanded-v2
+    · node_id_rule = 字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2
+    · object_nodes.children = ["potential:Float", "copper_concentration:Float", "condition_code:Int16"]
+    · object_nodes.objects = ["M2U.Cu1Status", "M2U.Cu2Status"]
+    · object_nodes.representation = 以Object加有类型Variable表示, 不是自定义Structure或ExtensionObject
+    · role = M2U目标, 由Agent生成的OPC UA目标服务程序提供
+    · scalar_nodes.data_types = ["Float", "Int16", "Boolean"]
+    · scalar_nodes.value_rank = Scalar
+    · security_mode = None
+    · security_policy = None
+- 任务参数:
+    · execution_cycle_ms = 1000
+    · 执行周期取任务参数 execution_cycle_ms；它是转换程序的执行与重试周期，不是 OPC UA 订阅的发布间隔，也不是部署配置字段
+- 更新要求:
+    · m2u_write_rule = 数组整体写入, 结构体成员逐个写入; 同一逻辑点位的成员取自同一采集周期
+    · read_group_rule = 按连续已定义区域分组, 单组不超过125个保持寄存器, 不跨未定义区域, 不拆开一个Float32; 不要求一次请求读完全部数据
+    · decision_status=proposed 的处理策略与 value 为空的限值策略属于待审核建议，不是必检项
+- 不要求:
+    · 随时间变化的数据、测试输入值与预期结果
+    · 知识图谱导入与 context 构建
+    · 对现有生成器、仿真器、验证客户端与版本锁的修改
+- 源侧读取分组（本任务实际用到的分组，取自需求文件并已与上下文里的源绑定逐一核对）:
+    · 功能码 3 起始地址 2000 共 30个寄存器（本任务在该组内有 16 个数据值）
+    · 按上列分组发起请求：不得把全部点位并成一次请求，不得读取分组之外的地址，也不得遗漏分组内属于本任务的点位；一个多字数值的各个字必须在同一次请求内取得
+- 复合结构要求（成员含义与顺序由任务规定，转换前后必须保持）:
+    · CoStirrerSpeed: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float32
+        - 顺序 1：下标 1，类型 Float32
+        - 顺序 2：下标 2，类型 Float32
+        - 顺序 3：下标 3，类型 Float32
+        - 顺序 4：下标 4，类型 Float32
+    · CoFeederSpeed: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float32
+        - 顺序 1：下标 1，类型 Float32
+        - 顺序 2：下标 2，类型 Float32
+        - 顺序 3：下标 3，类型 Float32
+        - 顺序 4：下标 4，类型 Float32
+    · Cu1Status: struct struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}，成员 3 个，成员顺序固定为 potential, copper_concentration, condition_code
+        - 顺序 0：成员 potential，类型 Float32
+        - 顺序 1：成员 copper_concentration，类型 Float32
+        - 顺序 2：成员 condition_code，类型 Int16
+    · Cu2Status: struct struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}，成员 3 个，成员顺序固定为 potential, copper_concentration, condition_code
+        - 顺序 0：成员 potential，类型 Float32
+        - 顺序 1：成员 copper_concentration，类型 Float32
+        - 顺序 2：成员 condition_code，类型 Int16
+    · 数组整体读写并保持元素顺序；结构成员按上表的成员名与类型逐个处理，不得改变顺序、不得合并成一个值、不得把成员拆成互不相关的标量
+- 本任务映射集合（与上下文完全一致）: map:zinc_smelting_expanded_v2:m2u_co_feeder_speed、map:zinc_smelting_expanded_v2:m2u_co_stirrer_speed、map:zinc_smelting_expanded_v2:m2u_cu1_status_condition_code、map:zinc_smelting_expanded_v2:m2u_cu1_status_copper_concentration、map:zinc_smelting_expanded_v2:m2u_cu1_status_potential、map:zinc_smelting_expanded_v2:m2u_cu2_status_condition_code、map:zinc_smelting_expanded_v2:m2u_cu2_status_copper_concentration、map:zinc_smelting_expanded_v2:m2u_cu2_status_potential
+
+# 〇、本程序的职责与通信角色（首次生成与反馈修正共用同一份规则）
+本程序是**目标服务程序**，对应目标端点 zinc_v2_opcua_m2u_target（OPC UA，端点角色 server）。本程序**就是**该端点，以 OPC UA 服务器 的身份运行。
+  · 本协议下的具体职责：按任务要求建立目标数据描述给出的节点并提供服务。
+  · 存储程序作为 OPC UA 服务器，按『目标数据描述』为每个 NodeId 建立一个 Variable 节点，一个不多一个不少，不得额外暴露未列出的节点。
+  · 每个节点的数据类型按该绑定『绑定属性』里的 local_type 建立（Float/UInt16/UInt32/String/DateTime 等），使其读出的 Variant 类型与之一致。
+  · 绑定属性给出 array_length 时，该节点必须建成对应元素类型的**定长一维数组**，并按该长度声明数组维度；读出的值必须是长度相符、顺序一致的序列，不是标量。
+  · 【必须可写】所有这些节点都要由转换程序写入，因此建好后必须设为可写；否则转换程序写入会被服务端拒绝。
+  · 绑定属性的 binding_json 给出 parent_object 时，按该 NodeId 先建对应的父对象节点，再把变量挂在它下面；父对象 NodeId 同样逐字使用。
+  · 节点建好后按存储策略的初值初始化。
+  · 服务就绪后向标准输出打印一行独立 JSON：{"event": "serving", "node_ids": ["<实际建立的 NodeId 原文>", ...]}。
+  · 本任务的目标节点用到这些 local_type：Float、Int16；整数与布尔必须按各自类型写入与建立，不得当成浮点。
+  · 地址写成 nsu=<命名空间URI>;<标识符> 时，先注册该命名空间 URI，用注册返回的索引建立ns=<该索引>;<标识符> 节点；不得假定索引为 2 或任何固定值。serving 行打印地址原文。
+  · 【职责红线】本程序**不执行**源侧取数，也不执行任何数值变换（组字、位提取、枚举、时间戳换算等已由转换程序完成）；只负责按目标协议提供服务并保存收到的当前值。
+  · 连接/监听参数：host=127.0.0.1, port=14851, transport=tcp。只用部署配置给出的值。
+
+# 一、目标数据描述（与转换程序共用同一份描述）
+【目标对象 1】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_feeder_speed
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32[5] | 语义角色 value | 来源映射 m2u_co_feeder_speed
+      · 定长数组：元素类型 FLOAT32，长度 5，必须按规则给出的顺序排列，不得排序或去重
+
+【目标对象 2】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_stirrer_speed
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32[5] | 语义角色 value | 来源映射 m2u_co_stirrer_speed
+      · 定长数组：元素类型 FLOAT32，长度 5，必须按规则给出的顺序排列，不得排序或去重
+
+【目标对象 3】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_condition_code
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Int16, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 INT16 | 语义角色 condition_code | 来源映射 m2u_cu1_status_condition_code
+
+【目标对象 4】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_copper_concentration
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 copper_concentration | 来源映射 m2u_cu1_status_copper_concentration
+
+【目标对象 5】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_potential
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 potential | 来源映射 m2u_cu1_status_potential
+
+【目标对象 6】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_condition_code
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Int16, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 INT16 | 语义角色 condition_code | 来源映射 m2u_cu2_status_condition_code
+
+【目标对象 7】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_copper_concentration
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 copper_concentration | 来源映射 m2u_cu2_status_copper_concentration
+
+【目标对象 8】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_potential
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 potential | 来源映射 m2u_cu2_status_potential
+
+# 二、本服务器扮演的目标端角色
+目标协议: OPC UA（开放平台通信统一架构）
+目标端点: zinc_v2_opcua_m2u_target kind=storage_server role=server
+部署配置: host=127.0.0.1, port=14851, transport=tcp
+部署参数(params_json): access=转换器以客户端身份写入, 验证客户端以客户端身份读取, config_status=simulation_config, endpoint_url=opc.tcp://127.0.0.1:14851, field_confirmed=False, namespace_uri=urn:pcl:zinc-smelting-case:expanded-v2, node_id_rule=字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2, security_mode=None, security_policy=None
+存储策略: mode=latest_value persistence=memory update=overwrite readback=True initial_values=None
+
+# 三、接收方式（OPC UA / 端点角色 server）
+1. 存储程序作为 OPC UA 服务器，按『目标数据描述』为每个 NodeId 建立一个 Variable 节点，一个不多一个不少，不得额外暴露未列出的节点。
+2. 每个节点的数据类型按该绑定『绑定属性』里的 local_type 建立（Float/UInt16/UInt32/String/DateTime 等），使其读出的 Variant 类型与之一致。
+3. 绑定属性给出 array_length 时，该节点必须建成对应元素类型的**定长一维数组**，并按该长度声明数组维度；读出的值必须是长度相符、顺序一致的序列，不是标量。
+4. 【必须可写】所有这些节点都要由转换程序写入，因此建好后必须设为可写；否则转换程序写入会被服务端拒绝。
+5. 绑定属性的 binding_json 给出 parent_object 时，按该 NodeId 先建对应的父对象节点，再把变量挂在它下面；父对象 NodeId 同样逐字使用。
+6. 节点建好后按存储策略的初值初始化。
+7. 服务就绪后向标准输出打印一行独立 JSON：{"event": "serving", "node_ids": ["<实际建立的 NodeId 原文>", ...]}。
+8. 本任务的目标节点用到这些 local_type：Float、Int16；整数与布尔必须按各自类型写入与建立，不得当成浮点。
+9. 地址写成 nsu=<命名空间URI>;<标识符> 时，先注册该命名空间 URI，用注册返回的索引建立ns=<该索引>;<标识符> 节点；不得假定索引为 2 或任何固定值。serving 行打印地址原文。
+
+# 四、目标协议规范事实
+- [type_system] variable.accesslevel_attribute = The AccessLevel Attribute is used to indicate how the Value of a Variable can be accessed (read/write) and if it contains current and/or historic data.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.arraydimensions_attribute = This Attribute specifies the maximum supported length of each dimension. If the maximum is unknown the value shall be 0. The number of elements shall be equal to the number of dimensions of the Value. This Attribute shall be null if the Value is not an array.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.datatype_attribute = NodeId of the DataType definition for the Value Attribute. The NodeId shall be a valid NodeId of a DataType and shall not be null.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.value_attribute = The most recent value of the Variable that the Server has. Its data type is defined by the DataType Attribute.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.valuerank_attribute = {"description": "This Attribute indicates whether the Value Attribute of the Variable is an array and how many dimensions the array has.", "values": {"n > 1": "the Value is an array with the specified number of dimensions", "OneDimension (1)": "The value is an array with one dimension", "OneOrMoreDimensions (0)": "The value is an array with one or more dimensions", "Scalar (-1)": "The value is not an array", "Any (-2)": "The value can be a scalar or an array with any number of dimensions", "ScalarOrOneDimension (-3)": "The value can be a scalar or a one dimensional array"}, "scalar_note": "All DataTypes are considered to be scalar, even if they have array-like semantics like ByteString and String."}  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [interaction] interaction.read_service = Read service reads one or more Attributes of one or more Nodes (Value attribute for variables)  (来源 opcua_part4_v1_05_07 §5.11.2 /specs/OPC-10000-4/v1.05.07/5.11.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.session_creation = sessions are created with CreateSession then activated with ActivateSession  (来源 opcua_part4_v1_05_07 §5.7.2 /specs/OPC-10000-4/v1.05.07/5.7.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.subscription_model = Subscriptions deliver Notifications generated by MonitoredItems (see also §5.13 MonitoredItem Service Set)  (来源 opcua_part4_v1_05_07 §5.14 /specs/OPC-10000-4/v1.05.07/5.14; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.write_service = Write service writes values to Attributes of Nodes  (来源 opcua_part4_v1_05_07 §5.11.4 /specs/OPC-10000-4/v1.05.07/5.11.4; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.discovery_wellknown_example = opc.tcp://localhost:4840/UADiscovery  (来源 opcua_part6_v1_05_07 §7.6 /specs/OPC-10000-6/v1.05.07/7.6; 版本 1.05.07; official_standard; 非规范)
+- [connection] connection.hello_message = {"fields": ["ProtocolVersion", "ReceiveBufferSize", "SendBufferSize", "MaxMessageSize", "MaxChunkCount", "EndpointUrl"], "receive_buffer_min_bytes": 8192, "receive_buffer_min_ecc_bytes": 1024, "max_message_size_zero": "no limit"}  (来源 opcua_part6_v1_05_07 §7.1.2.3 /specs/OPC-10000-6/v1.05.07/7.1.2.3; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.url_scheme = opc.tcp  (来源 opcua_part6_v1_05_07 §7.2 /specs/OPC-10000-6/v1.05.07/7.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.float_ieee754_le = {"Float": {"bits": 32}, "Double": {"bits": 64}, "byte_order": "little-endian", "standard": "IEEE 754"}  (来源 opcua_part6_v1_05_07 §5.2.2.3 /specs/OPC-10000-6/v1.05.07/5.2.2.3; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.integer_little_endian = all integer types encoded little-endian, least significant byte first  (来源 opcua_part6_v1_05_07 §5.2.2.2 /specs/OPC-10000-6/v1.05.07/5.2.2.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.nodeid_binary_formats = {"formats": ["TwoByte", "FourByte", "Numeric", "String", "Guid", "ByteString"]}  (来源 opcua_part6_v1_05_07 §5.2.2.9 /specs/OPC-10000-6/v1.05.07/5.2.2.9; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.datetime = {"id": 13, "name": "DateTime", "nullable": true, "default": "DateTime.MinValue", "description": "An instance in time."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.float = {"id": 10, "name": "Float", "nullable": false, "default": 0, "description": "An IEEE single precision (32 bit) floating-point value."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.string = {"id": 12, "name": "String", "nullable": true, "default": null, "description": "A sequence of Unicode characters."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.uint16 = {"id": 5, "name": "UInt16", "nullable": false, "default": 0, "description": "An integer value between 0 and 65535 inclusive."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.variant = A Variant is a union of all built-in data types including an ExtensionObject. Variants can also contain arrays of any of these built-in types.  (来源 opcua_part6_v1_05_07 §5.1.9 /specs/OPC-10000-6/v1.05.07/5.1.9; 版本 1.05.07; official_standard; 规范)
+
+# 五、实现库要求（本项目环境已安装并已验证版本，必须使用，不得引入其他第三方协议库）
+- OPC UA：asyncua（已验证版本 1.0.6）；异步 API 为主，asyncua.sync 提供同步封装；旧 opcua 0.98 包不得使用
+    · 导入路径：from asyncua import Server, Client, ua；同步封装 from asyncua.sync import Server, Client
+    · 服务端：await server.init()；server.set_endpoint('opc.tcp://<host>:<port>/...')；idx = await server.register_namespace(uri)；objects = server.get_objects_node()；async with server: 运行
+    · 建对象：await parent.add_object(nodeid, bname)；建变量：await parent.add_variable(nodeid, bname, val, varianttype=ua.VariantType.X)
+    · 【硬规则】add_variable 建出的变量**默认只读**。要让转换程序能写入，必须显式 await node.set_writable(True)，否则客户端写入返回 BadNotWritable/BadUserAccessDenied
+    · NodeId 以字符串直接传给 get_node / add_object / add_variable，格式为 'ns=<命名空间索引>;i=<数字标识符>'（Numeric）或 'ns=<命名空间索引>;s=<字符串标识符>'（String）；ua.NodeId.from_string(s) 可解析出 NamespaceIndex 与 Identifier。节点地址一律取自**当前任务端点绑定给出的 NodeId 原文**，逐字使用，不得自行拼接命名空间、改写标识符或另编地址
+    · 写值：await node.write_value(value, varianttype=ua.VariantType.X)，或 await node.write_value(ua.Variant(value, ua.VariantType.X))；读值：await node.read_value()；读类型用 (await node.read_data_value()).Value.VariantType
+    · VariantType 成员（OPC UA 内建类型对应名）：Float, Double, Int16, UInt16, Int32, UInt32, Int64, UInt64, String, DateTime, Boolean, Byte；具体选用哪一个由当前任务绑定的 local_type 决定
+    · 【数组】定长数组必须**整体**写入一个 Python list：ua.Variant(<值序列>, ua.VariantType.<元素类型>)；实测编解码往返保持元素顺序与长度，不得逐元素分多次写、不得排序或去重。数组内容为本次转换结果，元素类型与长度取自当前任务的端点绑定与变换规则，不由本说明规定
+    · 【数组属性】一维定长数组用 await node.write_value_rank(1) 与 await node.write_array_dimensions([array_length]) 声明，其中 array_length 取自当前任务绑定给出的数组长度；两者签名标注为 int，传列表的实际行为须以运行结果为准（本项目 ArrayDimensions 传 [长度]）
+    · 【DateTime 硬规则】asyncua 1.0.6 把 **naive datetime 按 UTC** 处理：datetime(2024,1,1) 与 datetime(2024,1,1,tzinfo=timezone.utc) 的编码字节完全相同（实测 0d00c08976453cda01）。读回时 **tzinfo 被丢弃，返回 naive datetime**。因此写入用 UTC 时刻的 datetime 对象，比较时按 naive-UTC 比较，不要断言 tzinfo
+    · 【DateTime 硬规则】DateTime 节点必须写 datetime 对象，**不得写 ISO8601 字符串**——写字符串会被当成 String 值，类型检查必失败
+    · 客户端：Client(url: str, timeout: float = 4)；await client.connect() / await client.disconnect()；client.get_node('<NodeId 字符串>')；推荐 async with Client(url) as client
+    · AttributeIds 可用：Value, AccessLevel, UserAccessLevel, ValueRank, ArrayDimensions, DataType
+    · 报文构造与解析交给库，不得手写 OPC UA 二进制帧
+    · 【asyncio 事件循环硬规则，本机 Python 3.9 实测】asyncio.Event()/Queue()/Lock() 等同步原语在**构造时**绑定当时的事件循环。若在 __init__ 或模块级构造、再用 asyncio.run() 启动，等待时会抛 RuntimeError: got Future <Future pending> attached to a different loop。务必在已运行的协程内部构造这些对象（或改用 loop.add_signal_handler + 协程内创建的 Event）。asyncua 的 Server()/Client() 同理，建议在 async 函数内构造。
+    · 【nsu 地址】绑定地址写成 nsu=<命名空间URI>;<标识符类型>=<标识符> 时，URI 才是命名空间的身份，索引由所在服务器运行时决定，不得假定为 2 或任何固定数字
+    · 服务端：idx = await server.register_namespace('<命名空间URI>')，再用 f'ns={idx};<标识符类型>=<标识符>' 建立节点；URI 与标识符逐字取自绑定地址，不改写
+    · 客户端：连接后 idx = await client.get_namespace_index('<命名空间URI>') 取得该服务器上的实际索引，再用 client.get_node(f'ns={idx};<标识符类型>=<标识符>') 读写；签名 get_namespace_index(self, uri: str) -> int，URI 未注册时抛 ValueError，应记录错误并在重连后重新解析，不得回退到固定索引
+    · 实测：把 nsu=... 原文直接交给 client.get_node，asyncua 1.0.6 解析为 ExpandedNodeId 且 NamespaceIndex=0，读写返回 BadNodeIdUnknown，所以原文不能直接当作节点地址使用；ua.NodeId.from_string(原文) 可用来拆出 NamespaceUri 与 Identifier
+    · 实测：服务端先注册了其他命名空间时，目标 URI 的索引不是 2，按 ns=2 访问返回 BadNodeIdUnknown；只有按 URI 解析出的索引能读写
+
+# 六、公共存储要求（与协议无关；下列存储语义取自本任务的 StoragePolicy policy:zinc_v2_opcua_m2u_latest）
+1. 【存什么】按"目标数据描述"逐个目标对象保存其当前值：
+   单值对象保存该值本身；复合对象保存整个对象，且保留全部字段路径与各自的值类型
+   （数组保持长度与顺序，枚举保留映射后的字面量，时间戳保留目标表示形式）。
+2. 【存在哪】persistence=memory：保存在本程序进程内的存储结构里（persistence=memory）；不落盘、不写数据库；
+   按 initial_values=None 初始化各对象初值。
+3. 【怎么更新】storage_mode=latest_value, update_mode=overwrite：latest_value + overwrite 语义：每个目标对象只保留**当前最新值**，同一对象后到的值覆盖先到的值，覆盖必须立即生效；不保留历史、不追加。
+4. 【怎么核验实际存储值】本协议的服务端自身即可读，**不要另开任何 TCP 读回端口、不要另建一份内部字典**。
+   当前值就保存在上面建立的协议节点里，外部通过本协议的标准读操作核验。
+   要求：被覆盖后，标准读操作必须立即返回新值；读出的类型与结构（数组长度、顺序）必须与建立时一致。
+5. 【辅助日志】每次收到并保存一条数据，向标准输出打印一行独立 JSON（不得与其它文字同行）：
+   {"event": "stored", "node_id": "<协议地址原文>", "payload": <收到的负载>, "at": "<ISO8601 时间>"}
+   该行仅为**辅助信息**，不作为存储成功的判据——判据是上面的读回接口。
+
+# 硬性要求
+1. 连接/监听参数只用上面的部署配置。
+2. 【地址与字段路径分离】提供服务的协议地址只能取自"目标数据描述"里的『协议地址』，
+   一个不多一个不少，**不得擅自更改或另编**；『字段路径』是负载对象**内部**的位置，
+   **任何情况下都不得拼接进协议地址**。
+   按『地址表示方式』换算成库接口需要的地址是必须的，这与"不得改写点位地址"不矛盾。
+3. 优雅退出（SIGINT/SIGTERM）。
+4. 实现库只用"实现库要求"一节列出的库，报文构造与解析交给该库，不得手写协议帧。
+5. client_id 必须原样使用上面部署配置中给出的字面量字符串，禁止拼接、追加后缀、随机生成或留空。
+6. 若部署配置给出了 protocol_version，必须以该协议版本建立连接。
+7. 只输出源码。
+<<<原生成提示词结束>>>
+
+# 【修正-5】当前程序源码（storage_server.py）
+```python
+import asyncio
+import json
+import signal
+from datetime import datetime, timezone
+from asyncua import Server, ua
+
+NAMESPACE_URI = "urn:pcl:zinc-smelting-case:expanded-v2"
+ENDPOINT_URL = "opc.tcp://127.0.0.1:14851"
+
+NODE_DEFS = [
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed",
+        "local_type": "Float",
+        "value_rank": "OneDimension",
+        "array_dimensions": [5],
+        "array_length": 5,
+        "parent_object": None,
+        "initial": [0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed",
+        "local_type": "Float",
+        "value_rank": "OneDimension",
+        "array_dimensions": [5],
+        "array_length": 5,
+        "parent_object": None,
+        "initial": [0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential",
+        "local_type": "Float",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+        "initial": 0.0
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration",
+        "local_type": "Float",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+        "initial": 0.0
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code",
+        "local_type": "Int16",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status",
+        "initial": 0
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential",
+        "local_type": "Float",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+        "initial": 0.0
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration",
+        "local_type": "Float",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+        "initial": 0.0
+    },
+    {
+        "addr": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code",
+        "local_type": "Int16",
+        "value_rank": "Scalar",
+        "array_dimensions": None,
+        "array_length": None,
+        "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status",
+        "initial": 0
+    }
+]
+
+def get_variant_type(local_type: str):
+    if local_type == "Float":
+        return ua.VariantType.Float
+    elif local_type == "Int16":
+        return ua.VariantType.Int16
+    elif local_type == "UInt16":
+        return ua.VariantType.UInt16
+    elif local_type == "Boolean":
+        return ua.VariantType.Boolean
+    elif local_type == "String":
+        return ua.VariantType.String
+    elif local_type == "DateTime":
+        return ua.VariantType.DateTime
+    else:
+        raise ValueError(f"Unsupported local_type: {local_type}")
+
+def parse_nsu_addr(addr: str):
+    prefix = "nsu="
+    sep = addr.index(";")
+    uri = addr[len(prefix):sep]
+    id_part = addr[sep+1:]
+    if id_part.startswith("s="):
+        return uri, "s", id_part[2:]
+    elif id_part.startswith("i="):
+        return uri, "i", id_part[2:]
+    else:
+        raise ValueError(f"Unsupported identifier format in address: {addr}")
+
+async def main():
+    server = Server()
+    await server.init()
+    server.set_endpoint(ENDPOINT_URL)
+    server.set_server_name("M2U Target Storage Server")
+    
+    idx = await server.register_namespace(NAMESPACE_URI)
+    objects_node = server.get_objects_node()
+    
+    parent_cache = {}
+    node_ids = []
+    
+    for node_def in NODE_DEFS:
+        uri, id_type, id_val = parse_nsu_addr(node_def["addr"])
+        nsu_node_id = f"ns={idx};{id_type}={id_val}"
+        
+        parent_addr = node_def.get("parent_object")
+        if parent_addr:
+            if parent_addr not in parent_cache:
+                p_uri, p_type, p_val = parse_nsu_addr(parent_addr)
+                p_nsu_node_id = f"ns={idx};{p_type}={p_val}"
+                p_bname = ua.QualifiedName(p_val, idx)
+                parent_obj = await objects_node.add_object(p_nsu_node_id, p_bname)
+                parent_cache[parent_addr] = parent_obj
+            parent_node = parent_cache[parent_addr]
+        else:
+            parent_node = objects_node
+            
+        bname = ua.QualifiedName(id_val, idx)
+        variant_type = get_variant_type(node_def["local_type"])
+        initial_val = node_def["initial"]
+        
+        node = await parent_node.add_variable(nsu_node_id, bname, initial_val, varianttype=variant_type)
+        await node.set_writable(True)
+        
+        if node_def["value_rank"] == "OneDimension":
+            await node.write_value_rank(1)
+            await node.write_array_dimensions(node_def["array_dimensions"])
+        else:
+            await node.write_value_rank(-1)
+            await node.write_array_dimensions(None)
+            
+        node_ids.append(node_def["addr"])
+        
+    serving_msg = {
+        "event": "serving",
+        "node_ids": node_ids
+    }
+    print(json.dumps(serving_msg), flush=True)
+    
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    
+    def stop_handler():
+        stop_event.set()
+        
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_handler)
+        except NotImplementedError:
+            pass
+            
+    async with server:
+        try:
+            await stop_event.wait()
+        except asyncio.CancelledError:
+            pass
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+```
+
+# 【修正-6】修正要求
+1. 依据上面的失败检查项、失败观测与工具采集的诊断信息，修正相关的实现问题；与之无关、已满足要求的部分不要改动。
+2. 严格遵守原生成要求中的地址、类型、结构、变换规则、部署配置与实现库要求，不得改写点位地址或自造节点、字段。
+3. 不得把任何测试取值或期望结果写进程序；结果必须来自对源端的实际读取与规定的变换。
+4. 不得改变验收要求，也不得为通过验证而绕开规定的通信方式与职责划分。
+5. 输出完整可运行的单文件源码。

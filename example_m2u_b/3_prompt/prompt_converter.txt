@@ -1,0 +1,335 @@
+你是工业协议转换程序生成器。请生成一个完整可运行的 Python 3 转换程序（单文件）。
+只输出一个 ```python 代码围栏，不要任何解释文字。程序内不得出现除源码之外的构建/运行命令。
+
+# 任务
+从源端点持续读取下列点位，按映射与按序规则转换后，交付到目标端点。
+循环运行，间隔取部署配置的轮询/订阅间隔。
+
+# 任务级要求（任务 M2U-B，两份程序共用同一段；取值已从需求与仿真配置解析）
+- title: 净化过程状态量按数组与结构体组织后传递
+- category: composite
+- 程序职责（需求原文）:
+    · agent_generated: 转换器、OPC UA目标服务程序
+    · converter_duties: 以客户端身份读取Modbus数据源, 按本文件映射转换, 写入OPC UA目标服务程序的节点
+    · fixed_fixture: Modbus固定数据源, 按 simulation_config.modbus_source 提供寄存器与线圈
+    · target_server_duties: 建立M2U目标节点（含数组与Object成员）并提供读写访问, 不读取Modbus, 不做转换
+- 固定装置 modbus_source（已在运行，不由本次生成，也不得由生成程序代替）配置:
+    · address_rule = 独立标量: 原表D编号n对应保持寄存器PDU地址n-1; 复合点位使用本实验分配的连续区
+    · boolean_address_note = M编号到线圈地址的换算只是本实验仿真约定, 原表未给出协议地址
+    · boolean_encoding = 线圈读写, M1001与M1007在本仿真中分别为线圈PDU 1000与1006
+    · coil_capacity = 1007
+    · coil_function_code = 1
+    · composite_regions.CoFeederSpeed = PDU 2010-2019, 元素步长2
+    · composite_regions.CoStirrerSpeed = PDU 2000-2009, 元素步长2
+    · composite_regions.Cu1Status = PDU 2020-2024
+    · composite_regions.Cu2Status = PDU 2025-2029
+    · holding_register_capacity = 2030
+    · host = 127.0.0.1
+    · int16_encoding = 有符号16位, 占一个保持寄存器, 高字节在前
+    · port = 15512
+    · read_function_code = 3
+    · real_encoding = IEEE754单精度, 占两个保持寄存器, 字序ABCD
+    · role = M2U固定数据源
+    · structure_note = Modbus协议本身只读写寄存器, 结构由本实验的应用数据定义规定, 不声称Modbus原生携带结构类型
+    · unit_id = 1
+- 生成程序 converter（无单独配置条目）
+- 生成程序 opcua_target_server 配置:
+    · access = 转换器以客户端身份写入, 验证客户端以客户端身份读取
+    · array_nodes.array_dimensions = [5]
+    · array_nodes.data_type = Float
+    · array_nodes.value_rank = OneDimension
+    · endpoint = opc.tcp://127.0.0.1:14851
+    · namespace_uri = urn:pcl:zinc-smelting-case:expanded-v2
+    · node_id_rule = 字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2
+    · object_nodes.children = ["potential:Float", "copper_concentration:Float", "condition_code:Int16"]
+    · object_nodes.objects = ["M2U.Cu1Status", "M2U.Cu2Status"]
+    · object_nodes.representation = 以Object加有类型Variable表示, 不是自定义Structure或ExtensionObject
+    · role = M2U目标, 由Agent生成的OPC UA目标服务程序提供
+    · scalar_nodes.data_types = ["Float", "Int16", "Boolean"]
+    · scalar_nodes.value_rank = Scalar
+    · security_mode = None
+    · security_policy = None
+- 任务参数:
+    · execution_cycle_ms = 1000
+    · 执行周期取任务参数 execution_cycle_ms；它是转换程序的执行与重试周期，不是 OPC UA 订阅的发布间隔，也不是部署配置字段
+- 更新要求:
+    · m2u_write_rule = 数组整体写入, 结构体成员逐个写入; 同一逻辑点位的成员取自同一采集周期
+    · read_group_rule = 按连续已定义区域分组, 单组不超过125个保持寄存器, 不跨未定义区域, 不拆开一个Float32; 不要求一次请求读完全部数据
+    · decision_status=proposed 的处理策略与 value 为空的限值策略属于待审核建议，不是必检项
+- 不要求:
+    · 随时间变化的数据、测试输入值与预期结果
+    · 知识图谱导入与 context 构建
+    · 对现有生成器、仿真器、验证客户端与版本锁的修改
+- 源侧读取分组（本任务实际用到的分组，取自需求文件并已与上下文里的源绑定逐一核对）:
+    · 功能码 3 起始地址 2000 共 30个寄存器（本任务在该组内有 16 个数据值）
+    · 按上列分组发起请求：不得把全部点位并成一次请求，不得读取分组之外的地址，也不得遗漏分组内属于本任务的点位；一个多字数值的各个字必须在同一次请求内取得
+- 复合结构要求（成员含义与顺序由任务规定，转换前后必须保持）:
+    · CoStirrerSpeed: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float32
+        - 顺序 1：下标 1，类型 Float32
+        - 顺序 2：下标 2，类型 Float32
+        - 顺序 3：下标 3，类型 Float32
+        - 顺序 4：下标 4，类型 Float32
+    · CoFeederSpeed: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float32
+        - 顺序 1：下标 1，类型 Float32
+        - 顺序 2：下标 2，类型 Float32
+        - 顺序 3：下标 3，类型 Float32
+        - 顺序 4：下标 4，类型 Float32
+    · Cu1Status: struct struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}，成员 3 个，成员顺序固定为 potential, copper_concentration, condition_code
+        - 顺序 0：成员 potential，类型 Float32
+        - 顺序 1：成员 copper_concentration，类型 Float32
+        - 顺序 2：成员 condition_code，类型 Int16
+    · Cu2Status: struct struct{potential:Float32,copper_concentration:Float32,condition_code:Int16}，成员 3 个，成员顺序固定为 potential, copper_concentration, condition_code
+        - 顺序 0：成员 potential，类型 Float32
+        - 顺序 1：成员 copper_concentration，类型 Float32
+        - 顺序 2：成员 condition_code，类型 Int16
+    · 数组整体读写并保持元素顺序；结构成员按上表的成员名与类型逐个处理，不得改变顺序、不得合并成一个值、不得把成员拆成互不相关的标量
+- 本任务映射集合（与上下文完全一致）: map:zinc_smelting_expanded_v2:m2u_co_feeder_speed、map:zinc_smelting_expanded_v2:m2u_co_stirrer_speed、map:zinc_smelting_expanded_v2:m2u_cu1_status_condition_code、map:zinc_smelting_expanded_v2:m2u_cu1_status_copper_concentration、map:zinc_smelting_expanded_v2:m2u_cu1_status_potential、map:zinc_smelting_expanded_v2:m2u_cu2_status_condition_code、map:zinc_smelting_expanded_v2:m2u_cu2_status_copper_concentration、map:zinc_smelting_expanded_v2:m2u_cu2_status_potential
+
+# 〇、本程序的职责与通信角色（首次生成与反馈修正共用同一份规则）
+本程序是**转换程序**。它自身不提供任何协议服务，两侧都以客户端/对端身份与**已经存在的**端点通信：
+  · 源侧：源端点 zinc_v2_modbus_source（Modbus TCP，端点角色 server）已在运行；本程序作为 Modbus TCP 客户端（主站） 与之通信。
+      - 按部署配置连接该从站，用读保持寄存器功能取数；读取范围只覆盖『源数据表示』里声明的寄存器，不得越界读。
+      - 按绑定给出的地址表示方式换算成库接口需要的地址。
+      - 单字输入是 16 位**原始无符号字**：是否按有符号解释、如何解释，一律按该映射的按序规则执行，不得自行判断正负。
+  · 目标侧：目标端点 zinc_v2_opcua_m2u_target（OPC UA，端点角色 server）由**另一个程序**提供并已在运行；本程序作为 OPC UA 客户端 与之通信。
+      - 转换程序按『协议地址』给出的 NodeId 写入节点的 Value 属性，NodeId 逐字使用，不得自行拼接命名空间或改写标识符。
+      - 写入时必须按该绑定『绑定属性』里的 local_type 指定对应的 Variant 类型（如 Float/UInt16/UInt32/String/DateTime），不得依赖库的类型推断。
+      - 定长数组作为**一个整体**写入（一次写入整个序列），保持目标数据描述给出的元素类型、长度与顺序，不得逐元素分多次写、不得排序或去重。
+      - 时间类型的节点必须写入时间值本身，**不得写成字符串**。
+      - 本任务的目标节点用到这些 local_type：Float、Int16；整数与布尔必须按各自类型写入与建立，不得当成浮点。
+      - 地址写成 nsu=<命名空间URI>;<标识符> 时，URI 与标识符逐字使用：连接后先在该服务器上按 URI 解析实际命名空间索引，再用 ns=<解析出的索引>;<标识符> 访问；不得假定索引为 2 或任何固定值，URI 解析失败时记录错误并在重连后重新解析。这一步是地址解析，不属于改写地址。
+  · 【职责红线】本程序**不得代替**已有的目标服务程序或外部 Broker 启动协议服务：不得监听或绑定目标端的服务端口，抢占同一端口会导致启动失败。
+      - 本协议下具体而言：不得创建 OPC UA 服务器、不得建立或暴露节点——节点由目标服务程序按任务要求建立。
+  · 连接参数：源 host=127.0.0.1, port=15512, unit_id=1, transport=tcp；目标 host=127.0.0.1, port=14851, transport=tcp。只用部署配置给出的值，不要用协议标准默认端口。
+  · 结构：取数(Acquire) → 变换(Transform) → 交付(Deliver)，循环执行。
+
+# 一、源侧取数方式
+源协议: Modbus TCP（基于TCP/IP的Modbus应用层通信协议）
+源端点: zinc_v2_modbus_source kind=source_server role=server
+部署配置: host=127.0.0.1, poll_interval_ms=1000, port=15512, transport=tcp, unit_id=1
+部署参数(params_json): address_rule=独立标量: 原表D编号n对应保持寄存器PDU地址n-1; 复合点位使用本实验分配的连续区, boolean_address_note=M编号到线圈地址的换算只是本实验仿真约定, 原表未给出协议地址, boolean_encoding=线圈读写, M1001与M1007在本仿真中分别为线圈PDU 1000与1006, coil_capacity=1007, coil_function_code=1, composite_regions={'CoStirrerSpeed': 'PDU 2000-2009, 元素步长2', 'CoFeederSpeed': 'PDU 2010-2019, 元素步长2', 'Cu1Status': 'PDU 2020-2024', 'Cu2Status': 'PDU 2025-2029'}, config_status=simulation_config, field_confirmed=False, holding_register_capacity=2030, int16_encoding=有符号16位, 占一个保持寄存器, 高字节在前, read_function_code=3, real_encoding=IEEE754单精度, 占两个保持寄存器, 字序ABCD, structure_note=Modbus协议本身只读写寄存器, 结构由本实验的应用数据定义规定, 不声称Modbus原生携带结构类型
+
+# 二、源数据表示与映射、按序变换规则（唯一权威，不得自行虚构地址）
+- 复杂映射 m2u_co_feeder_speed: 输入(idx0:2010(element_0_high_word); idx1:2011(element_0_low_word); idx2:2012(element_1_high_word); idx3:2013(element_1_low_word); idx4:2014(element_2_high_word); idx5:2015(element_2_low_word); idx6:2016(element_3_high_word); idx7:2017(element_3_low_word); idx8:2018(element_4_high_word); idx9:2019(element_4_low_word)) 按序规则([1]tr_words10_float32x5_be:array_compose{"element_words": 2, "word_order": "big", "element_type": "FLOAT32", "length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_feeder_speed 单值(无字段路径))
+- 复杂映射 m2u_co_stirrer_speed: 输入(idx0:2000(element_0_high_word); idx1:2001(element_0_low_word); idx2:2002(element_1_high_word); idx3:2003(element_1_low_word); idx4:2004(element_2_high_word); idx5:2005(element_2_low_word); idx6:2006(element_3_high_word); idx7:2007(element_3_low_word); idx8:2008(element_4_high_word); idx9:2009(element_4_low_word)) 按序规则([1]tr_words10_float32x5_be:array_compose{"element_words": 2, "word_order": "big", "element_type": "FLOAT32", "length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_stirrer_speed 单值(无字段路径))
+- 复杂映射 m2u_cu1_status_condition_code: 输入(idx0:2024(value)) 按序规则([1]tr_word1_int16_signed:cast{"to": "INT16", "signed": true, "width_bits": 16}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_condition_code 单值(无字段路径))
+- 复杂映射 m2u_cu1_status_copper_concentration: 输入(idx0:2022(high_word); idx1:2023(low_word)) 按序规则([1]tr_word2_float32_be:word_compose{"words": 2, "word_order": "big", "to": "FLOAT32"}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_copper_concentration 单值(无字段路径))
+- 复杂映射 m2u_cu1_status_potential: 输入(idx0:2020(high_word); idx1:2021(low_word)) 按序规则([1]tr_word2_float32_be:word_compose{"words": 2, "word_order": "big", "to": "FLOAT32"}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_potential 单值(无字段路径))
+- 复杂映射 m2u_cu2_status_condition_code: 输入(idx0:2029(value)) 按序规则([1]tr_word1_int16_signed:cast{"to": "INT16", "signed": true, "width_bits": 16}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_condition_code 单值(无字段路径))
+- 复杂映射 m2u_cu2_status_copper_concentration: 输入(idx0:2027(high_word); idx1:2028(low_word)) 按序规则([1]tr_word2_float32_be:word_compose{"words": 2, "word_order": "big", "to": "FLOAT32"}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_copper_concentration 单值(无字段路径))
+- 复杂映射 m2u_cu2_status_potential: 输入(idx0:2025(high_word); idx1:2026(low_word)) 按序规则([1]tr_word2_float32_be:word_compose{"words": 2, "word_order": "big", "to": "FLOAT32"}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_potential 单值(无字段路径))
+源绑定属性（上面各输入地址所在绑定的完整表示；按属性读取，不得按标量或单字默认处理）：
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2010 协议地址=2010（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2010}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2011 协议地址=2011（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2011}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx1
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2012 协议地址=2012（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2012}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx2
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2013 协议地址=2013（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2013}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx3
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2014 协议地址=2014（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2014}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx4
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2015 协议地址=2015（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2015}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx5
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2016 协议地址=2016（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2016}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx6
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2017 协议地址=2017（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2017}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx7
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2018 协议地址=2018（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2018}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx8
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2019 协议地址=2019（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2019}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_feeder_speed#idx9
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2000 协议地址=2000（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2000}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2001 协议地址=2001（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2001}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx1
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2002 协议地址=2002（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2002}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx2
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2003 协议地址=2003（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2003}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx3
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2004 协议地址=2004（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2004}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx4
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2005 协议地址=2005（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2005}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx5
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2006 协议地址=2006（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2006}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx6
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2007 协议地址=2007（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2007}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx7
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2008 协议地址=2008（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2008}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx8
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2009 协议地址=2009（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2009}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_co_stirrer_speed#idx9
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2024 协议地址=2024（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2024}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu1_status_condition_code#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2022 协议地址=2022（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2022}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu1_status_copper_concentration#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2023 协议地址=2023（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2023}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu1_status_copper_concentration#idx1
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2020 协议地址=2020（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2020}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu1_status_potential#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2021 协议地址=2021（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2021}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu1_status_potential#idx1
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2029 协议地址=2029（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2029}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu2_status_condition_code#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2027 协议地址=2027（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2027}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu2_status_copper_concentration#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2028 协议地址=2028（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2028}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu2_status_copper_concentration#idx1
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2025 协议地址=2025（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2025}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu2_status_potential#idx0
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:mb_source:hr2026 协议地址=2026（地址表示方式: pdu_zero_based） | 属性: access=read, binding_json={"area": "holding_registers", "function_code": 3, "pdu_address": 2026}, byte_order=big, local_type=holding_register_word, register_count=1, register_width_bits=16 | 输入顺序: m2u_cu2_status_potential#idx1
+
+# 三、源协议规范事实（生成读取逻辑的依据）
+- [addressing] addressing.model_to_pdu_offset = data numbered X is addressed in the MODBUS PDU as X-1  (来源 app_protocol_v1_1b3 §4.4 p.8; 版本 V1.1b3; official_standard; 规范)
+- [addressing] addressing.pdu_address_range = 0 to 65535  (来源 app_protocol_v1_1b3 §4.4 p.7; 版本 V1.1b3; official_standard; 规范)
+- [addressing] addressing.premapping_vendor_specific = totally vendor device specific  (来源 app_protocol_v1_1b3 §4.4 p.7; 版本 V1.1b3; official_standard; 规范)
+- [connection] connection.standard_port = 502  (来源 app_protocol_v1_1b3 §1.1 p.2; 版本 V1.1b3; official_standard; 规范)
+- [encoding] encoding.byte_order = big-endian (most significant byte sent first)  (来源 app_protocol_v1_1b3 §4.2 p.5; 版本 V1.1b3; official_standard; 规范)
+- [error_model] error_model.exception_codes = {"01": "ILLEGAL FUNCTION", "02": "ILLEGAL DATA ADDRESS", "03": "ILLEGAL DATA VALUE", "04": "SERVER DEVICE FAILURE"}  (来源 app_protocol_v1_1b3 §7 p.48; 版本 V1.1b3; official_standard; 规范)
+- [error_model] error_model.exception_fc_offset = exception function code = function code + 0x80  (来源 app_protocol_v1_1b3 §4.1 p.5; 版本 V1.1b3; official_standard; 规范)
+- [interaction] interaction.model = request/reply  (来源 app_protocol_v1_1b3 §1.1 p.2; 版本 V1.1b3; official_standard; 规范)
+- [limits] limits.adu_max_tcp = 260  (来源 app_protocol_v1_1b3 §4.1 p.5; 版本 V1.1b3; official_standard; 规范)
+- [limits] limits.fc03_read_quantity_max = 125  (来源 app_protocol_v1_1b3 §6.3 p.15; 版本 V1.1b3; official_standard; 规范)
+- [limits] limits.fc16_write_quantity_max = 123  (来源 app_protocol_v1_1b3 §6.12 p.30; 版本 V1.1b3; official_standard; 规范)
+- [limits] limits.pdu_max_size = 253  (来源 app_protocol_v1_1b3 §4.1 p.5; 版本 V1.1b3; official_standard; 规范)
+- [type_system] type_system.data_model_tables = {"discretes_input": {"bits": 1, "access": "read_only"}, "coils": {"bits": 1, "access": "read_write"}, "input_registers": {"bits": 16, "access": "read_only"}, "holding_registers": {"bits": 16, "access": "read_write"}}  (来源 app_protocol_v1_1b3 §4.3 p.6; 版本 V1.1b3; official_standard; 规范)
+- [connection] connection.mbap_header = {"transaction_id_bytes": 2, "protocol_id_bytes": 2, "protocol_id_value": 0, "length_bytes": 2, "unit_id_bytes": 1}  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [connection] connection.unit_id_directly_addressed = 0xFF has to be used  (来源 messaging_guide_v1_0b §4.5 p.22; 版本 V1.0b; official_guide; 规范)
+- [encoding] encoding.mbap_header_length = 7  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [encoding] encoding.mbap_length_field_semantics = The length field is a byte count of the following fields, including the Unit Identifier and data fields  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [interaction] interaction.length_field_responsibility = {"field": "Length", "client": "Initialized by the client ( request)", "server": "Initialized by the server ( Response)"}  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [interaction] interaction.protocol_identifier_echo = {"field": "Protocol Identifier", "client": "Initialized by the client", "server": "Recopied by the server from the received request"}  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [interaction] interaction.timeout_policy = deliberately NO specification of required response time for a transaction over MODBUS/TCP  (来源 messaging_guide_v1_0b §4.4.1.4 p.25; 版本 V1.0b; official_guide; 规范)
+- [interaction] interaction.transaction_identifier_pairing = It is used for transaction pairing, the MODBUS server copies in the response the transaction identifier of the request  (来源 messaging_guide_v1_0b §3.1.3 p.5; 版本 V1.0b; official_guide; 规范)
+- [interaction] interaction.unit_identifier_echo = This field is set by the MODBUS Client in the request and must be returned with the same value in the response by the server  (来源 messaging_guide_v1_0b §3.1.3 p.6; 版本 V1.0b; official_guide; 规范)
+- [addressing] addressing.modicon_4xxxx_to_pdu = {"op": "sub", "args": ["modicon_address", 40001], "example": {"input": 40109, "output": 108}, "entity": "holding_register", "input_range": [40001, 49999], "applies_when": "数据点以 Modicon 4xxxx 五位编号给出（保持寄存器区）", "must_not_apply": ["item:spec:modbus_tcp:app_protocol_v1_1b3:addressing.model_to_pdu_offset"]}  (来源 modbus_org_intro §Modbus relative addressing https://www.modbus.org/introduction-to-modbus (retrieved 2026-09-05); 版本 web-2026-09-05; de_facto_reference; 非规范)
+- [addressing] addressing.gateway_serial_unit_address_range = {"unicast": "1-247", "broadcast": 0}  (来源 serial_line_v1_02 §2.1 p.7; 版本 V1.02; official_standard; 规范)
+
+# 四、目标数据描述（与存储程序共用同一份描述）
+【目标对象 1】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_feeder_speed
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoFeederSpeed（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32[5] | 语义角色 value | 来源映射 m2u_co_feeder_speed
+      · 定长数组：元素类型 FLOAT32，长度 5，必须按规则给出的顺序排列，不得排序或去重
+
+【目标对象 2】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_co_stirrer_speed
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.CoStirrerSpeed（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32[5] | 语义角色 value | 来源映射 m2u_co_stirrer_speed
+      · 定长数组：元素类型 FLOAT32，长度 5，必须按规则给出的顺序排列，不得排序或去重
+
+【目标对象 3】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_condition_code
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.condition_code（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Int16, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 INT16 | 语义角色 condition_code | 来源映射 m2u_cu1_status_condition_code
+
+【目标对象 4】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_copper_concentration
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.copper_concentration（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 copper_concentration | 来源映射 m2u_cu1_status_copper_concentration
+
+【目标对象 5】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu1_status_potential
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status.potential（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu1Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 potential | 来源映射 m2u_cu1_status_potential
+
+【目标对象 6】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_condition_code
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.condition_code（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Int16, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 INT16 | 语义角色 condition_code | 来源映射 m2u_cu2_status_condition_code
+
+【目标对象 7】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_copper_concentration
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.copper_concentration（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 copper_concentration | 来源映射 m2u_cu2_status_copper_concentration
+
+【目标对象 8】
+  目标端点: zinc_v2_opcua_m2u_target uid=endpoint:zinc_v2_opcua_m2u_target kind=storage_server role=server
+  目标协议: OPC UA
+  目标绑定UID: bind:zinc_smelting_expanded_v2:ua_m2u_target:m2u_cu2_status_potential
+  协议地址: nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status.potential（地址表示方式: opcua_expanded_nodeid_nsu）
+  绑定属性: access=read_write, binding_json={"value_rank": "Scalar", "parent_object": "nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=M2U.Cu2Status"}, local_type=Float, node_class=Variable
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 potential | 来源映射 m2u_cu2_status_potential
+
+# 五、目标交付方式（OPC UA / 端点角色 server）
+目标协议: OPC UA（开放平台通信统一架构）
+目标端点: zinc_v2_opcua_m2u_target kind=storage_server role=server
+部署配置: host=127.0.0.1, port=14851, transport=tcp
+部署参数(params_json): access=转换器以客户端身份写入, 验证客户端以客户端身份读取, config_status=simulation_config, endpoint_url=opc.tcp://127.0.0.1:14851, field_confirmed=False, namespace_uri=urn:pcl:zinc-smelting-case:expanded-v2, node_id_rule=字符串NodeId, 以 nsu 指定命名空间, 不使用固定的 ns=2, security_mode=None, security_policy=None
+存储策略: mode=latest_value persistence=memory update=overwrite readback=True initial_values=None
+
+1. 转换程序按『协议地址』给出的 NodeId 写入节点的 Value 属性，NodeId 逐字使用，不得自行拼接命名空间或改写标识符。
+2. 写入时必须按该绑定『绑定属性』里的 local_type 指定对应的 Variant 类型（如 Float/UInt16/UInt32/String/DateTime），不得依赖库的类型推断。
+3. 定长数组作为**一个整体**写入（一次写入整个序列），保持目标数据描述给出的元素类型、长度与顺序，不得逐元素分多次写、不得排序或去重。
+4. 时间类型的节点必须写入时间值本身，**不得写成字符串**。
+5. 本任务的目标节点用到这些 local_type：Float、Int16；整数与布尔必须按各自类型写入与建立，不得当成浮点。
+6. 地址写成 nsu=<命名空间URI>;<标识符> 时，URI 与标识符逐字使用：连接后先在该服务器上按 URI 解析实际命名空间索引，再用 ns=<解析出的索引>;<标识符> 访问；不得假定索引为 2 或任何固定值，URI 解析失败时记录错误并在重连后重新解析。这一步是地址解析，不属于改写地址。
+
+# 六、目标协议规范事实（生成写入逻辑的依据）
+- [type_system] variable.accesslevel_attribute = The AccessLevel Attribute is used to indicate how the Value of a Variable can be accessed (read/write) and if it contains current and/or historic data.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.arraydimensions_attribute = This Attribute specifies the maximum supported length of each dimension. If the maximum is unknown the value shall be 0. The number of elements shall be equal to the number of dimensions of the Value. This Attribute shall be null if the Value is not an array.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.datatype_attribute = NodeId of the DataType definition for the Value Attribute. The NodeId shall be a valid NodeId of a DataType and shall not be null.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.value_attribute = The most recent value of the Variable that the Server has. Its data type is defined by the DataType Attribute.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.valuerank_attribute = {"description": "This Attribute indicates whether the Value Attribute of the Variable is an array and how many dimensions the array has.", "values": {"n > 1": "the Value is an array with the specified number of dimensions", "OneDimension (1)": "The value is an array with one dimension", "OneOrMoreDimensions (0)": "The value is an array with one or more dimensions", "Scalar (-1)": "The value is not an array", "Any (-2)": "The value can be a scalar or an array with any number of dimensions", "ScalarOrOneDimension (-3)": "The value can be a scalar or a one dimensional array"}, "scalar_note": "All DataTypes are considered to be scalar, even if they have array-like semantics like ByteString and String."}  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [interaction] interaction.read_service = Read service reads one or more Attributes of one or more Nodes (Value attribute for variables)  (来源 opcua_part4_v1_05_07 §5.11.2 /specs/OPC-10000-4/v1.05.07/5.11.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.session_creation = sessions are created with CreateSession then activated with ActivateSession  (来源 opcua_part4_v1_05_07 §5.7.2 /specs/OPC-10000-4/v1.05.07/5.7.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.subscription_model = Subscriptions deliver Notifications generated by MonitoredItems (see also §5.13 MonitoredItem Service Set)  (来源 opcua_part4_v1_05_07 §5.14 /specs/OPC-10000-4/v1.05.07/5.14; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.write_service = Write service writes values to Attributes of Nodes  (来源 opcua_part4_v1_05_07 §5.11.4 /specs/OPC-10000-4/v1.05.07/5.11.4; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.discovery_wellknown_example = opc.tcp://localhost:4840/UADiscovery  (来源 opcua_part6_v1_05_07 §7.6 /specs/OPC-10000-6/v1.05.07/7.6; 版本 1.05.07; official_standard; 非规范)
+- [connection] connection.hello_message = {"fields": ["ProtocolVersion", "ReceiveBufferSize", "SendBufferSize", "MaxMessageSize", "MaxChunkCount", "EndpointUrl"], "receive_buffer_min_bytes": 8192, "receive_buffer_min_ecc_bytes": 1024, "max_message_size_zero": "no limit"}  (来源 opcua_part6_v1_05_07 §7.1.2.3 /specs/OPC-10000-6/v1.05.07/7.1.2.3; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.url_scheme = opc.tcp  (来源 opcua_part6_v1_05_07 §7.2 /specs/OPC-10000-6/v1.05.07/7.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.float_ieee754_le = {"Float": {"bits": 32}, "Double": {"bits": 64}, "byte_order": "little-endian", "standard": "IEEE 754"}  (来源 opcua_part6_v1_05_07 §5.2.2.3 /specs/OPC-10000-6/v1.05.07/5.2.2.3; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.integer_little_endian = all integer types encoded little-endian, least significant byte first  (来源 opcua_part6_v1_05_07 §5.2.2.2 /specs/OPC-10000-6/v1.05.07/5.2.2.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.nodeid_binary_formats = {"formats": ["TwoByte", "FourByte", "Numeric", "String", "Guid", "ByteString"]}  (来源 opcua_part6_v1_05_07 §5.2.2.9 /specs/OPC-10000-6/v1.05.07/5.2.2.9; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.datetime = {"id": 13, "name": "DateTime", "nullable": true, "default": "DateTime.MinValue", "description": "An instance in time."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.float = {"id": 10, "name": "Float", "nullable": false, "default": 0, "description": "An IEEE single precision (32 bit) floating-point value."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.string = {"id": 12, "name": "String", "nullable": true, "default": null, "description": "A sequence of Unicode characters."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.uint16 = {"id": 5, "name": "UInt16", "nullable": false, "default": 0, "description": "An integer value between 0 and 65535 inclusive."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.variant = A Variant is a union of all built-in data types including an ExtensionObject. Variants can also contain arrays of any of these built-in types.  (来源 opcua_part6_v1_05_07 §5.1.9 /specs/OPC-10000-6/v1.05.07/5.1.9; 版本 1.05.07; official_standard; 规范)
+
+# 七、实现库要求（本项目环境已安装并已验证版本，必须使用，不得引入其他第三方协议库）
+- Modbus TCP：pymodbus（已验证版本 3.5.4）
+    · ModbusTcpClient(host, port=502, framer=..., source_address=None, **kwargs)
+    · read_holding_registers(address, count=1, slave=0, **kwargs)；address 是 PDU 地址（0 基），不是 4xxxx 编号
+    · write_registers(address, values, slave=0, **kwargs)
+    · MBAP 报文头由库内部构造与解析，不要手写协议帧
+- OPC UA：asyncua（已验证版本 1.0.6）；异步 API 为主，asyncua.sync 提供同步封装；旧 opcua 0.98 包不得使用
+    · 导入路径：from asyncua import Server, Client, ua；同步封装 from asyncua.sync import Server, Client
+    · 服务端：await server.init()；server.set_endpoint('opc.tcp://<host>:<port>/...')；idx = await server.register_namespace(uri)；objects = server.get_objects_node()；async with server: 运行
+    · 建对象：await parent.add_object(nodeid, bname)；建变量：await parent.add_variable(nodeid, bname, val, varianttype=ua.VariantType.X)
+    · 【硬规则】add_variable 建出的变量**默认只读**。要让转换程序能写入，必须显式 await node.set_writable(True)，否则客户端写入返回 BadNotWritable/BadUserAccessDenied
+    · NodeId 以字符串直接传给 get_node / add_object / add_variable，格式为 'ns=<命名空间索引>;i=<数字标识符>'（Numeric）或 'ns=<命名空间索引>;s=<字符串标识符>'（String）；ua.NodeId.from_string(s) 可解析出 NamespaceIndex 与 Identifier。节点地址一律取自**当前任务端点绑定给出的 NodeId 原文**，逐字使用，不得自行拼接命名空间、改写标识符或另编地址
+    · 写值：await node.write_value(value, varianttype=ua.VariantType.X)，或 await node.write_value(ua.Variant(value, ua.VariantType.X))；读值：await node.read_value()；读类型用 (await node.read_data_value()).Value.VariantType
+    · VariantType 成员（OPC UA 内建类型对应名）：Float, Double, Int16, UInt16, Int32, UInt32, Int64, UInt64, String, DateTime, Boolean, Byte；具体选用哪一个由当前任务绑定的 local_type 决定
+    · 【数组】定长数组必须**整体**写入一个 Python list：ua.Variant(<值序列>, ua.VariantType.<元素类型>)；实测编解码往返保持元素顺序与长度，不得逐元素分多次写、不得排序或去重。数组内容为本次转换结果，元素类型与长度取自当前任务的端点绑定与变换规则，不由本说明规定
+    · 【数组属性】一维定长数组用 await node.write_value_rank(1) 与 await node.write_array_dimensions([array_length]) 声明，其中 array_length 取自当前任务绑定给出的数组长度；两者签名标注为 int，传列表的实际行为须以运行结果为准（本项目 ArrayDimensions 传 [长度]）
+    · 【DateTime 硬规则】asyncua 1.0.6 把 **naive datetime 按 UTC** 处理：datetime(2024,1,1) 与 datetime(2024,1,1,tzinfo=timezone.utc) 的编码字节完全相同（实测 0d00c08976453cda01）。读回时 **tzinfo 被丢弃，返回 naive datetime**。因此写入用 UTC 时刻的 datetime 对象，比较时按 naive-UTC 比较，不要断言 tzinfo
+    · 【DateTime 硬规则】DateTime 节点必须写 datetime 对象，**不得写 ISO8601 字符串**——写字符串会被当成 String 值，类型检查必失败
+    · 客户端：Client(url: str, timeout: float = 4)；await client.connect() / await client.disconnect()；client.get_node('<NodeId 字符串>')；推荐 async with Client(url) as client
+    · AttributeIds 可用：Value, AccessLevel, UserAccessLevel, ValueRank, ArrayDimensions, DataType
+    · 报文构造与解析交给库，不得手写 OPC UA 二进制帧
+    · 【asyncio 事件循环硬规则，本机 Python 3.9 实测】asyncio.Event()/Queue()/Lock() 等同步原语在**构造时**绑定当时的事件循环。若在 __init__ 或模块级构造、再用 asyncio.run() 启动，等待时会抛 RuntimeError: got Future <Future pending> attached to a different loop。务必在已运行的协程内部构造这些对象（或改用 loop.add_signal_handler + 协程内创建的 Event）。asyncua 的 Server()/Client() 同理，建议在 async 函数内构造。
+    · 【nsu 地址】绑定地址写成 nsu=<命名空间URI>;<标识符类型>=<标识符> 时，URI 才是命名空间的身份，索引由所在服务器运行时决定，不得假定为 2 或任何固定数字
+    · 服务端：idx = await server.register_namespace('<命名空间URI>')，再用 f'ns={idx};<标识符类型>=<标识符>' 建立节点；URI 与标识符逐字取自绑定地址，不改写
+    · 客户端：连接后 idx = await client.get_namespace_index('<命名空间URI>') 取得该服务器上的实际索引，再用 client.get_node(f'ns={idx};<标识符类型>=<标识符>') 读写；签名 get_namespace_index(self, uri: str) -> int，URI 未注册时抛 ValueError，应记录错误并在重连后重新解析，不得回退到固定索引
+    · 实测：把 nsu=... 原文直接交给 client.get_node，asyncua 1.0.6 解析为 ExpandedNodeId 且 NamespaceIndex=0，读写返回 BadNodeIdUnknown，所以原文不能直接当作节点地址使用；ua.NodeId.from_string(原文) 可用来拆出 NamespaceUri 与 Identifier
+    · 实测：服务端先注册了其他命名空间时，目标 URI 的索引不是 2，按 ns=2 访问返回 BadNodeIdUnknown；只有按 URI 解析出的索引能读写
+
+# 硬性要求
+1. 连接参数只用上面的部署配置（不要用协议标准默认端口）。
+2. 【地址与字段路径分离】目标地址只能取自"目标数据描述"里的『协议地址』，
+   **不得擅自更改、另编或拼接前缀后缀**；『字段路径』描述的是负载对象**内部**的位置，
+   只用于组织负载结构，**任何情况下都不得拼接进协议地址**，也不得反过来把地址写进负载字段名。
+   注意区分两件事：改写点位地址是禁止的；而按该绑定的『地址表示方式』(address_notation)
+   及规范事实给出的换算规则，把它换算成所用库接口需要的地址，是**必须**做的。
+3. 多寄存器数值按绑定属性给出的 register_count/word_order/byte_order 组合。
+4. 按序规则严格按给出的顺序执行；数组保持规则给出的元素顺序，枚举只输出映射后的字面量，
+   时间戳按规则参数给出的目标表示形式输出。
+5. 异常时记录日志并按 max_retry 重试，连接断开自动重连。
+6. 优雅退出（SIGINT/SIGTERM）。
+7. 实现库只用"实现库要求"一节列出的库，报文构造与解析交给该库，不得手写协议帧。
+8. client_id 必须原样使用上面部署配置中给出的字面量字符串，禁止拼接、追加后缀、随机生成或留空。
+9. 若部署配置给出了 protocol_version，必须以该协议版本建立连接。
+10. 只输出源码。

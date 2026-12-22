@@ -1,0 +1,131 @@
+{
+ "list_id": "zinc_smelting_case_task_mapping_list",
+ "version": "0.1",
+ "prepared_on": "2026-09-17",
+ "status": "reviewed",
+ "kg_batches": [
+  "seed_b8_s7_knowledge_20260917",
+  "seed_b9_zinc_smelting_case_20260917"
+ ],
+ "purpose": "记录四类任务在图谱中的设备 端点 映射与规则, 供后续任务级输入组装使用; 本文件不实现运行时组装",
+ "selection_rule": "组装时只取 mapping_uids 列出的映射, 并检查最终进入生成输入的映射集合与本清单完全相等, 多一条或少一条都拒绝; 不依赖 experiment 模式的额外纳入参数作为长期隔离手段",
+ "execution_cycle_note": "U2S 的 execution_cycle_ms 属任务级参数, 从 requirement_ref 所指任务的 parameters 读取, 不取自 DeploymentProfile; M2U 的轮询周期保存在 profile:zinc_modbus_source_sim.poll_interval_ms",
+ "tasks": [
+  {
+   "task_id": "M2U-A",
+   "direction": "M2U",
+   "device_uid": "device:zinc_kiln",
+   "source_endpoint_uid": "endpoint:zinc_modbus_source",
+   "target_endpoint_uid": "endpoint:zinc_opcua_status_target",
+   "mapping_uids": [
+    "map:zinc_kiln:m2u_main_motor_speed_actual",
+    "map:zinc_kiln:m2u_blower_pressure",
+    "map:zinc_kiln:m2u_boiler_inlet_temp"
+   ],
+   "rule_uids": {
+    "new_in_b9": [],
+    "reused_existing": [
+     "rule:tr_word2_float32_be"
+    ]
+   },
+   "requirement_ref": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.M2U-A",
+   "program_roles_ref": "dataset/zinc_smelting_case/conversion_requirements.json#directions.M2U.program_roles",
+   "simulation_config_refs": {
+    "fixed_fixture": "simulation_config.modbus_source",
+    "target_program": "simulation_config.opcua_m2u_target"
+   },
+   "generated_programs": [
+    "converter",
+    "opcua_target_server"
+   ],
+   "test_only_refs": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.M2U-A 中的 excluded_points 或 neighbor_points, 仅供测试说明, 不是转换输出, 不入图谱"
+  },
+  {
+   "task_id": "M2U-B",
+   "direction": "M2U",
+   "device_uid": "device:zinc_kiln",
+   "source_endpoint_uid": "endpoint:zinc_modbus_source",
+   "target_endpoint_uid": "endpoint:zinc_opcua_status_target",
+   "mapping_uids": [
+    "map:zinc_kiln:m2u_region_temp_array"
+   ],
+   "rule_uids": {
+    "new_in_b9": [
+     "rule:tr_words6_float32x3_be"
+    ],
+    "reused_existing": []
+   },
+   "requirement_ref": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.M2U-B",
+   "program_roles_ref": "dataset/zinc_smelting_case/conversion_requirements.json#directions.M2U.program_roles",
+   "simulation_config_refs": {
+    "fixed_fixture": "simulation_config.modbus_source",
+    "target_program": "simulation_config.opcua_m2u_target"
+   },
+   "generated_programs": [
+    "converter",
+    "opcua_target_server"
+   ],
+   "test_only_refs": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.M2U-B 中的 excluded_points 或 neighbor_points, 仅供测试说明, 不是转换输出, 不入图谱"
+  },
+  {
+   "task_id": "U2S-A",
+   "direction": "U2S",
+   "device_uid": "device:zinc_kiln",
+   "source_endpoint_uid": "endpoint:zinc_opcua_setpoint_source",
+   "target_endpoint_uid": "endpoint:zinc_s7_target",
+   "mapping_uids": [
+    "map:zinc_kiln:u2s_main_motor_speed",
+    "map:zinc_kiln:u2s_feed_motor_speed"
+   ],
+   "rule_uids": {
+    "new_in_b9": [],
+    "reused_existing": []
+   },
+   "requirement_ref": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.U2S-A",
+   "program_roles_ref": "dataset/zinc_smelting_case/conversion_requirements.json#directions.U2S.program_roles",
+   "simulation_config_refs": {
+    "fixed_fixture": "simulation_config.opcua_source",
+    "target_program": "simulation_config.s7_target"
+   },
+   "generated_programs": [
+    "converter",
+    "s7_target_server"
+   ],
+   "test_only_refs": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.U2S-A 中的 excluded_points 或 neighbor_points, 仅供测试说明, 不是转换输出, 不入图谱"
+  },
+  {
+   "task_id": "U2S-B",
+   "direction": "U2S",
+   "device_uid": "device:zinc_kiln",
+   "source_endpoint_uid": "endpoint:zinc_opcua_setpoint_source",
+   "target_endpoint_uid": "endpoint:zinc_s7_target",
+   "mapping_uids": [
+    "map:zinc_kiln:u2s_array_main_motor_speed",
+    "map:zinc_kiln:u2s_array_feed_motor_speed"
+   ],
+   "rule_uids": {
+    "new_in_b9": [
+     "rule:tr_array_index0_float32x2",
+     "rule:tr_array_index1_float32x2"
+    ],
+    "reused_existing": []
+   },
+   "requirement_ref": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.U2S-B",
+   "program_roles_ref": "dataset/zinc_smelting_case/conversion_requirements.json#directions.U2S.program_roles",
+   "simulation_config_refs": {
+    "fixed_fixture": "simulation_config.opcua_source",
+    "target_program": "simulation_config.s7_target"
+   },
+   "generated_programs": [
+    "converter",
+    "s7_target_server"
+   ],
+   "test_only_refs": "dataset/zinc_smelting_case/conversion_requirements.json#tasks.U2S-B 中的 excluded_points 或 neighbor_points, 仅供测试说明, 不是转换输出, 不入图谱"
+  }
+ ],
+ "not_in_this_list": [
+  "测试输入",
+  "预期答案",
+  "留出用例"
+ ]
+}

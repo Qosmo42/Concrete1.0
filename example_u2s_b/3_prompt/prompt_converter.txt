@@ -1,0 +1,307 @@
+你是工业协议转换程序生成器。请生成一个完整可运行的 Python 3 转换程序（单文件）。
+只输出一个 ```python 代码围栏，不要任何解释文字。程序内不得出现除源码之外的构建/运行命令。
+
+# 任务
+从源端点持续读取下列点位，按映射与按序规则转换后，交付到目标端点。
+循环运行，间隔取部署配置的轮询/订阅间隔。
+
+# 任务级要求（任务 U2S-B，两份程序共用同一段；取值已从需求与仿真配置解析）
+- title: 除钴槽设定值按两个数组下发
+- category: composite
+- 程序职责（需求原文）:
+    · agent_generated: 转换器、S7目标服务程序
+    · converter_duties: 以客户端身份读取OPC UA源节点, 按本文件映射转换, 写入S7目标服务程序的DB6
+    · fixed_fixture: OPC UA固定数据源, 按 simulation_config.opcua_u2s_source 提供节点
+    · target_server_duties: 提供DB6数据块读写访问, 不读取OPC UA, 不做转换
+- 固定装置 opcua_u2s_source（已在运行，不由本次生成，也不得由生成程序代替）配置:
+    · access = 上层应用或固定数据源注入设定值, 转换器以客户端身份读取
+    · array_nodes.array_dimensions = [5]
+    · array_nodes.data_type = Float
+    · array_nodes.value_rank = OneDimension
+    · endpoint = opc.tcp://127.0.0.1:14852
+    · namespace_uri = urn:pcl:zinc-smelting-case:expanded-v2
+    · node_id_rule = 同上, 与M2U目标使用不同服务端, 地址空间彼此独立
+    · role = U2S固定数据源
+    · scalar_nodes.data_types = ["Float", "Boolean"]
+    · scalar_nodes.value_rank = Scalar
+    · security_mode = None
+    · security_policy = None
+- 生成程序 converter（无单独配置条目）
+- 生成程序 s7_target_server 配置:
+    · bool_access = 按位读写, 同字节其他位必须保持不变
+    · composite_regions.CoConcentrationSet = 字节1268-1287, 元素步长4
+    · composite_regions.CoPotentialSet = 字节1248-1267, 元素步长4
+    · db_number = 6
+    · db_size_bytes = 1288
+    · host = 127.0.0.1
+    · port = 10112
+    · rack = 0
+    · real_encoding = IEEE754单精度4字节, 高字节在前
+    · role = U2S目标, 由Agent生成的S7目标服务程序提供
+    · slot = 1
+    · symbol_note = 本实验预先定义数组的字节布局, 不声称仿真服务程序提供PLC符号类型发现能力
+- 任务参数:
+    · execution_cycle_ms = 1000
+    · 执行周期取任务参数 execution_cycle_ms；它是转换程序的执行与重试周期，不是 OPC UA 订阅的发布间隔，也不是部署配置字段
+- 更新要求:
+    · s7_write_rule = Real按4字节大端写入; 两个Boolean位于同一字节的不同位, 写入时先读该字节再只改对应位
+    · u2s_read_rule = 数组整体读取; 标量逐个读取
+    · decision_status=proposed 的处理策略与 value 为空的限值策略属于待审核建议，不是必检项
+- 不要求:
+    · 随时间变化的数据、测试输入值与预期结果
+    · 知识图谱导入与 context 构建
+    · 对现有生成器、仿真器、验证客户端与版本锁的修改
+- 复合结构要求（成员含义与顺序由任务规定，转换前后必须保持）:
+    · CoPotentialSet: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float
+        - 顺序 1：下标 1，类型 Float
+        - 顺序 2：下标 2，类型 Float
+        - 顺序 3：下标 3，类型 Float
+        - 顺序 4：下标 4，类型 Float
+    · CoConcentrationSet: array Float32[5]，成员 5 个，下标顺序与原资料中1至5号槽的编号顺序一致
+        - 顺序 0：下标 0，类型 Float
+        - 顺序 1：下标 1，类型 Float
+        - 顺序 2：下标 2，类型 Float
+        - 顺序 3：下标 3，类型 Float
+        - 顺序 4：下标 4，类型 Float
+    · 数组整体读写并保持元素顺序；结构成员按上表的成员名与类型逐个处理，不得改变顺序、不得合并成一个值、不得把成员拆成互不相关的标量
+- 本任务映射集合（与上下文完全一致）: map:zinc_smelting_expanded_v2:u2s_co_concentration_set_e0、map:zinc_smelting_expanded_v2:u2s_co_concentration_set_e1、map:zinc_smelting_expanded_v2:u2s_co_concentration_set_e2、map:zinc_smelting_expanded_v2:u2s_co_concentration_set_e3、map:zinc_smelting_expanded_v2:u2s_co_concentration_set_e4、map:zinc_smelting_expanded_v2:u2s_co_potential_set_e0、map:zinc_smelting_expanded_v2:u2s_co_potential_set_e1、map:zinc_smelting_expanded_v2:u2s_co_potential_set_e2、map:zinc_smelting_expanded_v2:u2s_co_potential_set_e3、map:zinc_smelting_expanded_v2:u2s_co_potential_set_e4
+
+# 〇、本程序的职责与通信角色（首次生成与反馈修正共用同一份规则）
+本程序是**转换程序**。它自身不提供任何协议服务，两侧都以客户端/对端身份与**已经存在的**端点通信：
+  · 源侧：源端点 zinc_v2_opcua_u2s_source（OPC UA，端点角色 server）已在运行；本程序作为 OPC UA 客户端 与之通信。
+      - 按部署配置连接该服务器，读取『源数据表示』里声明的 NodeId 的 Value 属性；NodeId 逐字使用，不得自行拼接或改写。
+      - 本程序在源侧**不建立服务器、不创建节点**。
+      - 地址写成 nsu=<命名空间URI>;<标识符> 时，URI 与标识符逐字使用：连接后先在该服务器上按 URI 解析实际命名空间索引，再用 ns=<解析出的索引>;<标识符> 访问；不得假定索引为 2 或任何固定值，URI 解析失败时记录错误并在重连后重新解析。这一步是地址解析，不属于改写地址。
+      - 源绑定属性给出 array_length 的节点是定长一维数组：每次整体读取整个数组，核对长度与元素类型后再按规则取元素；不得按标量读取，也不得按元素分别读取。
+  · 目标侧：目标端点 zinc_v2_s7_target（Siemens S7，端点角色 server）由**另一个程序**提供并已在运行；本程序作为 S7 客户端 与之通信。
+      - 转换程序连接时使用部署配置给出的 host、port、rack、slot；端口必须显式传入，不得使用协议默认端口。
+      - 每个目标对象按绑定属性 binding_json 的 db_number、byte_offset、size_bytes 写入，只写这一段字节，不整块改写数据块，不写目标数据描述之外的任何偏移。
+      - 写入前按绑定属性 local_type 与 byte_order 编码（例如 Real 为 4 字节单精度浮点），不得依赖库或平台的默认字节序。
+      - 『协议地址』文本按『地址表示方式』理解，读写位置以 binding_json 的数值字段为准；两者对不上时报错退出，不自行猜测。
+  · 【职责红线】本程序**不得代替**已有的目标服务程序或外部 Broker 启动协议服务：不得监听或绑定目标端的服务端口，抢占同一端口会导致启动失败。
+      - 本协议下具体而言：不得作为 S7 服务端监听端口，不得注册数据块区；数据块由目标服务程序提供。
+  · 连接参数：源 host=127.0.0.1, port=14852, transport=tcp；目标 host=127.0.0.1, port=10112, transport=tcp, rack=0, slot=1。只用部署配置给出的值，不要用协议标准默认端口。
+  · 结构：取数(Acquire) → 变换(Transform) → 交付(Deliver)，循环执行。
+
+# 一、源侧取数方式
+源协议: OPC UA（开放平台通信统一架构）
+源端点: zinc_v2_opcua_u2s_source kind=source_server role=server
+部署配置: host=127.0.0.1, port=14852, transport=tcp
+部署参数(params_json): access=上层应用或固定数据源注入设定值, 转换器以客户端身份读取, config_status=simulation_config, endpoint_url=opc.tcp://127.0.0.1:14852, field_confirmed=False, namespace_uri=urn:pcl:zinc-smelting-case:expanded-v2, node_id_rule=同上, 与M2U目标使用不同服务端, 地址空间彼此独立, security_mode=None, security_policy=None
+
+# 二、源数据表示与映射、按序变换规则（唯一权威，不得自行虚构地址）
+- 复杂映射 u2s_co_concentration_set_e0: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet(array)) 按序规则([1]tr_array_index0_float32x5:array_index{"index": 0, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e0 单值(无字段路径))
+- 复杂映射 u2s_co_concentration_set_e1: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet(array)) 按序规则([1]tr_array_index1_float32x5:array_index{"index": 1, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e1 单值(无字段路径))
+- 复杂映射 u2s_co_concentration_set_e2: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet(array)) 按序规则([1]tr_array_index2_float32x5:array_index{"index": 2, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e2 单值(无字段路径))
+- 复杂映射 u2s_co_concentration_set_e3: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet(array)) 按序规则([1]tr_array_index3_float32x5:array_index{"index": 3, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e3 单值(无字段路径))
+- 复杂映射 u2s_co_concentration_set_e4: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet(array)) 按序规则([1]tr_array_index4_float32x5:array_index{"index": 4, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e4 单值(无字段路径))
+- 复杂映射 u2s_co_potential_set_e0: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet(array)) 按序规则([1]tr_array_index0_float32x5:array_index{"index": 0, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e0 单值(无字段路径))
+- 复杂映射 u2s_co_potential_set_e1: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet(array)) 按序规则([1]tr_array_index1_float32x5:array_index{"index": 1, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e1 单值(无字段路径))
+- 复杂映射 u2s_co_potential_set_e2: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet(array)) 按序规则([1]tr_array_index2_float32x5:array_index{"index": 2, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e2 单值(无字段路径))
+- 复杂映射 u2s_co_potential_set_e3: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet(array)) 按序规则([1]tr_array_index3_float32x5:array_index{"index": 3, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e3 单值(无字段路径))
+- 复杂映射 u2s_co_potential_set_e4: 输入(idx0:nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet(array)) 按序规则([1]tr_array_index4_float32x5:array_index{"index": 4, "expected_length": 5}) 输出(目标绑定UID=bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e4 单值(无字段路径))
+源绑定属性（上面各输入地址所在绑定的完整表示；按属性读取，不得按标量或单字默认处理）：
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:ua_u2s_source:u2s_co_concentration_set 协议地址=nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoConcentrationSet（地址表示方式: opcua_expanded_nodeid_nsu） | 属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable | 输入顺序: u2s_co_concentration_set_e0#idx0, u2s_co_concentration_set_e1#idx0, u2s_co_concentration_set_e2#idx0, u2s_co_concentration_set_e3#idx0, u2s_co_concentration_set_e4#idx0
+      · 该输入是元素类型 Float、长度 5 的定长一维数组值，必须整体读取并核对长度，不是标量；取哪个元素由按序规则参数决定
+  - 源绑定UID=bind:zinc_smelting_expanded_v2:ua_u2s_source:u2s_co_potential_set 协议地址=nsu=urn:pcl:zinc-smelting-case:expanded-v2;s=U2S.CoPotentialSet（地址表示方式: opcua_expanded_nodeid_nsu） | 属性: access=read_write, array_length=5, binding_json={"value_rank": "OneDimension", "array_dimensions": [5]}, local_type=Float, node_class=Variable | 输入顺序: u2s_co_potential_set_e0#idx0, u2s_co_potential_set_e1#idx0, u2s_co_potential_set_e2#idx0, u2s_co_potential_set_e3#idx0, u2s_co_potential_set_e4#idx0
+      · 该输入是元素类型 Float、长度 5 的定长一维数组值，必须整体读取并核对长度，不是标量；取哪个元素由按序规则参数决定
+
+# 三、源协议规范事实（生成读取逻辑的依据）
+- [type_system] variable.accesslevel_attribute = The AccessLevel Attribute is used to indicate how the Value of a Variable can be accessed (read/write) and if it contains current and/or historic data.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.arraydimensions_attribute = This Attribute specifies the maximum supported length of each dimension. If the maximum is unknown the value shall be 0. The number of elements shall be equal to the number of dimensions of the Value. This Attribute shall be null if the Value is not an array.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.datatype_attribute = NodeId of the DataType definition for the Value Attribute. The NodeId shall be a valid NodeId of a DataType and shall not be null.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.value_attribute = The most recent value of the Variable that the Server has. Its data type is defined by the DataType Attribute.  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [type_system] variable.valuerank_attribute = {"description": "This Attribute indicates whether the Value Attribute of the Variable is an array and how many dimensions the array has.", "values": {"n > 1": "the Value is an array with the specified number of dimensions", "OneDimension (1)": "The value is an array with one dimension", "OneOrMoreDimensions (0)": "The value is an array with one or more dimensions", "Scalar (-1)": "The value is not an array", "Any (-2)": "The value can be a scalar or an array with any number of dimensions", "ScalarOrOneDimension (-3)": "The value can be a scalar or a one dimensional array"}, "scalar_note": "All DataTypes are considered to be scalar, even if they have array-like semantics like ByteString and String."}  (来源 opcua_part3_v1_05_06 §5.6.2 /specs/OPC-10000-3/v1.05.06/5.6.2; 版本 1.05.06; official_standard; 规范)
+- [interaction] interaction.read_service = Read service reads one or more Attributes of one or more Nodes (Value attribute for variables)  (来源 opcua_part4_v1_05_07 §5.11.2 /specs/OPC-10000-4/v1.05.07/5.11.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.session_creation = sessions are created with CreateSession then activated with ActivateSession  (来源 opcua_part4_v1_05_07 §5.7.2 /specs/OPC-10000-4/v1.05.07/5.7.2; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.subscription_model = Subscriptions deliver Notifications generated by MonitoredItems (see also §5.13 MonitoredItem Service Set)  (来源 opcua_part4_v1_05_07 §5.14 /specs/OPC-10000-4/v1.05.07/5.14; 版本 1.05.07; official_standard; 规范)
+- [interaction] interaction.write_service = Write service writes values to Attributes of Nodes  (来源 opcua_part4_v1_05_07 §5.11.4 /specs/OPC-10000-4/v1.05.07/5.11.4; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.discovery_wellknown_example = opc.tcp://localhost:4840/UADiscovery  (来源 opcua_part6_v1_05_07 §7.6 /specs/OPC-10000-6/v1.05.07/7.6; 版本 1.05.07; official_standard; 非规范)
+- [connection] connection.hello_message = {"fields": ["ProtocolVersion", "ReceiveBufferSize", "SendBufferSize", "MaxMessageSize", "MaxChunkCount", "EndpointUrl"], "receive_buffer_min_bytes": 8192, "receive_buffer_min_ecc_bytes": 1024, "max_message_size_zero": "no limit"}  (来源 opcua_part6_v1_05_07 §7.1.2.3 /specs/OPC-10000-6/v1.05.07/7.1.2.3; 版本 1.05.07; official_standard; 规范)
+- [connection] connection.url_scheme = opc.tcp  (来源 opcua_part6_v1_05_07 §7.2 /specs/OPC-10000-6/v1.05.07/7.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.float_ieee754_le = {"Float": {"bits": 32}, "Double": {"bits": 64}, "byte_order": "little-endian", "standard": "IEEE 754"}  (来源 opcua_part6_v1_05_07 §5.2.2.3 /specs/OPC-10000-6/v1.05.07/5.2.2.3; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.integer_little_endian = all integer types encoded little-endian, least significant byte first  (来源 opcua_part6_v1_05_07 §5.2.2.2 /specs/OPC-10000-6/v1.05.07/5.2.2.2; 版本 1.05.07; official_standard; 规范)
+- [encoding] encoding.nodeid_binary_formats = {"formats": ["TwoByte", "FourByte", "Numeric", "String", "Guid", "ByteString"]}  (来源 opcua_part6_v1_05_07 §5.2.2.9 /specs/OPC-10000-6/v1.05.07/5.2.2.9; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.datetime = {"id": 13, "name": "DateTime", "nullable": true, "default": "DateTime.MinValue", "description": "An instance in time."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.float = {"id": 10, "name": "Float", "nullable": false, "default": 0, "description": "An IEEE single precision (32 bit) floating-point value."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.string = {"id": 12, "name": "String", "nullable": true, "default": null, "description": "A sequence of Unicode characters."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.builtin.uint16 = {"id": 5, "name": "UInt16", "nullable": false, "default": 0, "description": "An integer value between 0 and 65535 inclusive."}  (来源 opcua_part6_v1_05_07 §5.1.2 /specs/OPC-10000-6/v1.05.07/5.1.2; 版本 1.05.07; official_standard; 规范)
+- [type_system] type.variant = A Variant is a union of all built-in data types including an ExtensionObject. Variants can also contain arrays of any of these built-in types.  (来源 opcua_part6_v1_05_07 §5.1.9 /specs/OPC-10000-6/v1.05.07/5.1.9; 版本 1.05.07; official_standard; 规范)
+
+# 四、目标数据描述（与存储程序共用同一份描述）
+【目标对象 1】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e0
+  协议地址: DB6.DBD1248（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1248, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_potential_set_e0
+      · 数组取元素：按 {"index": 0, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 2】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e1
+  协议地址: DB6.DBD1252（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1252, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_potential_set_e1
+      · 数组取元素：按 {"index": 1, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 3】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e2
+  协议地址: DB6.DBD1256（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1256, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_potential_set_e2
+      · 数组取元素：按 {"index": 2, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 4】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e3
+  协议地址: DB6.DBD1260（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1260, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_potential_set_e3
+      · 数组取元素：按 {"index": 3, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 5】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_potential_set_e4
+  协议地址: DB6.DBD1264（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1264, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_potential_set_e4
+      · 数组取元素：按 {"index": 4, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 6】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e0
+  协议地址: DB6.DBD1268（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1268, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_concentration_set_e0
+      · 数组取元素：按 {"index": 0, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 7】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e1
+  协议地址: DB6.DBD1272（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1272, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_concentration_set_e1
+      · 数组取元素：按 {"index": 1, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 8】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e2
+  协议地址: DB6.DBD1276（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1276, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_concentration_set_e2
+      · 数组取元素：按 {"index": 2, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 9】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e3
+  协议地址: DB6.DBD1280（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1280, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_concentration_set_e3
+      · 数组取元素：按 {"index": 3, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+【目标对象 10】
+  目标端点: zinc_v2_s7_target uid=endpoint:zinc_v2_s7_target kind=storage_server role=server
+  目标协议: Siemens S7
+  目标绑定UID: bind:zinc_smelting_expanded_v2:s7_target:co_concentration_set_e4
+  协议地址: DB6.DBD1284（地址表示方式: s7_db_byte_address）
+  绑定属性: access=read_write, binding_json={"db_number": 6, "byte_offset": 1284, "size_bytes": 4}, byte_order=big, local_type=Real
+  负载结构: 单值。该地址承载**一个类型化的值**，**没有字段路径**，不得写入 JSON 对象或把语义角色当成字段名嵌进去
+  值类型 FLOAT32 | 语义角色 value | 来源映射 u2s_co_concentration_set_e4
+      · 数组取元素：按 {"index": 4, "expected_length": 5} 从输入数组取一个元素（index 从 0 开始，expected_length 为输入数组应有长度），输出为单个元素值
+
+# 五、目标交付方式（Siemens S7 / 端点角色 server）
+目标协议: Siemens S7（西门子 S7 PLC 通信协议, 本批只覆盖经 ISO on TCP 传输的经典 S7comm 数据块读写, 不含 S7CommPlus）
+目标端点: zinc_v2_s7_target kind=storage_server role=server
+部署配置: host=127.0.0.1, port=10112, rack=0, slot=1, transport=tcp
+部署参数(params_json): bool_access=按位读写, 同字节其他位必须保持不变, composite_regions={'CoPotentialSet': '字节1248-1267, 元素步长4', 'CoConcentrationSet': '字节1268-1287, 元素步长4'}, config_status=simulation_config, db_number=6, db_size_basis=原表最大偏移1244处为Real占4字节, 原仿真容量1248; 本实验在1248之后扩展两个数组, 容量扩到1288, db_size_bytes=1288, field_confirmed=False, real_encoding=IEEE754单精度4字节, 高字节在前, symbol_note=本实验预先定义数组的字节布局, 不声称仿真服务程序提供PLC符号类型发现能力
+存储策略: mode=latest_value persistence=memory update=overwrite readback=True initial_values=None
+
+1. 转换程序连接时使用部署配置给出的 host、port、rack、slot；端口必须显式传入，不得使用协议默认端口。
+2. 每个目标对象按绑定属性 binding_json 的 db_number、byte_offset、size_bytes 写入，只写这一段字节，不整块改写数据块，不写目标数据描述之外的任何偏移。
+3. 写入前按绑定属性 local_type 与 byte_order 编码（例如 Real 为 4 字节单精度浮点），不得依赖库或平台的默认字节序。
+4. 『协议地址』文本按『地址表示方式』理解，读写位置以 binding_json 的数值字段为准；两者对不上时报错退出，不自行猜测。
+
+# 六、目标协议规范事实（生成写入逻辑的依据）
+- [addressing] addressing.db_address_syntax = {"long_form_byte": "DB{Data-Block-Number}.DB{Short-Data-Type-Code}{Start-Byte-Address}:{Data-Type-Code}[{Count}]", "long_form_bit": "DB{Data-Block-Number}.DB{Short-Data-Type-Code}{Start-Byte-Address}.{Bit-Offset}:BOOL[{Count}]", "short_form_byte": "DB{Data-Block-Number}:{Start-Byte-Address}:{Data-Type-Code}[{Count}]", "start_byte_address": "unsigned integer", "count_default": 1}  (来源 plc4x_s7_driver_docs metamodel/extraction/inputs/s7/plc4x_s7_address_syntax.html L1128-L1131 L1144 L1159-L1170 L1196-L1202; 上游提交号未记录; 版本 latest，本地快照，具体发布版本与提交号未记录; open_source_reference; 非规范)
+- [addressing] addressing.s7any_variable_address = {"item_type": "0x12", "syntax_id": "0x10 S7ANY", "fields_in_order": [{"name": "transport size code", "bits": 8}, {"name": "number of elements", "bits": 16}, {"name": "DB number", "bits": 16}, {"name": "memory area", "bits": 8}, {"name": "reserved", "bits": 5}, {"name": "byte address", "bits": 16}, {"name": "bit address", "bits": 3}], "memory_area_data_blocks": "0x84"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L166-L189 L974; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [error_model] error_model.item_return_code = {"0xFF": "OK", "0x00": "RESERVED", "0x03": "ACCESS_DENIED", "0x05": "INVALID_ADDRESS", "0x06": "DATA_TYPE_NOT_SUPPORTED", "0x0A": "NOT_FOUND"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L991-L998; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [interaction] interaction.read_var = {"s7_protocol_id": "0x32", "request_message_type": "0x01 Job", "response_message_type": "0x03 Ack_Data", "parameter_function_code": "0x04", "request_parameter": "item count followed by variable address items", "response_payload": "one data item per requested item carrying return code, data transport size, data length and data"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L97-L117 L136-L141 L231-L234 L251-L257; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [interaction] interaction.write_var = {"parameter_function_code": "0x05", "request_message_type": "0x01 Job", "response_message_type": "0x03 Ack_Data", "request_payload": "one data item per address item carrying return code, data transport size, data length and data", "response_payload": "one status item per written item carrying a return code"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L143-L148 L236-L241 L251-L261; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [type_system] type_system.transport_size_int = {"name": "INT", "item_transport_size_code": "0x05", "short_code": "W", "size_bytes": 2, "payload_data_transport_size": "0x05 INTEGER", "signed_integer_encoding": "twos-complement"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L24 L910 L920 L985; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [type_system] type_system.transport_size_real = {"name": "REAL", "item_transport_size_code": "0x08", "short_code": "D", "size_bytes": 4, "payload_data_transport_size": "0x07 REAL", "float_encoding": "IEEE754"}  (来源 plc4x_s7_mspec metamodel/extraction/inputs/s7/plc4x_s7.mspec L24 L910 L932 L987; 上游提交号未记录; 版本 上游提交号未记录, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [connection] connection.iso_on_tcp_port = 102  (来源 rfc1006 Status of this Memo p.1; §5 p.13; 版本 RFC 1006, May 1987; official_standard; 规范)
+- [connection] connection.plc_connection_parameters = {"plc_families": "S7 300/400/1200/1500/WinAC/Sinamics/Snap7Server", "first_connection_parameters": ["IP address", "Rack", "Slot"], "tsap_in_s7_connection": "16 bit word"}  (来源 snap7_reference_docs metamodel/extraction/inputs/s7/snap7_plc_connection.html L88-L90 L106-L113; 上游提交号未记录; 版本 页面未标注文档版本, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [connection] connection.remote_tsap_from_rack_slot = {"remote_tsap": "(ConnectionType << 8) + (Rack * 0x20) + Slot", "connection_type": {"PG": "0x01", "OP": "0x02", "S7 Basic": "0x03..0x10"}, "local_tsap_example_for_s7_300": "0x0100", "tsap_direction": "Local TSAP on PC side is the Remote TSAP on PLC side and vice versa"}  (来源 snap7_reference_docs metamodel/extraction/inputs/s7/snap7_plc_connection.html L140-L142 L151-L220; 上游提交号未记录; 版本 页面未标注文档版本, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+- [encoding] encoding.plc_data_byte_order = The PLC internal data format is BIG-Endian, i.e. the complex variables (which size is greater than 1 byte) are stored in memory starting from the most significant byte up to least significant one.  (来源 snap7_reference_docs metamodel/extraction/inputs/s7/snap7_siemens_dataformat.html L903-L906; 上游提交号未记录; 版本 页面未标注文档版本, 本地副本下载于 2026-08-28; open_source_reference; 非规范)
+
+# 七、实现库要求（本项目环境已安装并已验证版本，必须使用，不得引入其他第三方协议库）
+- OPC UA：asyncua（已验证版本 1.0.6）；异步 API 为主，asyncua.sync 提供同步封装；旧 opcua 0.98 包不得使用
+    · 导入路径：from asyncua import Server, Client, ua；同步封装 from asyncua.sync import Server, Client
+    · 服务端：await server.init()；server.set_endpoint('opc.tcp://<host>:<port>/...')；idx = await server.register_namespace(uri)；objects = server.get_objects_node()；async with server: 运行
+    · 建对象：await parent.add_object(nodeid, bname)；建变量：await parent.add_variable(nodeid, bname, val, varianttype=ua.VariantType.X)
+    · 【硬规则】add_variable 建出的变量**默认只读**。要让转换程序能写入，必须显式 await node.set_writable(True)，否则客户端写入返回 BadNotWritable/BadUserAccessDenied
+    · NodeId 以字符串直接传给 get_node / add_object / add_variable，格式为 'ns=<命名空间索引>;i=<数字标识符>'（Numeric）或 'ns=<命名空间索引>;s=<字符串标识符>'（String）；ua.NodeId.from_string(s) 可解析出 NamespaceIndex 与 Identifier。节点地址一律取自**当前任务端点绑定给出的 NodeId 原文**，逐字使用，不得自行拼接命名空间、改写标识符或另编地址
+    · 写值：await node.write_value(value, varianttype=ua.VariantType.X)，或 await node.write_value(ua.Variant(value, ua.VariantType.X))；读值：await node.read_value()；读类型用 (await node.read_data_value()).Value.VariantType
+    · VariantType 成员（OPC UA 内建类型对应名）：Float, Double, Int16, UInt16, Int32, UInt32, Int64, UInt64, String, DateTime, Boolean, Byte；具体选用哪一个由当前任务绑定的 local_type 决定
+    · 【数组】定长数组必须**整体**写入一个 Python list：ua.Variant(<值序列>, ua.VariantType.<元素类型>)；实测编解码往返保持元素顺序与长度，不得逐元素分多次写、不得排序或去重。数组内容为本次转换结果，元素类型与长度取自当前任务的端点绑定与变换规则，不由本说明规定
+    · 【数组属性】一维定长数组用 await node.write_value_rank(1) 与 await node.write_array_dimensions([array_length]) 声明，其中 array_length 取自当前任务绑定给出的数组长度；两者签名标注为 int，传列表的实际行为须以运行结果为准（本项目 ArrayDimensions 传 [长度]）
+    · 【DateTime 硬规则】asyncua 1.0.6 把 **naive datetime 按 UTC** 处理：datetime(2024,1,1) 与 datetime(2024,1,1,tzinfo=timezone.utc) 的编码字节完全相同（实测 0d00c08976453cda01）。读回时 **tzinfo 被丢弃，返回 naive datetime**。因此写入用 UTC 时刻的 datetime 对象，比较时按 naive-UTC 比较，不要断言 tzinfo
+    · 【DateTime 硬规则】DateTime 节点必须写 datetime 对象，**不得写 ISO8601 字符串**——写字符串会被当成 String 值，类型检查必失败
+    · 客户端：Client(url: str, timeout: float = 4)；await client.connect() / await client.disconnect()；client.get_node('<NodeId 字符串>')；推荐 async with Client(url) as client
+    · AttributeIds 可用：Value, AccessLevel, UserAccessLevel, ValueRank, ArrayDimensions, DataType
+    · 报文构造与解析交给库，不得手写 OPC UA 二进制帧
+    · 【asyncio 事件循环硬规则，本机 Python 3.9 实测】asyncio.Event()/Queue()/Lock() 等同步原语在**构造时**绑定当时的事件循环。若在 __init__ 或模块级构造、再用 asyncio.run() 启动，等待时会抛 RuntimeError: got Future <Future pending> attached to a different loop。务必在已运行的协程内部构造这些对象（或改用 loop.add_signal_handler + 协程内创建的 Event）。asyncua 的 Server()/Client() 同理，建议在 async 函数内构造。
+    · 【nsu 地址】绑定地址写成 nsu=<命名空间URI>;<标识符类型>=<标识符> 时，URI 才是命名空间的身份，索引由所在服务器运行时决定，不得假定为 2 或任何固定数字
+    · 服务端：idx = await server.register_namespace('<命名空间URI>')，再用 f'ns={idx};<标识符类型>=<标识符>' 建立节点；URI 与标识符逐字取自绑定地址，不改写
+    · 客户端：连接后 idx = await client.get_namespace_index('<命名空间URI>') 取得该服务器上的实际索引，再用 client.get_node(f'ns={idx};<标识符类型>=<标识符>') 读写；签名 get_namespace_index(self, uri: str) -> int，URI 未注册时抛 ValueError，应记录错误并在重连后重新解析，不得回退到固定索引
+    · 实测：把 nsu=... 原文直接交给 client.get_node，asyncua 1.0.6 解析为 ExpandedNodeId 且 NamespaceIndex=0，读写返回 BadNodeIdUnknown，所以原文不能直接当作节点地址使用；ua.NodeId.from_string(原文) 可用来拆出 NamespaceUri 与 Identifier
+    · 实测：服务端先注册了其他命名空间时，目标 URI 的索引不是 2，按 ns=2 访问返回 BadNodeIdUnknown；只有按 URI 解析出的索引能读写
+- Siemens S7：python-snap7（已验证版本 2.0.2）；2.x 通过包内原生 snap7 库工作；服务端与客户端都用同一个包
+    · 导入路径：import ctypes；from snap7.server import Server；from snap7.client import Client；from snap7.type import SrvArea；from snap7 import util
+    · 服务端构造：srv = Server(log=False)；log=True 时库会把连接与读写事件打印到标准输出
+    · 注册 DB 区：buf = (ctypes.c_ubyte * <DB字节数>)()；srv.register_area(SrvArea.DB, <DB号>, buf)；区大小就是 ctypes 缓冲区长度，必须在 start 之前注册；SrvArea 成员有 PE PA MK CT TM DB
+    · 启动：srv.start(tcp_port=<端口>)；端口不是 102 时库先设置本地端口参数再启动，实测按自定义端口监听；退出时先 srv.stop() 再 srv.destroy()
+    · 注册的 ctypes 缓冲区就是 DB 当前内容：客户端写入后缓冲区对应字节立即变化（实测），服务端核对当前值直接读该缓冲区，不另建一份副本
+    · 客户端：cli = Client()；cli.connect(<host>, <rack>, <slot>, <端口>)，签名 connect(address, rack, slot, tcp_port=102)，自定义端口必须作为第四个参数传入，省略时连接 102；cli.get_connected() 返回 bool；退出时 cli.disconnect() 再 cli.destroy()
+    · 写：cli.db_write(<DB号>, <起始字节偏移>, <bytearray>)，只改写 bytearray 长度覆盖的字节，实测相邻字节不变；读：cli.db_read(<DB号>, <起始字节偏移>, <字节数>) 返回 bytearray
+    · 编码：util.set_real(<bytearray>, <下标>, <值>) 写入 4 字节 IEEE754 单精度且高字节在前，实测与 struct.pack('>f', 值) 逐字节相同；util.get_real(<bytearray>, <下标>) 读回；util.set_int 与 util.get_int 为有符号 16 位高字节在前；这里的下标是相对所传 bytearray 的位置，不是 DB 内的绝对偏移
+    · 错误：读写超出注册区大小抛 RuntimeError（CPU : Address out of range）；访问未注册的 DB 号抛 RuntimeError（CPU : Item not available）
+    · 报文由库构造与解析，不得手写 S7 协议帧
+
+# 硬性要求
+1. 连接参数只用上面的部署配置（不要用协议标准默认端口）。
+2. 【地址与字段路径分离】目标地址只能取自"目标数据描述"里的『协议地址』，
+   **不得擅自更改、另编或拼接前缀后缀**；『字段路径』描述的是负载对象**内部**的位置，
+   只用于组织负载结构，**任何情况下都不得拼接进协议地址**，也不得反过来把地址写进负载字段名。
+   注意区分两件事：改写点位地址是禁止的；而按该绑定的『地址表示方式』(address_notation)
+   及规范事实给出的换算规则，把它换算成所用库接口需要的地址，是**必须**做的。
+3. 多寄存器数值按绑定属性给出的 register_count/word_order/byte_order 组合。
+4. 按序规则严格按给出的顺序执行；数组保持规则给出的元素顺序，枚举只输出映射后的字面量，
+   时间戳按规则参数给出的目标表示形式输出。
+5. 异常时记录日志并按 max_retry 重试，连接断开自动重连。
+6. 优雅退出（SIGINT/SIGTERM）。
+7. 实现库只用"实现库要求"一节列出的库，报文构造与解析交给该库，不得手写协议帧。
+8. client_id 必须原样使用上面部署配置中给出的字面量字符串，禁止拼接、追加后缀、随机生成或留空。
+9. 若部署配置给出了 protocol_version，必须以该协议版本建立连接。
+10. 只输出源码。

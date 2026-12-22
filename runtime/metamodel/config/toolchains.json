@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "_comment": "可信工具链白名单（阶段7）。ArtifactManifest 的 build_cmd/run_cmd/syntax_check 只能由程序按本文件模板渲染，绝不采用 LLM 输出的命令。模板占位符仅限 {source_file}/{executable}/{interpreter}/{flags}。",
+  "python": {
+    "interpreter": "python",
+    "file_extension": ".py",
+    "build_cmd_template": null,
+    "syntax_check_template": "{interpreter} -m py_compile {source_file}",
+    "run_cmd_template": "{interpreter} {source_file}"
+  },
+  "cpp": {
+    "compiler": "clang++",
+    "std": "c++17",
+    "file_extension": ".cpp",
+    "build_cmd_template": "clang++ -std=c++17 -Wall {include_flags} -o {executable} {source_file} {lib_flags} {link_flags}",
+    "syntax_check_template": "clang++ -std=c++17 -fsyntax-only {include_flags} {source_file}",
+    "run_cmd_template": "./{executable}",
+    "include_flags_allowed": ["-I/usr/local/include", "-I/usr/local/opt/mosquitto/include"],
+    "lib_flags_allowed": ["-L/usr/local/lib", "-L/usr/local/opt/mosquitto/lib"],
+    "link_flags_allowed": ["-lmodbus", "-lmosquitto", "-lmosquittopp"]
+  },
+  "shell": {
+    "start_order": ["storage_server", "converter"],
+    "startup_gap_seconds": 5,
+    "pid_files": {"storage_server": ".server.pid", "converter": ".converter.pid"},
+    "log_files": {"storage_server": "server.log", "converter": "converter.log"},
+    "stop_policy": "只停止启动脚本记录并核验过的 PID（ps 命令行须含套件目录名）；绝不按进程名/端口批量查杀；绝不触碰用户已有的网络服务与数据库进程"
+  }
+}
