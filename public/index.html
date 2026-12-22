@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LeaveDesk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f1f5f7;--card:#fff;--tx:#12263a;--mut:#5a6b7b;--bd:#dde5ea;--pr:#0f6f73;--prx:#fff;--er:#c4382e;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a24;--card:#15262f;--tx:#e6eef3;--mut:#93a6b4;--bd:#243945;--pr:#4cc2c4;--prx:#06222a;--er:#f0766d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.box{max-width:420px;margin:7vh auto;padding:0 16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:12px}
+h1{margin:0 0 4px;font-size:24px}h2{font-size:17px;margin:0 0 10px}.mut{color:var(--mut)}.err{color:var(--er);margin:8px 0}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:10px}input{display:block;width:100%;margin-top:3px;font:inherit;padding:9px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+button{font:inherit;cursor:pointer;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:8px}button.p{background:var(--pr);color:var(--prx);border-color:var(--pr);width:100%}
+.tabs{display:flex;gap:6px;margin-bottom:14px}.tabs button{flex:1}.tabs .on{background:var(--pr);color:var(--prx);border-color:var(--pr)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--pr);outline-offset:2px}.link{background:none;border:0;color:var(--pr);padding:0;text-decoration:underline}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd)}.wide{max-width:760px;margin:5vh auto;padding:0 16px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+</style></head><body><div id="root"></div>
+<script type="module">
+import React, { useState, useEffect } from "https://esm.sh/react@18.3.1";
+import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
+import htm from "https://esm.sh/htm@3.1.1";
+const h = htm.bind(React.createElement);
+const KEY = "leavedesk.session";
+const api = async (p, o = {}, t) => {
+  const r = await fetch("/api" + p, { method: o.method || "GET", headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}) }, body: o.body ? JSON.stringify(o.body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Something went wrong.");
+  return d;
+};
+const ROLES = [["employee", "Employee"], ["manager", "Manager"], ["admin", "Admin"]];
+
+function Auth({ onAuth }) {
+  const [role, setRole] = useState("employee"), [mode, setMode] = useState("login"), [f, setF] = useState({ name: "", email: "", password: "" }), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const reg = role === "employee" && mode === "register";
+  const go = async e => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try { onAuth(reg ? await api("/register", { method: "POST", body: f }) : await api("/login", { method: "POST", body: { role, email: f.email, password: f.password } })); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return h`<div class="box"><h1>LeaveDesk</h1><p class="mut">Sign in to request, approve and manage leave.</p>
+    <div class="card"><div class="tabs">${ROLES.map(r => h`<button key=${r[0]} type="button" class=${role === r[0] ? "on" : ""} onClick=${() => { setRole(r[0]); setMode("login"); setErr(""); }}>${r[1]}</button>`)}</div>
+    <form onSubmit=${go}>
+      ${reg && h`<label>Full name<input required value=${f.name} onInput=${set("name")} autocomplete="name" /></label>`}
+      <label>Email<input type="email" required value=${f.email} onInput=${set("email")} autocomplete="email" /></label>
+      <label>Password${reg ? " (at least 8 characters)" : ""}<input type="password" required minlength=${reg ? 8 : 1} value=${f.password} onInput=${set("password")} autocomplete=${reg ? "new-password" : "current-password"} /></label>
+      ${err && h`<div class="err" role="alert">${err}</div>`}
+      <button class="p" disabled=${busy}>${reg ? "Create account" : "Sign in as " + ROLES.find(r => r[0] === role)[1].toLowerCase()}</button>
+    </form>
+    ${role === "employee" ? h`<p class="mut" style="margin:12px 0 0">${reg ? "Already registered? " : "New employee? "}<button type="button" class="link" onClick=${() => { setMode(reg ? "login" : "register"); setErr(""); }}>${reg ? "Sign in" : "Create an account"}</button></p>` : h`<p class="mut" style="margin:12px 0 0">Manager and admin accounts are created by your administrator.</p>`}
+    </div></div>`;
+}
+
+function Dash({ s, out }) {
+  const r = s.user.role, [list, setList] = useState(null), [err, setErr] = useState("");
+  useEffect(() => { if (r !== "employee") api(r === "admin" ? "/users" : "/employees", {}, s.token).then(setList).catch(x => setErr(x.message)); }, []);
+  return h`<div class="wide"><div class="top"><div><h1>Hello, ${s.user.name}</h1><span class="mut">${s.user.email} (${r})</span></div><button onClick=${out}>Log out</button></div>
+    <div class="card"><h2>${r === "employee" ? "Your account" : r === "manager" ? "Employees" : "All users"}</h2>
+    ${r === "employee" && h`<p class="mut">You are signed in as an employee. Leave requests and balances come next.</p>`}
+    ${err && h`<div class="err">${err}</div>`}
+    ${list && h`<table><tr><th>Name</th><th>Email</th><th>Role</th></tr>${list.map(u => h`<tr key=${u.id}><td>${u.name}</td><td>${u.email}</td><td>${u.role}</td></tr>`)}</table>`}
+    ${list && !list.length && h`<p class="mut">No employees have registered yet.</p>`}</div></div>`;
+}
+
+function App() {
+  const [s, setS] = useState(null), [ready, setReady] = useState(false);
+  const save = d => { setS(d); try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} };
+  const out = () => { setS(null); try { localStorage.removeItem(KEY); } catch (e) {} };
+  useEffect(() => {
+    let d = null; try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (!d) return setReady(true);
+    api("/me", {}, d.token).then(u => setS({ token: d.token, user: u })).catch(out).finally(() => setReady(true));
+  }, []);
+  if (!ready) return h`<div class="box mut">Loading...</div>`;
+  return s ? h`<${Dash} s=${s} out=${out} />` : h`<${Auth} onAuth=${save} />`;
+}
+createRoot(document.getElementById("root")).render(h`<${App} />`);
+</script></body></html>
