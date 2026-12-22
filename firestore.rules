@@ -1,0 +1,267 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 60));
+    }
+
+    function isBoundedIntList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is int);
+    }
+
+    function isBoundedPronunciationList(arr, maxSize) {
+      return arr is list
+        && arr.size() <= maxSize
+        && (
+          arr.size() == 0
+          || (
+            arr[0] is map
+            && arr[0].keys().hasAll(['id', 'original', 'replaced'])
+            && arr[0].keys().hasOnly(['id', 'original', 'replaced'])
+            && arr[0].id is string && arr[0].id.size() <= 80
+            && arr[0].original is string && arr[0].original.size() <= 120
+            && arr[0].replaced is string && arr[0].replaced.size() <= 120
+          )
+        );
+    }
+
+    // --- Validation Blueprints (verbatim synced with firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.avatar, 0, 150000)
+        && isValidString(data.email, 1, 254)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.theme in ['light', 'dark', 'auto']
+        && isValidString(data.accentColor, 4, 20)
+        && data.accentColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.glassIntensity is number
+        && data.glassIntensity >= 10 && data.glassIntensity <= 100
+        && data.animationsEnabled is bool
+        && data.fontSizeMultiplier is number
+        && data.fontSizeMultiplier >= 0.5 && data.fontSizeMultiplier <= 3.0
+        && data.defaultSpeechSpeed is number
+        && data.defaultSpeechSpeed >= 0.5 && data.defaultSpeechSpeed <= 3.0
+        && data.defaultSpeechPitch is number
+        && data.defaultSpeechPitch >= 0.5 && data.defaultSpeechPitch <= 2.0
+        && isValidString(data.defaultVoiceURI, 0, 200)
+        && data.openLastReadOnStartup is bool
+        && data.customGestures is bool
+        && data.infiniteReading is bool
+        && isBoundedStringList(data.collections, 50)
+        && isBoundedPronunciationList(data.pronunciations, 300)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedBook(data, bookId) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.bookId)
+        && data.bookId == bookId
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.author, 0, 150)
+        && data.format in ['PDF', 'EPUB', 'MOBI', 'AZW3', 'TXT', 'DOCX']
+        && data.totalPages is int
+        && data.totalPages >= 1 && data.totalPages <= 50000
+        && data.currentPage is int
+        && data.currentPage >= 1 && data.currentPage <= 50000
+        && data.progress is number
+        && data.progress >= 0 && data.progress <= 100
+        && isValidString(data.coverColor, 0, 80)
+        && isValidString(data.coverEmoji, 0, 16)
+        && isValidString(data.coverImage, 0, 200000)
+        && data.chunkCount is int
+        && data.chunkCount >= 0 && data.chunkCount <= 20
+        && isValidString(data.importDate, 0, 40)
+        && isValidString(data.lastReadDate, 0, 40)
+        && isValidString(data.fileSize, 0, 30)
+        && data.isFavorite is bool
+        && data.isPinned is bool
+        && isValidString(data.collection, 0, 60)
+        && data.status in ['Não Iniciado', 'Em Andamento', 'Concluído']
+        && isValidString(data.synopsis, 0, 1000)
+        && isBoundedIntList(data.bookmarks, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookChunk(data, bookId) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.bookId)
+        && data.bookId == bookId
+        && data.chunkIndex is int
+        && data.chunkIndex >= 0 && data.chunkIndex <= 20
+        && isValidString(data.text, 0, 450000)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Owner-Isolated User Subtrees ---
+    match /users/{userId}/private/profile {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && incoming().keys().hasAll(['ownerId', 'name', 'avatar', 'email', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'avatar', 'email', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'email', 'updatedAt']);
+
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/private/preferences {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'theme', 'accentColor', 'glassIntensity', 'animationsEnabled',
+          'fontSizeMultiplier', 'defaultSpeechSpeed', 'defaultSpeechPitch',
+          'defaultVoiceURI', 'openLastReadOnStartup', 'customGestures',
+          'infiniteReading', 'collections', 'pronunciations', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'theme', 'accentColor', 'glassIntensity', 'animationsEnabled',
+          'fontSizeMultiplier', 'defaultSpeechSpeed', 'defaultSpeechPitch',
+          'defaultVoiceURI', 'openLastReadOnStartup', 'customGestures',
+          'infiniteReading', 'collections', 'pronunciations', 'updatedAt'
+        ])
+        && isValidUserPreferences(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidUserPreferences(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme', 'accentColor', 'glassIntensity', 'animationsEnabled',
+          'fontSizeMultiplier', 'defaultSpeechSpeed', 'defaultSpeechPitch',
+          'defaultVoiceURI', 'openLastReadOnStartup', 'customGestures',
+          'infiniteReading', 'collections', 'pronunciations', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/books/{bookId} {
+      allow get: if isOwner(userId) && isValidId(bookId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(bookId)
+        && incoming().keys().hasAll([
+          'ownerId', 'bookId', 'title', 'author', 'format',
+          'totalPages', 'currentPage', 'progress', 'coverColor', 'coverEmoji',
+          'coverImage', 'chunkCount',
+          'importDate', 'lastReadDate', 'fileSize', 'isFavorite', 'isPinned', 'collection',
+          'status', 'synopsis', 'bookmarks', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'bookId', 'title', 'author', 'format',
+          'totalPages', 'currentPage', 'progress', 'coverColor', 'coverEmoji',
+          'coverImage', 'chunkCount',
+          'importDate', 'lastReadDate', 'fileSize', 'isFavorite', 'isPinned', 'collection',
+          'status', 'synopsis', 'bookmarks', 'createdAt', 'updatedAt'
+        ])
+        && isValidSyncedBook(incoming(), bookId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(bookId)
+        && isValidSyncedBook(incoming(), bookId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentPage', 'progress', 'status', 'lastReadDate', 'bookmarks', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'author', 'coverColor', 'coverEmoji', 'coverImage', 'chunkCount',
+            'isFavorite', 'isPinned', 'collection', 'synopsis', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'author', 'format', 'totalPages', 'currentPage', 'progress',
+            'coverColor', 'coverEmoji', 'coverImage', 'chunkCount',
+            'importDate', 'lastReadDate', 'fileSize',
+            'isFavorite', 'isPinned', 'collection', 'status', 'synopsis', 'bookmarks', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(bookId);
+
+      match /chunks/{chunkId} {
+        allow get: if isOwner(userId) && isValidId(bookId) && isValidId(chunkId);
+        allow list: if isOwner(userId) && isValidId(bookId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(bookId)
+          && isValidId(chunkId)
+          && incoming().keys().hasAll(['ownerId', 'bookId', 'chunkIndex', 'text', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'bookId', 'chunkIndex', 'text', 'updatedAt'])
+          && isValidBookChunk(incoming(), bookId)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isOwner(userId)
+          && isValidId(bookId)
+          && isValidId(chunkId)
+          && isValidBookChunk(incoming(), bookId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'text', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookId) && isValidId(chunkId);
+      }
+    }
+  }
+}
