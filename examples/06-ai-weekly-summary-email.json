@@ -1,0 +1,196 @@
+{
+  "name": "Whatagraph: AI-written weekly summary by email",
+  "nodes": [
+    {
+      "id": "5d851439-3af2-5dd3-9157-ad0dd6ec1713",
+      "name": "Every Monday at 8",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "35e90e01-5856-5483-bd7b-5ba86def846f",
+      "name": "Note 9082",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ],
+      "parameters": {
+        "content": "## AI-written weekly summary\nPick a source with a Date dimension and the metrics you report on. The model writes a short summary of last week, and Gmail sends it.",
+        "width": 420,
+        "height": 200
+      }
+    },
+    {
+      "id": "a7661c1a-205a-5ca6-bf4e-d9ce589d5773",
+      "name": "Last 7 days by day",
+      "type": "n8n-nodes-whatagraph.whatagraph",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "",
+        "metrics": [],
+        "dimensions": [],
+        "output": "rows",
+        "dateRange": "last7Days"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "9d770ded-90ef-5bd6-8974-2f2e807c1b37",
+      "name": "All rows together",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      }
+    },
+    {
+      "id": "dadbdd57-8e4f-5921-a03f-3e0d5d3c0038",
+      "name": "Write the summary",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        740,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short summary for a marketing manager of last week's numbers below: the totals, the best and worst day, and anything unusual. Plain words, five bullet points at most.\n\n{{ JSON.stringify($json.data) }}"
+      }
+    },
+    {
+      "id": "c64251b6-9a2d-5a63-bd9f-e0fe431d1242",
+      "name": "Chat model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        740,
+        520
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "218ff971-9fcb-534a-9475-1a68c5c62f23",
+      "name": "Send email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "sendTo": "",
+        "subject": "Last week in numbers",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every Monday at 8": {
+      "main": [
+        [
+          {
+            "node": "Last 7 days by day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last 7 days by day": {
+      "main": [
+        [
+          {
+            "node": "All rows together",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All rows together": {
+      "main": [
+        [
+          {
+            "node": "Write the summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write the summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the summary": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

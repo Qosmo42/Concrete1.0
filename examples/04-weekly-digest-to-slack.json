@@ -1,0 +1,213 @@
+{
+  "name": "Whatagraph: weekly digest to Slack",
+  "nodes": [
+    {
+      "id": "6a05ded5-6c2b-5686-9ce0-bbe30534997f",
+      "name": "Every Monday at 9",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ab456fd0-12f4-5b76-9ed1-7e7a4164cdfb",
+      "name": "Note 5329",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ],
+      "parameters": {
+        "content": "## Weekly digest to Slack\nPick the same source and metrics in both Whatagraph nodes. The Code node compares the totals and writes the message. Tip: rename metric ids to names in the Code node, or set **Keys** to Field names.",
+        "width": 440,
+        "height": 220
+      }
+    },
+    {
+      "id": "4da7853e-11b8-5c73-9947-7bd23eaa855a",
+      "name": "Last week",
+      "type": "n8n-nodes-whatagraph.whatagraph",
+      "typeVersion": 1,
+      "position": [
+        260,
+        220
+      ],
+      "parameters": {
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "",
+        "metrics": [],
+        "dimensions": [],
+        "output": "summary",
+        "dateRange": "custom",
+        "from": "={{ $now.minus({ weeks: 1 }).startOf('week').toFormat('yyyy-MM-dd') }}",
+        "till": "={{ $now.minus({ weeks: 1 }).endOf('week').toFormat('yyyy-MM-dd') }}"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "bfe39a5f-2e27-5a4b-9eea-e99a1214daf7",
+      "name": "Week before",
+      "type": "n8n-nodes-whatagraph.whatagraph",
+      "typeVersion": 1,
+      "position": [
+        260,
+        400
+      ],
+      "parameters": {
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "",
+        "metrics": [],
+        "dimensions": [],
+        "output": "summary",
+        "dateRange": "custom",
+        "from": "={{ $now.minus({ weeks: 2 }).startOf('week').toFormat('yyyy-MM-dd') }}",
+        "till": "={{ $now.minus({ weeks: 2 }).endOf('week').toFormat('yyyy-MM-dd') }}"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "27fde2ae-5b13-5b8c-8918-d7008b3459f7",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "mode": "chooseBranch"
+      }
+    },
+    {
+      "id": "85a1b7fd-e13b-5ea7-bbda-2457c570a838",
+      "name": "Compare the weeks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Last week's totals against the week before, for each metric.\nconst now = $('Last week').first().json.totals ?? {};\nconst before = $('Week before').first().json.totals ?? {};\nconst fmt = (n) => typeof n === 'number' ? n.toLocaleString('en', { maximumFractionDigits: 2 }) : String(n ?? '-');\nconst lines = Object.keys(now).map((id) => {\n  const a = now[id], b = before[id];\n  const change = typeof a === 'number' && typeof b === 'number' && b !== 0 ? ` (${a >= b ? '+' : ''}${(((a - b) / b) * 100).toFixed(1)}%)` : '';\n  return `\u2022 ${id}: ${fmt(a)}${change}`;\n});\nreturn [{ json: { text: `*Last week in numbers*\\n${lines.join('\\n')}` } }];"
+      }
+    },
+    {
+      "id": "436249b1-bd37-54ca-bd63-a1244eb80c82",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every Monday at 9": {
+      "main": [
+        [
+          {
+            "node": "Last week",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Week before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last week": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Week before": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Compare the weeks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare the weeks": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

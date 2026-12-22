@@ -1,0 +1,159 @@
+{
+  "name": "Whatagraph: daily ad numbers to Google Sheets",
+  "nodes": [
+    {
+      "id": "5c301ab2-53f5-542c-b9ce-1919113b37e4",
+      "name": "Every morning at 7",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f070163c-b7dd-5a1d-a2f5-a8ebdcb40015",
+      "name": "Note 9751",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ],
+      "parameters": {
+        "content": "## Daily ad numbers to Google Sheets\nPick your ad account, a **Campaign** report type, and metrics such as Cost, Clicks and Conversions. The sheet needs a header row with the same column names.",
+        "width": 420,
+        "height": 200
+      }
+    },
+    {
+      "id": "248aee90-1132-569f-924f-e4b778601ae8",
+      "name": "Yesterday's numbers by campaign",
+      "type": "n8n-nodes-whatagraph.whatagraph",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "",
+        "metrics": [],
+        "dimensions": [],
+        "output": "rows",
+        "dateRange": "yesterday"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "35f870a3-2144-524c-aa67-38f7716c15c8",
+      "name": "Add date",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "Date",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "5276fbf1-5f9a-5f82-9a06-3267f5d62959",
+      "name": "Append to sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every morning at 7": {
+      "main": [
+        [
+          {
+            "node": "Yesterday's numbers by campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday's numbers by campaign": {
+      "main": [
+        [
+          {
+            "node": "Add date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add date": {
+      "main": [
+        [
+          {
+            "node": "Append to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

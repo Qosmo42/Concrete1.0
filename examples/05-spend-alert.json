@@ -1,0 +1,159 @@
+{
+  "name": "Whatagraph: campaign spend alert",
+  "nodes": [
+    {
+      "id": "73251d94-e55b-5e71-9f94-98ca6efab75a",
+      "name": "Every morning at 8",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b05acb1e-34a8-5cb8-b4b2-1d0dbf290ce5",
+      "name": "Note 6550",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ],
+      "parameters": {
+        "content": "## Campaign spend alert\nPick your ad account, the **Campaign** report type, the Campaign dimension and the Cost metric, with **Keys** set to Field names. Set the limit in the IF node.",
+        "width": 420,
+        "height": 200
+      }
+    },
+    {
+      "id": "40317bd6-6b0e-57f6-8d9a-0a1832921821",
+      "name": "Yesterday's cost by campaign",
+      "type": "n8n-nodes-whatagraph.whatagraph",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "",
+        "metrics": [],
+        "dimensions": [],
+        "output": "rows",
+        "dateRange": "yesterday"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "ec5142b5-f6da-5e28-ba54-9710cae4b4b0",
+      "name": "Cost over 500?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.Cost }}",
+              "rightValue": 500,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "421ff43c-1321-53f6-9af8-628d6729aa4d",
+      "name": "Alert in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        780,
+        220
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "text": "=:rotating_light: {{ $json.Campaign ?? $json['Campaign Name'] }} spent {{ $json.Cost }} yesterday, over the limit of 500.",
+        "otherOptions": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every morning at 8": {
+      "main": [
+        [
+          {
+            "node": "Yesterday's cost by campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday's cost by campaign": {
+      "main": [
+        [
+          {
+            "node": "Cost over 500?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cost over 500?": {
+      "main": [
+        [
+          {
+            "node": "Alert in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

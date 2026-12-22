@@ -1,0 +1,294 @@
+{
+  "name": "Whatagraph: ask your marketing data (AI agent)",
+  "nodes": [
+    {
+      "id": "36d10f10-eab4-591e-beb7-714708fd788b",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "7f220001-3319-5715-a080-b028eddfff84",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        300,
+        300
+      ],
+      "parameters": {
+        "options": {
+          "systemMessage": "You answer questions about the user's marketing data in Whatagraph. First list the sources to find the one they mean. For a source with report types, list them and pick one (campaign for ad platforms). Then list its metrics and dimensions, and query the data with their ids. Give numbers with their date range, and use the query totals for the whole period: metrics such as reach, CTR or CPC do not add up across rows."
+        }
+      }
+    },
+    {
+      "id": "c64251b6-9a2d-5a63-bd9f-e0fe431d1242",
+      "name": "Chat model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        540
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e3aee824-43eb-5d10-89e1-c5e232ebf04a",
+      "name": "List sources",
+      "type": "n8n-nodes-whatagraph.whatagraphTool",
+      "typeVersion": 1,
+      "position": [
+        380,
+        540
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lists the marketing accounts connected to Whatagraph, with their ids and channels.",
+        "resource": "source",
+        "operation": "getAll",
+        "returnAll": true,
+        "filters": {
+          "search": "={{ $fromAI('search', `Part of the source name, or empty for all`, 'string') }}"
+        }
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "33480983-545e-5f9d-a8a4-0b05e0954fbd",
+      "name": "List report types",
+      "type": "n8n-nodes-whatagraph.whatagraphTool",
+      "typeVersion": 1,
+      "position": [
+        540,
+        540
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lists the report types of a source. An empty list means the source has none.",
+        "resource": "field",
+        "operation": "getReportTypes",
+        "sourceId": "={{ $fromAI('sourceId', `The id of the source`, 'string') }}"
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "ca50c5d5-4464-51b1-a747-5b83ce3941ad",
+      "name": "List metrics",
+      "type": "n8n-nodes-whatagraph.whatagraphTool",
+      "typeVersion": 1,
+      "position": [
+        700,
+        540
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lists the metrics of a source and report type, with their ids.",
+        "resource": "field",
+        "operation": "getMetrics",
+        "sourceId": "={{ $fromAI('sourceId', `The id of the source`, 'string') }}",
+        "reportType": "={{ $fromAI('reportType', `A report type id, or empty when the source has none`, 'string') }}",
+        "search": "={{ $fromAI('search', `A word to filter metric names, such as cost or clicks`, 'string') }}",
+        "limit": 50
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "4c6aa795-ae37-5145-b250-76caf80e93c8",
+      "name": "List dimensions",
+      "type": "n8n-nodes-whatagraph.whatagraphTool",
+      "typeVersion": 1,
+      "position": [
+        860,
+        540
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lists the dimensions of a source and report type, with their ids.",
+        "resource": "field",
+        "operation": "getDimensions",
+        "sourceId": "={{ $fromAI('sourceId', `The id of the source`, 'string') }}",
+        "reportType": "={{ $fromAI('reportType', `A report type id, or empty when the source has none`, 'string') }}",
+        "search": "={{ $fromAI('search', `A word to filter dimension names, such as campaign or date`, 'string') }}",
+        "limit": 50
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "2043b687-f106-59cb-b302-8a13f1ae4431",
+      "name": "Query data",
+      "type": "n8n-nodes-whatagraph.whatagraphTool",
+      "typeVersion": 1,
+      "position": [
+        1020,
+        540
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Reads metrics of a source for a date range, split by dimensions. Returns one item per row.",
+        "resource": "data",
+        "operation": "query",
+        "sourceId": "={{ $fromAI('sourceId', `The id of the source`, 'string') }}",
+        "reportType": "={{ $fromAI('reportType', `A report type id, or empty when the source has none`, 'string') }}",
+        "metrics": "={{ $fromAI('metrics', `Comma-separated metric ids`, 'string') }}",
+        "dimensions": "={{ $fromAI('dimensions', `Comma-separated dimension ids, or empty for totals`, 'string') }}",
+        "dateRange": "custom",
+        "from": "={{ $fromAI('from', `First day, YYYY-MM-DD`, 'string') }}",
+        "till": "={{ $fromAI('till', `Last day, YYYY-MM-DD`, 'string') }}",
+        "output": "rows",
+        "options": {
+          "maxRows": 200
+        }
+      },
+      "credentials": {
+        "whatagraphApi": {
+          "id": "",
+          "name": "Whatagraph account"
+        }
+      }
+    },
+    {
+      "id": "a3708433-acf0-52d2-8feb-240fdd686d5c",
+      "name": "Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -20,
+        540
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List sources": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List report types": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List metrics": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List dimensions": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query data": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
