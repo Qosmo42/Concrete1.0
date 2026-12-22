@@ -1,0 +1,237 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints (verbatim bounds from firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.photoURL is string && data.photoURL.size() <= 1024
+        && data.currency in ['INR', 'USD']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, propertyId) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.propertyId is string && data.propertyId.size() >= 1 && data.propertyId.size() <= 64
+        && data.propertyId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.propertyId == propertyId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBooking(data, propertyId) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.propertyId is string && data.propertyId.size() >= 1 && data.propertyId.size() <= 64
+        && data.propertyId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.propertyId == propertyId
+        && data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 32
+        && data.checkInIso is string && data.checkInIso.size() == 10
+        && data.checkInIso.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.checkOutIso is string && data.checkOutIso.size() == 10
+        && data.checkOutIso.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.guests is number && data.guests >= 1 && data.guests <= 20
+        && data.days is number && data.days >= 1 && data.days <= 365
+        && data.totalUsd is number && data.totalUsd >= 0 && data.totalUsd <= 10000000
+        && data.promoCode is string && data.promoCode.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHelpfulVote(data, reviewId) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.reviewId is string && data.reviewId.size() >= 1 && data.reviewId.size() <= 128
+        && data.reviewId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.reviewId == reviewId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorUid == request.auth.uid
+        && data.propertyId is string && data.propertyId.size() >= 1 && data.propertyId.size() <= 64
+        && data.propertyId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorCountry is string && data.authorCountry.size() >= 2 && data.authorCountry.size() <= 80
+        && data.authorAvatar is string && data.authorAvatar.size() <= 1024
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.comment is string && data.comment.size() >= 10 && data.comment.size() <= 2000
+        && data.stayType is string && data.stayType.size() >= 2 && data.stayType.size() <= 40
+        && data.dateIso is string && data.dateIso.size() == 10
+        && data.dateIso.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.verifiedStay is bool
+        && data.createdAt is timestamp;
+    }
+
+    // --- Private User Profiles (PII Isolated — strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && incoming().keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'currency', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'currency', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'currency', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Owner-only Saved Favorites
+      match /favorites/{propertyId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(propertyId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(propertyId)
+          && incoming().keys().hasAll(['ownerId', 'propertyId', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'propertyId', 'createdAt'])
+          && isValidFavorite(incoming(), propertyId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(propertyId);
+      }
+
+      // Owner-only Bookings
+      match /bookings/{propertyId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(propertyId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(propertyId)
+          && incoming().keys().hasAll([
+            'ownerId', 'propertyId', 'reference', 'checkInIso', 'checkOutIso',
+            'guests', 'days', 'totalUsd', 'promoCode', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'propertyId', 'reference', 'checkInIso', 'checkOutIso',
+            'guests', 'days', 'totalUsd', 'promoCode', 'createdAt', 'updatedAt'
+          ])
+          && isValidBooking(incoming(), propertyId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(propertyId)
+          && isValidBooking(incoming(), propertyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().propertyId == existing().propertyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'checkInIso', 'checkOutIso', 'guests', 'days', 'totalUsd', 'promoCode', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(propertyId);
+      }
+
+      // Owner-only Helpful Review Votes
+      match /helpful/{reviewId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reviewId)
+          && incoming().keys().hasAll(['ownerId', 'reviewId', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'reviewId', 'createdAt'])
+          && isValidHelpfulVote(incoming(), reviewId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+      }
+    }
+
+    // --- Public Non-PII Guest Reviews ---
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.propertyId is string;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && incoming().keys().hasAll([
+          'authorUid', 'propertyId', 'authorName', 'authorCountry', 'authorAvatar',
+          'rating', 'title', 'comment', 'stayType', 'dateIso', 'verifiedStay', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'authorUid', 'propertyId', 'authorName', 'authorCountry', 'authorAvatar',
+          'rating', 'title', 'comment', 'stayType', 'dateIso', 'verifiedStay', 'createdAt'
+        ])
+        && isValidReview(incoming())
+        && incoming().createdAt == request.time
+        && (!incoming().verifiedStay || exists(/databases/$(database)/documents/users/$(request.auth.uid)/bookings/$(incoming().propertyId)));
+
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && existing().authorUid == request.auth.uid
+        && incoming().authorUid == existing().authorUid
+        && incoming().propertyId == existing().propertyId
+        && incoming().verifiedStay == existing().verifiedStay
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'comment', 'stayType']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reviewId)
+        && existing().authorUid == request.auth.uid;
+    }
+  }
+}
