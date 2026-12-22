@@ -1,0 +1,343 @@
+"""Static reference data and first-run seed data for ReliefReady.
+
+Edit this file to change disasters, checklists, areas or the starter
+contacts / FAQs / alerts. Contacts, FAQs and alerts are copied into the
+database on first run; after that, manage them from the Admin panel.
+"""
+
+# ---------------------------------------------------------------------------
+# 15 disasters (key, names, icon, affected areas, short description, checklist)
+# ---------------------------------------------------------------------------
+DISASTERS = [
+    {"key": "riverine_floods", "name": "Riverine Floods", "ur": "دریائی سیلاب", "icon": "waves",
+     "areas": "Punjab, Sindh, KPK", "season": "July - September",
+     "desc": "Rivers overflow after heavy monsoon rain or fast snow melt.",
+     "checklist": ["Save Rescue 1122 and PDMA numbers in your phone",
+                   "Pack water, dry food, medicines, torch and power bank",
+                   "Keep CNIC and documents in a waterproof bag",
+                   "Find the nearest relief camp or high ground",
+                   "Agree on a family meeting point",
+                   "Move livestock and valuables to higher ground",
+                   "Learn how to switch off electricity and gas",
+                   "Follow PMD and PDMA flood warnings daily"]},
+    {"key": "flash_floods", "name": "Flash Floods", "ur": "اچانک سیلاب", "icon": "cloud-rain",
+     "areas": "KPK, Balochistan, Gilgit-Baltistan", "season": "July - September",
+     "desc": "Fast floods in valleys and nullahs after intense rain or cloudbursts.",
+     "checklist": ["Check if your home or hotel is near a stream or nullah",
+                   "Identify high ground you can reach on foot in minutes",
+                   "Keep an emergency bag ready by the door",
+                   "Save Rescue 1122 and PDMA numbers",
+                   "Check PMD and PDMA alerts before travelling",
+                   "Never camp on riverbanks or dry streambeds",
+                   "Teach children never to cross flowing water",
+                   "Keep documents in a waterproof bag"]},
+    {"key": "urban_flooding", "name": "Urban Flooding", "ur": "شہری سیلاب", "icon": "droplets",
+     "areas": "Karachi, Lahore, Rawalpindi, Islamabad", "season": "July - September",
+     "desc": "City drains overflow during heavy rain; electrocution is a major risk.",
+     "checklist": ["Clean drains and gutters around your home",
+                   "Keep torch, power bank and drinking water ready",
+                   "Move cars and electrical items away from basements",
+                   "Check old walls, roofs and balconies",
+                   "Know how to switch off the main electricity supply",
+                   "Avoid underpasses and low roads during rain",
+                   "Keep children away from rainwater and nullahs",
+                   "Save Rescue 1122 and fire brigade 16"]},
+    {"key": "earthquakes", "name": "Earthquakes", "ur": "زلزلہ", "icon": "activity",
+     "areas": "Balochistan, KPK, AJK, Gilgit-Baltistan", "season": "Any time",
+     "desc": "Sudden ground shaking without warning; falling objects cause most injuries.",
+     "checklist": ["Fix heavy furniture and water tanks to walls",
+                   "Keep heavy items on lower shelves",
+                   "Identify a safe spot in every room",
+                   "Practise Drop, Cover and Hold On with family",
+                   "Learn how to switch off gas and electricity",
+                   "Keep a whistle and torch in your emergency bag",
+                   "Agree on an open-space meeting point",
+                   "Keep a first-aid kit at home"]},
+    {"key": "heatwaves", "name": "Heatwaves", "ur": "ہیٹ ویو", "icon": "thermometer-sun",
+     "areas": "Sindh, Punjab, Balochistan", "season": "May - July",
+     "desc": "Extreme heat for several days; heatstroke can be fatal.",
+     "checklist": ["Keep ORS sachets and drinking water at home",
+                   "Plan to stay indoors from 12 noon to 4 pm",
+                   "Keep light, loose cotton clothes ready",
+                   "Learn the signs of heatstroke",
+                   "Check on elderly neighbours daily",
+                   "Never leave children in a parked car",
+                   "Keep rooms cool with curtains and ventilation",
+                   "Save Rescue 1122 and ambulance 115"]},
+    {"key": "landslides", "name": "Landslides", "ur": "لینڈ سلائیڈنگ", "icon": "mountain",
+     "areas": "Murree, KPK, AJK, Gilgit-Baltistan", "season": "Monsoon and snow melt",
+     "desc": "Rock and earth slide down slopes after heavy rain or earthquakes.",
+     "checklist": ["Watch for new cracks in ground, walls and roads",
+                   "Keep drains around your house clear",
+                   "Check road advisories before travelling",
+                   "Avoid mountain roads during heavy rain",
+                   "Avoid travelling on hill roads at night",
+                   "Keep an emergency bag in your vehicle",
+                   "Know a safe route away from slopes",
+                   "Save Rescue 1122 and PDMA numbers"]},
+    {"key": "glofs", "name": "GLOFs", "ur": "گلیشیائی جھیل کا سیلاب", "icon": "mountain-snow",
+     "areas": "Gilgit-Baltistan, Chitral", "season": "Late spring - summer",
+     "desc": "Glacial lakes burst and send floods down valleys within minutes.",
+     "checklist": ["Find out if your village is in a GLOF-prone valley",
+                   "Know the local evacuation route to high ground",
+                   "Learn the sound of the early warning siren",
+                   "Keep an emergency bag ready in hot weather",
+                   "Join community drills",
+                   "Avoid camping near streams below glaciers",
+                   "Plan help for elderly and disabled family members",
+                   "Save Rescue 1122 and GBDMA numbers"]},
+    {"key": "droughts", "name": "Droughts", "ur": "خشک سالی", "icon": "sun",
+     "areas": "Tharparkar, Balochistan, Southern Punjab", "season": "Long dry periods",
+     "desc": "Long periods of low rain reduce water, food and fodder.",
+     "checklist": ["Store drinking water in clean covered containers",
+                   "Repair leaks and avoid wasting water",
+                   "Collect rainwater whenever it rains",
+                   "Plan fodder and water for livestock early",
+                   "Watch children for signs of malnutrition",
+                   "Visit the health centre for nutrition support",
+                   "Register for government relief programmes",
+                   "Boil water when the source is uncertain"]},
+    {"key": "cyclones", "name": "Cyclones", "ur": "سمندری طوفان", "icon": "tornado",
+     "areas": "Coastal Sindh and Balochistan", "season": "May - June, Oct - Nov",
+     "desc": "Strong winds, heavy rain and storm surge along the coast.",
+     "checklist": ["Follow PMD cyclone updates",
+                   "Fishermen: do not go to sea during alerts",
+                   "Tie down tin sheets, water tanks and loose items",
+                   "Know the nearest cyclone shelter or strong building",
+                   "Keep water, dry food, torch and power bank ready",
+                   "Charge phones and power banks early",
+                   "Plan early evacuation from low-lying areas",
+                   "Save Rescue 1122 and PDMA numbers"]},
+    {"key": "monsoon", "name": "Monsoon", "ur": "مون سون", "icon": "cloud-rain-wind",
+     "areas": "Nationwide", "season": "Late June - September",
+     "desc": "Heavy seasonal rain causing floods, roof collapse and electrocution.",
+     "checklist": ["Repair roof, walls and drains before the season",
+                   "Clean gutters and nullahs near your home",
+                   "Prepare an emergency bag",
+                   "Keep documents in waterproof bags",
+                   "Follow NDMA monsoon advisories",
+                   "Stay away from electric poles in rain",
+                   "Remove standing water to prevent dengue",
+                   "Save Rescue 1122 and NDMA numbers"]},
+    {"key": "smog", "name": "Smog", "ur": "اسموگ", "icon": "cloud-fog",
+     "areas": "Lahore, Faisalabad, Gujranwala, central Punjab", "season": "October - January",
+     "desc": "Thick polluted air that harms lungs, eyes and road safety.",
+     "checklist": ["Check the Air Quality Index daily",
+                   "Keep N95 masks for every family member",
+                   "Keep windows closed on high-smog days",
+                   "Keep asthma inhalers and medicines ready",
+                   "Avoid outdoor exercise when AQI is high",
+                   "Never burn garbage or leaves",
+                   "Drive slowly with low-beam lights in smog",
+                   "Drink plenty of water"]},
+    {"key": "avalanches", "name": "Avalanches", "ur": "برفانی تودے", "icon": "snowflake",
+     "areas": "Northern Pakistan", "season": "December - March",
+     "desc": "Snowstorms block roads; avalanches strike steep slopes.",
+     "checklist": ["Check snowfall forecasts before travelling",
+                   "Carry warm clothes, blankets, food and water in the car",
+                   "Keep a full fuel tank and snow chains",
+                   "Never sleep with a gas heater on in a closed room",
+                   "Keep the car exhaust clear of snow if stuck",
+                   "Avoid steep slopes after heavy snowfall",
+                   "Charge phones and power banks",
+                   "Save Rescue 1122 and PDMA numbers"]},
+    {"key": "forest_fires", "name": "Forest Fires", "ur": "جنگل کی آگ", "icon": "flame",
+     "areas": "Margalla Hills, KPK, Balochistan", "season": "April - June",
+     "desc": "Fires spread fast in hot, dry, windy weather.",
+     "checklist": ["Never throw cigarettes or matches in forests",
+                   "Do not light fires on hiking trails",
+                   "Clear dry grass around homes near forests",
+                   "Know two exit routes from your area",
+                   "Keep a wet cloth or mask for smoke",
+                   "Report any fire to 1122 immediately",
+                   "Keep an emergency bag ready",
+                   "Save Rescue 1122 and fire brigade 16"]},
+    {"key": "lightning", "name": "Lightning", "ur": "آسمانی بجلی", "icon": "cloud-lightning",
+     "areas": "Nationwide", "season": "Pre-monsoon and monsoon",
+     "desc": "Thunderstorms bring lightning, wind and hail.",
+     "checklist": ["Follow PMD thunderstorm alerts",
+                   "Plan shelter for people working in fields",
+                   "Bring livestock into shelter early",
+                   "Unplug appliances during storms",
+                   "Avoid tall trees and open fields in storms",
+                   "Wait 30 minutes after the last thunder",
+                   "Learn basic CPR",
+                   "Save Rescue 1122"]},
+    {"key": "tsunamis", "name": "Tsunamis", "ur": "سونامی", "icon": "waves",
+     "areas": "Makran and Sindh coastal areas", "season": "Any time",
+     "desc": "Large sea waves after undersea earthquakes; can arrive in minutes.",
+     "checklist": ["Know if you live in a low-lying coastal area",
+                   "Identify routes to high ground or inland",
+                   "Learn the natural warning signs",
+                   "Plan to evacuate on foot if roads are blocked",
+                   "Keep an emergency bag ready",
+                   "Join community drills",
+                   "Never go to the beach to watch waves",
+                   "Save Rescue 1122 and NDMA numbers"]},
+]
+DISASTER_BY_KEY = {d["key"]: d for d in DISASTERS}
+
+FAMILY_EXTRAS = {
+    "Elderly members": "Pack extra medicines and a walking aid for elderly members",
+    "Young children": "Pack baby food, milk, nappies and a favourite toy",
+    "Persons with disabilities": "Plan who will help persons with disabilities evacuate",
+    "Livestock / pets": "Plan food, water and safe shelter for livestock or pets",
+}
+
+# ---------------------------------------------------------------------------
+# Areas and area-based hazards
+# ---------------------------------------------------------------------------
+PROVINCES = {
+    "Punjab": ["Lahore", "Rawalpindi", "Faisalabad", "Gujranwala", "Multan", "Murree", "Dera Ghazi Khan", "Bahawalpur"],
+    "Sindh": ["Karachi", "Hyderabad", "Sukkur", "Larkana", "Jacobabad", "Dadu", "Tharparkar", "Thatta", "Badin"],
+    "Khyber Pakhtunkhwa": ["Peshawar", "Swat", "Chitral", "Abbottabad", "Dir", "Mansehra", "Dera Ismail Khan"],
+    "Balochistan": ["Quetta", "Gwadar", "Turbat", "Pasni", "Sibi", "Khuzdar"],
+    "Gilgit-Baltistan": ["Gilgit", "Hunza", "Skardu", "Ghizer"],
+    "Azad Jammu & Kashmir": ["Muzaffarabad", "Neelum", "Bagh", "Mirpur"],
+    "Islamabad": ["Islamabad"],
+}
+
+PROVINCE_HAZARDS = {
+    "Punjab": [("riverine_floods", "high"), ("heatwaves", "high"), ("smog", "moderate"), ("monsoon", "moderate"), ("lightning", "moderate")],
+    "Sindh": [("heatwaves", "high"), ("riverine_floods", "high"), ("urban_flooding", "moderate"), ("cyclones", "moderate"), ("droughts", "moderate")],
+    "Khyber Pakhtunkhwa": [("flash_floods", "high"), ("earthquakes", "high"), ("riverine_floods", "moderate"), ("landslides", "moderate"), ("forest_fires", "moderate")],
+    "Balochistan": [("flash_floods", "high"), ("earthquakes", "high"), ("droughts", "moderate"), ("heatwaves", "moderate"), ("cyclones", "moderate")],
+    "Gilgit-Baltistan": [("glofs", "high"), ("earthquakes", "high"), ("landslides", "high"), ("avalanches", "moderate"), ("flash_floods", "moderate")],
+    "Azad Jammu & Kashmir": [("earthquakes", "high"), ("landslides", "high"), ("flash_floods", "moderate"), ("avalanches", "moderate")],
+    "Islamabad": [("urban_flooding", "high"), ("earthquakes", "moderate"), ("forest_fires", "moderate"), ("lightning", "moderate")],
+}
+
+CITY_HAZARDS = {
+    "Karachi": [("urban_flooding", "high"), ("heatwaves", "high"), ("cyclones", "moderate"), ("tsunamis", "moderate")],
+    "Lahore": [("smog", "high"), ("urban_flooding", "high"), ("heatwaves", "moderate"), ("riverine_floods", "moderate")],
+    "Rawalpindi": [("urban_flooding", "high"), ("heatwaves", "moderate"), ("earthquakes", "moderate"), ("smog", "moderate")],
+    "Faisalabad": [("smog", "high"), ("heatwaves", "moderate"), ("riverine_floods", "moderate")],
+    "Gujranwala": [("smog", "high"), ("riverine_floods", "moderate"), ("heatwaves", "moderate")],
+    "Murree": [("landslides", "high"), ("avalanches", "moderate"), ("forest_fires", "moderate"), ("earthquakes", "moderate")],
+    "Dera Ghazi Khan": [("flash_floods", "high"), ("heatwaves", "high"), ("riverine_floods", "moderate")],
+    "Jacobabad": [("heatwaves", "high"), ("riverine_floods", "moderate"), ("droughts", "moderate")],
+    "Tharparkar": [("droughts", "high"), ("heatwaves", "high"), ("lightning", "moderate")],
+    "Thatta": [("cyclones", "high"), ("riverine_floods", "high"), ("heatwaves", "moderate")],
+    "Badin": [("cyclones", "high"), ("riverine_floods", "high"), ("heatwaves", "moderate")],
+    "Swat": [("flash_floods", "high"), ("riverine_floods", "high"), ("landslides", "moderate"), ("earthquakes", "moderate")],
+    "Chitral": [("glofs", "high"), ("flash_floods", "high"), ("earthquakes", "high"), ("avalanches", "moderate")],
+    "Gwadar": [("cyclones", "high"), ("tsunamis", "moderate"), ("droughts", "moderate"), ("earthquakes", "moderate")],
+    "Pasni": [("cyclones", "high"), ("tsunamis", "moderate"), ("droughts", "moderate")],
+    "Quetta": [("earthquakes", "high"), ("droughts", "moderate"), ("flash_floods", "moderate")],
+    "Hunza": [("glofs", "high"), ("landslides", "high"), ("earthquakes", "moderate"), ("avalanches", "moderate")],
+}
+
+
+def area_hazards(province, city=None):
+    """Return [(disaster_key, risk_level)] for an area, most important first."""
+    if city and city in CITY_HAZARDS:
+        return CITY_HAZARDS[city]
+    return PROVINCE_HAZARDS.get(province, [("monsoon", "moderate"), ("lightning", "moderate")])
+
+
+# ---------------------------------------------------------------------------
+# Starter contacts (copied into the database on first run)
+# verified=1 means the number was checked against an official or reliable
+# public source when this app was built (December 2026). Re-check before
+# any public launch.
+# ---------------------------------------------------------------------------
+CONTACTS = [
+    # name, number, category, province (None = national), description, verified
+    ("Rescue 1122", "1122", "Rescue", None, "Ambulance, fire and rescue", 1),
+    ("National Emergency Helpline", "911", "Rescue", None, "Nationwide emergency helpline", 1),
+    ("Police", "15", "Police", None, "Police emergency", 1),
+    ("Fire Brigade", "16", "Rescue", None, "Fire emergency", 1),
+    ("Edhi Ambulance", "115", "Medical", None, "Ambulance service", 1),
+    ("NDMA", "051-111-157-157", "Authority", None, "National Disaster Management Authority", 1),
+    ("Motorway Police", "130", "Police", None, "Highways and motorway help", 0),
+    ("PDMA Punjab", "1129", "Authority", "Punjab", "Provincial Disaster Management Authority", 0),
+    ("Rescue 1122 Lost Helpline", "1192", "Rescue", "Punjab", "Missing persons after emergencies", 1),
+    ("PDMA Sindh", "1736", "Authority", "Sindh", "Provincial Disaster Management Authority", 1),
+    ("PDMA Khyber Pakhtunkhwa", "1700", "Authority", "Khyber Pakhtunkhwa", "Provincial Disaster Management Authority", 0),
+]
+
+# ---------------------------------------------------------------------------
+# Starter FAQs
+# ---------------------------------------------------------------------------
+FAQS = [
+    ("What should I keep in my family emergency kit?",
+     "Drinking water, dry food, one week of medicines, a first-aid kit, torch, power bank, copies of CNIC and documents in a waterproof bag, some cash, a whistle, warm clothes, hygiene items, ORS and a written list of phone numbers.",
+     "General", "Family Emergency Kit and Emergency Plan"),
+    ("What should I do if flood water enters my home?",
+     "Switch off electricity and gas, move family, documents and medicines to the highest floor, and leave if authorities ask you to evacuate. Never walk or drive through moving water. If you are trapped, go to the roof and call 1122.",
+     "Floods", "Riverine Flood Safety Guide"),
+    ("Is it safe to return home after a flood?",
+     "Return only when authorities say it is safe. Check walls and roof for cracks first, do not switch on electricity until it is checked, throw away food that touched flood water and drink only boiled or bottled water.",
+     "Floods", "Riverine Flood Safety Guide"),
+    ("How do I recognise heatstroke?",
+     "Very high body temperature, hot red skin, confusion, fainting, fast pulse or fits. Call 1122, move the person to shade, cool them with water and wet cloths, and give sips of water only if they are awake.",
+     "Heat", "Heatwave and Heatstroke Safety Guide"),
+    ("How can I protect my family during a heatwave?",
+     "Stay indoors from about 12 noon to 4 pm, drink water regularly, use ORS, wear light cotton clothes, keep rooms cool, never leave children in parked cars and check on elderly neighbours.",
+     "Heat", "Heatwave and Heatstroke Safety Guide"),
+    ("What should I do during an earthquake if I am indoors?",
+     "Drop to the ground, take cover under a strong table and hold on until the shaking stops. Stay away from windows and heavy objects. Do not run outside during shaking and do not use lifts.",
+     "Earthquake", "Earthquake Safety Guide"),
+    ("What should I do if I am trapped after an earthquake?",
+     "Cover your mouth with cloth, tap on a pipe or wall or use a whistle so rescuers can find you, and avoid shouting unless necessary to save energy and avoid dust.",
+     "Earthquake", "Earthquake Safety Guide"),
+    ("How can I reduce the effects of smog on my health?",
+     "Check the Air Quality Index, limit outdoor activity, wear an N95 mask outdoors, keep windows closed, keep asthma medicines ready and never burn garbage or leaves.",
+     "Smog", "Smog and Air Pollution Safety Guide"),
+    ("Which number should I call for rescue?",
+     "Call Rescue 1122 for ambulance, fire and rescue anywhere in Pakistan. You can also call the national emergency helpline 911, police 15 or fire brigade 16.",
+     "General", "Disaster Management System and Helplines in Pakistan"),
+    ("What are the warning signs of a GLOF?",
+     "A sudden rise in stream water on a hot day, muddy water carrying ice or rocks, a loud roaring sound upstream, or an early warning siren. Move to high ground immediately.",
+     "Floods", "Glacial Lake Outburst Flood (GLOF) Safety Guide"),
+    ("Is it safe to use a gas heater in a closed room in winter?",
+     "No. Gas heaters and coal fires in closed rooms can cause deadly carbon monoxide poisoning. Always keep ventilation and never sleep with a heater burning in a closed room.",
+     "Winter", "Snowstorm and Avalanche Safety Guide"),
+    ("What should I do during lightning if I am in an open field?",
+     "Move to a strong building or hard-top vehicle. If there is none, crouch low on the balls of your feet with your head down, away from trees, poles and water. Do not lie flat.",
+     "Storms", "Thunderstorm and Lightning Safety Guide"),
+]
+
+# ---------------------------------------------------------------------------
+# Alerts are published by admins from the Admin panel (no demo alerts).
+ALERTS = []
+
+# Keywords used to detect the disaster a question is about (English + Urdu).
+DISASTER_KEYWORDS = {
+    "riverine_floods": ["flood", "river", "sailab", "seelab", "سیلاب", "دریا", "پانی گھر"],
+    "flash_floods": ["flash flood", "cloudburst", "nullah", "hill torrent", "طغیانی", "ندی", "اچانک سیلاب"],
+    "urban_flooding": ["urban flood", "underpass", "manhole", "drain", "street water", "اربن فلڈنگ", "نالہ", "شہری سیلاب"],
+    "earthquakes": ["earthquake", "quake", "tremor", "aftershock", "zalzala", "زلزلہ", "زلزلے"],
+    "heatwaves": ["heat", "heatwave", "heatstroke", "hot weather", "temperature", "garmi", "گرمی", "ہیٹ", "لو"],
+    "landslides": ["landslide", "landsliding", "rockfall", "لینڈ سلائیڈ", "تودہ"],
+    "glofs": ["glof", "glacial", "glacier", "گلیشیئر", "گلیشیر", "گلیشیائی"],
+    "droughts": ["drought", "dry spell", "water shortage", "thar", "خشک سالی", "قحط"],
+    "cyclones": ["cyclone", "storm surge", "سمندری طوفان", "طوفان"],
+    "monsoon": ["monsoon", "heavy rain", "rainfall", "barish", "بارش", "مون سون"],
+    "smog": ["smog", "aqi", "air quality", "pollution", "اسموگ", "سموگ", "آلودگی"],
+    "avalanches": ["avalanche", "snow", "snowstorm", "برف", "برفانی"],
+    "forest_fires": ["forest fire", "wildfire", "bush fire", "جنگل", "آگ"],
+    "lightning": ["lightning", "thunder", "thunderstorm", "آسمانی بجلی", "گرج"],
+    "tsunamis": ["tsunami", "سونامی"],
+}
+
+# Urdu word -> English search terms (helps retrieval when no AI key is set).
+URDU_EXPANSION = {
+    "سیلاب": "flood", "زلزلہ": "earthquake", "زلزلے": "earthquake", "گرمی": "heat heatwave",
+    "ہیٹ": "heatwave heatstroke", "بارش": "rain monsoon", "اسموگ": "smog", "سموگ": "smog",
+    "برف": "snow avalanche", "طوفان": "cyclone storm", "بجلی": "lightning electricity", "آگ": "fire",
+    "خشک": "drought", "سونامی": "tsunami", "گلیشیئر": "glacier glof", "بچوں": "children",
+    "بزرگ": "elderly", "پانی": "water", "محفوظ": "safe safety", "کیا": "what", "کریں": "do",
+    "گھر": "home house", "دوائی": "medicine", "سامان": "kit", "ایمرجنسی": "emergency",
+    "نمبر": "number helpline", "مدد": "help rescue", "پھنس": "trapped", "بیگ": "bag kit",
+    "گلیشیائی": "glacier glof", "اچانک": "flash", "شہری": "urban city", "علامات": "warning signs",
+    "تیاری": "prepare before", "دوران": "during", "بعد": "after return", "پہلے": "before prepare",
+    "طبی": "first aid", "ابتدائی": "first aid", "منصوبہ": "plan family",
+}
+
+EMERGENCY_WORDS = [
+    "trapped", "drowning", "drown", "injured", "bleeding", "unconscious", "not breathing", "collapsed",
+    "on fire", "fire in", "help me", "save us", "stuck", "dying", "heart attack", "fits", "fainted",
+    "entering my house", "water is rising", "swept",
+    "پھنس", "ڈوب", "زخمی", "بے ہوش", "مدد کریں", "بچاؤ", "آگ لگ", "سانس نہیں",
+]

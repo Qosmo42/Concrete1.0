@@ -1,0 +1,253 @@
+=====================================================================
+  ReliefReady - AI Disaster Preparedness & Response Assistant
+  HOW TO RUN, SHARE AND DEPLOY (Streamlit app)
+=====================================================================
+
+WHAT IS INSIDE THIS FOLDER
+---------------------------------------------------------------------
+app.py                      Start file of the app
+requirements.txt            Python packages the app needs
+HOW_TO_RUN.txt              This file
+README.md                   Short project description (for GitHub)
+views/                      One file per screen (Home, Contacts, Ask AI,
+                            Guide, Disaster detail, Checklist, Alerts,
+                            FAQs, Admin)
+reliefready/                App engine:
+    db.py                   Database (tables, first-run setup)
+    rag.py                  AI search + answering (RAG)
+    llm.py                  Optional AI model connection (Gemini/Groq/OpenAI)
+    seed_data.py            15 disasters, checklists, areas, starter
+                            contacts, FAQs and alerts
+    ui.py                   Design system (colours, fonts, header,
+                            SOS button, bottom navigation)
+    docs_loader.py          Reads uploaded PDF / DOCX / TXT files
+data/knowledge_base/        18 built-in safety documents (15 disasters +
+                            emergency kit, first aid, helplines)
+data/reliefready.db         The database (SQLite file). It already
+                            contains all documents, contacts, FAQs and
+                            alerts, so nothing needs to be re-done.
+assets/, static/fonts/      Logo, icons and fonts (work offline)
+.streamlit/config.toml      Theme and settings
+.streamlit/secrets.toml.example   Template for passwords and API keys
+
+
+---------------------------------------------------------------------
+1. RUN ON YOUR COMPUTER (WINDOWS)
+---------------------------------------------------------------------
+Step 1. Install Python 3.10 or newer from https://www.python.org
+        During installation tick "Add Python to PATH".
+
+Step 2. Open this folder in a terminal:
+        - Open the folder in File Explorer
+        - Click the address bar, type  cmd  and press Enter
+
+Step 3. (Recommended) create a virtual environment:
+        python -m venv venv
+        venv\Scripts\activate
+
+Step 4. Install the packages (needs internet, one time only):
+        pip install -r requirements.txt
+
+Step 5. Start the app:
+        streamlit run app.py
+
+        If Windows says 'streamlit' is not recognized, use:
+        python -m streamlit run app.py
+
+Step 6. Your browser opens automatically at  http://localhost:8501
+        Choose language and province, then press "Get Started".
+
+To stop the app: press Ctrl + C in the terminal.
+Next time you only need Step 2, "venv\Scripts\activate" and Step 5.
+
+(Mac / Linux: same steps, but activate with  source venv/bin/activate )
+
+USING ANACONDA? Open "Anaconda Prompt", go to this folder and install
+the packages there (this fixes errors like "No module named 'fpdf'"):
+        cd /d "F:\Wah Engineering College\Additiomal\Hackathon App\ReliefReady_App"
+        pip install -r requirements.txt
+        streamlit run app.py
+
+
+---------------------------------------------------------------------
+2. ADMIN PANEL
+---------------------------------------------------------------------
+Open:  http://localhost:8501/admin
+       (or tap "Admin panel" at the bottom of the Home screen)
+
+Default password:  reliefready-admin
+
+The admin panel has a left menu:
+- Dashboard: documents, questions today, unanswered %, helpful %,
+  top questions, quick upload drop zone, unanswered questions
+  (one click "Add to FAQ")
+- Upload official documents (PDF, DOCX, TXT, MD); the AI uses them
+  immediately once they are "approved"
+- Approve, archive or delete documents
+- Edit emergency contacts and FAQs (edit the table, then press Save)
+- Publish, hide or delete official alerts (the app starts with none)
+- Disasters: overview of the 15 disasters, documents and checklists
+- Analytics: questions per day, by disaster, Urdu vs English, CSV export
+- AI Settings: paste a free API key, test it and switch AI mode on
+
+CHANGE THE PASSWORD before sharing the app (see section 3).
+
+
+---------------------------------------------------------------------
+3. SECRETS: ADMIN PASSWORD AND AI KEY (OPTIONAL)
+---------------------------------------------------------------------
+The app works WITHOUT any API key. In this "Offline" mode the
+assistant finds the right official guidance and shows its steps
+directly, with the source.
+
+To get natural AI answers and full Urdu replies, add a free API key:
+
+Step 1. Get a key (free tiers are enough for the hackathon):
+        - Google Gemini:  https://aistudio.google.com  -> Get API key
+        - or Groq:        https://console.groq.com     -> API Keys
+        - or OpenAI:      https://platform.openai.com
+
+EASIEST WAY: open the Admin panel -> AI Settings, choose the provider,
+paste the key, press "Test connection" and then "Save". Done.
+(The key is stored in .streamlit/ai_settings.json, which is never
+uploaded to GitHub.)
+
+OR use the secrets file:
+Step 2. In the folder  .streamlit  copy  secrets.toml.example
+        and rename the copy to  secrets.toml
+
+Step 3. Open secrets.toml in Notepad and fill in, for example:
+        ADMIN_PASSWORD = "your-new-password"
+        LLM_PROVIDER = "gemini"          (or "groq" or "openai")
+        LLM_API_KEY = "paste-your-key-here"
+
+Step 4. Restart the app. The chat header changes from "Offline" to
+        "AI", and the admin panel shows which AI is connected.
+
+In AI mode every answer is written from your approved documents,
+shows its sources (tap "Read the source documents" to see the exact
+text), and suggests 3 follow-up questions you can tap to ask next.
+In offline mode the follow-up questions and sources work too.
+
+If the AI service is unreachable, the app automatically falls back
+to offline answers, so it never stops working during a demo.
+
+NEVER upload secrets.toml to GitHub. It is already in .gitignore.
+
+
+---------------------------------------------------------------------
+4. UPLOAD TO GITHUB (NO NEED TO RE-DO ANYTHING)
+---------------------------------------------------------------------
+Everything the app needs is inside this folder: code, documents,
+fonts, icons and the database file data/reliefready.db.
+Anyone who downloads the repository gets the same data.
+
+Step 1. Create a new repository on https://github.com
+        (for example "reliefready").
+Step 2. Upload ALL files and folders of this project
+        (drag and drop on GitHub, or use GitHub Desktop).
+        Make sure these are included: data/, static/, assets/,
+        views/, reliefready/, .streamlit/config.toml
+        Do NOT upload .streamlit/secrets.toml or the venv folder.
+Step 3. Anyone can now run it with:
+        git clone https://github.com/<your-name>/reliefready.git
+        cd reliefready
+        pip install -r requirements.txt
+        streamlit run app.py
+
+If the database file is ever missing, the app re-creates it
+automatically on first start and reloads all built-in documents,
+contacts, FAQs and alerts.
+
+
+---------------------------------------------------------------------
+5. PUT IT ONLINE FOR FREE (STREAMLIT COMMUNITY CLOUD)
+---------------------------------------------------------------------
+Step 1. Push the project to GitHub (section 4).
+Step 2. Go to https://share.streamlit.io and sign in with GitHub.
+Step 3. Click "Create app" -> choose your repository,
+        branch "main", main file path "app.py".
+Step 4. Open "Advanced settings" -> "Secrets" and paste the same
+        lines as in your secrets.toml (password and optional AI key).
+Step 5. Click "Deploy". You get a public link to share with judges.
+        Admin panel:  <your-app-link>/admin
+
+IMPORTANT about the online version:
+Streamlit Cloud resets its files when the app restarts or sleeps.
+Changes made in the ONLINE admin panel (new uploads, alerts, edited
+contacts, question history) can be lost after a restart.
+Two ways to keep them:
+  (a) Hackathon way: make admin changes on your own computer, then
+      upload the updated data/reliefready.db file to GitHub.
+  (b) Permanent way: use a free online PostgreSQL database
+      (for example https://supabase.com or https://neon.tech).
+      Copy its connection string and add to your secrets:
+      DATABASE_URL = "postgresql://user:password@host:5432/dbname"
+      On first start the app creates all tables and loads every
+      built-in document automatically. After that, the local
+      computer and the online app share exactly the same data.
+      This is also the setup to keep when you move to your own
+      domain later.
+
+
+---------------------------------------------------------------------
+6. ADDING MORE KNOWLEDGE
+---------------------------------------------------------------------
+Option A (easiest): Admin panel -> Documents -> upload a PDF/DOCX/TXT,
+          fill in title, authority, disaster and region, keep status
+          "approved" and press "Upload and index".
+          Note: scanned PDFs (photos of pages) have no text; convert
+          them with OCR first.
+
+Option B: put a .md or .txt file in  data/knowledge_base/  with this
+          header at the top, then restart the app:
+
+          ---
+          title: Name of the document
+          disaster: riverine_floods     (or general, heatwaves, smog...)
+          region: Punjab, Sindh
+          authority: NDMA
+          ---
+          # Title
+          ## During a flood (Respond)
+          1. First step...
+          2. Second step...
+
+          Use "## Before ...", "## During ...", "## After ..." headings so
+          the Disaster Guide tabs and the AI find the right section.
+
+Disaster keys: riverine_floods, flash_floods, urban_flooding,
+earthquakes, heatwaves, landslides, glofs, droughts, cyclones,
+monsoon, smog, avalanches, forest_fires, lightning, tsunamis, general
+
+
+---------------------------------------------------------------------
+7. TROUBLESHOOTING
+---------------------------------------------------------------------
+- 'streamlit' is not recognized  -> use  python -m streamlit run app.py
+- "Port 8501 is in use"          -> streamlit run app.py --server.port 8502
+- Packages fail to install       -> update pip:  python -m pip install --upgrade pip
+- No module named 'fpdf' (or other) -> run  pip install -r requirements.txt
+                                    in the same terminal / Anaconda Prompt
+                                    that you use to start the app
+- Chat says "Offline"            -> no API key set (this is fine). Add one in
+                                    Admin -> AI Settings
+- Start with a fresh database    -> stop the app, delete data/reliefready.db,
+                                    start again (all built-in data reloads)
+- Forgot admin password          -> set ADMIN_PASSWORD in secrets.toml
+
+
+---------------------------------------------------------------------
+8. IMPORTANT NOTES BEFORE A PUBLIC LAUNCH
+---------------------------------------------------------------------
+- The 18 built-in guides were compiled for this project from public
+  NDMA, PDMA, PMD and public health guidance. Replace or back them up
+  with the official PDF documents through the admin panel.
+- Contacts marked "Please verify before use" (Motorway Police 130,
+  PDMA Punjab 1129, PDMA KP 1700) were not checked against an official
+  source. Check them on the official websites and tick "verified".
+- The app starts with no alerts. Publish only real official
+  advisories from NDMA, PDMA or PMD in Admin -> Alerts.
+- ReliefReady supports but does not replace official authorities.
+  In an emergency always call Rescue 1122.
+=====================================================================
