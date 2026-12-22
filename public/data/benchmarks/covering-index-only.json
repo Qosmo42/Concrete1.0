@@ -1,0 +1,217 @@
+{
+  "id": "covering-index-only",
+  "title": "カバリングインデックス: Heap Fetch あり vs Index-Only Scan",
+  "category": "インデックスと実行計画",
+  "chapterId": "ch2-indexes",
+  "datasetSummary": "orders 200,000 行（payload 約190B/行、対象 tenant_id=1 & status='paid' は約11%）",
+  "before": {
+    "label": "非カバリングインデックス (tenant_id, status)",
+    "sql": "-- Index: CREATE INDEX idx_orders_tenant_status ON orders (tenant_id, status);\nSELECT status, COUNT(*) AS order_count, SUM(amount) AS total_amount\nFROM orders\nWHERE tenant_id = 1\n  AND status = 'paid'\nGROUP BY status;",
+    "causalSummary": "amount 列がインデックスに含まれないため、一致行ごとにテーブル本体（ヒープページ／クラスタ化インデックス）へアクセスして値を取得する必要がある。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 13.31,
+      "pagesOrRowsSummary": "6,287 pages (6,287 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Bitmap Heap Scan on orders — 8.81 ms (66.2%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Sorted\",\n      \"Partial Mode\": \"Simple\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 384.86,\n      \"Total Cost\": 7189.87,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 22,\n      \"Actual Startup Time\": 13.27,\n      \"Actual Total Time\": 13.271,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 6287,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Bitmap Heap Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Relation Name\": \"orders\",\n          \"Alias\": \"orders\",\n          \"Startup Cost\": 384.86,\n          \"Total Cost\": 7051.11,\n          \"Plan Rows\": 27750,\n          \"Plan Width\": 10,\n          \"Actual Startup Time\": 2.158,\n          \"Actual Total Time\": 10.212,\n          \"Actual Rows\": 40000,\n          \"Actual Loops\": 1,\n          \"Recheck Cond\": \"((tenant_id = 1) AND (status = 'paid'::text))\",\n          \"Rows Removed by Index Recheck\": 0,\n          \"Exact Heap Blocks\": 6250,\n          \"Lossy Heap Blocks\": 0,\n          \"Shared Hit Blocks\": 6287,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0,\n          \"Plans\": [\n            {\n              \"Node Type\": \"Bitmap Index Scan\",\n              \"Parent Relationship\": \"Outer\",\n              \"Parallel Aware\": false,\n              \"Async Capable\": false,\n              \"Index Name\": \"idx_orders_tenant_status\",\n              \"Startup Cost\": 0,\n              \"Total Cost\": 377.92,\n              \"Plan Rows\": 27750,\n              \"Plan Width\": 0,\n              \"Actual Startup Time\": 1.403,\n              \"Actual Total Time\": 1.403,\n              \"Actual Rows\": 40000,\n              \"Actual Loops\": 1,\n              \"Index Cond\": \"((tenant_id = 1) AND (status = 'paid'::text))\",\n              \"Shared Hit Blocks\": 37,\n              \"Shared Read Blocks\": 0,\n              \"Shared Dirtied Blocks\": 0,\n              \"Shared Written Blocks\": 0,\n              \"Local Hit Blocks\": 0,\n              \"Local Read Blocks\": 0,\n              \"Local Dirtied Blocks\": 0,\n              \"Local Written Blocks\": 0,\n              \"Temp Read Blocks\": 0,\n              \"Temp Written Blocks\": 0\n            }\n          ]\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.073,\n    \"Triggers\": [],\n    \"Execution Time\": 13.308\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 13.27,
+          "selfTimeMs": 3.06,
+          "pctOfTotal": 23,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Bitmap Heap Scan",
+              "actualTimeMs": 10.21,
+              "selfTimeMs": 8.81,
+              "pctOfTotal": 66.2,
+              "estimatedRows": 27750,
+              "actualRows": 40000,
+              "isBottleneck": true,
+              "badges": [],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Bitmap Index Scan",
+                  "actualTimeMs": 1.4,
+                  "selfTimeMs": 1.4,
+                  "pctOfTotal": 10.5,
+                  "estimatedRows": 27750,
+                  "actualRows": 40000,
+                  "isBottleneck": false,
+                  "badges": [
+                    "Bitmap Index"
+                  ],
+                  "children": [],
+                  "indexName": "idx_orders_tenant_status",
+                  "buffersHit": 37,
+                  "buffersRead": 0
+                }
+              ],
+              "relation": "orders",
+              "buffersHit": 6287,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 6287,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.07,
+      "metrics": {
+        "indexDefinition": "(tenant_id, status)"
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 51.3,
+      "pagesOrRowsSummary": "40,000 max rows examined, 1 rows out",
+      "primaryBottleneck": "Index lookup on orders using idx_orders_tenant_status (tenant_id=1, status='paid') (idx_orders_tenant_status) — 49.3 ms (96.1%)",
+      "rawExplain": "-> Group aggregate: count(0), sum(orders.amount)  (cost=18645 rows=1) (actual time=51.3..51.3 rows=1 loops=1)\n    -> Index lookup on orders using idx_orders_tenant_status (tenant_id=1, status='paid')  (cost=10488 rows=81566) (actual time=1.84..49.3 rows=40000 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Group aggregate",
+          "actualTimeMs": 51.3,
+          "selfTimeMs": 2,
+          "pctOfTotal": 3.9,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Index lookup on orders using idx_orders_tenant_status (tenant_id=1, status='paid')",
+              "actualTimeMs": 49.3,
+              "selfTimeMs": 49.3,
+              "pctOfTotal": 96.1,
+              "estimatedRows": 81566,
+              "actualRows": 40000,
+              "isBottleneck": true,
+              "badges": [
+                "Index Scan"
+              ],
+              "children": [],
+              "relation": "orders",
+              "indexName": "idx_orders_tenant_status"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "indexDefinition": "(tenant_id, status)"
+      }
+    }
+  },
+  "after": {
+    "label": "カバリングインデックス（PG: INCLUDE (amount) / MySQL: (tenant_id, status, amount)）",
+    "sql": "-- PG: CREATE INDEX idx_orders_covering ON orders (tenant_id, status) INCLUDE (amount);\n-- MySQL: CREATE INDEX idx_orders_covering ON orders (tenant_id, status, amount);\nSELECT status, COUNT(*) AS order_count, SUM(amount) AS total_amount\nFROM orders\nWHERE tenant_id = 1\n  AND status = 'paid'\nGROUP BY status;",
+    "causalSummary": "amount 列をセカンダリインデックスのリーフに含めることで、PostgreSQL では Visibility Map を活用した Index-Only Scan（ヒープ参照ゼロ）、MySQL InnoDB ではクラスタ化インデックスへのダブルルックアップなしの Covering Index Scan で集計を完結できる。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 5.81,
+      "pagesOrRowsSummary": "157 pages (157 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Index Only Scan (idx_orders_covering) — 3.59 ms (61.8%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Sorted\",\n      \"Partial Mode\": \"Simple\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 0.42,\n      \"Total Cost\": 1149.53,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 22,\n      \"Actual Startup Time\": 5.797,\n      \"Actual Total Time\": 5.798,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 157,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Index Only Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Scan Direction\": \"Forward\",\n          \"Index Name\": \"idx_orders_covering\",\n          \"Relation Name\": \"orders\",\n          \"Alias\": \"orders\",\n          \"Startup Cost\": 0.42,\n          \"Total Cost\": 1009.3,\n          \"Plan Rows\": 28044,\n          \"Plan Width\": 10,\n          \"Actual Startup Time\": 0.019,\n          \"Actual Total Time\": 3.585,\n          \"Actual Rows\": 40000,\n          \"Actual Loops\": 1,\n          \"Index Cond\": \"((tenant_id = 1) AND (status = 'paid'::text))\",\n          \"Rows Removed by Index Recheck\": 0,\n          \"Heap Fetches\": 0,\n          \"Shared Hit Blocks\": 157,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.038,\n    \"Triggers\": [],\n    \"Execution Time\": 5.808\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 5.8,
+          "selfTimeMs": 2.21,
+          "pctOfTotal": 38,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Index Only Scan",
+              "actualTimeMs": 3.59,
+              "selfTimeMs": 3.59,
+              "pctOfTotal": 61.8,
+              "estimatedRows": 28044,
+              "actualRows": 40000,
+              "isBottleneck": true,
+              "badges": [],
+              "children": [],
+              "relation": "orders",
+              "indexName": "idx_orders_covering",
+              "buffersHit": 157,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 157,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.04,
+      "metrics": {
+        "indexDefinition": "(tenant_id, status) INCLUDE (amount)"
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 10.2,
+      "pagesOrRowsSummary": "40,000 max rows examined, 1 rows out",
+      "primaryBottleneck": "Covering index lookup on orders using idx_orders_covering (tenant_id=1, status='paid') (idx_orders_covering) — 8.22 ms (80.6%)",
+      "rawExplain": "-> Group aggregate: count(0), sum(orders.amount)  (cost=16985 rows=1) (actual time=10.2..10.2 rows=1 loops=1)\n    -> Covering index lookup on orders using idx_orders_covering (tenant_id=1, status='paid')  (cost=8876 rows=81096) (actual time=0.278..8.22 rows=40000 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Group aggregate",
+          "actualTimeMs": 10.2,
+          "selfTimeMs": 1.98,
+          "pctOfTotal": 19.4,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Covering index lookup on orders using idx_orders_covering (tenant_id=1, status='paid')",
+              "actualTimeMs": 8.22,
+              "selfTimeMs": 8.22,
+              "pctOfTotal": 80.6,
+              "estimatedRows": 81096,
+              "actualRows": 40000,
+              "isBottleneck": true,
+              "badges": [
+                "Covering Index"
+              ],
+              "children": [],
+              "relation": "orders",
+              "indexName": "idx_orders_covering"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "indexDefinition": "(tenant_id, status, amount)"
+      }
+    }
+  },
+  "takeaways": [
+    "PostgreSQL では INCLUDE 句で非キー列をリーフページに付加し、VACUUM による Visibility Map 更新と組み合わせて Heap Fetches = 0 を実現する。",
+    "MySQL InnoDB のセカンダリインデックスは末尾に主キーを自動保持するが、集計対象列を追加することでクラスタ化インデックスへのダブルルックアップを省ける。",
+    "ワイドなペイロード列を持つテーブルほど、ヒープページ参照の回避によるバッファ削減効果が大きい。"
+  ]
+}

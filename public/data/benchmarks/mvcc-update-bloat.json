@@ -1,0 +1,237 @@
+{
+  "id": "mvcc-update-bloat",
+  "title": "MVCC肥大化: 大量UPDATE直後 (デッドタプル) vs VACUUM後",
+  "category": "MVCCと肥大化",
+  "chapterId": "ch3-mvcc",
+  "datasetSummary": "bloat_demo 20,000 行に対し全件 UPDATE を4回連続実行（PG: 23.67 MB → 4.74 MB / MySQL: 5.52 MB → 5.52 MB）",
+  "before": {
+    "label": "連続 UPDATE 直後（デッドタプル蓄積・肥大化状態）",
+    "sql": "-- 4 rounds of full-table UPDATE without VACUUM / OPTIMIZE\nSELECT COUNT(*) AS row_count, SUM(counter) AS total_updates\nFROM bloat_demo\nWHERE counter > 0;",
+    "causalSummary": "PostgreSQL では複数回の全件 UPDATE によりデッドタプルがヒープ上に蓄積し、実効行数に対して物理ページ数が約5倍（23.67 MB）に膨れ上がる。一方 MySQL InnoDB は旧版を Undo ログへ退避してインプレース更新するため、テーブル本体（5.52 MB）は肥大化しない。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 3.22,
+      "pagesOrRowsSummary": "3,030 pages (3,030 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Seq Scan on bloat_demo — 2.11 ms (65.5%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Plain\",\n      \"Partial Mode\": \"Simple\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 3380,\n      \"Total Cost\": 3380.01,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 16,\n      \"Actual Startup Time\": 3.213,\n      \"Actual Total Time\": 3.214,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 3030,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Seq Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Relation Name\": \"bloat_demo\",\n          \"Alias\": \"bloat_demo\",\n          \"Startup Cost\": 0,\n          \"Total Cost\": 3280,\n          \"Plan Rows\": 20000,\n          \"Plan Width\": 4,\n          \"Actual Startup Time\": 0.12,\n          \"Actual Total Time\": 2.11,\n          \"Actual Rows\": 20000,\n          \"Actual Loops\": 1,\n          \"Filter\": \"(counter > 0)\",\n          \"Rows Removed by Filter\": 0,\n          \"Shared Hit Blocks\": 3030,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.026,\n    \"Triggers\": [],\n    \"Execution Time\": 3.223\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 3.21,
+          "selfTimeMs": 1.1,
+          "pctOfTotal": 34.2,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Seq Scan",
+              "actualTimeMs": 2.11,
+              "selfTimeMs": 2.11,
+              "pctOfTotal": 65.5,
+              "estimatedRows": 20000,
+              "actualRows": 20000,
+              "isBottleneck": true,
+              "badges": [
+                "Seq Scan"
+              ],
+              "children": [],
+              "relation": "bloat_demo",
+              "buffersHit": 3030,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 3030,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.03,
+      "metrics": {
+        "tableBytes": 24821760,
+        "tableSize": "23.67 MB",
+        "updateRounds": 4
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 5.05,
+      "pagesOrRowsSummary": "20,000 max rows examined, 1 rows out",
+      "primaryBottleneck": "Table scan on bloat_demo on bloat_demo — 2.71 ms (53.7%)",
+      "rawExplain": "-> Aggregate: count(0), sum(bloat_demo.counter)  (cost=2596 rows=1) (actual time=5.05..5.05 rows=1 loops=1)\n    -> Filter: (bloat_demo.counter > 0)  (cost=1969 rows=6269) (actual time=0.145..4.06 rows=20000 loops=1)\n        -> Table scan on bloat_demo  (cost=1969 rows=18810) (actual time=0.144..2.71 rows=20000 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 5.05,
+          "selfTimeMs": 0.99,
+          "pctOfTotal": 19.6,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Filter",
+              "actualTimeMs": 4.06,
+              "selfTimeMs": 1.35,
+              "pctOfTotal": 26.7,
+              "estimatedRows": 6269,
+              "actualRows": 20000,
+              "isBottleneck": false,
+              "badges": [
+                "Filter"
+              ],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Table scan on bloat_demo",
+                  "actualTimeMs": 2.71,
+                  "selfTimeMs": 2.71,
+                  "pctOfTotal": 53.7,
+                  "estimatedRows": 18810,
+                  "actualRows": 20000,
+                  "isBottleneck": true,
+                  "badges": [
+                    "Table Scan"
+                  ],
+                  "children": [],
+                  "relation": "bloat_demo"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "tableBytes": 5783552,
+        "tableSize": "5.52 MB",
+        "updateRounds": 4
+      }
+    }
+  },
+  "after": {
+    "label": "VACUUM FULL / OPTIMIZE 実行後（コンパクト化）",
+    "sql": "-- PG: VACUUM FULL ANALYZE bloat_demo; / MySQL: OPTIMIZE TABLE bloat_demo;\nSELECT COUNT(*) AS row_count, SUM(counter) AS total_updates\nFROM bloat_demo\nWHERE counter > 0;",
+    "causalSummary": "PostgreSQL では VACUUM FULL によるテーブル再構築でデッドタプルが回収され物理ページ数が最小化（3,030 → 607 ページ）されるため、走査コストが大幅に減少する。MySQL InnoDB は元々インプレース更新で本体が肥大化していないため、OPTIMIZE TABLE 前後でテーブルサイズは変化しない。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 2.77,
+      "pagesOrRowsSummary": "607 pages (607 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Seq Scan on bloat_demo — 1.6 ms (57.8%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Plain\",\n      \"Partial Mode\": \"Simple\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 957,\n      \"Total Cost\": 957.01,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 16,\n      \"Actual Startup Time\": 2.762,\n      \"Actual Total Time\": 2.762,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 607,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Seq Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Relation Name\": \"bloat_demo\",\n          \"Alias\": \"bloat_demo\",\n          \"Startup Cost\": 0,\n          \"Total Cost\": 857,\n          \"Plan Rows\": 20000,\n          \"Plan Width\": 4,\n          \"Actual Startup Time\": 0.004,\n          \"Actual Total Time\": 1.602,\n          \"Actual Rows\": 20000,\n          \"Actual Loops\": 1,\n          \"Filter\": \"(counter > 0)\",\n          \"Rows Removed by Filter\": 0,\n          \"Shared Hit Blocks\": 607,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.023,\n    \"Triggers\": [],\n    \"Execution Time\": 2.771\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 2.76,
+          "selfTimeMs": 1.16,
+          "pctOfTotal": 41.9,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Seq Scan",
+              "actualTimeMs": 1.6,
+              "selfTimeMs": 1.6,
+              "pctOfTotal": 57.8,
+              "estimatedRows": 20000,
+              "actualRows": 20000,
+              "isBottleneck": true,
+              "badges": [
+                "Seq Scan"
+              ],
+              "children": [],
+              "relation": "bloat_demo",
+              "buffersHit": 607,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 607,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.02,
+      "metrics": {
+        "tableBytes": 4972544,
+        "tableSize": "4.74 MB",
+        "reclaimedBytes": 19849216
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 4.83,
+      "pagesOrRowsSummary": "20,000 max rows examined, 1 rows out",
+      "primaryBottleneck": "Table scan on bloat_demo on bloat_demo — 2.45 ms (50.7%)",
+      "rawExplain": "-> Aggregate: count(0), sum(bloat_demo.counter)  (cost=2983 rows=1) (actual time=4.83..4.83 rows=1 loops=1)\n    -> Filter: (bloat_demo.counter > 0)  (cost=2326 rows=6577) (actual time=0.138..3.82 rows=20000 loops=1)\n        -> Table scan on bloat_demo  (cost=2326 rows=19734) (actual time=0.137..2.45 rows=20000 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 4.83,
+          "selfTimeMs": 1.01,
+          "pctOfTotal": 20.9,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Filter",
+              "actualTimeMs": 3.82,
+              "selfTimeMs": 1.37,
+              "pctOfTotal": 28.4,
+              "estimatedRows": 6577,
+              "actualRows": 20000,
+              "isBottleneck": false,
+              "badges": [
+                "Filter"
+              ],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Table scan on bloat_demo",
+                  "actualTimeMs": 2.45,
+                  "selfTimeMs": 2.45,
+                  "pctOfTotal": 50.7,
+                  "estimatedRows": 19734,
+                  "actualRows": 20000,
+                  "isBottleneck": true,
+                  "badges": [
+                    "Table Scan"
+                  ],
+                  "children": [],
+                  "relation": "bloat_demo"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "tableBytes": 5783552,
+        "tableSize": "5.52 MB"
+      }
+    }
+  },
+  "takeaways": [
+    "PostgreSQL はヒープ内に旧バージョンを保持する設計のため、autovacuum が追いつかない大量 UPDATE はテーブル肥大化を招く。",
+    "通常の VACUUM は空き領域を FSM に登録して再利用可能にするが OS への容量返却は限定的なため、極端な肥大化には VACUUM FULL や pg_repack が必要になる。",
+    "MySQL InnoDB は Undo ログへ旧版を退避しインプレース更新するため、同一行の連続 UPDATE によるテーブル本体肥大化の挙動が PostgreSQL と異なる。"
+  ]
+}

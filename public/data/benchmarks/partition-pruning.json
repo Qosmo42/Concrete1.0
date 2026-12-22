@@ -1,0 +1,267 @@
+{
+  "id": "partition-pruning",
+  "title": "パーティションプルーニング: 非パーティション全走査 vs 月次レンジパーティション",
+  "category": "パーティショニングとバルク",
+  "chapterId": "ch4-partition-bulk",
+  "datasetSummary": "2025年1月〜12月の12ヶ月イベントログ 200,000 行から 2025-06 の1ヶ月分を集計",
+  "before": {
+    "label": "非パーティションテーブル（12ヶ月全走査）",
+    "sql": "SELECT COUNT(*) AS event_count, SUM(amount) AS total_amount\nFROM events_unpart\nWHERE event_date >= '2025-06-01'\n  AND event_date < '2025-07-01';",
+    "causalSummary": "12ヶ月分のデータが単一テーブルに混在しているため、1ヶ月分の集計であっても全ページをシーケンシャルスキャンする必要がある。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 13.58,
+      "pagesOrRowsSummary": "5,406 pages (5,406 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Seq Scan on events_unpart — 23.45 ms (100%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Plain\",\n      \"Partial Mode\": \"Finalize\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 7691.03,\n      \"Total Cost\": 7691.04,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 16,\n      \"Actual Startup Time\": 10.778,\n      \"Actual Total Time\": 13.556,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 5406,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Gather\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Startup Cost\": 7690.81,\n          \"Total Cost\": 7691.02,\n          \"Plan Rows\": 2,\n          \"Plan Width\": 16,\n          \"Actual Startup Time\": 10.725,\n          \"Actual Total Time\": 13.551,\n          \"Actual Rows\": 3,\n          \"Actual Loops\": 1,\n          \"Workers Planned\": 2,\n          \"Workers Launched\": 2,\n          \"Single Copy\": false,\n          \"Shared Hit Blocks\": 5406,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0,\n          \"Plans\": [\n            {\n              \"Node Type\": \"Aggregate\",\n              \"Strategy\": \"Plain\",\n              \"Partial Mode\": \"Partial\",\n              \"Parent Relationship\": \"Outer\",\n              \"Parallel Aware\": false,\n              \"Async Capable\": false,\n              \"Startup Cost\": 6690.81,\n              \"Total Cost\": 6690.82,\n              \"Plan Rows\": 1,\n              \"Plan Width\": 16,\n              \"Actual Startup Time\": 8.39,\n              \"Actual Total Time\": 8.391,\n              \"Actual Rows\": 1,\n              \"Actual Loops\": 3,\n              \"Shared Hit Blocks\": 5406,\n              \"Shared Read Blocks\": 0,\n              \"Shared Dirtied Blocks\": 0,\n              \"Shared Written Blocks\": 0,\n              \"Local Hit Blocks\": 0,\n              \"Local Read Blocks\": 0,\n              \"Local Dirtied Blocks\": 0,\n              \"Local Written Blocks\": 0,\n              \"Temp Read Blocks\": 0,\n              \"Temp Written Blocks\": 0,\n              \"Workers\": [],\n              \"Plans\": [\n                {\n                  \"Node Type\": \"Seq Scan\",\n                  \"Parent Relationship\": \"Outer\",\n                  \"Parallel Aware\": true,\n                  \"Async Capable\": false,\n                  \"Relation Name\": \"events_unpart\",\n                  \"Alias\": \"events_unpart\",\n                  \"Startup Cost\": 0,\n                  \"Total Cost\": 6656,\n                  \"Plan Rows\": 6961,\n                  \"Plan Width\": 4,\n                  \"Actual Startup Time\": 0.08,\n                  \"Actual Total Time\": 7.818,\n                  \"Actual Rows\": 5480,\n                  \"Actual Loops\": 3,\n                  \"Filter\": \"((event_date >= '2025-06-01'::date) AND (event_date < '2025-07-01'::date))\",\n                  \"Rows Removed by Filter\": 61187,\n                  \"Shared Hit Blocks\": 5406,\n                  \"Shared Read Blocks\": 0,\n                  \"Shared Dirtied Blocks\": 0,\n                  \"Shared Written Blocks\": 0,\n                  \"Local Hit Blocks\": 0,\n                  \"Local Read Blocks\": 0,\n                  \"Local Dirtied Blocks\": 0,\n                  \"Local Written Blocks\": 0,\n                  \"Temp Read Blocks\": 0,\n                  \"Temp Written Blocks\": 0,\n                  \"Workers\": []\n                }\n              ]\n            }\n          ]\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.058,\n    \"Triggers\": [],\n    \"Execution Time\": 13.575\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 13.56,
+          "selfTimeMs": 0.01,
+          "pctOfTotal": 0.1,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Gather",
+              "actualTimeMs": 13.55,
+              "selfTimeMs": 0,
+              "pctOfTotal": 0,
+              "estimatedRows": 2,
+              "actualRows": 3,
+              "isBottleneck": false,
+              "badges": [],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Aggregate",
+                  "actualTimeMs": 25.17,
+                  "selfTimeMs": 1.72,
+                  "pctOfTotal": 12.7,
+                  "estimatedRows": 1,
+                  "actualRows": 3,
+                  "isBottleneck": false,
+                  "badges": [
+                    "Loops ×3"
+                  ],
+                  "children": [
+                    {
+                      "id": "0.0.0.0",
+                      "operation": "Seq Scan",
+                      "actualTimeMs": 23.45,
+                      "selfTimeMs": 23.45,
+                      "pctOfTotal": 100,
+                      "estimatedRows": 6961,
+                      "actualRows": 16440,
+                      "isBottleneck": true,
+                      "badges": [
+                        "Seq Scan",
+                        "Filtered: 61,187",
+                        "Loops ×3",
+                        "Parallel"
+                      ],
+                      "children": [],
+                      "relation": "events_unpart",
+                      "buffersHit": 5406,
+                      "buffersRead": 0
+                    }
+                  ],
+                  "buffersHit": 5406,
+                  "buffersRead": 0
+                }
+              ],
+              "buffersHit": 5406,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 5406,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.06,
+      "metrics": {
+        "partitionsScanned": "1 (unpartitioned, 12 months)"
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 65.2,
+      "pagesOrRowsSummary": "200,000 max rows examined, 1 rows out",
+      "primaryBottleneck": "Table scan on events_unpart on events_unpart — 49.8 ms (76.4%)",
+      "rawExplain": "-> Aggregate: count(0), sum(events_unpart.amount)  (cost=22987 rows=1) (actual time=65.2..65.2 rows=1 loops=1)\n    -> Filter: ((events_unpart.event_date >= DATE'2025-06-01') and (events_unpart.event_date < DATE'2025-07-01'))  (cost=20795 rows=21919) (actual time=0.0595..64.3 rows=16440 loops=1)\n        -> Table scan on events_unpart  (cost=20795 rows=197309) (actual time=0.0107..49.8 rows=200000 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 65.2,
+          "selfTimeMs": 0.9,
+          "pctOfTotal": 1.4,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Filter",
+              "actualTimeMs": 64.3,
+              "selfTimeMs": 14.5,
+              "pctOfTotal": 22.2,
+              "estimatedRows": 21919,
+              "actualRows": 16440,
+              "isBottleneck": false,
+              "badges": [
+                "Filter"
+              ],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Table scan on events_unpart",
+                  "actualTimeMs": 49.8,
+                  "selfTimeMs": 49.8,
+                  "pctOfTotal": 76.4,
+                  "estimatedRows": 197309,
+                  "actualRows": 200000,
+                  "isBottleneck": true,
+                  "badges": [
+                    "Table Scan"
+                  ],
+                  "children": [],
+                  "relation": "events_unpart"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "partitionsScanned": "1 (unpartitioned, 12 months)"
+      }
+    }
+  },
+  "after": {
+    "label": "月次レンジパーティション（対象1ヶ月のみ走査）",
+    "sql": "SELECT COUNT(*) AS event_count, SUM(amount) AS total_amount\nFROM events_part\nWHERE event_date >= '2025-06-01'\n  AND event_date < '2025-07-01';",
+    "causalSummary": "パーティションキー event_date の範囲条件により 11 パーティションが除外され、該当月 (2025-06) のパーティションだけを走査する。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 3.01,
+      "pagesOrRowsSummary": "445 pages (445 hit, 0 read), 1 rows out",
+      "primaryBottleneck": "Seq Scan on events_part_2025_06 — 2.04 ms (67.8%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Aggregate\",\n      \"Strategy\": \"Plain\",\n      \"Partial Mode\": \"Simple\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 773.8,\n      \"Total Cost\": 773.81,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 16,\n      \"Actual Startup Time\": 2.997,\n      \"Actual Total Time\": 2.997,\n      \"Actual Rows\": 1,\n      \"Actual Loops\": 1,\n      \"Shared Hit Blocks\": 445,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Seq Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Relation Name\": \"events_part_2025_06\",\n          \"Alias\": \"events_part\",\n          \"Startup Cost\": 0,\n          \"Total Cost\": 691.6,\n          \"Plan Rows\": 16440,\n          \"Plan Width\": 4,\n          \"Actual Startup Time\": 0.005,\n          \"Actual Total Time\": 2.038,\n          \"Actual Rows\": 16440,\n          \"Actual Loops\": 1,\n          \"Filter\": \"((event_date >= '2025-06-01'::date) AND (event_date < '2025-07-01'::date))\",\n          \"Rows Removed by Filter\": 0,\n          \"Shared Hit Blocks\": 445,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 0,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 0,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.047,\n    \"Triggers\": [],\n    \"Execution Time\": 3.006\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 3,
+          "selfTimeMs": 0.96,
+          "pctOfTotal": 31.9,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Seq Scan",
+              "actualTimeMs": 2.04,
+              "selfTimeMs": 2.04,
+              "pctOfTotal": 67.8,
+              "estimatedRows": 16440,
+              "actualRows": 16440,
+              "isBottleneck": true,
+              "badges": [
+                "Seq Scan"
+              ],
+              "children": [],
+              "relation": "events_part_2025_06",
+              "buffersHit": 445,
+              "buffersRead": 0
+            }
+          ],
+          "buffersHit": 445,
+          "buffersRead": 0
+        }
+      ],
+      "planningTimeMs": 0.05,
+      "metrics": {
+        "partitionsScanned": 1,
+        "partitionsPruned": 11
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 7.35,
+      "pagesOrRowsSummary": "16,440 max rows examined, 1 rows out",
+      "primaryBottleneck": "Table scan on events_part on events_part — 4.65 ms (63.3%)",
+      "rawExplain": "-> Aggregate: count(0), sum(events_part.amount)  (cost=1879 rows=1) (actual time=7.35..7.35 rows=1 loops=1)\n    -> Filter: ((events_part.event_date >= DATE'2025-06-01') and (events_part.event_date < DATE'2025-07-01'))  (cost=1698 rows=1806) (actual time=0.0066..6.44 rows=16440 loops=1)\n        -> Table scan on events_part  (cost=1698 rows=16259) (actual time=0.00568..4.65 rows=16440 loops=1)\n",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Aggregate",
+          "actualTimeMs": 7.35,
+          "selfTimeMs": 0.91,
+          "pctOfTotal": 12.4,
+          "estimatedRows": 1,
+          "actualRows": 1,
+          "isBottleneck": false,
+          "badges": [],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Filter",
+              "actualTimeMs": 6.44,
+              "selfTimeMs": 1.79,
+              "pctOfTotal": 24.4,
+              "estimatedRows": 1806,
+              "actualRows": 16440,
+              "isBottleneck": false,
+              "badges": [
+                "Filter"
+              ],
+              "children": [
+                {
+                  "id": "0.0.0",
+                  "operation": "Table scan on events_part",
+                  "actualTimeMs": 4.65,
+                  "selfTimeMs": 4.65,
+                  "pctOfTotal": 63.3,
+                  "estimatedRows": 16259,
+                  "actualRows": 16440,
+                  "isBottleneck": true,
+                  "badges": [
+                    "Table Scan"
+                  ],
+                  "children": [],
+                  "relation": "events_part"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "partitionsScanned": 1,
+        "partitionsPruned": 11
+      }
+    }
+  },
+  "takeaways": [
+    "パーティションプルーニングは条件式がパーティションキーに対して直接評価できる場合（関数で包まない範囲条件）に有効になる。",
+    "時系列データの月次・日次分割は、検索範囲の削減だけでなく古い期間の DROP PARTITION による高速パージにも直結する。",
+    "パーティション数が多すぎるとプランニング時間が増えるため、保持期間とクエリ粒度に合わせた適切な分割単位を選ぶ必要がある。"
+  ]
+}

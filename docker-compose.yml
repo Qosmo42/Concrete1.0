@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: db-study-postgres
+    environment:
+      POSTGRES_USER: ${PGUSER:-bench}
+      POSTGRES_PASSWORD: ${PGPASSWORD:-bench}
+      POSTGRES_DB: ${PGDATABASE:-bench}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - random_page_cost=1.1
+    ports:
+      - "${PGPORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-bench} -d ${PGDATABASE:-bench}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  mysql:
+    image: mysql:8.4
+    container_name: db-study-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootbench}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-bench}
+      MYSQL_USER: ${MYSQL_USER:-bench}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-bench}
+    command:
+      - --innodb-buffer-pool-size=256M
+      - --local-infile=1
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u${MYSQL_USER:-bench} -p${MYSQL_PASSWORD:-bench}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15

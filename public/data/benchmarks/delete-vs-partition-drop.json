@@ -1,0 +1,178 @@
+{
+  "id": "delete-vs-partition-drop",
+  "title": "古いデータのパージ: 大量行 DELETE vs パーティション切り離し・DROP",
+  "category": "20TB無停止運用",
+  "chapterId": "ch8-giant-table-ops",
+  "datasetSummary": "月次パーティション分割された archive_logs 200,000 行（12ヶ月）から最古月 2025-01（17,060 行）をパージ",
+  "before": {
+    "label": "範囲指定 DELETE（行単位の削除・デッドタプル発生）",
+    "sql": "DELETE FROM archive_logs\nWHERE created_at >= TIMESTAMP '2025-01-01 00:00:00'\n  AND created_at < TIMESTAMP '2025-02-01 00:00:00';",
+    "causalSummary": "対象月の全行を走査して1行ずつ削除マーク（PG は xmax 更新と全ページ Dirty 化、MySQL は Undo ログ記録と削除マーク）を行うため、行数に比例して実行時間・WAL/Redo・デッドタプルが増大し VACUUM 完了まで領域も返却されない。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 9.4,
+      "planningTimeMs": 0.23,
+      "pagesOrRowsSummary": "18,128 pages (535 dirtied), 17,060 dead tuples, 0 B reclaimed",
+      "primaryBottleneck": "ModifyTable on archive_logs — 7.15 ms (76.1%)",
+      "rawExplain": "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"ModifyTable\",\n      \"Operation\": \"Delete\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Relation Name\": \"archive_logs\",\n      \"Alias\": \"archive_logs\",\n      \"Startup Cost\": 0,\n      \"Total Cost\": 789.9,\n      \"Plan Rows\": 0,\n      \"Plan Width\": 0,\n      \"Actual Startup Time\": 9.368,\n      \"Actual Total Time\": 9.368,\n      \"Actual Rows\": 0,\n      \"Actual Loops\": 1,\n      \"Target Tables\": [\n        {\n          \"Relation Name\": \"archive_logs_p2025_01\",\n          \"Alias\": \"archive_logs_1\"\n        }\n      ],\n      \"Shared Hit Blocks\": 18128,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 535,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Seq Scan\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Relation Name\": \"archive_logs_p2025_01\",\n          \"Alias\": \"archive_logs_1\",\n          \"Startup Cost\": 0,\n          \"Total Cost\": 789.9,\n          \"Plan Rows\": 17060,\n          \"Plan Width\": 10,\n          \"Actual Startup Time\": 0.004,\n          \"Actual Total Time\": 2.224,\n          \"Actual Rows\": 17060,\n          \"Actual Loops\": 1,\n          \"Filter\": \"((created_at >= '2025-01-01 00:00:00'::timestamp without time zone) AND (created_at < '2025-02-01 00:00:00'::timestamp without time zone))\",\n          \"Rows Removed by Filter\": 0,\n          \"Shared Hit Blocks\": 534,\n          \"Shared Read Blocks\": 0,\n          \"Shared Dirtied Blocks\": 0,\n          \"Shared Written Blocks\": 0,\n          \"Local Hit Blocks\": 0,\n          \"Local Read Blocks\": 0,\n          \"Local Dirtied Blocks\": 0,\n          \"Local Written Blocks\": 0,\n          \"Temp Read Blocks\": 0,\n          \"Temp Written Blocks\": 0\n        }\n      ]\n    },\n    \"Planning\": {\n      \"Shared Hit Blocks\": 40,\n      \"Shared Read Blocks\": 0,\n      \"Shared Dirtied Blocks\": 2,\n      \"Shared Written Blocks\": 0,\n      \"Local Hit Blocks\": 0,\n      \"Local Read Blocks\": 0,\n      \"Local Dirtied Blocks\": 0,\n      \"Local Written Blocks\": 0,\n      \"Temp Read Blocks\": 0,\n      \"Temp Written Blocks\": 0\n    },\n    \"Planning Time\": 0.229,\n    \"Triggers\": [],\n    \"Execution Time\": 9.399\n  }\n]",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "ModifyTable",
+          "actualTimeMs": 9.37,
+          "selfTimeMs": 7.15,
+          "pctOfTotal": 76.1,
+          "estimatedRows": 0,
+          "actualRows": 0,
+          "isBottleneck": true,
+          "badges": [
+            "Dirtied: 535 pages"
+          ],
+          "children": [
+            {
+              "id": "0.0",
+              "operation": "Seq Scan",
+              "actualTimeMs": 2.22,
+              "selfTimeMs": 2.22,
+              "pctOfTotal": 23.6,
+              "estimatedRows": 17060,
+              "actualRows": 17060,
+              "isBottleneck": false,
+              "badges": [
+                "Seq Scan"
+              ],
+              "children": [],
+              "relation": "archive_logs_p2025_01",
+              "buffersHit": 534,
+              "buffersRead": 0
+            }
+          ],
+          "relation": "archive_logs",
+          "buffersHit": 18128,
+          "buffersRead": 0
+        }
+      ],
+      "metrics": {
+        "purgedRows": 17060,
+        "deadTuplesCreated": 17060,
+        "buffersDirtied": 535,
+        "reclaimedBytes": 0
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 79.47,
+      "pagesOrRowsSummary": "17,060 rows marked deleted + Undo logged, 0 B .ibd space reclaimed",
+      "primaryBottleneck": "Row-by-row DELETE + Undo/Purge queue on archive_logs (p202501) — 79.47 ms (100%)",
+      "rawExplain": "-> <not executable by iterator executor>\n-- 5-run median DELETE execution time: 79.47 ms (17,060 rows logged to Undo)",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "Delete on archive_logs (p202501)",
+          "relation": "archive_logs",
+          "actualTimeMs": 79.47,
+          "selfTimeMs": 79.47,
+          "pctOfTotal": 100,
+          "estimatedRows": 17060,
+          "actualRows": 17060,
+          "isBottleneck": true,
+          "badges": [
+            "17,060 Undo rows",
+            "0 B reclaimed"
+          ],
+          "children": []
+        }
+      ],
+      "metrics": {
+        "purgedRows": 17060,
+        "undoRowsWritten": 17060,
+        "reclaimedBytes": 0
+      }
+    }
+  },
+  "after": {
+    "label": "PG: DETACH + DROP PARTITION / MySQL: DROP PARTITION",
+    "sql": "-- PostgreSQL:\nALTER TABLE archive_logs DETACH PARTITION archive_logs_p2025_01;\nDROP TABLE archive_logs_p2025_01;\n\n-- MySQL 8.4:\nALTER TABLE archive_logs DROP PARTITION p202501;",
+    "causalSummary": "月次パーティション単位で切り離し・削除（PG は DETACH PARTITION + DROP TABLE、MySQL は DROP PARTITION）を行うことで、行走査・Undo・デッドタプルを一切発生させずファイルシステムの unlink とカタログ更新だけで瞬時に容量を OS へ返却できる。",
+    "postgres": {
+      "engine": "postgres",
+      "version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)",
+      "provenance": "docker-measured",
+      "executionTimeMs": 2.61,
+      "pagesOrRowsSummary": "Metadata DDL + file unlink (17,060 rows purged, 0 dead tuples, 5.48 MB reclaimed)",
+      "primaryBottleneck": "ALTER TABLE ... DETACH / DROP PARTITION — 2.61 ms (100%)",
+      "rawExplain": "-- PostgreSQL DDL operations bypass the row-at-a-time executor:\nALTER TABLE archive_logs DETACH PARTITION archive_logs_p2025_01;\nDROP TABLE archive_logs_p2025_01;\n-- 5-run median execution time: 2.61 ms\n-- Purged partition size unlinked immediately: 5.48 MB (5,742,592 bytes)\n-- Dead tuples created: 0 | Heap pages dirtied: 0",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "ALTER TABLE ... DETACH / DROP PARTITION",
+          "relation": "archive_logs_p2025_01",
+          "actualTimeMs": 2.61,
+          "selfTimeMs": 2.61,
+          "pctOfTotal": 100,
+          "estimatedRows": 0,
+          "actualRows": 0,
+          "buffersHit": 0,
+          "buffersRead": 0,
+          "isBottleneck": true,
+          "badges": [
+            "Metadata DDL",
+            "0 Dead Tuples",
+            "Reclaimed 5.48 MB"
+          ],
+          "children": []
+        }
+      ],
+      "metrics": {
+        "purgedRows": 17060,
+        "deadTuplesCreated": 0,
+        "buffersDirtied": 0,
+        "reclaimedBytes": 5742592,
+        "reclaimedSize": "5.48 MB",
+        "speedupRatio": 3.6
+      }
+    },
+    "mysql": {
+      "engine": "mysql",
+      "version": "MySQL 8.4.13",
+      "provenance": "docker-measured",
+      "executionTimeMs": 8.55,
+      "pagesOrRowsSummary": "Partition .ibd unlink (17,060 rows purged, 0 Undo rows)",
+      "primaryBottleneck": "ALTER TABLE ... DROP PARTITION — 8.55 ms (100%)",
+      "rawExplain": "ALTER TABLE archive_logs DROP PARTITION p202501;\n-- 5-run median DDL execution time: 8.55 ms\n-- InnoDB unlinks partition tablespace archive_logs#p#p202501.ibd directly (0 Undo rows)",
+      "nodes": [
+        {
+          "id": "0",
+          "operation": "ALTER TABLE ... DROP PARTITION",
+          "relation": "archive_logs",
+          "actualTimeMs": 8.55,
+          "selfTimeMs": 8.55,
+          "pctOfTotal": 100,
+          "estimatedRows": 0,
+          "actualRows": 0,
+          "isBottleneck": true,
+          "badges": [
+            "Metadata DDL",
+            "0 Undo Rows",
+            ".ibd Unlink"
+          ],
+          "children": []
+        }
+      ],
+      "metrics": {
+        "purgedRows": 17060,
+        "undoRowsWritten": 0,
+        "speedupRatio": 9.3
+      }
+    }
+  },
+  "takeaways": [
+    "大量 DELETE はストレージを即座に空けないばかりか、大量の Dirty ページ書き出しと WAL/Undo 急増で本番クエリの I/O スループットを圧迫する。",
+    "PostgreSQL 14+ では ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY を使うことで、親テーブルへの ACCESS EXCLUSIVE ロックを避けつつ無停止で旧パーティションを切り離せる。",
+    "MySQL InnoDB の DROP PARTITION はパーティション専用 .ibd ファイルを直接削除するため高速だが、メタデータロック（MDL）待機を防ぐためロックタイムアウト設定と低負荷時間帯の実行を組み合わせる。"
+  ]
+}

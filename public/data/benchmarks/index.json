@@ -1,0 +1,87 @@
+{
+  "generatedAt": "2026-12-20T14:42:04.955Z",
+  "datasetRows": 200000,
+  "scenarios": [
+    {
+      "id": "pagination-offset-vs-keyset",
+      "title": "ページネーション: OFFSET vs Keyset (Cursor)",
+      "category": "インデックスと実行計画",
+      "chapterId": "ch2-indexes",
+      "summary": "深いページに対する OFFSET は先頭から全件を読み捨てるため O(N) で劣化する。前ページ末尾の複合キーを WHERE 条件に渡す Keyset ページネーション（PostgreSQL のタプル比較、MySQL の展開形範囲条件）は B-Tree を直接シークし O(log N) に抑える。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "composite-index-order",
+      "title": "複合インデックス列順: Range先行 vs Equality先行",
+      "category": "インデックスと実行計画",
+      "chapterId": "ch2-indexes",
+      "summary": "複合 B-Tree インデックスでは等価条件 (Equality) 列を先頭、範囲・ソート条件 (Range/Order) 列を後続に置くと探索範囲が劇的に狭まる。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "covering-index-only",
+      "title": "カバリングインデックス: Heap Fetch あり vs Index-Only Scan",
+      "category": "インデックスと実行計画",
+      "chapterId": "ch2-indexes",
+      "summary": "クエリが参照する列をすべてインデックスに含める（PostgreSQL は INCLUDE + VACUUM、MySQL は複合インデックス）ことで、テーブル本体（ヒープ／クラスタ化インデックス）へのランダム参照を排除できる。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "mvcc-update-bloat",
+      "title": "MVCC肥大化: 大量UPDATE直後 (デッドタプル) vs VACUUM後",
+      "category": "MVCCと肥大化",
+      "chapterId": "ch3-mvcc",
+      "summary": "PostgreSQL の追記型 MVCC では UPDATE ごとに新タプルが書き込まれ旧タプルがデッドタプルとして残留する。テーブル肥大化がスキャンページ数とレイテンシに与える影響を実測する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "partition-pruning",
+      "title": "パーティションプルーニング: 非パーティション全走査 vs 月次レンジパーティション",
+      "category": "パーティショニングとバルク",
+      "chapterId": "ch4-partition-bulk",
+      "summary": "日付レンジで月次パーティション分割を行うと、WHERE 句の期間条件から対象外のパーティションが実行計画段階で除外（プルーニング）され、走査量が 1/12 近くに縮小する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "bulk-load-throughput",
+      "title": "バルクロード: 1件ずつINSERT vs バッチINSERT",
+      "category": "パーティショニングとバルク",
+      "chapterId": "ch4-partition-bulk",
+      "summary": "1行ごとの個別 INSERT はステートメントごとのパース・プラン・WAL 同期オーバーヘッドが支配的になる。単一トランザクション内のマルチロウバッチ INSERT にまとめることでスループットが桁違いに向上する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "brin-vs-btree-footprint",
+      "title": "インデックス容量: B-Tree vs BRIN / 時間順クラスタ化インデックス",
+      "category": "20TB容量とインデックス",
+      "chapterId": "ch7-storage-footprint",
+      "summary": "時系列追記テーブルに対する全行 B-Tree インデックスは数十億行規模で数百 GB に達し共有バッファを圧迫する。PostgreSQL の BRIN（ブロックレンジ索引）や MySQL InnoDB の時間先行クラスタ化インデックスにより、索引フットプリントを数十分の1〜ゼロに削減する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "partial-index-skew",
+      "title": "偏りのある状態列: フル複合B-Tree vs 部分インデックス (Partial Index)",
+      "category": "20TB容量とインデックス",
+      "chapterId": "ch7-storage-footprint",
+      "summary": "99% が archived、1% だけが処理待ち queued という極端な偏りを持つテーブルでは、全行を索引化するフル B-Tree の 99% が死蔵領域になる。PostgreSQL の WHERE 付き部分インデックスと MySQL の仮想生成列インデックスの物理フットプリント差を実測する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    },
+    {
+      "id": "delete-vs-partition-drop",
+      "title": "古いデータのパージ: 大量行 DELETE vs パーティション切り離し・DROP",
+      "category": "20TB無停止運用",
+      "chapterId": "ch8-giant-table-ops",
+      "summary": "月次データの履歴パージを DELETE で実行すると、全行走査・WAL/Undo 大量生成・デッドタプル蓄積（PG）やパージスレッド遅延（MySQL）を招く。月次レンジパーティションの DETACH / DROP PARTITION によるメタデータ・ファイル単位の即時回収と比較する。",
+      "pgProvenance": "docker-measured",
+      "mysqlProvenance": "docker-measured"
+    }
+  ]
+}
