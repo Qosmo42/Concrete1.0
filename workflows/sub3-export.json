@@ -1,0 +1,210 @@
+{
+  "id": "szCsListExpo0003",
+  "name": "CS-PL · Product listing · 3 Store CSV exports (code) + launch posts and FAQ (AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Sub-workflow 3 · Export + launch\n**Code** builds three import files from the checked listings: a Shopify product CSV (one row per colour x size variant, SEO title, meta description, alt text), a WooCommerce CSV (variable product plus variations with parent SKU) and a Facebook / Instagram catalog CSV (item_group_id, colour, size, BDT price and sale price).\n\nThe free LLM then writes a launch post for Facebook and Instagram in English and Bangla, hashtags and 3 buyer FAQs per product. Guards remove phone numbers, links, invented numbers and unverifiable claims; the price must match the listing.",
+        "height": 280,
+        "width": 440,
+        "color": 5
+      },
+      "id": "c4dcd344-3bb5-5605-a8c4-4aa438d5d805",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "7f05b3c8-e804-5e6b-b147-b56b49abb748",
+      "name": "Called by parent workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#fff;border:1px solid #e6ebf3;border-radius:18px;padding:18px 20px;margin:14px 0;text-align:left;box-shadow:0 12px 32px -20px rgba(16,40,90,.28);color:#2b3a52;line-height:1.55\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 8px;font-size:16.5px;font-weight:700;letter-spacing:-.01em;color:#0f1b2d;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:7px 0;text-align:left;line-height:1.6;color:#2b3a52\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:8px 0 8px 20px;line-height:1.6;color:#2b3a52\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:5px 12px;border-radius:999px;background:' + c + ';color:#fff;font-size:12.5px;font-weight:650;letter-spacing:.01em;box-shadow:0 6px 16px -8px ' + c + '\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;margin-top:8px\">' + rows.map(r => '<tr><td style=\"color:#5b6b80;padding:9px 12px 9px 0;vertical-align:top;border-top:1px solid #eef2f7;width:38%\">' + esc(r[0]) + '</td><td style=\"padding:9px 0;border-top:1px solid #eef2f7;color:#0f1b2d;font-weight:600\">' + esc(r[1]) + '</td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto;border:1px solid #e6ebf3;border-radius:14px;margin-top:8px\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;text-align:left\"><tr style=\"background:#f3f6fb\">' + head.map(h => '<th style=\"padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5b6b80;font-weight:650\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:10px 12px;border-top:1px solid #eef2f7;vertical-align:top;color:#0f1b2d\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:22px 0 6px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#fffaf0,#fff6e0);border:1px solid #f3d995;font-size:13px;text-align:left;line-height:1.6;color:#6b4e00\"><b style=\"display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#b26a00;margin-bottom:4px\">Free-model demo</b>Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<div style=\"margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\"><a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;font-weight:600;font-size:14px;text-decoration:none\">More live demos</a><a href=\"https://saizul.com/contact/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:#fff;border:1px solid #d5ddea;color:#0f1b2d;font-weight:600;font-size:14px;text-decoration:none\">Build this for my business</a></div><p style=\"margin-top:14px;font-size:12px;color:#8a97aa;text-align:center;line-height:1.55\">Built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by Saizul Amin. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $input.first().json.ctx;\nif (!ctx || !ctx.items) throw new Error('Skipped because an earlier step failed.');\n\nconst lc = s => String(s ?? '').toLowerCase();\nconst digits = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst fmtTk = v => 'Tk ' + Math.round(Number(v) || 0).toLocaleString('en-IN');\nconst plain = s => digits(lc(s)).replace(/(\\d),(\\d)/g, '$1$2');\n// claims a listing must not make unless the seller wrote them\nconst BAN = [/100\\s*%\\s*(?:original|authentic|genuine|pure|natural|organic|guaranteed)/i, /\\b(?:authentic|genuine|original product|original quality)\\b/i,\n  /\\bthe best\\b|\\bbest[- ](?:quality|price|seller|selling|in (?:bangladesh|bd|town|the market))\\b/i, /\\b(?:no\\.?\\s?1|number one)\\b/i, /\\bcheapest\\b|\\blowest price\\b/i,\n  /\\bguarantee(?:d|s)?\\b/i, /\\blifetime\\b/i, /\\bfree (?:delivery|shipping|home delivery)\\b/i, /\\bcash on delivery\\b/i,\n  /\\b(?:cures?|heals?|treats? (?:\\w+ ){0,2}(?:disease|illness|infection|cough|cold|diabetes|pain)|prevents? (?:disease|illness|infection)|boosts? (?:your )?immunity|doctor[- ]recommended|clinically (?:proven|tested)|chemical[- ]free)\\b/i,\n  /\\b(?:halal certified|bsti (?:approved|certified)|iso certified|certified organic|fda approved)\\b/i, /\\bwater ?proof\\b|\\bwater[- ]?resistan(?:t|ce)\\b|\\brain(?:proof)?\\b/i, /\\bpure\\b|\\bpurest\\b|\\b100\\s*%\\s*natural\\b/i,\n  /(?:১০০\\s*%\\s*খাঁটি|অরিজিনাল|খাঁটি|গ্যারান্টি|সেরা মানের|সবচেয়ে সস্তা|সবচেয়ে কম দাম|ফ্রি ডেলিভারি|ফ্রি হোম ডেলিভারি|ক্যাশ অন ডেলিভারি|রোগ নিরাময়|রোগ সারায়|রোগ প্রতিরোধ ক্ষমতা বাড়ায়|বৃষ্টি|ওয়াটারপ্রুফ|বিশুদ্ধ|শুদ্ধ|১০০\\s*%\\s*প্রাকৃতিক|ভেজালমুক্ত)/];\nconst UNITS = '(mah|hours?|hrs?|gb|tb|watts?|w|mm|cm|inch(?:es)?|kg|gm|grams?|g|ml|litres?|liters?|ltr|l|months?|years?|%|days?|pcs|pieces)';\n// a number with a unit, or a taka amount, that is not in the seller's text\nfunction badNumber(p, src) {\n  const t = plain(p);\n  const has = n => new RegExp('(^|[^\\\\d.])' + n.replace('.', '\\\\.') + '(?![\\\\d])').test(src);\n  for (const m of t.matchAll(new RegExp('(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*' + UNITS + '(?![a-z])', 'g'))) if (!has(m[1])) return m[0];\n  for (const m of t.matchAll(/(?:৳|tk\\.?|taka|bdt)\\s*(\\d{2,7})|(\\d{2,7})\\s*(?:৳|tk|taka|টাকা|bdt)/g)) { const n = m[1] || m[2]; if (!has(n)) return m[0]; }\n  return '';\n}\nfunction banned(p, src) {\n  for (const re of BAN) { const m = String(p).match(re); if (m && !src.includes(lc(m[0]).trim())) return m[0]; }\n  return '';\n}\n// drop every sentence (or bullet) with a banned claim or an invented number; record why\nfunction guardText(s, src, where, flags) {\n  const parts = String(s ?? '').split(/(?<=[.!?।])\\s+/); const keep = [];\n  for (const p of parts) { if (!p.trim()) continue;\n    const b = banned(p, src), n = b ? '' : badNumber(p, src);\n    if (b) flags.push({ where, phrase: clip(b, 60), why: 'claim not in your product info' });\n    else if (n) flags.push({ where, phrase: clip(n, 60), why: 'number not in your product info' });\n    else keep.push(p); }\n  return keep.join(' ').trim();\n}\nconst stripContact = s => String(s ?? '').replace(/https?:\\/\\/\\S+|www\\.\\S+/gi, '').replace(/(?:\\+?88[\\s-]?)?01[3-9]\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{3}/g, '').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '');\n\nconst q = v => { const s = String(v ?? ''); return /[\",\\n\\r]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s; };\nconst toCsv = rows => rows.map(r => r.map(q).join(',')).join('\\n');\nconst html = p => p.description.split('\\n\\n').map(x => '<p>' + x + '</p>').join('') + '<ul>' + p.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>';\nconst domain = ctx.store_slug + '.example';\nconst SH = [['Handle', 'Title', 'Body (HTML)', 'Vendor', 'Type', 'Tags', 'Published', 'Option1 Name', 'Option1 Value', 'Option2 Name', 'Option2 Value', 'Variant SKU', 'Variant Grams',\n  'Variant Inventory Tracker', 'Variant Inventory Qty', 'Variant Price', 'Variant Compare At Price', 'Variant Requires Shipping', 'Variant Taxable', 'Image Src', 'Image Alt Text', 'SEO Title', 'SEO Description', 'Status']];\nconst WO = [['Type', 'SKU', 'Name', 'Published', 'Short description', 'Description', 'Regular price', 'Sale price', 'Categories', 'Tags', 'Stock', 'Parent',\n  'Attribute 1 name', 'Attribute 1 value(s)', 'Attribute 1 visible', 'Attribute 1 global', 'Attribute 2 name', 'Attribute 2 value(s)', 'Attribute 2 visible', 'Attribute 2 global', 'Images']];\nconst FB = [['id', 'item_group_id', 'title', 'description', 'availability', 'condition', 'price', 'sale_price', 'link', 'image_link', 'brand', 'color', 'size', 'product_type', 'inventory']];\nconst money = v => v ? Number(v).toFixed(2) : '';\nfor (const p of ctx.products) {\n  const o1 = p.colours.length ? 'Color' : (p.sizes.length ? 'Size' : 'Title'), o2 = p.colours.length && p.sizes.length ? 'Size' : '';\n  const img = 'https://' + domain + '/images/' + p.handle + '.jpg';\n  const regular = p.compare > p.price ? p.compare : p.price, sale = p.compare > p.price ? p.price : '';\n  p.variants.forEach((v, i) => {\n    const v1 = p.colours.length ? v.colour : (p.sizes.length ? v.size : 'Default Title'), v2 = o2 ? v.size : '';\n    const first = i === 0;\n    SH.push([p.handle, first ? p.title : '', first ? html(p) : '', first ? (p.brand || ctx.store) : '', first ? p.type : '', first ? p.tags.join(', ') : '', first ? 'TRUE' : '',\n      first ? o1 : '', v1, first ? o2 : '', v2, v.sku, Math.round(v.grams || 0), 'shopify', v.qty, money(v.price), p.compare > p.price ? money(p.compare) : '', 'TRUE', 'TRUE',\n      first ? img : '', first ? p.alts[0] : '', first ? p.title : '', first ? p.meta : '', first ? 'draft' : '']);\n  });\n  const attrs = [];\n  if (p.colours.length) attrs.push(['Color', p.colours]); if (p.sizes.length) attrs.push(['Size', p.sizes]);\n  const simple = p.variants.length === 1;\n  const a = (i, vals) => attrs[i] ? [attrs[i][0], vals ? vals[i] : attrs[i][1].join(', '), '1', '0'] : ['', '', '', ''];\n  WO.push([simple ? 'simple' : 'variable', p.sku, p.title, '0', p.bullets.slice(0, 3).join(' · '), html(p), simple ? money(regular) : '', simple ? money(sale) : '', p.category + ' > ' + p.type, p.tags.join(', '),\n    simple ? p.variants[0].qty : '', '', ...a(0), ...a(1), img]);\n  if (!simple) for (const v of p.variants) {\n    const vals = []; if (p.colours.length) vals.push(v.colour); if (p.sizes.length) vals.push(v.size);\n    WO.push(['variation', v.sku, p.title + ' - ' + vals.join(', '), '1', '', '', money(regular), money(sale), '', '', v.qty, p.sku, ...a(0, vals), ...a(1, vals), '']);\n  }\n  for (const v of p.variants) FB.push([v.sku, p.sku, clip(p.title, 150), clip(p.description.replace(/\\n+/g, ' '), 5000), v.qty > 0 || !p.stock ? 'in stock' : 'out of stock', 'new',\n    money(regular) + ' BDT', sale ? money(sale) + ' BDT' : '', 'https://' + domain + '/products/' + p.handle, img, p.brand || ctx.store, v.colour, v.size, p.category + ' > ' + p.type, v.qty]);\n}\nctx.csv = { shopify: toCsv(SH), woocommerce: toCsv(WO), facebook: toCsv(FB) };\nctx.csv_rows = { shopify: SH.length - 1, woocommerce: WO.length - 1, facebook: FB.length - 1 };\nctx.domain = domain;\n\nreturn [{ json: { ctx } }];"
+      },
+      "id": "178af1ff-0955-5150-a653-f883e371b01e",
+      "name": "Build Shopify, WooCommerce, FB CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#fff;border:1px solid #e6ebf3;border-radius:18px;padding:18px 20px;margin:14px 0;text-align:left;box-shadow:0 12px 32px -20px rgba(16,40,90,.28);color:#2b3a52;line-height:1.55\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 8px;font-size:16.5px;font-weight:700;letter-spacing:-.01em;color:#0f1b2d;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:7px 0;text-align:left;line-height:1.6;color:#2b3a52\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:8px 0 8px 20px;line-height:1.6;color:#2b3a52\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:5px 12px;border-radius:999px;background:' + c + ';color:#fff;font-size:12.5px;font-weight:650;letter-spacing:.01em;box-shadow:0 6px 16px -8px ' + c + '\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;margin-top:8px\">' + rows.map(r => '<tr><td style=\"color:#5b6b80;padding:9px 12px 9px 0;vertical-align:top;border-top:1px solid #eef2f7;width:38%\">' + esc(r[0]) + '</td><td style=\"padding:9px 0;border-top:1px solid #eef2f7;color:#0f1b2d;font-weight:600\">' + esc(r[1]) + '</td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto;border:1px solid #e6ebf3;border-radius:14px;margin-top:8px\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;text-align:left\"><tr style=\"background:#f3f6fb\">' + head.map(h => '<th style=\"padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5b6b80;font-weight:650\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:10px 12px;border-top:1px solid #eef2f7;vertical-align:top;color:#0f1b2d\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:22px 0 6px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#fffaf0,#fff6e0);border:1px solid #f3d995;font-size:13px;text-align:left;line-height:1.6;color:#6b4e00\"><b style=\"display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#b26a00;margin-bottom:4px\">Free-model demo</b>Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<div style=\"margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\"><a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;font-weight:600;font-size:14px;text-decoration:none\">More live demos</a><a href=\"https://saizul.com/contact/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:#fff;border:1px solid #d5ddea;color:#0f1b2d;font-weight:600;font-size:14px;text-decoration:none\">Build this for my business</a></div><p style=\"margin-top:14px;font-size:12px;color:#8a97aa;text-align:center;line-height:1.55\">Built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by Saizul Amin. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $input.first().json.ctx;\nif (!ctx || !ctx.items) throw new Error('Skipped because an earlier step failed.');\n\nconst lc = s => String(s ?? '').toLowerCase();\nconst digits = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst fmtTk = v => 'Tk ' + Math.round(Number(v) || 0).toLocaleString('en-IN');\nconst plain = s => digits(lc(s)).replace(/(\\d),(\\d)/g, '$1$2');\n// claims a listing must not make unless the seller wrote them\nconst BAN = [/100\\s*%\\s*(?:original|authentic|genuine|pure|natural|organic|guaranteed)/i, /\\b(?:authentic|genuine|original product|original quality)\\b/i,\n  /\\bthe best\\b|\\bbest[- ](?:quality|price|seller|selling|in (?:bangladesh|bd|town|the market))\\b/i, /\\b(?:no\\.?\\s?1|number one)\\b/i, /\\bcheapest\\b|\\blowest price\\b/i,\n  /\\bguarantee(?:d|s)?\\b/i, /\\blifetime\\b/i, /\\bfree (?:delivery|shipping|home delivery)\\b/i, /\\bcash on delivery\\b/i,\n  /\\b(?:cures?|heals?|treats? (?:\\w+ ){0,2}(?:disease|illness|infection|cough|cold|diabetes|pain)|prevents? (?:disease|illness|infection)|boosts? (?:your )?immunity|doctor[- ]recommended|clinically (?:proven|tested)|chemical[- ]free)\\b/i,\n  /\\b(?:halal certified|bsti (?:approved|certified)|iso certified|certified organic|fda approved)\\b/i, /\\bwater ?proof\\b|\\bwater[- ]?resistan(?:t|ce)\\b|\\brain(?:proof)?\\b/i, /\\bpure\\b|\\bpurest\\b|\\b100\\s*%\\s*natural\\b/i,\n  /(?:১০০\\s*%\\s*খাঁটি|অরিজিনাল|খাঁটি|গ্যারান্টি|সেরা মানের|সবচেয়ে সস্তা|সবচেয়ে কম দাম|ফ্রি ডেলিভারি|ফ্রি হোম ডেলিভারি|ক্যাশ অন ডেলিভারি|রোগ নিরাময়|রোগ সারায়|রোগ প্রতিরোধ ক্ষমতা বাড়ায়|বৃষ্টি|ওয়াটারপ্রুফ|বিশুদ্ধ|শুদ্ধ|১০০\\s*%\\s*প্রাকৃতিক|ভেজালমুক্ত)/];\nconst UNITS = '(mah|hours?|hrs?|gb|tb|watts?|w|mm|cm|inch(?:es)?|kg|gm|grams?|g|ml|litres?|liters?|ltr|l|months?|years?|%|days?|pcs|pieces)';\n// a number with a unit, or a taka amount, that is not in the seller's text\nfunction badNumber(p, src) {\n  const t = plain(p);\n  const has = n => new RegExp('(^|[^\\\\d.])' + n.replace('.', '\\\\.') + '(?![\\\\d])').test(src);\n  for (const m of t.matchAll(new RegExp('(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*' + UNITS + '(?![a-z])', 'g'))) if (!has(m[1])) return m[0];\n  for (const m of t.matchAll(/(?:৳|tk\\.?|taka|bdt)\\s*(\\d{2,7})|(\\d{2,7})\\s*(?:৳|tk|taka|টাকা|bdt)/g)) { const n = m[1] || m[2]; if (!has(n)) return m[0]; }\n  return '';\n}\nfunction banned(p, src) {\n  for (const re of BAN) { const m = String(p).match(re); if (m && !src.includes(lc(m[0]).trim())) return m[0]; }\n  return '';\n}\n// drop every sentence (or bullet) with a banned claim or an invented number; record why\nfunction guardText(s, src, where, flags) {\n  const parts = String(s ?? '').split(/(?<=[.!?।])\\s+/); const keep = [];\n  for (const p of parts) { if (!p.trim()) continue;\n    const b = banned(p, src), n = b ? '' : badNumber(p, src);\n    if (b) flags.push({ where, phrase: clip(b, 60), why: 'claim not in your product info' });\n    else if (n) flags.push({ where, phrase: clip(n, 60), why: 'number not in your product info' });\n    else keep.push(p); }\n  return keep.join(' ').trim();\n}\nconst stripContact = s => String(s ?? '').replace(/https?:\\/\\/\\S+|www\\.\\S+/gi, '').replace(/(?:\\+?88[\\s-]?)?01[3-9]\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{3}/g, '').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '');\n\nconst L = ctx.products.map(p => ({ n: p.n, title: p.title, title_bn: p.title_bn, price: p.price_label, old_price: p.compare_label, discount_percent: p.discount || 0, colours: p.colours, sizes: p.sizes,\n  bullets: p.bullets, material: p.material, weight_or_volume: p.weight_label, warranty: p.warranty, origin: p.origin, usage: p.usage }));\nconst prompt = `Write launch content for ${ctx.store}, a fictional online shop in Bangladesh, using ONLY these listings. Tone: ${ctx.tone}. Never add facts, numbers, discounts, delivery times, delivery charges, payment methods, phone numbers or links that are not in the data. Do not write: 100% original, authentic, genuine, best, No.1, cheapest, guaranteed, lifetime, free delivery, cash on delivery, any health claim.\nLISTINGS: ${JSON.stringify(L)}\nReturn items, one per product with the same n. Fields: n, caption_en (Facebook and Instagram launch post in English, max 70 words, friendly, mentions the price exactly as given (and the old price only if given), ends with a call to action to message the page or tap Shop now; no links, no emoji), caption_bn (the same post in Bangla script, max 60 words, same facts), hashtags (4-6 hashtags, no spaces, each starts with #), faq (exactly 3 items {q, a}: questions buyers in Bangladesh really ask about this kind of product, such as size, fabric, care, battery, warranty, storage or delivery; answer only from the data, and if the data does not answer it say: Please message us and we will confirm.).`;\nconst _jp = prompt + \"\\n\\nReturn ONLY one valid JSON object, no markdown, no extra text, with exactly this shape: {\\\"items\\\": [{\\\"n\\\": number, \\\"caption_en\\\": string, \\\"caption_bn\\\": string, \\\"hashtags\\\": [string, ...], \\\"faq\\\": [{\\\"q\\\": string, \\\"a\\\": string}, ...]}, ...]}\";\nconst gbody = { model: \"openai/gpt-oss-120b\", temperature: 0.6, reasoning_effort: 'low', max_completion_tokens: 4500, messages: [{ role: 'user', content: _jp }] };\ngbody.response_format = { type: 'json_object' };\n\nreturn [{ json: { ctx, gbody } }];"
+      },
+      "id": "0fcccf49-4d04-5192-a3e2-89b8366c1f71",
+      "name": "Build launch prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gbody) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "977c4dd0-cb71-5437-8592-86634410b4be",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "GROQ_CREDENTIAL_ID",
+          "name": "Groq"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $('Build launch prompt').item.json.gbody, { model: 'nvidia/nemotron-3-ultra-550b-a55b:free', tools: undefined, reasoning_effort: undefined, max_completion_tokens: undefined, max_tokens: 4000 })) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "6fe4a9dc-00c9-5ff7-8db0-be40b105a2f9",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OPENROUTER_CREDENTIAL_ID",
+          "name": "OpenRouter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 8000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#fff;border:1px solid #e6ebf3;border-radius:18px;padding:18px 20px;margin:14px 0;text-align:left;box-shadow:0 12px 32px -20px rgba(16,40,90,.28);color:#2b3a52;line-height:1.55\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 8px;font-size:16.5px;font-weight:700;letter-spacing:-.01em;color:#0f1b2d;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:7px 0;text-align:left;line-height:1.6;color:#2b3a52\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:8px 0 8px 20px;line-height:1.6;color:#2b3a52\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:5px 12px;border-radius:999px;background:' + c + ';color:#fff;font-size:12.5px;font-weight:650;letter-spacing:.01em;box-shadow:0 6px 16px -8px ' + c + '\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;margin-top:8px\">' + rows.map(r => '<tr><td style=\"color:#5b6b80;padding:9px 12px 9px 0;vertical-align:top;border-top:1px solid #eef2f7;width:38%\">' + esc(r[0]) + '</td><td style=\"padding:9px 0;border-top:1px solid #eef2f7;color:#0f1b2d;font-weight:600\">' + esc(r[1]) + '</td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto;border:1px solid #e6ebf3;border-radius:14px;margin-top:8px\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;text-align:left\"><tr style=\"background:#f3f6fb\">' + head.map(h => '<th style=\"padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5b6b80;font-weight:650\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:10px 12px;border-top:1px solid #eef2f7;vertical-align:top;color:#0f1b2d\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:22px 0 6px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#fffaf0,#fff6e0);border:1px solid #f3d995;font-size:13px;text-align:left;line-height:1.6;color:#6b4e00\"><b style=\"display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#b26a00;margin-bottom:4px\">Free-model demo</b>Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<div style=\"margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\"><a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;font-weight:600;font-size:14px;text-decoration:none\">More live demos</a><a href=\"https://saizul.com/contact/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:#fff;border:1px solid #d5ddea;color:#0f1b2d;font-weight:600;font-size:14px;text-decoration:none\">Build this for my business</a></div><p style=\"margin-top:14px;font-size:12px;color:#8a97aa;text-align:center;line-height:1.55\">Built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by Saizul Amin. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $('Build launch prompt').first().json.ctx; const r = $input.first().json;\nctx.models = (ctx.models || []).concat(String(r.model || 'free model').replace(/^.*\\//, ''));\n\nconst lc = s => String(s ?? '').toLowerCase();\nconst digits = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst fmtTk = v => 'Tk ' + Math.round(Number(v) || 0).toLocaleString('en-IN');\nconst plain = s => digits(lc(s)).replace(/(\\d),(\\d)/g, '$1$2');\n// claims a listing must not make unless the seller wrote them\nconst BAN = [/100\\s*%\\s*(?:original|authentic|genuine|pure|natural|organic|guaranteed)/i, /\\b(?:authentic|genuine|original product|original quality)\\b/i,\n  /\\bthe best\\b|\\bbest[- ](?:quality|price|seller|selling|in (?:bangladesh|bd|town|the market))\\b/i, /\\b(?:no\\.?\\s?1|number one)\\b/i, /\\bcheapest\\b|\\blowest price\\b/i,\n  /\\bguarantee(?:d|s)?\\b/i, /\\blifetime\\b/i, /\\bfree (?:delivery|shipping|home delivery)\\b/i, /\\bcash on delivery\\b/i,\n  /\\b(?:cures?|heals?|treats? (?:\\w+ ){0,2}(?:disease|illness|infection|cough|cold|diabetes|pain)|prevents? (?:disease|illness|infection)|boosts? (?:your )?immunity|doctor[- ]recommended|clinically (?:proven|tested)|chemical[- ]free)\\b/i,\n  /\\b(?:halal certified|bsti (?:approved|certified)|iso certified|certified organic|fda approved)\\b/i, /\\bwater ?proof\\b|\\bwater[- ]?resistan(?:t|ce)\\b|\\brain(?:proof)?\\b/i, /\\bpure\\b|\\bpurest\\b|\\b100\\s*%\\s*natural\\b/i,\n  /(?:১০০\\s*%\\s*খাঁটি|অরিজিনাল|খাঁটি|গ্যারান্টি|সেরা মানের|সবচেয়ে সস্তা|সবচেয়ে কম দাম|ফ্রি ডেলিভারি|ফ্রি হোম ডেলিভারি|ক্যাশ অন ডেলিভারি|রোগ নিরাময়|রোগ সারায়|রোগ প্রতিরোধ ক্ষমতা বাড়ায়|বৃষ্টি|ওয়াটারপ্রুফ|বিশুদ্ধ|শুদ্ধ|১০০\\s*%\\s*প্রাকৃতিক|ভেজালমুক্ত)/];\nconst UNITS = '(mah|hours?|hrs?|gb|tb|watts?|w|mm|cm|inch(?:es)?|kg|gm|grams?|g|ml|litres?|liters?|ltr|l|months?|years?|%|days?|pcs|pieces)';\n// a number with a unit, or a taka amount, that is not in the seller's text\nfunction badNumber(p, src) {\n  const t = plain(p);\n  const has = n => new RegExp('(^|[^\\\\d.])' + n.replace('.', '\\\\.') + '(?![\\\\d])').test(src);\n  for (const m of t.matchAll(new RegExp('(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*' + UNITS + '(?![a-z])', 'g'))) if (!has(m[1])) return m[0];\n  for (const m of t.matchAll(/(?:৳|tk\\.?|taka|bdt)\\s*(\\d{2,7})|(\\d{2,7})\\s*(?:৳|tk|taka|টাকা|bdt)/g)) { const n = m[1] || m[2]; if (!has(n)) return m[0]; }\n  return '';\n}\nfunction banned(p, src) {\n  for (const re of BAN) { const m = String(p).match(re); if (m && !src.includes(lc(m[0]).trim())) return m[0]; }\n  return '';\n}\n// drop every sentence (or bullet) with a banned claim or an invented number; record why\nfunction guardText(s, src, where, flags) {\n  const parts = String(s ?? '').split(/(?<=[.!?।])\\s+/); const keep = [];\n  for (const p of parts) { if (!p.trim()) continue;\n    const b = banned(p, src), n = b ? '' : badNumber(p, src);\n    if (b) flags.push({ where, phrase: clip(b, 60), why: 'claim not in your product info' });\n    else if (n) flags.push({ where, phrase: clip(n, 60), why: 'number not in your product info' });\n    else keep.push(p); }\n  return keep.join(' ').trim();\n}\nconst stripContact = s => String(s ?? '').replace(/https?:\\/\\/\\S+|www\\.\\S+/gi, '').replace(/(?:\\+?88[\\s-]?)?01[3-9]\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{3}/g, '').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '');\n\nconst a = gjson(r) || {}; const by = {}; for (const it of arr(a.items)) by[Number(it.n)] = it;\nctx.products = ctx.products.map(p => {\n  const g = by[p.n] || {}; const flags = [];\n  const cap = (s, where, fb) => { const c = guardText(stripContact(s).replace(/\\s+\\n/g, '\\n'), p.src, where, flags); return c || fb; };\n  const fbEn = p.title + '. ' + (p.colours.length ? 'Colours: ' + p.colours.join(', ') + '. ' : '') + 'Price ' + p.price_label + '. Message us to order.';\n  let caption_en = cap(g.caption_en, 'Post (English)', fbEn), caption_bn = cap(g.caption_bn, 'Post (Bangla)', '');\n  if (p.price && !plain(caption_en).includes(String(p.price))) { caption_en += ' Price: ' + p.price_label + '.'; flags.push({ where: 'Post (English)', phrase: p.price_label, why: 'price added by code' }); }\n  const hashtags = [...new Set(arr(g.hashtags).map(h => '#' + String(h).replace(/^#+/, '').replace(/[^\\p{L}\\p{N}_]/gu, '')).filter(h => h.length > 2))].slice(0, 6);\n  const faq = arr(g.faq).slice(0, 3).map(x => ({ q: clip(stripContact(x.q), 160), a: guardText(stripContact(x.a), p.src, 'FAQ', flags) || 'Please message us and we will confirm.' })).filter(x => x.q);\n  return Object.assign(p, { caption_en: clip(caption_en, 900), caption_bn: clip(caption_bn, 900), hashtags, faq, flags: p.flags.concat(flags) });\n});\n\nreturn [{ json: { ctx } }];"
+      },
+      "id": "3e4029dd-4276-5c11-9f5b-e109e2c42c3e",
+      "name": "Guard posts + FAQ (code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Free LLM (Groq gpt-oss → OpenRouter :free)": {
+      "main": [
+        [
+          {
+            "node": "Guard posts + FAQ (code)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by parent workflow": {
+      "main": [
+        [
+          {
+            "node": "Build Shopify, WooCommerce, FB CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Shopify, WooCommerce, FB CSV": {
+      "main": [
+        [
+          {
+            "node": "Build launch prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build launch prompt": {
+      "main": [
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback": {
+      "main": [
+        [
+          {
+            "node": "Guard posts + FAQ (code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dhaka",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": []
+}

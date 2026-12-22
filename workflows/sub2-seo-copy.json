@@ -1,0 +1,186 @@
+{
+  "id": "szCsListCopy0002",
+  "name": "CS-PL · Product listing · 2 SEO copy EN + BN (AI) + checks (code)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Sub-workflow 2 · Listing copy\nThe free LLM writes, for every product and only from the normalised facts: a focus keyword, an English SEO title, a Bangla title, 5 feature bullets, 3 Bangla bullets, an English and a Bangla description, a meta description, tags and alt text for every colour.\n\n**Code checks everything:** sentences with unverifiable claims (100% original, best, guaranteed, free delivery, health claims) or numbers that are not in the seller's text are removed and listed. Titles and meta descriptions are trimmed to search-result limits, and a 10-point SEO checklist (title length, keyword in title and meta, description length, keyword density, bullets, alt text, required fields) scores each listing out of 100.",
+        "height": 280,
+        "width": 440,
+        "color": 5
+      },
+      "id": "56b98565-dbb0-5dad-957d-ccdd15398c14",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "1c44a591-fd22-5a35-844d-23410520e356",
+      "name": "Called by parent workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#fff;border:1px solid #e6ebf3;border-radius:18px;padding:18px 20px;margin:14px 0;text-align:left;box-shadow:0 12px 32px -20px rgba(16,40,90,.28);color:#2b3a52;line-height:1.55\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 8px;font-size:16.5px;font-weight:700;letter-spacing:-.01em;color:#0f1b2d;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:7px 0;text-align:left;line-height:1.6;color:#2b3a52\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:8px 0 8px 20px;line-height:1.6;color:#2b3a52\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:5px 12px;border-radius:999px;background:' + c + ';color:#fff;font-size:12.5px;font-weight:650;letter-spacing:.01em;box-shadow:0 6px 16px -8px ' + c + '\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;margin-top:8px\">' + rows.map(r => '<tr><td style=\"color:#5b6b80;padding:9px 12px 9px 0;vertical-align:top;border-top:1px solid #eef2f7;width:38%\">' + esc(r[0]) + '</td><td style=\"padding:9px 0;border-top:1px solid #eef2f7;color:#0f1b2d;font-weight:600\">' + esc(r[1]) + '</td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto;border:1px solid #e6ebf3;border-radius:14px;margin-top:8px\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;text-align:left\"><tr style=\"background:#f3f6fb\">' + head.map(h => '<th style=\"padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5b6b80;font-weight:650\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:10px 12px;border-top:1px solid #eef2f7;vertical-align:top;color:#0f1b2d\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:22px 0 6px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#fffaf0,#fff6e0);border:1px solid #f3d995;font-size:13px;text-align:left;line-height:1.6;color:#6b4e00\"><b style=\"display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#b26a00;margin-bottom:4px\">Free-model demo</b>Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<div style=\"margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\"><a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;font-weight:600;font-size:14px;text-decoration:none\">More live demos</a><a href=\"https://saizul.com/contact/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:#fff;border:1px solid #d5ddea;color:#0f1b2d;font-weight:600;font-size:14px;text-decoration:none\">Build this for my business</a></div><p style=\"margin-top:14px;font-size:12px;color:#8a97aa;text-align:center;line-height:1.55\">Built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by Saizul Amin. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $input.first().json.ctx;\nif (!ctx || !ctx.items) throw new Error('Skipped because an earlier step failed.');\n\nconst lc = s => String(s ?? '').toLowerCase();\nconst digits = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst fmtTk = v => 'Tk ' + Math.round(Number(v) || 0).toLocaleString('en-IN');\nconst plain = s => digits(lc(s)).replace(/(\\d),(\\d)/g, '$1$2');\n// claims a listing must not make unless the seller wrote them\nconst BAN = [/100\\s*%\\s*(?:original|authentic|genuine|pure|natural|organic|guaranteed)/i, /\\b(?:authentic|genuine|original product|original quality)\\b/i,\n  /\\bthe best\\b|\\bbest[- ](?:quality|price|seller|selling|in (?:bangladesh|bd|town|the market))\\b/i, /\\b(?:no\\.?\\s?1|number one)\\b/i, /\\bcheapest\\b|\\blowest price\\b/i,\n  /\\bguarantee(?:d|s)?\\b/i, /\\blifetime\\b/i, /\\bfree (?:delivery|shipping|home delivery)\\b/i, /\\bcash on delivery\\b/i,\n  /\\b(?:cures?|heals?|treats? (?:\\w+ ){0,2}(?:disease|illness|infection|cough|cold|diabetes|pain)|prevents? (?:disease|illness|infection)|boosts? (?:your )?immunity|doctor[- ]recommended|clinically (?:proven|tested)|chemical[- ]free)\\b/i,\n  /\\b(?:halal certified|bsti (?:approved|certified)|iso certified|certified organic|fda approved)\\b/i, /\\bwater ?proof\\b|\\bwater[- ]?resistan(?:t|ce)\\b|\\brain(?:proof)?\\b/i, /\\bpure\\b|\\bpurest\\b|\\b100\\s*%\\s*natural\\b/i,\n  /(?:১০০\\s*%\\s*খাঁটি|অরিজিনাল|খাঁটি|গ্যারান্টি|সেরা মানের|সবচেয়ে সস্তা|সবচেয়ে কম দাম|ফ্রি ডেলিভারি|ফ্রি হোম ডেলিভারি|ক্যাশ অন ডেলিভারি|রোগ নিরাময়|রোগ সারায়|রোগ প্রতিরোধ ক্ষমতা বাড়ায়|বৃষ্টি|ওয়াটারপ্রুফ|বিশুদ্ধ|শুদ্ধ|১০০\\s*%\\s*প্রাকৃতিক|ভেজালমুক্ত)/];\nconst UNITS = '(mah|hours?|hrs?|gb|tb|watts?|w|mm|cm|inch(?:es)?|kg|gm|grams?|g|ml|litres?|liters?|ltr|l|months?|years?|%|days?|pcs|pieces)';\n// a number with a unit, or a taka amount, that is not in the seller's text\nfunction badNumber(p, src) {\n  const t = plain(p);\n  const has = n => new RegExp('(^|[^\\\\d.])' + n.replace('.', '\\\\.') + '(?![\\\\d])').test(src);\n  for (const m of t.matchAll(new RegExp('(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*' + UNITS + '(?![a-z])', 'g'))) if (!has(m[1])) return m[0];\n  for (const m of t.matchAll(/(?:৳|tk\\.?|taka|bdt)\\s*(\\d{2,7})|(\\d{2,7})\\s*(?:৳|tk|taka|টাকা|bdt)/g)) { const n = m[1] || m[2]; if (!has(n)) return m[0]; }\n  return '';\n}\nfunction banned(p, src) {\n  for (const re of BAN) { const m = String(p).match(re); if (m && !src.includes(lc(m[0]).trim())) return m[0]; }\n  return '';\n}\n// drop every sentence (or bullet) with a banned claim or an invented number; record why\nfunction guardText(s, src, where, flags) {\n  const parts = String(s ?? '').split(/(?<=[.!?।])\\s+/); const keep = [];\n  for (const p of parts) { if (!p.trim()) continue;\n    const b = banned(p, src), n = b ? '' : badNumber(p, src);\n    if (b) flags.push({ where, phrase: clip(b, 60), why: 'claim not in your product info' });\n    else if (n) flags.push({ where, phrase: clip(n, 60), why: 'number not in your product info' });\n    else keep.push(p); }\n  return keep.join(' ').trim();\n}\nconst stripContact = s => String(s ?? '').replace(/https?:\\/\\/\\S+|www\\.\\S+/gi, '').replace(/(?:\\+?88[\\s-]?)?01[3-9]\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{3}/g, '').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '');\n\nconst facts = ctx.products.map(p => ({ n: p.n, name: p.name, name_bn: p.name_bn, category: p.category, type: p.type, brand: p.brand, material: p.material, colours: p.colours, sizes: p.sizes,\n  price: p.price_label, old_price: p.compare_label, weight_or_volume: p.weight_label, dimensions: p.dims, specs: p.specs, warranty: p.warranty, origin: p.origin, usage: p.usage, audience: p.audience, search_keywords: p.keywords }));\nconst prompt = `You are an e-commerce SEO copywriter for ${ctx.store}, a fictional online shop in Bangladesh. Tone: ${ctx.tone}. Write product listings ONLY from the facts below. Never add a fact, number, material, origin, certification, delivery or payment promise that is not in the data. Do not write these unless the exact words are in the facts: 100% original, authentic, genuine, best, No.1, cheapest, guaranteed, lifetime, free delivery, cash on delivery, any health or medical claim, any comparison with other brands. Do not mention the price in the description or bullets.\nFACTS: ${JSON.stringify(facts)}\nReturn items, one per product with the same n. Fields: n, focus_keyword (the main English search phrase for the product type, lower case, 2-3 words, e.g. wireless earbuds, cotton panjabi, sundarban honey; no place names like bangladesh or dhaka unless they are part of the product name), seo_title (English, 45-65 characters, contains the focus keyword near the start and the most useful attribute such as fabric, capacity or weight; no store name, no price, no ALL CAPS), title_bn (the same title in Bangla script, max 70 characters), bullets (exactly 5 English bullet points, each max 110 characters, each starts with a short benefit followed by the fact), bullets_bn (exactly 3 bullet points in Bangla script), description (English, exactly 3 paragraphs separated by a blank line, each paragraph 45-60 words, so 135-180 words in total separated by a blank line, contains the exact focus keyword once or twice naturally), description_bn (Bangla script, 70-110 words), meta_description (English, 135-155 characters, count them, includes the focus keyword and a soft call to action, no price), tags (5-8 short lower-case tags), alt_texts (one English image alt text per colour in the same order as colours, or exactly one if there are no colours; each max 110 characters, describes what the photo shows plainly).`;\nconst _jp = prompt + \"\\n\\nReturn ONLY one valid JSON object, no markdown, no extra text, with exactly this shape: {\\\"items\\\": [{\\\"n\\\": number, \\\"focus_keyword\\\": string, \\\"seo_title\\\": string, \\\"title_bn\\\": string, \\\"bullets\\\": [string, ...], \\\"bullets_bn\\\": [string, ...], \\\"description\\\": string, \\\"description_bn\\\": string, \\\"meta_description\\\": string, \\\"tags\\\": [string, ...], \\\"alt_texts\\\": [string, ...]}, ...]}\";\nconst gbody = { model: \"openai/gpt-oss-120b\", temperature: 0.4, reasoning_effort: 'low', max_completion_tokens: 7000, messages: [{ role: 'user', content: _jp }] };\ngbody.response_format = { type: 'json_object' };\n\nreturn [{ json: { ctx, gbody } }];"
+      },
+      "id": "79cd9209-834b-559f-9dae-04d781d39b7a",
+      "name": "Build copy prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gbody) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "d9a631cd-c3d5-57e2-9535-52bbaaaaddd7",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "GROQ_CREDENTIAL_ID",
+          "name": "Groq"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $('Build copy prompt').item.json.gbody, { model: 'nvidia/nemotron-3-ultra-550b-a55b:free', tools: undefined, reasoning_effort: undefined, max_completion_tokens: undefined, max_tokens: 4000 })) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "c380ce51-b802-5655-a63c-4ee32dd387c0",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        200
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OPENROUTER_CREDENTIAL_ID",
+          "name": "OpenRouter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 8000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#fff;border:1px solid #e6ebf3;border-radius:18px;padding:18px 20px;margin:14px 0;text-align:left;box-shadow:0 12px 32px -20px rgba(16,40,90,.28);color:#2b3a52;line-height:1.55\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 8px;font-size:16.5px;font-weight:700;letter-spacing:-.01em;color:#0f1b2d;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:7px 0;text-align:left;line-height:1.6;color:#2b3a52\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:8px 0 8px 20px;line-height:1.6;color:#2b3a52\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:5px 12px;border-radius:999px;background:' + c + ';color:#fff;font-size:12.5px;font-weight:650;letter-spacing:.01em;box-shadow:0 6px 16px -8px ' + c + '\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;margin-top:8px\">' + rows.map(r => '<tr><td style=\"color:#5b6b80;padding:9px 12px 9px 0;vertical-align:top;border-top:1px solid #eef2f7;width:38%\">' + esc(r[0]) + '</td><td style=\"padding:9px 0;border-top:1px solid #eef2f7;color:#0f1b2d;font-weight:600\">' + esc(r[1]) + '</td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto;border:1px solid #e6ebf3;border-radius:14px;margin-top:8px\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;text-align:left\"><tr style=\"background:#f3f6fb\">' + head.map(h => '<th style=\"padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5b6b80;font-weight:650\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:10px 12px;border-top:1px solid #eef2f7;vertical-align:top;color:#0f1b2d\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:22px 0 6px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#fffaf0,#fff6e0);border:1px solid #f3d995;font-size:13px;text-align:left;line-height:1.6;color:#6b4e00\"><b style=\"display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#b26a00;margin-bottom:4px\">Free-model demo</b>Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<div style=\"margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\"><a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;font-weight:600;font-size:14px;text-decoration:none\">More live demos</a><a href=\"https://saizul.com/contact/\" target=\"_blank\" style=\"padding:10px 16px;border-radius:999px;background:#fff;border:1px solid #d5ddea;color:#0f1b2d;font-weight:600;font-size:14px;text-decoration:none\">Build this for my business</a></div><p style=\"margin-top:14px;font-size:12px;color:#8a97aa;text-align:center;line-height:1.55\">Built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by Saizul Amin. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $('Build copy prompt').first().json.ctx; const r = $input.first().json;\nctx.models = (ctx.models || []).concat(String(r.model || 'free model').replace(/^.*\\//, ''));\n\nconst lc = s => String(s ?? '').toLowerCase();\nconst digits = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst fmtTk = v => 'Tk ' + Math.round(Number(v) || 0).toLocaleString('en-IN');\nconst plain = s => digits(lc(s)).replace(/(\\d),(\\d)/g, '$1$2');\n// claims a listing must not make unless the seller wrote them\nconst BAN = [/100\\s*%\\s*(?:original|authentic|genuine|pure|natural|organic|guaranteed)/i, /\\b(?:authentic|genuine|original product|original quality)\\b/i,\n  /\\bthe best\\b|\\bbest[- ](?:quality|price|seller|selling|in (?:bangladesh|bd|town|the market))\\b/i, /\\b(?:no\\.?\\s?1|number one)\\b/i, /\\bcheapest\\b|\\blowest price\\b/i,\n  /\\bguarantee(?:d|s)?\\b/i, /\\blifetime\\b/i, /\\bfree (?:delivery|shipping|home delivery)\\b/i, /\\bcash on delivery\\b/i,\n  /\\b(?:cures?|heals?|treats? (?:\\w+ ){0,2}(?:disease|illness|infection|cough|cold|diabetes|pain)|prevents? (?:disease|illness|infection)|boosts? (?:your )?immunity|doctor[- ]recommended|clinically (?:proven|tested)|chemical[- ]free)\\b/i,\n  /\\b(?:halal certified|bsti (?:approved|certified)|iso certified|certified organic|fda approved)\\b/i, /\\bwater ?proof\\b|\\bwater[- ]?resistan(?:t|ce)\\b|\\brain(?:proof)?\\b/i, /\\bpure\\b|\\bpurest\\b|\\b100\\s*%\\s*natural\\b/i,\n  /(?:১০০\\s*%\\s*খাঁটি|অরিজিনাল|খাঁটি|গ্যারান্টি|সেরা মানের|সবচেয়ে সস্তা|সবচেয়ে কম দাম|ফ্রি ডেলিভারি|ফ্রি হোম ডেলিভারি|ক্যাশ অন ডেলিভারি|রোগ নিরাময়|রোগ সারায়|রোগ প্রতিরোধ ক্ষমতা বাড়ায়|বৃষ্টি|ওয়াটারপ্রুফ|বিশুদ্ধ|শুদ্ধ|১০০\\s*%\\s*প্রাকৃতিক|ভেজালমুক্ত)/];\nconst UNITS = '(mah|hours?|hrs?|gb|tb|watts?|w|mm|cm|inch(?:es)?|kg|gm|grams?|g|ml|litres?|liters?|ltr|l|months?|years?|%|days?|pcs|pieces)';\n// a number with a unit, or a taka amount, that is not in the seller's text\nfunction badNumber(p, src) {\n  const t = plain(p);\n  const has = n => new RegExp('(^|[^\\\\d.])' + n.replace('.', '\\\\.') + '(?![\\\\d])').test(src);\n  for (const m of t.matchAll(new RegExp('(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*' + UNITS + '(?![a-z])', 'g'))) if (!has(m[1])) return m[0];\n  for (const m of t.matchAll(/(?:৳|tk\\.?|taka|bdt)\\s*(\\d{2,7})|(\\d{2,7})\\s*(?:৳|tk|taka|টাকা|bdt)/g)) { const n = m[1] || m[2]; if (!has(n)) return m[0]; }\n  return '';\n}\nfunction banned(p, src) {\n  for (const re of BAN) { const m = String(p).match(re); if (m && !src.includes(lc(m[0]).trim())) return m[0]; }\n  return '';\n}\n// drop every sentence (or bullet) with a banned claim or an invented number; record why\nfunction guardText(s, src, where, flags) {\n  const parts = String(s ?? '').split(/(?<=[.!?।])\\s+/); const keep = [];\n  for (const p of parts) { if (!p.trim()) continue;\n    const b = banned(p, src), n = b ? '' : badNumber(p, src);\n    if (b) flags.push({ where, phrase: clip(b, 60), why: 'claim not in your product info' });\n    else if (n) flags.push({ where, phrase: clip(n, 60), why: 'number not in your product info' });\n    else keep.push(p); }\n  return keep.join(' ').trim();\n}\nconst stripContact = s => String(s ?? '').replace(/https?:\\/\\/\\S+|www\\.\\S+/gi, '').replace(/(?:\\+?88[\\s-]?)?01[3-9]\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{3}/g, '').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '');\n\nconst a = gjson(r) || {}; const by = {}; for (const it of arr(a.items)) by[Number(it.n)] = it;\nconst trimTo = (s, n) => { s = String(s || '').replace(/\\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); const i = c.lastIndexOf(' '); return (i > n * 0.6 ? c.slice(0, i) : c).replace(/[\\s,;:\\-|]+$/, ''); };\nconst words = s => (String(s).match(/[\\p{L}\\p{N}][\\p{L}\\p{N}'’-]*/gu) || []).length;\nctx.products = ctx.products.map(p => {\n  const g = by[p.n] || {}; const flags = []; const src = p.src;\n  const fallbackTitle = [p.brand, p.name, p.material || p.weight_label || (p.specs[0] ? p.specs[0].value : '')].filter(Boolean).join(' ');\n  let fk = lc(g.focus_keyword).replace(/[^a-z0-9 \\-]/g, '').replace(/\\s+/g, ' ').trim() || p.keywords[0] || lc(p.type);\n  if (fk.split(' ').length > 5) fk = fk.split(' ').slice(0, 4).join(' ');\n  // titles\n  // title: remove a banned word instead of dropping the whole title\n  let title = stripContact(g.seo_title).replace(/\\s+/g, ' ').trim();\n  for (let k = 0; k < 4; k++) { const b = banned(title, src) || badNumber(title, src); if (!b) break; flags.push({ where: 'SEO title', phrase: clip(b, 60), why: 'removed from the title: ' + (banned(title, src) ? 'claim' : 'number') + ' not in your product info' });\n    title = title.replace(b, '').replace(/\\s{2,}/g, ' ').replace(/\\s+([,:])/g, '$1').replace(/([–\\-|:])\\s*([–\\-|:])/g, '$1').replace(/^[\\s–\\-|:,]+|[\\s–\\-|:,]+$/g, '').trim(); }\n  title = title.replace(/[.!]+$/, '') || fallbackTitle;\n  if (title === title.toUpperCase() && /[A-Z]{4}/.test(title)) title = title.toLowerCase().replace(/\\b\\w/g, m => m.toUpperCase());\n  const longTitle = title.length > 65; if (longTitle) { const c = title.slice(0, 66); const e = Math.max(c.lastIndexOf(' – '), c.lastIndexOf(' - '), c.lastIndexOf(', '), c.lastIndexOf(' | ')); title = e >= 40 ? c.slice(0, e).trim() : trimTo(title, 65); }\n  const title_bn = trimTo(guardText(stripContact(g.title_bn), src, 'Bangla title', flags) || p.name_bn || p.name, 80);\n  // bullets: drop any bullet with a claim or invented number, keep 5 (code fills from facts if needed)\n  const gb = (list, where, max) => arr(list).map(b => String(b).replace(/^[\\s•\\-*\\d.)]+/, '').trim()).filter(Boolean).map(b => {\n    const c = banned(b, src) || badNumber(b, src); if (c) { flags.push({ where, phrase: clip(c, 60), why: banned(b, src) ? 'claim not in your product info' : 'number not in your product info' }); return ''; } return clip(b, max); }).filter(Boolean);\n  let bullets = gb(g.bullets, 'Bullets', 140).slice(0, 5);\n  const factBullets = [p.material && 'Material: ' + p.material, p.colours.length && 'Colours: ' + p.colours.join(', '), p.sizes.length && 'Sizes: ' + p.sizes.join(', '),\n    p.weight_label && 'Net weight or volume: ' + p.weight_label, p.dims && 'Size: ' + p.dims, p.warranty && 'Warranty: ' + p.warranty, ...p.specs.map(s => s.name + ': ' + s.value), p.origin && 'Origin: ' + p.origin].filter(Boolean);\n  let filled = 0; for (const f of factBullets) { if (bullets.length >= 5) break; if (!bullets.some(b => lc(b).includes(lc(f.split(': ')[1] || f)))) { bullets.push(f); filled++; } }\n  const bullets_bn = gb(g.bullets_bn, 'Bangla bullets', 160).slice(0, 4);\n  // descriptions and meta\n  const description = String(g.description || '').split(/\\n\\s*\\n/).map(par => guardText(stripContact(par), src, 'Description', flags)).filter(Boolean).join('\\n\\n');\n  const description_bn = String(g.description_bn || '').split(/\\n\\s*\\n/).map(par => guardText(stripContact(par), src, 'Bangla description', flags)).filter(Boolean).join('\\n\\n');\n  let meta = guardText(stripContact(g.meta_description), src, 'Meta description', flags);\n  if (meta.length < 60) { meta = trimTo(title + '. ' + String(bullets[0] || '').replace(/[.!\\s]+$/, '') + '. Order online from ' + ctx.store.replace(/\\s*\\(.*?\\)/g, '') + '.', 158); flags.push({ where: 'Meta description', phrase: 'rebuilt', why: 'meta was empty after the guard, rebuilt by code from the title' }); }\n  const longMeta = meta.length > 160; if (longMeta) { const c = meta.slice(0, 160); const e = Math.max(c.lastIndexOf('. '), c.lastIndexOf('! '), c.endsWith('.') || c.endsWith('!') ? c.length - 1 : -1); meta = e >= 115 ? c.slice(0, e + 1) : trimTo(meta, 157) + '.'; }\n  const tags = [...new Set(arr(g.tags).map(x => lc(x).replace(/[^a-z0-9 \\-]/g, '').trim()).filter(x => x && x.length <= 30).concat(fk ? [fk] : []))].slice(0, 8);\n  let alts = arr(g.alt_texts).map(x => trimTo(guardText(stripContact(x), src, 'Alt text', flags), 125)).filter(Boolean);\n  const need = Math.max(1, p.colours.length);\n  for (let i = alts.length; i < need; i++) alts.push(trimTo(p.name + (p.colours[i] ? ' in ' + p.colours[i] : '') + ', product photo', 125));\n  alts = alts.slice(0, need);\n  // SEO checklist (10 checks, 100 points)\n  const dw = words(description); const kwN = fk ? (lc(description).match(new RegExp(fk.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'), 'g')) || []).length : 0;\n  const density = dw ? Math.round(1000 * kwN / dw) / 10 : 0;\n  const C = [];\n  const chk = (check, ok, pts, detail) => C.push({ check, pass: !!ok, points: ok ? pts : 0, max: pts, detail });\n  chk('Title length 45-65 characters', title.length >= 45 && title.length <= 65, 15, title.length + ' characters' + (longTitle ? ' (trimmed by code)' : ''));\n  chk('Focus keyword in title', fk && lc(title).includes(fk), 15, fk ? '\"' + fk + '\"' : 'no focus keyword');\n  chk('Meta description 130-160 characters', meta.length >= 120 && meta.length <= 160, 15, meta.length + ' characters' + (longMeta ? ' (trimmed by code)' : ''));\n  chk('Focus keyword in meta description', fk && lc(meta).includes(fk), 10, fk && lc(meta).includes(fk) ? 'found' : 'not found in the meta description');\n  chk('Description 100+ words', dw >= 100, 10, dw + ' words after the claim guard');\n  chk('Keyword density 0.5-2.5%', density >= 0.5 && density <= 2.5, 10, density + '% (' + kwN + 'x in the description)');\n  chk('5 feature bullets', bullets.length >= 5, 10, bullets.length + ' bullets' + (filled ? ', ' + filled + ' filled from your facts by code' : ''));\n  chk('Alt text for every colour', alts.length >= need, 5, alts.length + ' of ' + need);\n  chk('No unverifiable claims left', true, 5, flags.length ? flags.length + ' sentence(s) removed by the guard' : 'none found');\n  chk('Required catalog fields', !p.missing.length, 5, p.missing.length ? 'missing: ' + p.missing.join(', ') : 'complete for ' + p.category);\n  const seo = C.reduce((s, x) => s + x.points, 0);\n  return Object.assign(p, { focus_keyword: fk, title, title_bn, bullets, bullets_bn, description, description_bn, meta, tags, alts, seo_score: seo, seo_checks: C, density, flags });\n});\n\nreturn [{ json: { ctx } }];"
+      },
+      "id": "4d761b68-3f41-5d2a-b833-5142049314fa",
+      "name": "Claim guard + SEO checks (code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Free LLM (Groq gpt-oss → OpenRouter :free)": {
+      "main": [
+        [
+          {
+            "node": "Claim guard + SEO checks (code)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by parent workflow": {
+      "main": [
+        [
+          {
+            "node": "Build copy prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build copy prompt": {
+      "main": [
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback": {
+      "main": [
+        [
+          {
+            "node": "Claim guard + SEO checks (code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dhaka",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": []
+}
