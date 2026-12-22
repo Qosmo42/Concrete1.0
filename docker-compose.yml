@@ -1,0 +1,37 @@
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    command:
+      - --config
+      - /app/config.yaml
+      - --port
+      - "4000"
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    restart: unless-stopped
+
+  forge-remote:
+    build:
+      context: ./remote
+    ports:
+      - "8080:8080"
+    depends_on:
+      - litellm
+    environment:
+      PORT: "8080"
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      CALLBACK_HMAC_SECRET: ${CALLBACK_HMAC_SECRET:-}
+      FORGE_APP_ID: ${FORGE_APP_ID:-}
+      ALLOW_UNVERIFIED_DEV_TOKENS: "false"
+      GEMINI_CONFIGURED: ${GEMINI_CONFIGURED:-}
+      ANTHROPIC_CONFIGURED: ${ANTHROPIC_CONFIGURED:-}
+      OPENAI_CONFIGURED: ${OPENAI_CONFIGURED:-}
+    restart: unless-stopped
