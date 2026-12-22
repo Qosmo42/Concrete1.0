@@ -1,0 +1,97 @@
+/* npm run css builds site.css from this */
+@import "tailwindcss" source(none);
+@source "../index.html";
+@source "./app.js";
+@source "./model.html";
+
+@font-face { font-family: Gabarito; src: url(fonts/gabarito-latin-wght-normal.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+
+@theme {
+	--font-sans: Gabarito, system-ui, sans-serif;
+	--color-paper: #d7d3c8;
+	--color-chalk: #ece8de;
+	--color-ink: #1b2b2b;
+	--color-soft: #4c5653;
+	--color-teal: #256461;
+	--color-deep: #174543;
+	--color-brass: #d9a94e;
+	--color-night: #152334;
+	--ease-settle: cubic-bezier(.2, 1.4, .4, 1);
+}
+/* side by side: a big screen, or a phone on its side (short) */
+@custom-variant wide (@media (width >= 1024px) or ((orientation: landscape) and (height < 520px)));
+@custom-variant max-wide (@media not ((width >= 1024px) or ((orientation: landscape) and (height < 520px))));
+@custom-variant short (@media (orientation: landscape) and (height < 520px));
+@custom-variant night (&:where([data-light="night"], [data-light="night"] *));
+
+/* every corner is cut, like the wood of the models; a browser without corner-shape rounds it */
+@utility cut { border-radius: var(--cut, 16px); corner-shape: bevel; }
+
+@layer base {
+	[hidden] { display: none !important; }
+	body { @apply bg-paper font-sans text-ink antialiased; }
+	button, [type="range"] { cursor: pointer; }
+	:focus-visible { outline: 3px solid var(--color-brass); outline-offset: 3px; }
+}
+
+@layer components {
+	/* a thick block: rises to the pointer, goes down under the finger */
+	.block-button {
+		--face: var(--color-chalk); --edge: #a9a495; --text: var(--color-ink); --cut: 10px;
+		@apply cut inline-flex min-h-11 items-center justify-center gap-2.5 px-4 font-semibold select-none whitespace-nowrap;
+		background: var(--face); color: var(--text); box-shadow: 0 5px 0 var(--edge);
+		transition: translate .18s var(--ease-settle), box-shadow .18s var(--ease-settle), background-color .3s, color .3s;
+		&:hover { translate: 0 -2px; box-shadow: 0 7px 0 var(--edge); }
+		&:active { translate: 0 5px; box-shadow: 0 0 0 var(--edge); transition-duration: .05s; }
+		&[aria-pressed="true"] { --face: var(--color-brass); --edge: #93692a; --text: var(--color-ink); }
+		svg { @apply size-5 shrink-0; transition: rotate .5s var(--ease-settle), translate .3s var(--ease-settle); }
+	}
+	.block-button.strong { --face: var(--color-brass); --edge: #93692a; --text: var(--color-ink); }
+	[data-light="night"] .block-button:not(.strong, [aria-pressed="true"]) { --face: #2b4159; --edge: #0c1724; --text: #e9edf2; }
+	#get:hover svg { translate: 0 3px; }
+	#centre:active svg { rotate: -180deg; }
+	#turn[aria-pressed="true"] svg { animation: turn 4s linear infinite; }
+	.two { @apply grid; > * { grid-area: 1 / 1; transition: opacity .25s, scale .35s var(--ease-settle), rotate .45s var(--ease-settle); } }
+	[aria-pressed="false"] .two > :last-child, [aria-pressed="true"] .two > :first-child { opacity: 0; scale: .3; rotate: -90deg; }
+
+	.tile { @apply flex; }
+	.tile .plinth { @apply relative flex-1 bg-teal px-3 py-2.5 text-chalk sm:px-4 sm:py-3; }
+	.tile b { @apply block leading-tight font-semibold sm:text-lg; }
+	.tile small { @apply block pt-0.5 text-sm text-paper; }
+	.tile .case { --cut: 22px; @apply cut flex w-full flex-col overflow-hidden bg-paper max-sm:[--cut:14px]; transition: translate .35s var(--ease-settle), box-shadow .35s var(--ease-settle); box-shadow: 0 6px 0 var(--color-deep); }
+	.tile img { @apply block h-auto w-full; transition: scale .6s var(--ease-settle); }
+	.tile:hover .case { translate: 0 -5px; box-shadow: 0 11px 0 var(--color-deep); }
+	.tile:hover img { scale: 1.06; }
+	.tile:active .case { translate: 0 6px; box-shadow: 0 0 0 var(--color-deep); transition-duration: .06s; }
+
+	/* the display case: a sun that sets behind the model and a moon that takes its place */
+	#stage { --cut: 34px; @apply wide:cut relative isolate overflow-hidden; background: radial-gradient(120% 90% at 68% 22%, #f5edd8, #d9d2c1 48%, #b3ab99); }
+	#stage::before { content: ""; @apply absolute inset-0 -z-10; background: radial-gradient(110% 90% at 26% 20%, #3f6287, #1c3149 46%, #0b1522); opacity: 0; transition: opacity .9s; }
+	[data-light="night"] #stage::before { opacity: 1; }
+	.sun, .moon { @apply absolute -z-10 rounded-full; width: clamp(90px, 15vw, 190px); aspect-ratio: 1; transition: translate 1s cubic-bezier(.5, 0, .2, 1), opacity .7s; }
+	.sun { top: 14%; right: 12%; background: #fff6da; box-shadow: 0 0 90px 30px #fff0c4; }
+	.moon { top: 14%; left: 12%; background: #dfe8f2; box-shadow: 0 0 80px 10px #7f9fc455; mask: radial-gradient(circle at 72% 34%, #0000 46%, #000 47.5%); translate: -30% 420%; opacity: 0; }
+	[data-light="night"] .sun { translate: 40% 420%; opacity: 0; }
+	[data-light="night"] .moon { translate: 0 0; opacity: 1; }
+
+	#time { @apply h-11 w-full appearance-none bg-transparent; --done: 0%;
+		&::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--color-brass) var(--done), #8b938f88 var(--done)); }
+		&::-moz-range-track { height: 6px; border-radius: 3px; background: #8b938f88; }
+		&::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--color-brass); }
+		&::-webkit-slider-thumb { appearance: none; width: 18px; height: 26px; margin-top: -10px; border-radius: 6px; corner-shape: bevel; background: var(--color-brass); transition: scale .2s var(--ease-settle); }
+		&::-moz-range-thumb { width: 18px; height: 26px; border: 0; border-radius: 6px; background: var(--color-brass); }
+		&:active::-webkit-slider-thumb { scale: 1.2; }
+	}
+	/* how much has arrived, in numbers, with a ring of the same cut shape that fills */
+	.loading { @apply pointer-events-none absolute inset-x-0 top-0 grid place-items-center text-3xl font-bold tabular-nums; transition: opacity .35s, scale .35s; > * { grid-area: 1 / 1; } }
+	.loading.done { opacity: 0; scale: 1.15; visibility: hidden; transition: opacity .35s, scale .35s, visibility 0s .35s; }
+	.loading svg { width: 132px; fill: none; stroke: currentColor; stroke-width: 7; path:first-child { opacity: .16; } path:last-child { stroke: var(--color-brass); stroke-dasharray: 100; transition: stroke-dashoffset .25s linear; } }
+	#stage .loading { z-index: 1; }
+
+	model-viewer { --progress-bar-height: 0px; @apply block size-full bg-transparent; --poster-color: transparent; --progress-bar-color: var(--color-brass); }
+	dialog::backdrop { background: none; }
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+::view-transition-group(*) { animation-duration: .5s; animation-timing-function: cubic-bezier(.3, 0, .1, 1); }
+::view-transition-old(model), ::view-transition-new(model) { height: 100%; object-fit: contain; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
