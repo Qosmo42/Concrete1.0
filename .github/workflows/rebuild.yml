@@ -1,0 +1,47 @@
+name: Rebuild Isleforge
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily at 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: isleforge-rebuild
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run tests
+        run: node --test
+
+      - name: Generate world (SVG + data)
+        env:
+          # Built-in token by default. If it cannot read your contribution
+          # calendar, add a fine-grained PAT with no extra permissions as the
+          # ISLEFORGE_TOKEN secret. Never print this value.
+          GITHUB_TOKEN: ${{ secrets.ISLEFORGE_TOKEN || secrets.GITHUB_TOKEN }}
+          ISLEFORGE_USER: ${{ vars.ISLEFORGE_USER || github.repository_owner }}
+        run: node bin/isleforge.js --user "$ISLEFORGE_USER" --theme all --out assets/isleforge.svg --json data/world.json
+
+      - name: Commit only if something changed
+        run: |
+          git add assets data
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(world): daily rebuild"
+          git push

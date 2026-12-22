@@ -1,0 +1,67 @@
+name: Deploy interactive page
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "src/**", "data/**", "assets/**", ".github/workflows/pages.yml"]
+  # Commits pushed with GITHUB_TOKEN don't trigger push workflows,
+  # so redeploy after each rebuild finishes.
+  workflow_run:
+    workflows: ["Rebuild Isleforge"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -R web src data assets _site/
+          touch _site/.nojekyll
+          cat > _site/index.html <<'HTML'
+          <!DOCTYPE html>
+          <meta charset="utf-8">
+          <title>Isleforge</title>
+          <meta http-equiv="refresh" content="0; url=web/">
+          <a href="web/">Open Isleforge</a>
+          HTML
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # Real 3D renders for the README, published with the site (not committed,
+      # so the repository doesn't grow every day). Playwright is CI-only.
+      - name: Render README images
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          npm i --no-save --no-package-lock playwright@1.66.1
+          npx playwright install --with-deps chromium
+          node scripts/capture.mjs _site _site/renders
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
