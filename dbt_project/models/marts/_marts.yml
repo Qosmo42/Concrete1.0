@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: fct_trips
+    description: Star-schema fact table, one row per trip (incremental).
+    columns:
+      - name: trip_id
+        data_tests: [unique, not_null]
+      - name: pickup_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: pickup_zone_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_zone')
+                field: zone_id
+      - name: dropoff_zone_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_zone')
+                field: zone_id
+      - name: payment_type_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_payment_type')
+                field: payment_type_id
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6]
+  - name: dim_zone
+    columns:
+      - name: zone_id
+        data_tests: [unique, not_null]
+  - name: dim_date
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+  - name: dim_payment_type
+    columns:
+      - name: payment_type_id
+        data_tests: [unique, not_null]
+  - name: mart_daily_borough_revenue
+    description: Daily revenue per pickup borough with rolling average, rank and share.
+    columns:
+      - name: borough
+        data_tests: [not_null]
+      - name: revenue_rank_in_day
+        data_tests: [not_null]

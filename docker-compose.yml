@@ -1,0 +1,27 @@
+# `docker compose up pipeline`          -> run the pipeline once in a container
+# `docker compose --profile airflow up` -> Airflow standalone UI on http://localhost:8080
+services:
+  pipeline:
+    build: .
+    env_file: [{ path: .env, required: false }]
+    volumes:
+      - ./data:/opt/project/data
+
+  airflow:
+    profiles: ["airflow"]
+    image: apache/airflow:3.4.1-python3.12
+    command: standalone
+    ports: ["8080:8080"]
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/project/dags
+      PYTHONPATH: /opt/project
+      DUCKDB_PATH: /opt/project/data/warehouse.duckdb
+      # small dev-only installs; for production build your own image
+      _PIP_ADDITIONAL_REQUIREMENTS: "duckdb dbt-core dbt-duckdb pandera boto3 pyarrow"
+    env_file: [{ path: .env, required: false }]
+    volumes:
+      - ./dags:/opt/project/dags
+      - ./pipeline:/opt/project/pipeline
+      - ./dbt_project:/opt/project/dbt_project
+      - ./data:/opt/project/data
