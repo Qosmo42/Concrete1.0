@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; form-action 'none'; base-uri 'none'; connect-src 'none'">
+  <meta name="description" content="A local, interactive experiment in keystroke dynamics. Compare timing profiles, change keyboards and examine every interval.">
+  <meta name="author" content="Giorgi Inashvili">
+  <title>Keyprint · Keyboard Fingerprint</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/rhythm.js"></script>
+  <script defer src="assets/vault.js"></script>
+  <script defer src="assets/capture.js"></script>
+  <script defer src="assets/strings.js"></script>
+  <script defer src="assets/results.js"></script>
+  <script defer src="assets/view.js"></script>
+  <script defer src="assets/app.js"></script>
+</head>
+<body>
+  <noscript>This local experiment requires JavaScript. It has no external services.</noscript>
+  <a class="skip" href="#main" data-i="skip">Skip to analysis</a>
+  <header>
+    <div class="container bar">
+      <a class="brand" href="#sim" aria-label="Keyprint"><img src="assets/mark.svg" width="37" height="37" alt="">Keyprint</a>
+      <nav>
+        <a href="#sim" data-route="sim"><i data-icon="pulse"></i><span data-i="sim"></span></a>
+        <a href="#profile" data-route="profile"><i data-icon="person"></i><span data-i="profile"></span></a>
+        <a href="#method" data-route="method"><i data-icon="book"></i><span data-i="method"></span></a>
+      </nav>
+      <div class="utilities">
+        <span class="privacy"><i data-icon="shield"></i><span data-i="local"></span></span>
+        <button id="lang" class="plain">KA</button>
+        <button id="theme" class="plain" data-title="theme"><i data-icon="sun"></i></button>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="container">
+    <div class="lead">
+      <div>
+        <div class="heading"><h1 id="title"></h1><span id="label" class="tag"></span></div>
+        <p id="intro"></p>
+      </div>
+      <a id="try" href="#profile" class="button primary"><i data-icon="keyboard"></i><span data-i="try"></span><i data-icon="arrow"></i></a>
+      <div id="options" class="actions" hidden>
+        <button class="button" id="manage"><i data-icon="settings"></i><span data-i="manage"></span></button>
+      </div>
+    </div>
+    <section id="simulator">
+      <div id="scenarios" class="scenarios" role="group" data-title="scenarios">
+        <button data-case="usual"><i data-icon="pulse"></i><span data-i="usual"></span></button>
+        <button data-case="tired"><i data-icon="moon"></i><span data-i="tired"></span></button>
+        <button data-case="keyboard"><i data-icon="keyboard"></i><span data-i="keyboard"></span></button>
+        <button data-case="different"><i data-icon="users"></i><span data-i="different"></span></button>
+        <button data-case="pasted"><i data-icon="clipboard"></i><span data-i="pasted"></span></button>
+        <button id="tune" aria-expanded="false" aria-controls="controls"><i data-icon="settings"></i><span data-i="fineTune"></span></button>
+      </div>
+      <div id="controls" class="subrow" hidden>
+        <label><span data-i="scale"></span>
+          <input id="speed" type="range" min="55" max="160" step="1" value="100">
+          <output id="multiplier" for="speed"></output>
+        </label>
+        <label><span data-i="spike"></span>
+          <input id="pause" type="range" min="0" max="550" step="10" value="0">
+          <output id="milliseconds" for="pause"></output>
+        </label>
+        <button id="restore" class="text" data-i="restore"></button>
+      </div>
+      <div id="keyboardChoice" class="subrow" hidden>
+        <p data-i="compareKey"></p>
+        <label><input id="calibrated" type="checkbox"> <span data-i="calibrated"></span></label>
+      </div>
+    </section>
+    <section id="live" hidden>
+      <div class="panel capture">
+        <div class="between">
+          <h2><i data-icon="keyboard"></i><span id="stage"></span></h2>
+          <span id="count" class="mono"></span>
+          <select id="context" data-title="choose" hidden></select>
+        </div>
+        <div id="progress"></div>
+        <p id="guide"></p>
+        <div class="entry">
+          <div class="input-wrap">
+            <i data-icon="lock"></i>
+            <input id="phrase" type="password" maxlength="128" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" data-title="phrase">
+            <button class="plain" id="clear" data-title="clear"><i data-icon="x"></i></button>
+          </div>
+          <button class="button" id="paste"><i data-icon="clipboard"></i><span data-i="paste"></span></button>
+          <button class="button primary" id="submit"><span></span><i data-icon="enter"></i></button>
+        </div>
+        <div class="between hints">
+          <p id="note" role="status"></p>
+          <label id="revealLabel" hidden><input type="checkbox" id="reveal"> <span data-i="reveal"></span></label>
+          <button class="text" id="cancel" hidden data-i="cancel"></button>
+        </div>
+      </div>
+      <div id="activity" hidden>
+        <div class="between"><h2 data-i="history"></h2><span class="muted" data-i="latestHint"></span></div>
+        <ol id="history"></ol>
+      </div>
+      <div id="tips" class="tips"></div>
+    </section>
+    <section id="analysis">
+      <div class="overview">
+        <article class="panel plot">
+          <div class="between">
+            <h2><i data-icon="wave"></i><span data-i="chart"></span></h2>
+            <div class="switch" role="group" data-title="chartMode">
+              <button id="raw" data-i="raw" aria-pressed="true"></button>
+              <button id="adjusted" data-i="adjusted" aria-pressed="false"></button>
+            </div>
+          </div>
+          <div class="legend">
+            <span class="line reference" data-i="reference"></span>
+            <span class="line" id="observed"></span>
+            <span class="unit" data-i="unit"></span>
+          </div>
+          <div class="plot-area">
+            <div id="chart" tabindex="0" role="group" data-title="inspect"></div>
+            <div id="tooltip" hidden></div>
+          </div>
+          <dl id="metrics"></dl>
+        </article>
+        <article class="panel result">
+          <div class="between">
+            <h2><i data-icon="mark"></i><span data-i="result"></span></h2>
+            <button class="plain" id="why" data-title="why"><i data-icon="info"></i></button>
+          </div>
+          <div id="dial"></div>
+          <div class="outcome" aria-live="polite"><strong id="verdict"></strong><p id="reason"></p></div>
+        </article>
+      </div>
+      <article id="breakdown" class="panel details">
+        <div class="between detail-head">
+          <h2><i data-icon="list"></i><span data-i="pairs"></span></h2>
+          <button id="csv" class="button small"><i data-icon="download"></i><span data-i="csv"></span></button>
+        </div>
+        <div class="scroll" tabindex="0">
+          <table>
+            <thead><tr id="columns"></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="footnote"><i data-icon="info"></i><span id="tableNote"></span></p>
+        <details id="holdPanel">
+          <summary><span data-i="held"></span> <span id="scores"></span></summary>
+          <div class="scroll" tabindex="0">
+            <table>
+              <thead><tr id="holdColumns"></tr></thead>
+              <tbody id="holdRows"></tbody>
+            </table>
+          </div>
+        </details>
+      </article>
+    </section>
+    <section id="method" hidden></section>
+  </main>
+  <footer class="container between">
+    <div class="signature"><strong data-i="author"></strong><span>Keyprint <span class="mono">v3.1</span> · <span data-i="prototype"></span></span></div>
+    <span><i data-icon="shield"></i> <span data-i="privacy"></span></span>
+    <button id="pilot" class="text"><span data-i="pilot"></span><i data-icon="arrow"></i></button>
+  </footer>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="between">
+      <h2 id="modalTitle"></h2>
+      <button class="plain" id="close" data-title="close"><i data-icon="x"></i></button>
+    </div>
+    <div id="body"></div>
+    <p role="alert" id="alert"></p>
+  </dialog>
+</body>
+</html>
