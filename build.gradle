@@ -1,0 +1,69 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+    id 'java'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+def mcModsDir = file(project.findProperty("mcModsDir") ?: "../../versions/1.21.1-Fabric/mods")
+def immersiveAircraftJars = fileTree(mcModsDir) {
+    include "immersive_aircraft-*.jar"
+}
+if (immersiveAircraftJars.isEmpty()) {
+    throw new GradleException("Missing required dependency matching 'immersive_aircraft-*.jar' in mcModsDir: ${mcModsDir.absolutePath}")
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    modCompileOnly files(immersiveAircraftJars)
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.3"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    testImplementation "com.google.code.gson:gson:2.10.1"
+}
+
+processResources {
+    inputs.property "version", project.version
+    exclude "tools/**"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = "UTF-8"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    withSourcesJar()
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+jar {
+    exclude "tools/**"
+}
