@@ -1,0 +1,34 @@
+# ─────────────────────────────────────────────────────────────────
+# Dockerfile.production — Image ramping untuk Railway / Cloud
+# Hanya untuk rag_api (FastAPI). Scraper dijalankan terpisah.
+# ─────────────────────────────────────────────────────────────────
+
+FROM python:3.11-slim
+
+# Metadata
+LABEL maintainer="NongkrongCek"
+LABEL description="NongkrongCek RAG API — Production"
+
+WORKDIR /app
+
+# System deps minimal (hanya libpq untuk psycopg2)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python deps dari requirements produksi (tanpa playwright/scraper)
+COPY requirements.production.txt .
+RUN pip install --no-cache-dir -r requirements.production.txt
+
+# Salin hanya kode yang dibutuhkan API
+COPY scraper/ ./scraper/
+
+# Direktori embeddings (akan di-mount sebagai Railway Volume)
+RUN mkdir -p /app/embeddings
+
+# PORT di-set otomatis oleh Railway via env var
+EXPOSE ${PORT:-8001}
+
+# Railway set $PORT secara dinamis, jadi kita baca dari env
+CMD ["sh", "-c", "uvicorn scraper.rag_api:app --host 0.0.0.0 --port ${PORT:-8001}"]

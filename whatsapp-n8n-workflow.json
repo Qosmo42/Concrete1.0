@@ -1,0 +1,115 @@
+{
+  "name": "NongkrongCek - WhatsApp (Twilio) Production",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-webhook",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "tw123-webhook-trigger",
+      "name": "Twilio Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        500
+      ],
+      "webhookId": "whatsapp-bot-nongkrong"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "from": "whatsapp:+14155238886",
+        "to": "={{ $('Twilio Webhook').item.json.body.From }}",
+        "message": "Bentar ya bro, lagi dicarikan tempat nongkrong asik... ⏳"
+      },
+      "id": "tw-loading-msg",
+      "name": "Pesan Proses",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        420,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://rag-api:8001/query",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"query\": \"{{ $('Twilio Webhook').item.json.body.Body }}\",\n  \"session_id\": \"wa-{{ $('Twilio Webhook').item.json.body.From | replace('whatsapp:', '') | replace('+', '') }}\"\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "tw456-api-request",
+      "name": "API NongkrongCek",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        640,
+        500
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "from": "whatsapp:+14155238886",
+        "to": "={{ $('Twilio Webhook').item.json.body.From }}",
+        "message": "={{ $json.answer || \"Maaf bro, sistem lagi pusing (error/timeout). Coba lagi nanti ya! 🔧\" }}"
+      },
+      "id": "tw789-twilio-out",
+      "name": "Balas WA (Twilio)",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        860,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Twilio Webhook": {
+      "main": [
+        [
+          {
+            "node": "Pesan Proses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pesan Proses": {
+      "main": [
+        [
+          {
+            "node": "API NongkrongCek",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API NongkrongCek": {
+      "main": [
+        [
+          {
+            "node": "Balas WA (Twilio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

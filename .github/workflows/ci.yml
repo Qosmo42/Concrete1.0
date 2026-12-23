@@ -1,0 +1,48 @@
+name: CI — Build Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ─── Build Image Check ─────────────────────────────────────────
+  build:
+    name: Build Dockerfile.production
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Build Docker image (dry-run)
+        run: |
+          docker build \
+            -f Dockerfile.production \
+            -t nongkronkcek-api:ci-test \
+            .
+
+      - name: Cek image berhasil dibuild
+        run: |
+          docker image inspect nongkronkcek-api:ci-test
+          echo "✅ Build sukses!"
+
+  # ─── Notify Railway ────────────────────────────────────────────
+  # Railway akan auto-deploy via GitHub integration saat push ke main.
+  # Tidak perlu langkah tambahan di sini — Railway pantau repo ini secara native.
+  # Kalau mau trigger manual via Railway CLI, uncomment blok di bawah:
+  #
+  # deploy:
+  #   needs: build
+  #   name: Deploy ke Railway
+  #   runs-on: ubuntu-latest
+  #   if: github.ref == 'refs/heads/main'
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - name: Install Railway CLI
+  #       run: npm install -g @railway/cli
+  #     - name: Deploy
+  #       run: railway up --service rag-api
+  #       env:
+  #         RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
