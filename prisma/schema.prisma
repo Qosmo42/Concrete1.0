@@ -1,0 +1,213 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AdminUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model AdminLoginAttempt {
+  id          String    @id @default(cuid())
+  ipAddress   String    @unique
+  attempts    Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([ipAddress])
+}
+
+model Media {
+  id              String   @id @default(cuid())
+  url             String
+  publicId        String?
+  storageProvider String   @default("local")
+  filename        String
+  mimeType        String
+  sizeBytes       Int
+  width           Int?
+  height          Int?
+  altText         String   @default("")
+  caption         String?
+  slot            String?  @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  lawyers  Lawyer[]
+  articles Article[]
+
+  @@index([slot])
+  @@index([createdAt])
+}
+
+model PracticeArea {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  summary      String
+  overview     String
+  services     String   @default("[]")
+  expertise    String   @default("")
+  clientNeeds  String   @default("[]")
+  displayOrder Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  lawyers  LawyerPracticeArea[]
+  articles Article[]
+
+  @@index([isPublished, displayOrder])
+  @@index([slug])
+}
+
+model Lawyer {
+  id             String   @id @default(cuid())
+  fullName       String
+  slug           String   @unique
+  designation    String
+  bio            String
+  qualifications String   @default("[]")
+  memberships    String   @default("[]")
+  experience     String   @default("")
+  email          String?
+  phone          String?
+  location       String?
+  photoId        String?
+  photo          Media?   @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  isPublished    Boolean  @default(true)
+  isFeatured     Boolean  @default(false)
+  displayOrder   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  practiceAreas LawyerPracticeArea[]
+  articles      Article[]
+
+  @@index([isPublished, displayOrder])
+  @@index([slug])
+}
+
+model LawyerPracticeArea {
+  lawyerId       String
+  practiceAreaId String
+  lawyer         Lawyer       @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+  practiceArea   PracticeArea @relation(fields: [practiceAreaId], references: [id], onDelete: Cascade)
+
+  @@id([lawyerId, practiceAreaId])
+  @@index([practiceAreaId])
+}
+
+model ArticleCategory {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  description  String?
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  articles Article[]
+
+  @@index([slug])
+}
+
+model Article {
+  id                 String          @id @default(cuid())
+  title              String
+  slug               String          @unique
+  excerpt            String
+  content            String
+  articleType        String          @default("ARTICLE")
+  featuredImageId    String?
+  featuredImage      Media?          @relation(fields: [featuredImageId], references: [id], onDelete: SetNull)
+  videoUrl           String?
+  categoryId         String
+  category           ArticleCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  authorId           String?
+  author             Lawyer?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  practiceAreaId     String?
+  practiceArea     PracticeArea?   @relation(fields: [practiceAreaId], references: [id], onDelete: SetNull)
+  isPublished        Boolean         @default(false)
+  isFeatured         Boolean         @default(false)
+  publishedAt        DateTime?
+  readingTimeMinutes Int             @default(4)
+  seoTitle           String?
+  seoDescription     String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([isPublished, publishedAt])
+  @@index([categoryId, isPublished])
+  @@index([articleType, isPublished])
+  @@index([slug])
+}
+
+model WebsiteSettings {
+  id                 String   @id @default("default")
+  firmName           String   @default("CRESCENT & CO.")
+  tagline            String   @default("Complex Legal Challenges Understood.")
+  locationsLabel     String   @default("Lagos | Abuja | London")
+  officesJson        String   @default("[]")
+  primaryAddress     String
+  primaryPhone       String
+  primaryEmail       String
+  officeHours        String   @default("Monday – Friday: 8:30 AM – 6:00 PM")
+  heroHeadline       String   @default("A fresh")
+  heroAccentWord     String   @default("perspective.")
+  heroSubheadline    String   @default("Complex Legal Challenges Understood.")
+  heroIntro          String
+  aboutEyebrow       String   @default("About Us")
+  aboutHeadline      String   @default("Strategic counsel for defining mandates")
+  aboutSummary       String
+  aboutStory         String
+  aboutPhilosophy    String
+  aboutMission       String
+  aboutValues        String   @default("[]")
+  aboutApproach      String
+  aboutCommitment    String
+  aboutStandards     String
+  whyChooseJson      String   @default("[]")
+  careersEyebrow     String   @default("Careers")
+  careersHeadline    String   @default("Culture is everything")
+  careersSummary     String
+  officesCtaHeadline String   @default("How can we help?")
+  officesCtaSummary  String
+  footerNotice       String
+  socialLinksJson    String   @default("{}")
+  updatedAt          DateTime @updatedAt
+}
+
+model ContactInquiry {
+  id               String   @id @default(cuid())
+  name             String
+  email            String
+  phone            String?
+  company          String?
+  subject          String
+  practiceAreaSlug String?
+  message          String
+  status           String   @default("NEW")
+  createdAt        DateTime @default(now())
+
+  @@index([status, createdAt])
+}
+
+model NewsletterSubscriber {
+  id        String   @id @default(cuid())
+  firstName String
+  lastName  String
+  email     String   @unique
+  focusArea String?
+  createdAt DateTime @default(now())
+}
