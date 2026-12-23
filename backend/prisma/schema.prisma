@@ -1,0 +1,547 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique // SUPER_ADMIN, ADMIN, CONTENT_MANAGER, ASSESSMENT_MANAGER, EVALUATOR, STUDENT
+  description String?
+  permissions String?  // JSON string of permission keys
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users     User[]
+  roleMenus RoleMenu[]
+
+  @@map("roles")
+}
+
+model Menu {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  label     String
+  icon      String   @default("Circle")
+  sortOrder Int      @default(1)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  roleMenus RoleMenu[]
+
+  @@map("menus")
+}
+
+model RoleMenu {
+  id         Int      @id @default(autoincrement())
+  roleId     Int
+  menuId     Int
+  canView    Boolean  @default(false)
+  canCreate  Boolean  @default(false)
+  canUpdate  Boolean  @default(false)
+  canDelete  Boolean  @default(false)
+  canApprove Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, menuId])
+  @@index([roleId])
+  @@index([menuId])
+  @@map("role_menus")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  name         String
+  email        String    @unique
+  passwordHash String
+  phone        String?
+  department      String?
+  rollNumber      String?
+  institutionType String?
+  institutionName String?
+  studentClass    String?
+  section         String?
+  semester        String?
+  academicYear    String?
+  guardianName    String?
+  guardianPhone   String?
+  dateOfBirth     String?
+  address         String?
+  roleId          Int
+  role         Role      @relation(fields: [roleId], references: [id])
+  isActive     Boolean   @default(true)
+  resetToken   String?
+  resetExpires DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  createdBy    Int?
+  updatedBy    Int?
+  deletedAt    DateTime?
+
+  enrollments        CourseEnrollment[]
+  attempts           AssessmentAttempt[]
+  evaluations        TheoryEvaluation[]  @relation("EvaluatorEvaluations")
+  topicProgress      TopicProgress[]
+  uploadedMaterials  LearningMaterial[]  @relation("MaterialUploader")
+  importBatches      QuestionImportBatch[]
+  auditLogs          AuditLog[]
+
+  @@index([roleId])
+  @@index([email])
+  @@map("users")
+}
+
+model Course {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique
+  name        String
+  description String?
+  category    String    @default("General")
+  isAvailable Boolean   @default(true)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdBy   Int?
+  updatedBy   Int?
+  deletedAt   DateTime?
+
+  chapters          Chapter[]
+  enrollments       CourseEnrollment[]
+  learningMaterials LearningMaterial[]
+  questions         Question[]
+  assessments       Assessment[]
+  importBatches     QuestionImportBatch[]
+
+  @@index([code])
+  @@index([isActive, isAvailable])
+  @@map("courses")
+}
+
+model CourseEnrollment {
+  id         Int      @id @default(autoincrement())
+  courseId   Int
+  studentId  Int
+  enrolledAt DateTime @default(now())
+  status     String   @default("ACTIVE") // ACTIVE, COMPLETED, DROPPED
+  createdBy  Int?
+
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@index([studentId])
+  @@map("course_enrollments")
+}
+
+model Chapter {
+  id            Int       @id @default(autoincrement())
+  courseId      Int
+  chapterNumber Int
+  title         String
+  description   String?
+  sequenceOrder Int       @default(1)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     Int?
+  updatedBy     Int?
+  deletedAt     DateTime?
+
+  course            Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topics            Topic[]
+  learningMaterials LearningMaterial[]
+  questions         Question[]
+
+  @@index([courseId, sequenceOrder])
+  @@map("chapters")
+}
+
+model Topic {
+  id            Int       @id @default(autoincrement())
+  chapterId     Int
+  name          String
+  description   String?
+  sequenceOrder Int       @default(1)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     Int?
+  updatedBy     Int?
+  deletedAt     DateTime?
+
+  chapter           Chapter                      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  learningMaterials LearningMaterial[]
+  questions         Question[]
+  topicProgress     TopicProgress[]
+  distributions     AssessmentTopicDistribution[]
+
+  @@index([chapterId, sequenceOrder])
+  @@map("topics")
+}
+
+model TopicProgress {
+  id          Int       @id @default(autoincrement())
+  studentId   Int
+  topicId     Int
+  status      String    @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  student User  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  topic   Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, topicId])
+  @@map("topic_progress")
+}
+
+model LearningMaterial {
+  id             Int       @id @default(autoincrement())
+  courseId       Int
+  chapterId      Int
+  topicId        Int
+  title          String
+  description    String?
+  fileName       String
+  originalName   String
+  fileType       String    // PDF, DOC, DOCX
+  mimeType       String
+  fileSize       Int
+  filePath       String
+  currentVersion Int       @default(1)
+  isActive       Boolean   @default(true)
+  isPublished    Boolean   @default(true)
+  uploadedById   Int
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  createdBy      Int?
+  updatedBy      Int?
+  deletedAt      DateTime?
+
+  course     Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapter    Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  topic      Topic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  uploadedBy User              @relation("MaterialUploader", fields: [uploadedById], references: [id])
+  versions   MaterialVersion[]
+
+  @@index([courseId, chapterId, topicId])
+  @@index([isActive, isPublished])
+  @@map("learning_materials")
+}
+
+model MaterialVersion {
+  id           Int      @id @default(autoincrement())
+  materialId   Int
+  version      Int
+  fileName     String
+  originalName String
+  fileType     String
+  mimeType     String
+  fileSize     Int
+  filePath     String
+  changeNote   String?
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  material LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([materialId, version])
+  @@map("material_versions")
+}
+
+model Question {
+  id              Int       @id @default(autoincrement())
+  courseId        Int
+  chapterId       Int
+  topicId         Int
+  questionType    String    // MCQ, THEORY
+  statement       String
+  statementHash   String    // For duplicate detection
+  difficulty      String    @default("MEDIUM") // EASY, MEDIUM, HARD
+  marks           Float     @default(1)
+  explanation     String?   // MCQ explanation/solution
+  expectedAnswer  String?   // Theory expected answer / answer key
+  evalGuidelines  String?   // Theory evaluation guidelines
+  imageAttachment String?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  createdBy       Int?
+  updatedBy       Int?
+  deletedAt       DateTime?
+
+  course              Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapter             Chapter              @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  topic               Topic                @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  options             QuestionOption[]
+  assessmentQuestions AssessmentQuestion[]
+  responses           StudentResponse[]
+
+  @@index([courseId, chapterId, topicId])
+  @@index([questionType, difficulty, isActive])
+  @@index([statementHash])
+  @@map("questions")
+}
+
+model MarkingConfig {
+  id               Int      @id @default(autoincrement())
+  courseId         Int
+  chapterId        Int
+  topicId          Int
+  questionType     String   @default("MCQ") // MCQ, THEORY
+  partName         String   @default("Part A")
+  marksPerQuestion Float    @default(2)
+  questionsNeeded  Int      @default(1)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([courseId, chapterId, topicId])
+  @@map("marking_configs")
+}
+
+model QuestionOption {
+  id         Int     @id @default(autoincrement())
+  questionId Int
+  label      String  // A, B, C, D, etc.
+  text       String
+  isCorrect  Boolean @default(false)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+  @@map("question_options")
+}
+
+model QuestionImportBatch {
+  id             Int      @id @default(autoincrement())
+  courseId       Int
+  questionType   String   // MCQ, THEORY
+  fileName       String
+  totalRows      Int
+  validRows      Int
+  invalidRows    Int
+  duplicateRows  Int
+  importedCount  Int      @default(0)
+  status         String   @default("PREVIEW") // PREVIEW, COMPLETED, FAILED
+  uploadedById   Int
+  createdAt      DateTime @default(now())
+
+  course     Course                @relation(fields: [courseId], references: [id])
+  uploadedBy User                  @relation(fields: [uploadedById], references: [id])
+  errors     QuestionImportError[]
+
+  @@index([courseId])
+  @@map("question_import_batches")
+}
+
+model QuestionImportError {
+  id           Int    @id @default(autoincrement())
+  batchId      Int
+  rowNumber    Int
+  errorType    String // VALIDATION, DUPLICATE
+  errorMessage String
+  rawData      String // JSON string of row data
+
+  batch QuestionImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("question_import_errors")
+}
+
+model Assessment {
+  id             Int       @id @default(autoincrement())
+  courseId       Int
+  title          String
+  description    String?
+  assessmentType String    // MCQ, WRITTEN, MIXED
+  startDateTime  DateTime
+  endDateTime    DateTime
+  durationMins   Int
+  totalMarks     Float
+  passingMarks   Float
+  maxAttempts    Int       @default(1)
+  instructions   String?
+  status         String    @default("DRAFT") // DRAFT, PUBLISHED, ACTIVE, COMPLETED, ARCHIVED
+  selectionMode  String    @default("MANUAL") // MANUAL, AUTOMATIC
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  createdBy      Int?
+  updatedBy      Int?
+  deletedAt      DateTime?
+
+  course        Course                        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  settings      AssessmentSetting?
+  questions     AssessmentQuestion[]
+  distributions AssessmentTopicDistribution[]
+  attempts      AssessmentAttempt[]
+  results       AssessmentResult[]
+
+  @@index([courseId, status])
+  @@index([startDateTime, endDateTime])
+  @@map("assessments")
+}
+
+model AssessmentSetting {
+  id                      Int     @id @default(autoincrement())
+  assessmentId            Int     @unique
+  displayMode             String  @default("ONE_BY_ONE") // ONE_BY_ONE, ALL_AT_ONCE
+  allowNavigation         Boolean @default(true)
+  allowRevisit            Boolean @default(true)
+  randomizeQuestions      Boolean @default(false)
+  randomizeOptions        Boolean @default(false)
+  negativeMarkingEnabled  Boolean @default(false)
+  negativeMarkingRatio    Float   @default(0.25) // fraction of question marks deducted per wrong MCQ
+  resultReleaseMode       String  @default("IMMEDIATE") // IMMEDIATE, MANUAL
+  showCorrectAnswers      Boolean @default(true)
+  allowMultipleAttempts   Boolean @default(false)
+  allowAttemptReview      Boolean @default(true)
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@map("assessment_settings")
+}
+
+model AssessmentQuestion {
+  id           Int   @id @default(autoincrement())
+  assessmentId Int
+  questionId   Int
+  marks        Float
+  orderIndex   Int
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  question   Question   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([assessmentId, questionId])
+  @@index([assessmentId, orderIndex])
+  @@map("assessment_questions")
+}
+
+model AssessmentTopicDistribution {
+  id            Int    @id @default(autoincrement())
+  assessmentId  Int
+  chapterId     Int?
+  topicId       Int
+  difficulty    String @default("ANY") // ANY, EASY, MEDIUM, HARD
+  questionType  String @default("ANY") // ANY, MCQ, THEORY
+  questionCount Int
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  topic      Topic      @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId])
+  @@map("assessment_topic_distribution")
+}
+
+model AssessmentAttempt {
+  id             Int       @id @default(autoincrement())
+  assessmentId   Int
+  studentId      Int
+  attemptNumber  Int       @default(1)
+  status         String    @default("IN_PROGRESS") // IN_PROGRESS, SUBMITTED, AUTO_SUBMITTED, EVALUATED
+  startedAt      DateTime  @default(now())
+  expiresAt      DateTime
+  submittedAt    DateTime?
+  lastSavedAt    DateTime  @default(now())
+  questionOrder  String?   // JSON array of questionIds if randomized
+
+  assessment Assessment        @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  student    User              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  responses  StudentResponse[]
+  result     AssessmentResult?
+
+  @@unique([assessmentId, studentId, attemptNumber])
+  @@index([assessmentId, studentId, status])
+  @@map("assessment_attempts")
+}
+
+model StudentResponse {
+  id               Int       @id @default(autoincrement())
+  attemptId        Int
+  questionId       Int
+  selectedOptionId Int?
+  selectedLabel    String?
+  writtenAnswer    String?
+  isAttempted      Boolean   @default(false)
+  isCorrect        Boolean?
+  marksObtained    Float?
+  savedAt          DateTime  @default(now())
+
+  attempt          AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question         Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  theoryEvaluation TheoryEvaluation?
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+  @@index([questionId])
+  @@map("student_responses")
+}
+
+model TheoryEvaluation {
+  id            Int       @id @default(autoincrement())
+  responseId    Int       @unique
+  evaluatorId   Int
+  marksAwarded  Float
+  maxMarks      Float
+  feedback      String?
+  status        String    @default("EVALUATED") // PENDING, EVALUATED, PUBLISHED
+  evaluatedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  response  StudentResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  evaluator User            @relation("EvaluatorEvaluations", fields: [evaluatorId], references: [id])
+
+  @@index([evaluatorId])
+  @@map("theory_evaluations")
+}
+
+model AssessmentResult {
+  id               Int       @id @default(autoincrement())
+  attemptId        Int       @unique
+  assessmentId     Int
+  studentId        Int
+  totalMarks       Float
+  marksObtained    Float
+  percentage       Float
+  isPassed         Boolean
+  correctCount     Int       @default(0)
+  incorrectCount   Int       @default(0)
+  unansweredCount  Int       @default(0)
+  negativeMarks    Float     @default(0)
+  evaluationStatus String    @default("PENDING") // PENDING, EVALUATED, PUBLISHED
+  isPublished      Boolean   @default(false)
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  attempt    AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  assessment Assessment        @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId, studentId])
+  @@index([isPublished])
+  @@map("assessment_results")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  action     String
+  entityType String
+  entityId   Int?
+  details    String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}

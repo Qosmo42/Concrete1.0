@@ -1,0 +1,28 @@
+name: Keep Backend Warm
+
+# The backend runs on Render's FREE plan, which spins the service down after
+# 15 minutes of inactivity. Every cold start takes 30-60+ seconds, which made
+# the portal feel dead-slow whenever a module was clicked after a pause.
+# This workflow pings the health endpoint every 10 minutes to keep it awake.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend health endpoint
+        run: |
+          URL="https://acadexa-backend-ib23.onrender.com/api/health"
+          echo "Pinging $URL ..."
+          # Cold starts can take a while, so allow up to 150 seconds.
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 150 "$URL" || echo "000")
+          echo "Health check HTTP status: $code"
+          if [ "$code" != "200" ]; then
+            echo "::warning::Backend did not respond with 200 (got $code). It may be cold-starting; the next scheduled run will retry."
+            exit 1
+          fi
+          echo "Backend is awake and healthy."
