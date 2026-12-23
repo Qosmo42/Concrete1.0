@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""有窗口时暂停 Noctalia 视频壁纸，工作区空了再恢复。
+
+判断依据：niri 活跃工作区的 active_window_id 是否为 null。
+控制方式：Noctalia mpvpaper 插件的 IPC（pause/resume），
+不传 connector，直接作用于当前所有 assignment（含 "*" 通配符）。
+
+2026-12-03 改为事件驱动：原先每 0.5 秒 fork 一次 `niri msg workspaces`
+（一天约 17 万次子进程，且每次都撞在窗口刚映射、最吃资源的那一秒），
+改成订阅 `niri msg --json event-stream`，只在窗口/工作区真的变化时
+重新判断一次。事件流断线（niri 重启等）自动退回 0.5 秒轮询，
+60 秒后再试着重连事件流，不会丢状态。
+"""
+
+import fcntl
+import glob
+import json
+import logging
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+from logging.handlers import RotatingFileHandler
+
+POLL = 0.5          # 轮询间隔（仅事件流不可用时的兜底）
+RETRY = 3.0         # IPC 失败后的重试间隔
+REASSERT = 30.0     # 定期重申状态，防插件重启/手动操作后丢失
+DEBOUNCE = 0.15     # 事件突发合并窗口，避免一次操作触发多次 niri 调用
+STREAM_RETRY = 60.0 # 事件流断开后，轮询多久再尝试重连
+LOCK_NAME = "mpvpaper-autopause.lock"
+LOG_PATH = os.path.expanduser("~/.cache/mpvpaper-autopause.log")
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+
+os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+logging.basicConfig(
+    handlers=[RotatingFileHandler(LOG_PATH, maxBytes=512_000, backupCount=1)],
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+)
+
+
+def niri_socket():
+    """niri 每次重启 socket 名会变，优先取运行时目录里最新的那个。"""
+    socks = glob.glob(os.path.join(RUNTIME_DIR, "niri.wayland-*.sock"))
+    if socks:
+        return max(socks, key=os.path.getmtime)
+    return os.environ.get("NIRI_SOCKET")
+
+
+def niri_env():
+    env = os.environ.copy()
+    sock = niri_socket()
+    if sock:
+        env["NIRI_SOCKET"] = sock
+    return env
+
+
+def run(args, timeout=3):
+    return subprocess.run(
+        args, capture_output=True, text=True, timeout=timeout, env=niri_env()
+    )
+
+
+def niri_json(what):
+    proc = run(["niri", "msg", "--json", what])
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout).strip() or "niri msg failed")
+    return json.loads(proc.stdout)
+
+
+def wanted():
+    """活跃工作区里有窗口 -> 应该暂停。"""
+    workspaces = niri_json("workspaces")
+    return any(
+        ws.get("active_window_id") is not None
+        for ws in workspaces
+        if ws.get("is_active")
+    )
+
+
+def ipc(event):
+    # 不传 connector：插件会遍历所有 assignment，包括 "*" 通配符
+    proc = run(["noctalia", "msg", "plugin", "noctalia/mpvpaper:service", "all", event])
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}")
+
+
+class Controller:
+    """把「现在该暂停还是恢复」同步给插件，带失败退避与定期重申。"""
+
+    def __init__(self):
+        self.state = None        # None 未知；True 已暂停；False 已恢复
+        self.last_assert = 0.0
+        self.retry_at = 0.0
+        self.last_err = None
+
+    def sync(self):
+        try:
+            want = wanted()
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("niri: %s", exc)
+            time.sleep(2)
+            return
+
+        now = time.monotonic()
+        if now < self.retry_at:
+            return
+        changed = self.state != want
+        if not changed and now - self.last_assert < REASSERT:
+            return
+
+        try:
+            ipc("pause" if want else "resume")
+        except Exception as exc:  # noqa: BLE001
+            msg = str(exc)
+            if msg != self.last_err:
+                logging.warning("%s failed: %s", "pause" if want else "resume", msg)
+                self.last_err = msg
+            self.retry_at = time.monotonic() + RETRY
+            return
+
+        self.state = want
+        self.last_assert = time.monotonic()
+        self.last_err = None
+        if changed:
+            logging.info("paused" if want else "resumed")
+
+
+def _fan_out(proc, q):
+    try:
+        for line in proc.stdout:
+            q.put(line)
+    finally:
+        q.put(None)
+
+
+def run_event_stream(ctrl):
+    """订阅 niri 事件流；流断开时抛异常由上层退回轮询。"""
+    proc = subprocess.Popen(
+        ["niri", "msg", "--json", "event-stream"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        bufsize=1,
+        env=niri_env(),
+    )
+    q = queue.Queue()
+    threading.Thread(target=_fan_out, args=(proc, q), daemon=True).start()
+    logging.info("event-stream connected")
+
+    try:
+        while True:
+            try:
+                line = q.get(timeout=1.0)
+            except queue.Empty:
+                # 空闲时只做定期重申，不每秒 fork
+                now = time.monotonic()
+                if now - ctrl.last_assert >= REASSERT or (
+                    ctrl.retry_at and now >= ctrl.retry_at
+                ):
+                    ctrl.sync()
+                continue
+
+            if line is None:
+                raise RuntimeError("event-stream closed")
+
+            # 合并突发事件（一次操作往往连着好几个事件）
+            deadline = time.monotonic() + DEBOUNCE
+            while True:
+                remain = deadline - time.monotonic()
+                if remain <= 0:
+                    break
+                try:
+                    nxt = q.get(timeout=remain)
+                except queue.Empty:
+                    break
+                if nxt is None:
+                    raise RuntimeError("event-stream closed")
+
+            ctrl.sync()
+    finally:
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def run_poll(ctrl, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        ctrl.sync()
+        time.sleep(POLL)
+
+
+def main():
+    if "--once" in sys.argv:
+        print("pause" if wanted() else "resume")
+        return
+
+    os.makedirs(RUNTIME_DIR, exist_ok=True)
+    lock = open(os.path.join(RUNTIME_DIR, LOCK_NAME), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        logging.info("already running, exit")
+        return
+    lock.write(str(os.getpid()))
+    lock.flush()
+
+    ctrl = Controller()
+
+    def shutdown(*_):
+        if ctrl.state:
+            try:
+                ipc("resume")
+            except Exception as exc:  # noqa: BLE001
+                logging.warning("resume on exit failed: %s", exc)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+
+    logging.info("started (pid %s, event-driven)", os.getpid())
+    while True:
+        try:
+            run_event_stream(ctrl)
+        except Exception as exc:  # noqa: BLE001
+            logging.warning(
+                "event-stream 中断（%s），改用 %ss 轮询，%ds 后重连",
+                exc,
+                POLL,
+                int(STREAM_RETRY),
+            )
+        run_poll(ctrl, STREAM_RETRY)
+
+
+if __name__ == "__main__":
+    main()

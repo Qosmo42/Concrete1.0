@@ -1,0 +1,32 @@
+-- 由 Noctalia 从壁纸调色板渲染（Material You）。别手改这个文件。
+-- 源模板：~/.config/noctalia/templates/nvim-palette.lua
+-- 消费者：~/.config/nvim/lua/glitch/init.lua（改了会自动热重载，不用重开 nvim）
+return {
+  primary = "{{ colors.primary.default.hex }}",
+  on_primary = "{{ colors.on_primary.default.hex }}",
+  primary_container = "{{ colors.primary_container.default.hex }}",
+  on_primary_container = "{{ colors.on_primary_container.default.hex }}",
+  secondary = "{{ colors.secondary.default.hex }}",
+  on_secondary = "{{ colors.on_secondary.default.hex }}",
+  secondary_container = "{{ colors.secondary_container.default.hex }}",
+  on_secondary_container = "{{ colors.on_secondary_container.default.hex }}",
+  tertiary = "{{ colors.tertiary.default.hex }}",
+  on_tertiary = "{{ colors.on_tertiary.default.hex }}",
+  tertiary_container = "{{ colors.tertiary_container.default.hex }}",
+  on_tertiary_container = "{{ colors.on_tertiary_container.default.hex }}",
+  error = "{{ colors.error.default.hex }}",
+  on_error = "{{ colors.on_error.default.hex }}",
+  background = "{{ colors.background.default.hex }}",
+  on_background = "{{ colors.on_background.default.hex }}",
+  surface = "{{ colors.surface.default.hex }}",
+  on_surface = "{{ colors.on_surface.default.hex }}",
+  surface_variant = "{{ colors.surface_variant.default.hex }}",
+  on_surface_variant = "{{ colors.on_surface_variant.default.hex }}",
+  surface_lowest = "{{ colors.surface_container_lowest.default.hex }}",
+  surface_low = "{{ colors.surface_container_low.default.hex }}",
+  surface_container = "{{ colors.surface_container.default.hex }}",
+  surface_high = "{{ colors.surface_container_high.default.hex }}",
+  surface_highest = "{{ colors.surface_container_highest.default.hex }}",
+  outline = "{{ colors.outline.default.hex }}",
+  outline_variant = "{{ colors.outline_variant.default.hex }}",
+}

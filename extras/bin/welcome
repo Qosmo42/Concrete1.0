@@ -1,0 +1,720 @@
+#!/usr/bin/env python3
+"""welcome —— kitty 启动时的欢迎界面。
+
+布局是 neofetch 那种：左边发行版 logo，右边系统信息，外面套一圈 noctalia 配色的卡片。
+
+用法：
+    welcome            显示完整界面（窗口太小会自动降级）
+    welcome --once     每个 kitty 实例只显示一次（供 fish_greeting 调用）
+    welcome --help     查看帮助
+
+改句子 / 配色：直接改本文件顶部的常量。
+关闭：删掉 ~/.config/fish/conf.d/welcome.fish 即可。
+"""
+
+import json
+import os
+import random
+import re
+import socket
+import subprocess
+import sys
+import time
+import unicodedata
+
+# ── 外观 ────────────────────────────────────────────────────────────────
+# 颜色来自 Noctalia 渲染的 Material You 调色板（换壁纸自动跟着变），
+# 拿不到调色板（新机器/Noctalia 没跑）时退回一套暖色兜底，保证不难看。
+PALETTE = os.path.expanduser("~/.cache/nyxuri/palette.toml")
+
+
+def _load_palette():
+    """把 palette.toml 里的 "#rrggbb" 读成 (r, g, b)。读不到就返回空表。"""
+    out = {}
+    try:
+        with open(PALETTE, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r'\s*([a-z_]+)\s*=\s*"#?([0-9a-fA-F]{6})"', line)
+                if m:
+                    h = m.group(2)
+                    out[m.group(1)] = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except OSError:
+        pass
+    return out
+
+
+_P = _load_palette()
+
+
+def _c(name, fallback):
+    return _P.get(name, fallback)
+
+
+# 渐变色：和 noctalia 调色板同一套（浅色壁纸时也是浅色字，靠 on_background 兜底）
+GRADIENT = (
+    _c("primary", (255, 180, 167)),
+    _c("tertiary", (237, 182, 219)),
+    _c("secondary", (200, 192, 244)),
+)
+C_BORDER = _c("surface_variant", (138, 106, 98))
+C_LABEL = _c("outline", (169, 138, 132))
+C_VALUE = _c("on_background", (247, 221, 216))
+C_ACCENT = _c("primary", (255, 180, 167))
+C_TITLE = _c("tertiary", (255, 198, 236))
+C_QUOTE = _c("outline", (169, 138, 132))
+C_LOGO_HI = _c("primary", (255, 198, 236))   # logo 的 $2 高光
+C_LOGO_DIM = _c("outline", (169, 138, 132))  # logo 的 $3 细节
+
+GAP = 4         # logo 和右栏之间的空隙
+INDENT = 2      # 卡片内容左边留白
+LEFT = 2        # 卡片距窗口左边的列数（固定，不随窗口宽度居中）
+VALUE_MAX = 28  # 右侧值的最大显示宽度
+
+# ── 文案 ────────────────────────────────────────────────────────────────
+# 弱智吧金句（从历年精选里挑的短句，保证一行放得下）
+QUOTES = (
+    "明知山有虎，不去明知山。",
+    "工人罢工后就成为了人。",
+    "生鱼片是死鱼片。",
+    "老头哭了是因为老头乐坏了。",
+    "你一旦多活了一天，你就少活了一天。",
+    "退一万步讲，你听不见。",
+    "睡觉是谁发明的？也太舒服了吧！",
+    "白骨精头疼是看骨科还是脑科？",
+    "被门夹过的核桃还能补脑吗？",
+    "为什么每条隧道上面都压着一座山？",
+    "变形金刚寂寞了会上网约车吗？",
+    "哪吒闹海讲了一个来龙去脉的故事。",
+    "我租下了世界直到我将死去的那天。",
+    "公鸡是鸭子吗？",
+    "夏天真的比冬天热好多。",
+    "蜂蜜也是一种花生酱。",
+    "红萝卜说白了就是白萝卜。",
+    "三个半小时=一个半小时=三十分钟。",
+    "苦难是生命的防沉迷系统。",
+    "死亡是人生的通关奖励。",
+)
+
+# ── Logo ────────────────────────────────────────────────────────────────
+# 取自 fastfetch 的 CachyOS 图形（src/logo/ascii/c/cachyos*.txt，MIT 许可）。
+# $1 主体 / $2 高光 / $3 细节；窗口够大用大图，窄了自动换小图。
+CACHYOS = (
+    '           $3.$1-------------------------:',
+    '          .$2+=$1========================.',
+    '         :$2++$1===$2++===$1===============-       :$2++$1-',
+    '        :$2*++$1====$2+++++==$1===========-        .==:',
+    '       -$2*+++$1=====$2+***++=$1=========:',
+    '      =$2*++++=$1=======------------:',
+    '     =$2*+++++=$1====-                     $3...$1',
+    '   .$2+*+++++$1=-===:                    .$2=+++=$1:',
+    '  :$2++++$1=====-==:                     -***$2**$1+',
+    ' :$2++=$1=======-=.                      .=+**+$3.$1',
+    '.$2+$1==========-.                          $3.$1',
+    ' :$2+++++++$1====-                                $3.$1--==-$3.$1',
+    '  :$2++$1==========.                             $3:$2+++++++$1$3:',
+    '   $1.-===========.                            =*****+*+',
+    '    $1.-===========:                           .+*****+:',
+    '      $1-=======$2++++$1:::::::::::::::::::::::::-:  $3.$1---:',
+    '       :======$2++++$1====$2+++******************=.',
+    '        $1:=====$2+++$1==========$2++++++++++++++*-',
+    '         $1.====$2++$1==============$2++++++++++*-',
+    '          $1.===$2+$1==================$2+++++++:',
+    '           $1.-=======================$2+++:',
+    '             $3..........................',
+)
+CACHYOS_SMALL = (
+    '     ===========',
+    '    $2/++++$1=====/',
+    '   $2/+++$1==$2++$1==/   $2()',
+    '  $2/++++$1==/',
+    " $2/+++$1===/     $1/'\\",
+    '$2/+$1=====/      $2\\+/',
+    '$2\\++++++\\\\             $1_',
+    ' $2\\++$1====\\\\           $1/ \\',
+    '  $1\\===$2+$1==\\\\          $2\\_/',
+    '   $1\\==$2++++++++++++/',
+    '    $1\\$2++$1========$2++/',
+)
+
+ESC = "\x1b["
+RESET = ESC + "0m"
+BOLD = ESC + "1m"
+ITALIC = ESC + "3m"
+
+
+# ── 终端 / 颜色 ─────────────────────────────────────────────────────────
+def _truecolor() -> bool:
+    return "truecolor" in os.environ.get("COLORTERM", "") or "kitty" in os.environ.get("TERM", "")
+
+
+def _to_256(rgb):
+    """把 24 位色近似成 xterm-256 索引（cube 或灰阶里挑最近的）。"""
+    r, g, b = rgb
+
+    def dist(c):
+        return (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2
+
+    best, best_d = 16, 1 << 30
+    for i in range(216):
+        cr = 0 if i // 36 == 0 else (i // 36) * 51
+        cg = 0 if (i % 36) // 6 == 0 else ((i % 36) // 6) * 51
+        cb = 0 if i % 6 == 0 else (i % 6) * 51
+        d = dist((cr, cg, cb))
+        if d < best_d:
+            best, best_d = 16 + i, d
+    for i in range(24):
+        v = 8 + i * 10
+        d = dist((v, v, v))
+        if d < best_d:
+            best, best_d = 232 + i, d
+    return best
+
+
+_TRUE = _truecolor()
+_SHOWN = {}
+
+
+def color(rgb=None):
+    """返回一个上色函数；rgb 为 None 时返回复位序列。"""
+    if rgb is None:
+        return ""
+
+    def paint(text):
+        if _TRUE:
+            code = "38;2;%d;%d;%dm" % rgb
+        else:
+            idx = _SHOWN.get(rgb)
+            if idx is None:
+                idx = _SHOWN[rgb] = _to_256(rgb)
+            code = "38;5;%dm" % idx
+        return ESC + code + text + RESET
+
+    return paint
+
+
+def mix(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def gradient(t):
+    if t < 0.5:
+        return mix(GRADIENT[0], GRADIENT[1], t * 2)
+    return mix(GRADIENT[1], GRADIENT[2], (t - 0.5) * 2)
+
+
+# ── 文本宽度 ────────────────────────────────────────────────────────────
+def dwidth(text: str) -> int:
+    """终端里的显示宽度（CJK 算 2 格）。"""
+    width = 0
+    for ch in text:
+        if unicodedata.combining(ch):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return width
+
+
+def fit(text: str, width: int) -> str:
+    """按显示宽度截断，放得下就原样返回。"""
+    if dwidth(text) <= width:
+        return text
+    out, used = "", 0
+    for ch in text:
+        w = 0 if unicodedata.combining(ch) else (2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1)
+        if used + w > width - 1:
+            break
+        out += ch
+        used += w
+    return out + "…"
+
+
+# ── 系统信息 ────────────────────────────────────────────────────────────
+def read_first(path, prefix=None):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            if prefix is None:
+                return fh.readline().strip()
+            for line in fh:
+                if line.startswith(prefix):
+                    return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def os_name() -> str:
+    pretty = read_first("/etc/os-release", "PRETTY_NAME=") or "Linux"
+    # 这台机器的 /etc/os-release 写的是 Arch，但内核和软件源都是 CachyOS 的
+    if "cachyos" in os.uname().release.lower() and "cachyos" not in pretty.lower():
+        return "CachyOS Linux"
+    return pretty
+
+
+def wm_name() -> str:
+    wm = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")[0].strip()
+    if wm:
+        return wm
+    return "Wayland" if os.environ.get("WAYLAND_DISPLAY") else "X11"
+
+
+def shell_name() -> str:
+    try:
+        with open("/proc/%d/comm" % os.getppid(), encoding="utf-8") as fh:
+            prog = fh.read().strip()
+    except OSError:
+        prog = os.path.basename(os.environ.get("SHELL", "sh"))
+    if prog == "fish":
+        try:
+            out = subprocess.run(
+                ["fish", "--version"], capture_output=True, text=True, timeout=1
+            ).stdout
+            # 输出形如 "fish, version 4.9.3"
+            ver = out.strip().rsplit(" ", 1)[-1]
+            if ver and ver[0].isdigit():
+                return "fish " + ver
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return prog
+
+
+def term_name() -> str:
+    if not os.environ.get("KITTY_WINDOW_ID"):
+        return os.environ.get("TERM_PROGRAM") or os.environ.get("TERM", "—")
+    try:
+        out = subprocess.run(
+            ["kitty", "--version"], capture_output=True, text=True, timeout=1
+        ).stdout
+        parts = out.split()
+        if len(parts) >= 2 and parts[1][:1].isdigit():
+            return "kitty " + parts[1]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "kitty"
+
+
+def cpu_name() -> str:
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("model name"):
+                    name = line.split(":", 1)[1].strip()
+                    break
+            else:
+                return "—"
+    except OSError:
+        return "—"
+    name = name.replace("(R)", "").replace("(TM)", "").replace(" CPU", "")
+    name = name.split(" w/ ")[0]  # 去掉核显后缀，太长了
+    return re.sub(r"\s+", " ", name).strip() or "—"
+
+
+def uptime_text() -> str:
+    try:
+        secs = int(float(read_first("/proc/uptime").split()[0]))
+    except (OSError, IndexError, ValueError):
+        return "—"
+    days, rest = divmod(secs, 86400)
+    hours, rest = divmod(rest, 3600)
+    mins = rest // 60
+    if days:
+        return "%dd %dh" % (days, hours)
+    if hours:
+        return "%dh %dm" % (hours, mins)
+    return "%dm" % mins
+
+
+def human_size(n: float) -> str:
+    for unit in ("B", "K", "M", "G", "T"):
+        if n < 1024 or unit == "T":
+            if unit in ("B", "K"):
+                return "%d%s" % (n, unit)
+            if n >= 100:
+                return "%.0f%s" % (n, unit)
+            return "%.1f%s" % (n, unit)
+        n /= 1024.0
+    return "%.0fT" % n
+
+
+def memory_text() -> str:
+    info = {}
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as fh:
+            for line in fh:
+                key, _, rest = line.partition(":")
+                info[key] = int(rest.split()[0]) * 1024
+    except (OSError, ValueError):
+        return "—"
+    total = info.get("MemTotal", 0)
+    avail = info.get("MemAvailable", info.get("MemFree", 0))
+    if not total:
+        return "—"
+    used = total - avail
+    return "%s / %s (%d%%)" % (human_size(used), human_size(total), used * 100 // total)
+
+
+def disk_text() -> str:
+    try:
+        st = os.statvfs(os.path.expanduser("~"))
+    except OSError:
+        return "—"
+    total = st.f_blocks * st.f_frsize
+    free = st.f_bfree * st.f_frsize
+    if not total:
+        return "—"
+    used = total - free
+    return "%s / %s (%d%%)" % (human_size(used), human_size(total), used * 100 // total)
+
+
+def _gsettings(key: str) -> str:
+    """读一条 org.gnome.desktop.interface 设置；失败返回空串。"""
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", key],
+            capture_output=True, text=True, timeout=1,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.strip("'")
+
+
+def theme_text() -> str:
+    """GTK 主题名 + 明暗。noctalia 换色不改 GTK 主题，所以这里只看名字和 color-scheme。"""
+    theme = _gsettings("gtk-theme")
+    if not theme:
+        return "—"
+    scheme = _gsettings("color-scheme")
+    if scheme == "prefer-dark":
+        return theme + " · dark"
+    if scheme == "prefer-light":
+        return theme + " · light"
+    return theme
+
+
+def ip_text() -> str:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("1.1.1.1", 80))  # UDP 只查路由，不发包
+        return sock.getsockname()[0]
+    except OSError:
+        return "offline"
+    finally:
+        sock.close()
+
+
+def host_text() -> str:
+    try:
+        with open("/sys/class/dmi/id/product_name", encoding="utf-8") as fh:
+            return fh.read().strip() or "—"
+    except OSError:
+        return "—"
+
+
+def packages_text() -> str:
+    """pacman 本地库里的包数（一个包一个目录），不用起子进程。"""
+    try:
+        n = len(os.listdir("/var/lib/pacman/local"))
+    except OSError:
+        return "—"
+    return "%d (pacman)" % n
+
+
+def res_text() -> str:
+    """从 niri 拿当前输出模式，形如 2560x1600 @60Hz。"""
+    try:
+        raw = subprocess.run(["niri", "msg", "--json", "focused-output"],
+                             capture_output=True, text=True, timeout=1).stdout
+        data = json.loads(raw)
+        mode = data["modes"][data["current_mode"]]
+        return "%dx%d @%dHz" % (mode["width"], mode["height"], round(mode["refresh_rate"] / 1000))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+        return "—"
+
+
+def _gsettings_multi(pairs) -> str:
+    """按 (section.key, 拼接后缀) 读好几条 gsettings，拼成一句。"""
+    parts = []
+    for key, suffix in pairs:
+        value = _gsettings(key)
+        if value:
+            parts.append(value + suffix)
+    return " ".join(parts) or "—"
+
+
+def gsettings_text(key: str) -> str:
+    """读一条 gsettings 值并压掉多余空格（font-name 会是 'Noto Sans  10'）。"""
+    return re.sub(r"\s+", " ", _gsettings(key)).strip() or "—"
+
+
+def locale_text() -> str:
+    lang = os.environ.get("LANG") or "—"
+    return lang
+
+
+def greeting_text() -> str:
+    hour = time.localtime().tm_hour
+    if 5 <= hour < 9:
+        word = "早上好"
+    elif 9 <= hour < 12:
+        word = "上午好"
+    elif 12 <= hour < 14:
+        word = "中午好"
+    elif 14 <= hour < 18:
+        word = "下午好"
+    elif 18 <= hour < 23:
+        word = "晚上好"
+    else:
+        word = "夜深了"
+    user = os.environ.get("USER") or "你"
+    return "%s，%s" % (word, user)
+
+
+# ── 每个 kitty 实例只显示一次 ──────────────────────────────────────────
+def once_allowed() -> bool:
+    pid = os.environ.get("KITTY_PID")
+    if not pid:
+        return True
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    marker = os.path.join(base, ".kitty-welcome-%s-%s" % (os.getuid(), pid))
+    try:
+        if os.path.exists(marker):
+            return False
+        with open(marker, "w"):
+            pass
+    except OSError:
+        return True
+    return True
+
+
+# ── 排版 ────────────────────────────────────────────────────────────────
+MARK = re.compile(r"\$[1-9]")
+
+
+def strip_marks(line: str) -> str:
+    """去掉 logo 里的 $1/$2 颜色占位，得到纯可见文本。"""
+    return MARK.sub("", line)
+
+
+def paint_art(art):
+    """给 logo 上色：整体按行做渐变，$2 用高光色、$3 用暗色。"""
+    total = max(1, len(art) - 1)
+    out = []
+    for y, line in enumerate(art):
+        base = mix(GRADIENT[0], GRADIENT[2], y / total)
+        painted, idx, i = [], 0, 0
+        while i < len(line):
+            if line[i] == "$" and i + 1 < len(line) and line[i + 1] in "123456789":
+                idx = int(line[i + 1])
+                i += 2
+                continue
+            tint = C_LOGO_HI if idx == 2 else C_LOGO_DIM if idx == 3 else base
+            painted.append(color(tint)(line[i]))
+            i += 1
+        out.append("".join(painted))
+    return out
+
+
+def info_rows(wide: bool = False):
+    """右栏内容：[(标签, 值), ...]。
+
+    wide=True 是给大 logo 用的完整版，字段顺序照着 fastfetch 的默认列表排，
+    正好够把 22 行高的 logo 旁边填满，不留大片空白。
+    """
+    if wide:
+        rows = (
+            ("OS", os_name()),
+            ("Host", host_text()),
+            ("Kernel", read_first("/proc/sys/kernel/osrelease")),
+            ("Uptime", uptime_text()),
+            ("Packages", packages_text()),
+            ("Shell", shell_name()),
+            ("Res", res_text()),
+            ("WM", wm_name()),
+            ("Theme", theme_text()),
+            ("Icons", gsettings_text("icon-theme")),
+            ("Font", gsettings_text("font-name")),
+            ("Cursor", _gsettings_multi((("cursor-theme", ""), ("cursor-size", "px")))),
+            ("Term", term_name()),
+            ("CPU", cpu_name()),
+            ("Memory", memory_text()),
+            ("Disk", disk_text()),
+            ("Locale", locale_text()),
+            ("IP", ip_text()),
+        )
+    else:
+        rows = (
+            ("OS", os_name()),
+            ("Kernel", read_first("/proc/sys/kernel/osrelease")),
+            ("WM", wm_name()),
+            ("Shell", shell_name()),
+            ("Term", term_name()),
+            ("CPU", cpu_name()),
+            ("Uptime", uptime_text()),
+            ("Memory", memory_text()),
+            ("Disk", disk_text()),
+            ("Theme", theme_text()),
+            ("IP", ip_text()),
+        )
+    return [(label, fit(value, VALUE_MAX)) for label, value in rows]
+
+
+def greeting_line(inner: int):
+    """返回 (可见文本, 上色文本)；放不下引语时只问好。"""
+    quote = random.choice(QUOTES)
+    prefix = greeting_text()
+    room = inner - INDENT - dwidth(prefix) - dwidth("  ·  「」")
+    if room < 6:
+        plain = " " * INDENT + prefix
+        return plain, " " * INDENT + color(C_ACCENT)(prefix)
+
+    quote = fit(quote, room)
+    plain = " " * INDENT + prefix + "  ·  「" + quote + "」"
+    painted = (
+        " " * INDENT
+        + color(C_ACCENT)(prefix)
+        + color(C_BORDER)("  ·  ")
+        + color(C_QUOTE)(ITALIC + "「" + quote + "」")
+    )
+    return plain, painted
+
+
+def pad_to(painted: str, visible_width: int, width: int) -> str:
+    """在已上色的一行右侧补空格；宽度按可见部分算，不看转义码。"""
+    return painted + " " * max(0, width - visible_width)
+
+
+def render_full(cols: int, rows: int, big: bool = False) -> None:
+    """画卡片。宽度由内容决定（不随窗口变），固定贴左边，窗口怎么缩放都不会折行。
+
+    依次尝试三档，取第一个放得下的：
+      1. 大 logo（54×22） + 18 项完整信息  → 95 列 × 29 行
+      2. 小 logo（24×11） + 18 项完整信息  → 65 列 × 25 行（niri 半屏 ≈74 列里的主力）
+      3. 小 logo（24×11） + 11 项精简信息  → 59 列 × 18 行
+    --small 只保留第 3 档。这样 kitty 保持 niri 默认的半栏宽也能看到完整信息。
+    """
+    if big:
+        tiers = ((CACHYOS, True), (CACHYOS_SMALL, True), (CACHYOS_SMALL, False))
+    else:
+        tiers = ((CACHYOS_SMALL, False),)
+    chosen = None
+    for art, wide in tiers:
+        info = info_rows(wide=wide)
+        label_w = max(dwidth(label) for label, _ in info) + 1
+        info_w = label_w + max(dwidth(value) for _, value in info)
+        plain_art = [strip_marks(line) for line in art]
+        logo_w = max(dwidth(line) for line in plain_art)
+        inner = logo_w + GAP + info_w
+        content_h = max(len(art), len(info))
+        if cols >= inner + 4 + LEFT and rows >= content_h + 7:
+            chosen = (art, plain_art, logo_w, inner, content_h, info)
+            break
+    if chosen is None:
+        render_compact(cols)
+        return
+    art, plain_art, logo_w, inner, content_h, info = chosen
+
+    painted_art = paint_art(art)
+    info_top = max(0, (len(art) - len(info)) // 2)
+
+    pad = " " * LEFT
+    border = color(C_BORDER)
+
+    title = fit(
+        "%s@%s" % (os.environ.get("USER") or "user", socket.gethostname().split(".")[0]),
+        inner - 8,
+    )
+    top = (
+        border("╭─ ")
+        + color(C_TITLE)(BOLD + title)
+        + border(" " + "─" * (inner - 1 - dwidth(title)) + "╮")
+    )
+    bottom = border("╰" + "─" * (inner + 2) + "╯")
+
+    def content_line(plain: str, painted: str) -> str:
+        return border("│ ") + pad_to(painted, dwidth(plain), inner) + border(" │")
+
+    empty = pad + border("│" + " " * (inner + 2) + "│")
+
+    lines = ["", pad + top, empty]
+    for r in range(content_h):
+        if r < len(plain_art):
+            left_plain, left_paint = plain_art[r], painted_art[r]
+            fill = " " * (logo_w - dwidth(left_plain) + GAP)
+        else:
+            # logo 比信息矮（小 logo + 18 项的那一档）：空行也要占住 logo 的位置，
+            # 否则信息会掉到卡片左边、和上面的列对不齐。
+            left_plain = left_paint = ""
+            fill = " " * (logo_w + GAP)
+
+        j = r - info_top
+        if 0 <= j < len(info):
+            label, value = info[j]
+            right_plain = label.ljust(label_w) + value
+            right_paint = color(C_LABEL)(label.ljust(label_w)) + color(C_VALUE)(value)
+        else:
+            right_plain = right_paint = ""
+
+        lines.append(pad + content_line(left_plain + fill + right_plain, left_paint + fill + right_paint))
+
+    lines.append(empty)
+    g_plain, g_paint = greeting_line(inner)
+    lines.append(pad + content_line(g_plain, g_paint))
+    lines.append(pad + bottom)
+
+    sys.stdout.write("\n".join(lines) + "\n\n")
+
+
+def render_compact(cols: int) -> None:
+    prefix = greeting_text()
+    room = cols - 11 - dwidth(prefix)         # 2 空格 + "  ·  " + 两个全角「」 = 11 列
+    if room >= 8:
+        quote = fit(random.choice(QUOTES), room)
+        line = "  " + color(C_ACCENT)(prefix) + color(C_BORDER)("  ·  ") + color(C_QUOTE)("「" + quote + "」")
+    else:
+        line = "  " + color(C_ACCENT)(prefix)
+    sys.stdout.write(line + "\n")
+
+    if cols >= 56:
+        detail = "%s · %s · %s · %s · %s" % (
+            os_name().replace(" Linux", ""),
+            wm_name(),
+            shell_name(),
+            uptime_text(),
+            memory_text(),
+        )
+        if dwidth(detail) <= cols - 2:
+            sys.stdout.write("  " + color(C_LABEL)(detail) + "\n")
+    sys.stdout.write("\n")
+
+
+# ── 入口 ────────────────────────────────────────────────────────────────
+def main() -> None:
+    args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        sys.stdout.write(
+            "用法: welcome [--once] [--small]\n\n"
+            "  welcome         显示欢迎界面（窗口够大就用大 logo + 18 项信息）\n"
+            "  welcome --once  每个 kitty 实例只显示一次（fish 启动时用）\n"
+            "  welcome --small 强制小 logo 的紧凑版（57 列宽）\n\n"
+            "布局：左边 CachyOS logo，右边系统信息。卡片宽度固定、贴左，不随窗口缩放\n"
+            "改字段：info_rows() 里增减 (标签, 值)，wide 表见 info_rows(True)\n"
+            "改 logo：CACHYOS / CACHYOS_SMALL 两个常量\n"
+            "配色 / 句子：编辑本文件顶部的常量\n"
+            "关闭：删除 ~/.config/fish/conf.d/welcome.fish\n"
+        )
+        return
+
+    if not sys.stdout.isatty():
+        return
+    if "--once" in args and not once_allowed():
+        return
+
+    try:
+        cols, rows = os.get_terminal_size(sys.stdout.fileno())
+    except OSError:
+        cols, rows = 80, 24
+
+    # 默认「放得下就用大卡」，放不下自动退回小卡；--small 强制小卡
+    render_full(cols, rows, big="--small" not in args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+#!/bin/sh
+# kitty 光标拖尾修复的本地构建（上游 PR #11058，已并入 master，尚未发版）。
+# 上游正式版发布后 pacman 会把系统 kitty 升到新版本，这个脚本检测到版本变了
+# 就自动改用 /usr/bin/kitty —— 相当于被滚动更新接管。
+# 想立刻回到系统版：删掉本文件即可。
+
+sysver=$(pacman -Q kitty 2>/dev/null | awk '{print $2}')
+case "$sysver" in
+    0.51.1*)
+        local_kitty="$HOME/opt/kitty-cursor-trail/kitty/launcher/kitty"
+        if [ -x "$local_kitty" ]; then
+            exec "$local_kitty" "$@"
+        fi
+        ;;
+    *)       exec /usr/bin/kitty "$@" ;;
+esac

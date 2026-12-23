@@ -1,0 +1,52 @@
+#!/bin/sh
+# nvim-open —— 在已有 nvim 实例里打开文件；没有实例就开新的 kitty 窗口。
+#
+# 配合 ~/.config/nvim/lua/glitch/desktop.lua：带 UI 的 nvim 会监听
+#   $XDG_RUNTIME_DIR/nvim-glitch.sock
+# 用法：
+#   nvim-open file...          已有实例 → --remote 送过去并聚焦 kitty 窗口
+#                              没有实例 → kitty --app-id nvim-desktop nvim file...
+#   nvim-open                  只聚焦已有 nvim 窗口（没有就开空 nvim）
+
+set -u
+
+sock="${XDG_RUNTIME_DIR:-/tmp}/nvim-glitch.sock"
+
+focus_nvim_window() {
+    command -v niri >/dev/null 2>&1 || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    # nvim 的 kitty 窗口标题一般是 "nvim <路径>"（niri msg 里能看到）；
+    # 优先找 nvim-desktop（本脚本新开的窗口），再退回标题以 nvim 开头的 kitty。
+    wid=$(niri msg -j windows 2>/dev/null | jq -r '
+        ([.[] | select(.app_id == "nvim-desktop")] +
+         [.[] | select(.app_id == "kitty" and ((.title // "") | test("^nvim([ ~]|$)")))]
+        ) | .[0].id // empty' 2>/dev/null)
+    [ -n "${wid:-}" ] && niri msg action focus-window --id "$wid" >/dev/null 2>&1 || true
+}
+
+if [ -S "$sock" ] && nvim --server "$sock" --remote-expr "1" >/dev/null 2>&1; then
+    if [ "$#" -gt 0 ]; then
+        if ! nvim --server "$sock" --remote "$@" >/dev/null 2>&1; then
+            # 极老/异常的 remote 参数失败时退回 --remote-send :edit
+            for f in "$@"; do
+                case "$f" in
+                    -*) continue ;;
+                esac
+                esc=$(printf '%s' "$f" | sed 's/[ \t"\\]/\\&/g')
+                nvim --server "$sock" --remote-send "<Cmd>edit ${esc}<CR>" >/dev/null 2>&1 || true
+            done
+        fi
+    fi
+    focus_nvim_window
+    exit 0
+fi
+
+# socket 文件还在但连不上（上次异常退出残留）→ 清掉
+[ -S "$sock" ] && rm -f "$sock"
+
+# 没有运行中的实例：开一个新的 kitty 窗口（niri 里由 nvim-desktop 规则最大化）
+if [ "$#" -gt 0 ]; then
+    exec kitty --app-id nvim-desktop nvim "$@"
+else
+    exec kitty --app-id nvim-desktop nvim
+fi

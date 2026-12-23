@@ -1,0 +1,133 @@
+// glitch Custom Configuration (based on Nyxuri)
+// 
+// Any modifications in this file will be safely preserved during system updates.
+// You can put your personal configuration habits here, for example:
+// 
+// 任何在此文件中的修改都会在系统更新时被安全保留。
+// 你可以把针对你个人习惯的配置写在这里，例如：
+// 
+// spawn-at-startup "fcitx5" "-d"
+// spawn-at-startup "easyeffects" "--gapplication-service"
+// 
+// window-rule {
+//     match app-id="my-custom-app"
+//     open-floating true
+// }
+
+// 概览背景跟随 Seelen 焰光壁纸的暖黑色调（Noctalia 只渲染 colors.kdl，
+// 不覆盖 overview，所以在这里补一层暖色遮罩）
+overview {
+    backdrop-color "#1b110d99"
+}
+
+// 配色对齐壁纸：暖黑阴影 + 琥珀色 tab / 插入提示，几何保持默认的干净风格
+layout {
+    shadow {
+        color "#140a0790"
+    }
+    tab-indicator {
+        active-color "#ffb59a"
+        inactive-color "#57423a"
+        urgent-color "#ffb4ab"
+    }
+    insert-hint {
+        color "#ffb59a80"
+    }
+}
+
+// 全局默认编辑器：vi/vim 系一律用 nvim（拷过来的 AppImage 那份，不是 pacman 的）
+// niri 启动的 GUI 程序继承这份环境；config.kdl 里的 environment 块会与本块合并。
+// 必须是完整路径 —— niri 的 PATH 是系统默认那串，不含 ~/bin。
+// 这里不能用 ~：niri 只对 spawn 的命令名开头展开 ~，environment 的值原样传给子进程。
+// 所以 PATH 这行保留家目录占位符，部署时由 Nyxuri 替换成实际 $HOME。
+environment {
+    EDITOR "/usr/bin/nvim"
+    VISUAL "/usr/bin/nvim"
+    // 让 niri spawn 的 kitty 先命中 ~/bin/kitty 这个外壳脚本（光标拖尾补丁版，
+    // 上游发版后它会自动让位给 /usr/bin/kitty）。niri 自带的 PATH 不含 ~/bin。
+    PATH "/home/user/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/opt/cuda/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl"
+}
+
+// 终端：Mod+Return 开的 kitty 一上来就是「最大化」状态（铺满整栏），
+//   但它是真正的 maximize，不是把栏宽写死成 100% —— 所以 `Mod+F`（maximize-column）
+//   能把窗口还原回 layout.kdl 的默认栏宽 50%，再按又回到 100%。
+//   （2026-12-07 之前用的是 `default-column-width { proportion 1.0 }`，那条会让
+//   栏宽天生就是 100%，Mod+F 放大/还原都没变化，看起来像失灵，已改成 open-maximized。）
+//   想要别的宽度：`Mod+Space` 循环 33/50/66%，或用 Mod+Minus / Mod+Equal 微调。
+//   scratchpad 那只 kitty 走 --app-id scratchpad，不受这条规则影响。
+window-rule {
+    match app-id=r"^kitty$"
+    open-maximized true
+}
+
+// nvim-open 从文件管理器/桌面新开的 kitty 窗口（app-id nvim-desktop）：
+// 跟普通 kitty 一样最大化。已有 nvim 实例时 nvim-open 不会开新窗口，而是把文件
+// 送到 $XDG_RUNTIME_DIR/nvim-glitch.sock 并把原 kitty 窗口拉回焦点。
+window-rule {
+    match app-id=r"^nvim-desktop$"
+    open-maximized true
+}
+
+// 桌宠 KuroCat（AUR 的 kurocat-pet-bin，5.2.3）：
+//   它是 Tauri/XWayland 应用，默认被 niri 平铺成一整列 735x887 的透明格子，
+//   猫缩在里面一小坨、还会把别的窗口挤走。钉成浮动、贴右下角，不抢焦点。
+//   猫的个头改 ~/.config/kuro-cat-pet/settings.json 里的 "scale"，不是改窗口大小。
+window-rule {
+    match app-id=r"^KuroCat$"
+    open-floating true
+    open-focused false
+    default-floating-position x=24 y=24 relative-to="bottom-right"
+}
+
+// NoteE 随手记浮窗（notee quick）：先打开极简 nvim，Mod+Q 关闭后由 wrapper
+// 检测退出并弹合集选择；Esc 跳过、草稿保留。
+window-rule {
+    match app-id=r"^notee-quick$"
+    open-floating true
+    default-column-width { proportion 0.38; }
+    default-window-height { proportion 0.40; }
+}
+
+// NoteE 收纳随手记的合集选择浮窗。
+window-rule {
+    match app-id=r"^notee-quick-pick$"
+    open-floating true
+    default-column-width { proportion 0.32; }
+    default-window-height { proportion 0.34; }
+}
+
+// NoteE TUI（notee tui）。
+window-rule {
+    match app-id=r"^notee-tui$"
+    open-maximized true
+}
+
+// 录屏：Mod+Shift+V 开始 / 停止（wf-recorder，存到 ~/Videos）
+// 文件管理器：Mod+E 用 Bennu（覆盖 binds.kdl 里原本的 Nautilus）
+//   覆盖方式说明：niri 允许「不同 binds { } 块」里定义同一个键，后解析的整条替换先解析的
+//   （niri-config 源码里是 retain(!conflicts_with) + extend）。本文件在 config.kdl 里最后 include，
+//   所以这里写的会赢。⚠️ 同一个 binds { } 块里重复才是硬错误，会让整份配置加载失败。
+binds {
+    Mod+Shift+V { spawn "~/bin/record-toggle"; }
+
+    Mod+E { spawn "bennu"; }
+
+    // 壁纸选择器改用带「添加壁纸」的自定义版；该文件和 wallpaper_picker__custom__
+    // 都含 __custom__，Nyxuri 更新时会原样保留。
+    Mod+W repeat=false { spawn "~/.config/noctalia/tools/wallpaper-picker__custom__.py"; }
+
+    // 截图改用 Babry 0.6.3（覆盖 binds.kdl 的 niri 原生 screenshot）。
+    // 用 ~ 写路径（niri spawn 会展开开头的 ~）；niri 的 PATH 环境不含 ~/.local/bin。
+    // 原 niri 窗口截图 Alt+Print 保留作后备；Babry 需编辑时用 --screen / --edit。
+    Mod+Shift+S { spawn "~/.local/bin/babry"; }
+    Print       { spawn "~/.local/bin/babry"; }
+    Ctrl+Print  { spawn "~/.local/bin/babry" "--screen"; }
+
+    // NoteE：Mod+Alt+N 随手记浮窗；Mod+Alt+T 打开 TUI
+    Mod+Alt+N repeat=false hotkey-overlay-title="NoteE 随手记" {
+        spawn "~/.local/bin/notee" "quick" "--root" "/home/user/notes"
+    }
+    Mod+Alt+T repeat=false hotkey-overlay-title="NoteE" {
+        spawn "kitty" "--class" "notee-tui" "--title" "NoteE" "-e" "/home/user/.local/bin/notee" "tui" "--root" "/home/user/notes"
+    }
+}

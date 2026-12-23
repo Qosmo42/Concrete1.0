@@ -1,0 +1,49 @@
+# yazi 自定义键位
+#
+# ⚠️ 写法坑（2026-12-05 实测 yazi 26.9.1）：
+# 老写法 `[[mgr.prepend_keymap]]`（数组表）在这里会被**静默忽略**，键位完全不生效、
+# 也不报错。必须用 `[mgr] prepend_keymap = [ ... ]` 这种「表内数组」写法。
+# 之前 Q/i/e 三个键在本机一直没生效就是这个原因（配置是从 Windows 版搬来的）。
+#
+# ⚠️ 另一个坑：`shell --block -- <命令>` 在这个版本上**命令根本不执行**（连 echo 都不跑），
+# 想让 nvim 全屏接管终端要走 yazi 自己的 opener 机制：
+#   ~/.config/fish/conf.d/__custom__.fish 里设 EDITOR=nvim → 默认 [opener] edit
+#   （run = "${EDITOR:-vi} %s", block = true）就负责「进入全屏、退出后回 yazi」。
+
+[mgr]
+prepend_keymap = [
+	# Q：进入光标所在的子目录并退出；退出时 yazi 把当前目录写进 --cwd-file，
+	#    shell 端的 y / yazi 包装函数据此把终端切过去。
+	{ on = "Q", run = [ "enter", "quit" ], desc = "进入光标处目录并退出（shell 会 cd 过去）" },
+
+	# o：用 nvim 打开光标处的文件或目录。
+	# 走不了 yazi 的「block 交接终端」（这个构建坏了，`shell --block` 和 opener 的
+	# block=true 都静默失败），所以改用和 Q 同一招：把目标路径写进
+	# $YAZI_OPEN_REQ，退出 yazi，由 fish 的 y 包装函数跑 nvim，退出后再回到 yazi。
+	# 包装函数见 ~/.config/fish/conf.d/__custom__.fish 里的 function y。
+	{ on = "o", run = "shell -- kitty nvim \"%h\"", desc = "用 nvim 打开光标处文件/目录（新 kitty 窗口）" },
+
+	# duibi（多版本对拍）：i 标记「测试用例」，e 标记「待测的已编译版本」（可多个）。
+	# 只往 /tmp/duibi-marks.txt 追加一行 "i<TAB>路径" 或 "e<TAB>路径"。
+	# 用 %h（hovered 路径）而不是 %s（选中列表）：%s 会被展开成多文件列表，
+	# 一行一个的标记文件就毁了；路径带空格时 %h 落在双引号里才不拆参数。
+	# 顺序：shell 先写文件、refresh 后重画，反过来会画到旧内容（2026-11-16 报过）。
+	{ on = "i", run = [ "shell -- printf \"i\\t%h\\n\" >> /tmp/duibi-marks.txt", "refresh" ], desc = "duibi: 标记测试用例（一个）" },
+	{ on = "e", run = [ "shell -- printf \"e\\t%h\\n\" >> /tmp/duibi-marks.txt", "refresh" ], desc = "duibi: 标记候选版本（可多个）" },
+
+	# W：把光标处的图片设为壁纸（调 ~/bin/wp）。换完 Noctalia 自己重算配色，
+	# 所以 nvim / tmux / 登录界面会一起变色。视频壁纸请用 Mod+W 的 Live 标签。
+	# 用 %h 而不是 %s：%s 是多文件列表，设壁纸只要光标那一张；带空格时靠双引号保命。
+	{ on = "W", run = "shell -- wp \"%h\"", desc = "设为壁纸（图片）" },
+
+	# C：把「选中的文件」或「光标处文件」压成一个包（插件 ouch.yazi → ouch c）。
+	# 有选中就用全部选中项（默认包名 = 当前目录名.zip），没选中就是光标那一个
+	# （默认包名 = 文件名.zip）。弹窗里改名换格式即可：.7z / .tar.gz / .tar.xz …
+	# 这个键原来只在内联编辑器里是「删到行尾」，mgr 里是空的，不冲突。
+	{ on = "C", run = "plugin ouch", desc = "压缩：选中的文件打成包（ouch，默认 zip）" },
+
+	# M：把选中的 Markdown 批量转 PDF（插件 mdtopdf.yazi → ~/bin/mdtopdf 批量模式）。
+	# 有选中就转全部选中项（目录会递归找 *.md），没选中就转光标处那一个；
+	# PDF 落在各自 md 旁边。转换结束会有汇总 toast，列表自动刷新。
+	{ on = "M", run = "plugin mdtopdf", desc = "Markdown → PDF（批量，选中的 .md）" },
+]

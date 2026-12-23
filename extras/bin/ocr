@@ -1,0 +1,966 @@
+#!/usr/bin/env python3
+"""ocr — 通用 OCR 命令行工具（图片 + PDF）。
+
+在 Steven 本机替代/扩展 dsh-pdf-ocr 的 PDF OCR 思路：
+  * PDF：沿用 `~/.dsh/notes/local-tools/pdf-ocr.md` 的行为——auto 模式逐页
+    先用 `pdftotext` 取文本层，文本层太短/为空才用 `pdftoppm` 渲染灰度 PNG
+    再送 `tesseract`；支持 --mode/--pages/--dpi。
+  * 图片：按魔数（回退扩展名）识别格式，优先把 tesseract 原生能读的格式
+    直接交给它（截图路径零额外转换）；GIF/TIFF 多帧、HEIC/HEIF/AVIF 等
+    再用 Pillow 或 ImageMagick 转成临时 PNG。`-` 从 stdin 读图片。
+  * OCR 仍直接调用系统 `tesseract`，语言数据优先使用 dsh-pdf-ocr 的
+    `~/.local/share/dsh-pdf-ocr/tessdata`（所需语言都在时），否则回退
+    `/usr/share/tessdata`。不依赖 `tesserocr` 或 Babry 的私有脚本。
+  * 不写持久缓存：图片/截图内容和 PDF 渲染结果都只进临时目录，用完即删。
+
+退出码：0 有文本；2 参数/文件/依赖错误；3 输入有效但识别不出文本。
+完整用法见 `ocr --help`。
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+
+EXIT_OK = 0
+EXIT_USAGE = 2
+EXIT_NO_TEXT = 3
+
+DEFAULT_LANG = "chi_sim+eng"
+DEFAULT_PSM = 3
+DEFAULT_DPI = 300
+OCR_MIN_TEXT_CHARS = 20
+
+_DIRECT_FORMATS = frozenset({"png", "jpeg", "webp", "bmp", "pnm"})
+
+_EXT_TYPES = {
+    ".pdf": ("pdf", "pdf"),
+    ".png": ("image", "png"),
+    ".jpg": ("image", "jpeg"),
+    ".jpeg": ("image", "jpeg"),
+    ".jpe": ("image", "jpeg"),
+    ".jfif": ("image", "jpeg"),
+    ".webp": ("image", "webp"),
+    ".bmp": ("image", "bmp"),
+    ".dib": ("image", "bmp"),
+    ".tif": ("image", "tiff"),
+    ".tiff": ("image", "tiff"),
+    ".gif": ("image", "gif"),
+    ".ppm": ("image", "pnm"),
+    ".pgm": ("image", "pnm"),
+    ".pbm": ("image", "pnm"),
+    ".pnm": ("image", "pnm"),
+    ".pam": ("image", "pnm"),
+    ".heic": ("image", "heif"),
+    ".heif": ("image", "heif"),
+    ".hif": ("image", "heif"),
+    ".avif": ("image", "avif"),
+    # 其余常见位图交给 Pillow / ImageMagick 尝试。
+    ".ico": ("image", "other"),
+    ".pcx": ("image", "other"),
+    ".tga": ("image", "other"),
+    ".jp2": ("image", "other"),
+    ".j2k": ("image", "other"),
+    ".jxl": ("image", "other"),
+    ".qoi": ("image", "other"),
+    ".dds": ("image", "other"),
+    ".xpm": ("image", "other"),
+    ".xbm": ("image", "other"),
+}
+
+_FORMAT_EXT = {
+    "pdf": "pdf",
+    "png": "png",
+    "jpeg": "jpg",
+    "webp": "webp",
+    "bmp": "bmp",
+    "tiff": "tif",
+    "gif": "gif",
+    "pnm": "pnm",
+    "heif": "heic",
+    "avif": "avif",
+    "other": "img",
+}
+
+_HELP_EPILOG = """\
+文件类型
+  先读文件头魔数，识别不出来再回退扩展名（PDF 靠扩展名/魔数；stdin 只靠魔数）。
+  支持：PDF、PNG、JPEG、WebP、BMP、TIFF(多帧)、GIF(多帧)、PPM/PGM/PBM、
+  HEIC/HEIF、AVIF，以及 Pillow / ImageMagick 能解码的其它位图。
+  `-` 表示从 stdin 读取（图片或 PDF）。
+
+PDF 选项
+  --mode auto   默认。逐页检查文本层，可见字符 >= 20 用文本层，否则 OCR 该页。
+  --mode text   只取文本层，不调用 tesseract/pdftoppm。
+  --mode ocr    强制 OCR 全部选中页。
+  --pages SPEC  如 `1-5,8,12-`、`-`（全部）；仅对 PDF 有效。
+  --dpi N       OCR 渲染 DPI，100–600，默认 300；仅对 PDF 有效。
+
+输出
+  默认 UTF-8 纯文本到 stdout（规范化换行、去多余空行和 form feed）。
+  多页 PDF 输出带 `## Page N` 页标记；单页 PDF 和图片不加。
+  多个输入文件时，每个文件前加 `## File: <输入路径>`（无文本的文件跳过）。
+  多帧 GIF/TIFF 按帧顺序拼接，JSON 中每帧一页；纯文本不加帧标记。
+  -o/--output PATH 写入文件（而不是 stdout）。
+
+  --json 输出单个 JSON 对象（UTF-8，非 ASCII 不转义）：
+    单文件：{ "input", "kind", "source", "text",
+              "pages": [ { "page", "source", "text",
+                           "lines": [ { "text", "box": {"left","top","width","height"},
+                                        "confidence" } ] } ] }
+    多文件：{ "source", "text", "pages": [...每页带 "input"], "files": [单文件对象...] }
+    * source 为 "text" / "ocr" / "mixed"。
+    * OCR 页（含图片）的 lines 来自 tesseract TSV：坐标为像素，
+      confidence 为该行词置信度均值（0–100）；文本层页没有 lines/box。
+    * 识别不到任何文本时仍返回合法 JSON 与退出码 3。
+
+退出码
+  0  成功，且至少识别出一些文本。
+  2  参数错误、文件不存在/不可读、类型不支持、缺少依赖或语言数据、命令失败。
+  3  输入文件有效，但识别不出任何文本。
+
+示例
+  ocr screenshot.png
+  ocr screenshot.png --psm 11 --lang chi_sim+eng
+  ocr scan.pdf --mode auto --pages 1-5,8,- --dpi 300
+  ocr scan.pdf --json -o scan.json
+  grim -g "$(slurp)" - | ocr - --psm 6
+
+说明 / 限制
+  * 不落持久缓存，不把图片或 PDF 内容写进家目录；临时文件用后即删。
+  * 与 DSH 的 `pdf_read`（dsh-pdf-ocr 插件）共用同一套 poppler + tesseract
+    和 `~/.local/share/dsh-pdf-ocr/tessdata` 语言数据，但本工具互不依赖插件。
+    可用 --tessdata-dir 显式指定语言数据目录；否则优先
+    `~/.local/share/dsh-pdf-ocr/tessdata`，缺语言时回退 `/usr/share/tessdata`。
+  * 手写体、复杂排版/表格只保留识别文本，不重建结构；加密或无权限 PDF 可能失败。
+  * HEIC/AVIF 依赖 Pillow、ImageMagick、heif-convert 或 ffmpeg 中至少一个可解码。
+"""
+
+
+class OcrError(Exception):
+    """A user-facing error that maps directly to a CLI exit code."""
+
+    def __init__(self, message: str, code: int = EXIT_USAGE):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Options:
+    lang: str
+    psm: int
+    dpi: int
+    mode: str
+    pages: str | None
+    tessdata_dir: str | None
+    output: str | None
+    as_json: bool
+
+
+def _base_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    return env
+
+
+def _run_command(cmd: list[str]) -> subprocess.CompletedProcess[bytes]:
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_base_env())
+    except FileNotFoundError as exc:
+        raise OcrError(f"找不到命令 `{cmd[0]}`。", EXIT_USAGE) from exc
+    except OSError as exc:
+        raise OcrError(f"无法执行 `{cmd[0]}`：{exc}", EXIT_USAGE) from exc
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", "replace").strip()
+        detail = f"：{stderr[:800]}" if stderr else ""
+        raise OcrError(f"`{cmd[0]}` 执行失败（exit {proc.returncode}）{detail}", EXIT_USAGE)
+    return proc
+
+
+def _ensure_command(name: str, hint: str) -> str:
+    path = shutil.which(name)
+    if not path:
+        raise OcrError(f"缺少依赖命令 `{name}`。{hint}", EXIT_USAGE)
+    return path
+
+
+def _normalize_text(text: str) -> str:
+    s = str(text or "")
+    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+    s = s.replace("\f", "\n")
+    s = re.sub(r"[ \t]+\n", "\n", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def _visible_length(text: str) -> int:
+    return len(re.sub(r"\s+", "", text or ""))
+
+
+def _sniff_bytes(head: bytes) -> tuple[str, str] | None:
+    if head.startswith(b"%PDF-"):
+        return "pdf", "pdf"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image", "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image", "jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "image", "gif"
+    if head.startswith(b"BM"):
+        return "image", "bmp"
+    if head.startswith((b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")):
+        return "image", "tiff"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image", "webp"
+    if len(head) >= 3 and head[:2] in {b"P1", b"P2", b"P3", b"P4", b"P5", b"P6", b"P7"}:
+        if head[2:3] in b" \t\r\n#":
+            return "image", "pnm"
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        brands = [head[8:12].lower()]
+        brands += [head[i : i + 4].lower() for i in range(16, min(len(head), 128), 4)]
+        if any(b in (b"avif", b"avis") for b in brands):
+            return "image", "avif"
+        if any(
+            b in (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"msf1")
+            for b in brands
+        ):
+            return "image", "heif"
+    # JPEG 2000 (JP2 container / raw codestream)
+    if head.startswith(b"\x00\x00\x00\x0cjP  \r\n\x87\n") or head.startswith(b"\xffO\xffQ"):
+        return "image", "other"
+    return None
+
+
+def _sniff_extension(path: str) -> tuple[str, str] | None:
+    return _EXT_TYPES.get(os.path.splitext(path)[1].lower())
+
+
+def _resolve_tessdata(lang: str, explicit: str | None) -> str:
+    languages = [part for part in lang.split("+") if part]
+
+    def missing_in(directory: str) -> list[str]:
+        if not os.path.isdir(directory):
+            return list(languages)
+        return [
+            language
+            for language in languages
+            if not os.path.isfile(os.path.join(directory, f"{language}.traineddata"))
+        ]
+
+    if explicit is not None:
+        directory = os.path.abspath(os.path.expanduser(explicit))
+        missing = missing_in(directory)
+        if missing:
+            raise OcrError(
+                f"--tessdata-dir {directory} 缺少语言数据：{', '.join(missing)}。",
+                EXIT_USAGE,
+            )
+        return directory
+
+    candidates = [
+        os.path.join(os.path.expanduser("~"), ".local", "share", "dsh-pdf-ocr", "tessdata"),
+        "/usr/share/tessdata",
+    ]
+    for directory in candidates:
+        if not missing_in(directory):
+            return directory
+
+    details = "; ".join(
+        f"{directory} 缺 {', '.join(missing_in(directory))}" for directory in candidates
+    )
+    raise OcrError(
+        f"找不到完整的 OCR 语言数据（{', '.join(languages)}）。已检查：{details}。"
+        f"请安装 tesseract-data-* 语言包，或把 <lang>.traineddata 放到 {candidates[0]}，"
+        "也可用 --tessdata-dir 指定目录。",
+        EXIT_USAGE,
+    )
+
+
+def _tesseract_cmd(lang: str, psm: int, tessdata: str) -> list[str]:
+    return ["-l", lang, "--psm", str(psm), "--tessdata-dir", tessdata]
+
+
+def _parse_tsv(raw: str) -> list[dict]:
+    groups: dict[tuple[int, int, int, int], dict] = {}
+    for row in raw.splitlines():
+        if not row.strip():
+            continue
+        cols = row.split("\t")
+        if cols[0] == "level" or len(cols) < 12:
+            continue
+        try:
+            level = int(cols[0])
+            page_num, block_num, par_num, line_num = (int(cols[i]) for i in (1, 2, 3, 4))
+            left, top, width, height = (int(cols[i]) for i in (6, 7, 8, 9))
+            conf = float(cols[10])
+        except ValueError:
+            continue
+        if level != 5:
+            continue
+        word = cols[11].strip()
+        if not word:
+            continue
+        key = (page_num, block_num, par_num, line_num)
+        group = groups.get(key)
+        if group is None:
+            group = {
+                "words": [],
+                "confs": [],
+                "left": left,
+                "top": top,
+                "right": left + width,
+                "bottom": top + height,
+            }
+            groups[key] = group
+        group["words"].append(word)
+        if conf >= 0:
+            group["confs"].append(conf)
+        group["left"] = min(group["left"], left)
+        group["top"] = min(group["top"], top)
+        group["right"] = max(group["right"], left + width)
+        group["bottom"] = max(group["bottom"], top + height)
+
+    lines: list[dict] = []
+    for group in groups.values():
+        line = {
+            "text": _join_tsv_words(group["words"]),
+            "box": {
+                "left": group["left"],
+                "top": group["top"],
+                "width": group["right"] - group["left"],
+                "height": group["bottom"] - group["top"],
+            },
+        }
+        confs = group["confs"]
+        if confs:
+            line["confidence"] = round(sum(confs) / len(confs), 1)
+        lines.append(line)
+    return lines
+
+
+def _is_cjk(char: str) -> bool:
+    code = ord(char)
+    return (
+        0x3400 <= code <= 0x4DBF
+        or 0x4E00 <= code <= 0x9FFF
+        or 0x20000 <= code <= 0x2FA1F
+        or 0x3000 <= code <= 0x303F
+        or 0xF900 <= code <= 0xFAFF
+        or 0xFF00 <= code <= 0xFFEF
+    )
+
+
+def _join_tsv_words(words: list[str]) -> str:
+    out = ""
+    for word in words:
+        if not out:
+            out = word
+        elif word[0] in ".,;:!?)]}，。；：！？）】》":
+            out += word
+        elif _is_cjk(out[-1]) and _is_cjk(word[0]):
+            out += word
+        elif (_is_cjk(out[-1]) or _is_cjk(word[0])) and not (
+            out[-1].isascii() and out[-1].isalnum() or word[0].isascii() and word[0].isalnum()
+        ):
+            out += word
+        else:
+            out += " " + word
+    return out
+
+
+def _run_tesseract(
+    image_path: str,
+    *,
+    lang: str,
+    psm: int,
+    tessdata: str,
+    need_lines: bool,
+    work: str,
+) -> tuple[str, list[dict] | None]:
+    tesseract = _ensure_command(
+        "tesseract",
+        "请安装 tesseract（以及 tesseract-data-chi_sim / tesseract-data-eng 等语言包）。",
+    )
+    options = _tesseract_cmd(lang, psm, tessdata)
+    if not need_lines:
+        proc = _run_command([tesseract, image_path, "stdout", *options])
+        return _normalize_text(proc.stdout.decode("utf-8", "replace")), None
+
+    with tempfile.TemporaryDirectory(prefix="tess-", dir=work) as out_dir:
+        outbase = os.path.join(out_dir, "out")
+        # 不用 `txt`/`tsv` 配置名：它们要求 tessdata 目录里带 configs/，而
+        # dsh-pdf-ocr 的 tessdata 只放了 traineddata。直接用 -c 开关更稳。
+        _run_command(
+            [
+                tesseract,
+                image_path,
+                outbase,
+                *options,
+                "-c",
+                "tessedit_create_txt=1",
+                "-c",
+                "tessedit_create_tsv=1",
+            ]
+        )
+        txt_path = outbase + ".txt"
+        try:
+            with open(txt_path, "r", encoding="utf-8", errors="replace") as handle:
+                text = _normalize_text(handle.read())
+        except OSError as exc:
+            raise OcrError(f"tesseract 没有生成文本输出：{exc}", EXIT_USAGE) from exc
+        tsv_path = outbase + ".tsv"
+        lines: list[dict] = []
+        if os.path.isfile(tsv_path):
+            try:
+                with open(tsv_path, "r", encoding="utf-8", errors="replace") as handle:
+                    lines = _parse_tsv(handle.read())
+            except OSError:
+                lines = []
+        return text, lines
+
+
+def _flatten_frame(frame):
+    if frame.mode in ("RGBA", "LA") or "transparency" in frame.info:
+        rgba = frame.convert("RGBA")
+        background = frame.__class__.new("RGB", rgba.size, (255, 255, 255))
+        background.paste(rgba, mask=rgba.split()[-1])
+        return background
+    if frame.mode in ("L", "RGB"):
+        return frame.copy()
+    return frame.convert("RGB")
+
+
+def _convert_with_pillow(path: str, work: str) -> list[str] | None:
+    try:
+        from PIL import Image, ImageSequence
+    except Exception:
+        return None
+    out_dir = tempfile.mkdtemp(prefix="pil-", dir=work)
+    frames: list[str] = []
+    try:
+        with Image.open(path) as img:
+            for index, frame in enumerate(ImageSequence.Iterator(img), 1):
+                out_path = os.path.join(out_dir, f"frame-{index:04d}.png")
+                _flatten_frame(frame).save(out_path, format="PNG")
+                frames.append(out_path)
+        return frames or None
+    except Exception:
+        return None
+
+
+def _magick_command() -> str | None:
+    return shutil.which("magick") or shutil.which("convert")
+
+
+def _convert_with_magick(path: str, fmt: str, work: str) -> list[str] | None:
+    exe = _magick_command()
+    if not exe:
+        return None
+    out_dir = tempfile.mkdtemp(prefix="magick-", dir=work)
+    out_path = os.path.join(out_dir, "frame.png")
+    cmd = [exe, path, "-auto-orient"]
+    if fmt in ("gif", "tiff"):
+        cmd.append("-coalesce")
+    cmd += ["-background", "white", "-alpha", "remove", "-alpha", "off", out_path]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_base_env())
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    frames = sorted(glob.glob(os.path.join(out_dir, "*.png")))
+    return frames or None
+
+
+def _convert_with_heif(path: str, work: str) -> list[str] | None:
+    exe = shutil.which("heif-convert")
+    if not exe:
+        return None
+    out_dir = tempfile.mkdtemp(prefix="heif-", dir=work)
+    out_path = os.path.join(out_dir, "frame.png")
+    try:
+        proc = subprocess.run(
+            [exe, path, out_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_base_env()
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    frames = sorted(glob.glob(os.path.join(out_dir, "*.png")))
+    return frames or None
+
+
+def _convert_with_ffmpeg(path: str, work: str) -> list[str] | None:
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return None
+    out_dir = tempfile.mkdtemp(prefix="ffmpeg-", dir=work)
+    out_path = os.path.join(out_dir, "frame.png")
+    cmd = [exe, "-hide_banner", "-loglevel", "error", "-y", "-i", path, "-frames:v", "1", out_path]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_base_env())
+    except OSError:
+        return None
+    if proc.returncode != 0 or not os.path.isfile(out_path):
+        return None
+    return [out_path]
+
+
+def _decode_frames(path: str, fmt: str, work: str) -> list[str] | None:
+    frames = _convert_with_pillow(path, work)
+    if frames:
+        return frames
+    if fmt in ("heif", "avif"):
+        for converter in (
+            lambda: _convert_with_magick(path, fmt, work),
+            lambda: _convert_with_heif(path, work),
+            lambda: _convert_with_ffmpeg(path, work),
+        ):
+            frames = converter()
+            if frames:
+                return frames
+        return None
+    for converter in (
+        lambda: _convert_with_magick(path, fmt, work),
+        lambda: _convert_with_ffmpeg(path, work),
+    ):
+        frames = converter()
+        if frames:
+            return frames
+    return None
+
+
+def _ocr_frames(
+    frames: list[str],
+    *,
+    opts: Options,
+    tessdata: str,
+    work: str,
+) -> list[tuple[str, list[dict] | None]]:
+    results = []
+    for frame in frames:
+        results.append(
+            _run_tesseract(
+                frame,
+                lang=opts.lang,
+                psm=opts.psm,
+                tessdata=tessdata,
+                need_lines=opts.as_json,
+                work=work,
+            )
+        )
+    return results
+
+
+def _process_image(path: str, display: str, fmt: str, opts: Options, work: str) -> dict:
+    _ensure_command(
+        "tesseract",
+        "请安装 tesseract（以及 tesseract-data-chi_sim / tesseract-data-eng 等语言包）。",
+    )
+    tessdata = _resolve_tessdata(opts.lang, opts.tessdata_dir)
+
+    if fmt in _DIRECT_FORMATS:
+        try:
+            ocr_results = _ocr_frames([path], opts=opts, tessdata=tessdata, work=work)
+        except OcrError as first_error:
+            frames = _decode_frames(path, fmt, work)
+            if not frames:
+                raise first_error
+            ocr_results = _ocr_frames(frames, opts=opts, tessdata=tessdata, work=work)
+    else:
+        frames = _decode_frames(path, fmt, work)
+        if not frames:
+            raise OcrError(
+                f"无法解码图片 {display}（类型 {fmt}）。需要 Pillow、ImageMagick、"
+                "heif-convert 或 ffmpeg 支持该格式。",
+                EXIT_USAGE,
+            )
+        ocr_results = _ocr_frames(frames, opts=opts, tessdata=tessdata, work=work)
+
+    pages: list[dict] = []
+    for index, (text, lines) in enumerate(ocr_results, 1):
+        entry: dict = {"page": index, "source": "ocr", "text": text}
+        if opts.as_json:
+            entry["lines"] = lines or []
+        pages.append(entry)
+
+    combined = _normalize_text("\n\n".join(page["text"] for page in pages if page["text"]))
+    return {
+        "input": display,
+        "kind": "image",
+        "source": "ocr",
+        "text": combined,
+        "pages": pages,
+    }
+
+
+def _inspect_pdf(path: str) -> int:
+    _ensure_command("pdfinfo", "请安装 poppler（pdfinfo / pdftotext / pdftoppm）。")
+    proc = _run_command(["pdfinfo", path])
+    stdout = proc.stdout.decode("utf-8", "replace")
+    match = re.search(r"^Pages:\s+(\d+)", stdout, re.M)
+    if not match:
+        raise OcrError(f"无法用 pdfinfo 读取 PDF 页数：{path}", EXIT_USAGE)
+    return int(match.group(1))
+
+
+def _extract_pdf_text_pages(path: str, page_count: int) -> list[str]:
+    _ensure_command("pdftotext", "请安装 poppler（pdfinfo / pdftotext / pdftoppm）。")
+    proc = _run_command(["pdftotext", "-enc", "UTF-8", path, "-"])
+    parts = proc.stdout.decode("utf-8", "replace").split("\f")
+    if parts and parts[-1] == "":
+        parts.pop()
+    while len(parts) < page_count:
+        parts.append("")
+    if len(parts) > page_count:
+        parts = parts[:page_count]
+    return [_normalize_text(part) for part in parts]
+
+
+def _parse_page_selection(spec: str | None, page_count: int) -> list[int]:
+    if page_count < 1:
+        raise OcrError("PDF 没有页面。", EXIT_USAGE)
+    raw = "" if spec is None else str(spec).strip()
+    if raw == "" or raw.lower() == "all":
+        return list(range(1, page_count + 1))
+
+    selected: set[int] = set()
+    for raw_token in raw.replace("，", ",").split(","):
+        token = re.sub(r"\s+", "", raw_token)
+        if not token:
+            continue
+        if token == "-":
+            start, end = 1, page_count
+        elif token.isdigit():
+            start = end = int(token)
+        else:
+            match = re.fullmatch(r"(\d*)-(\d*)", token)
+            if not match:
+                raise OcrError(
+                    f"无效的页段 `{raw_token.strip()}`。可用形式如 `1-5,8,12-`、`-`（全部）。",
+                    EXIT_USAGE,
+                )
+            start_text, end_text = match.groups()
+            start = int(start_text) if start_text else 1
+            end = int(end_text) if end_text else page_count
+        if start < 1 or end < 1 or start > page_count or end > page_count:
+            raise OcrError(f"页段 `{token}` 超出范围 1-{page_count}。", EXIT_USAGE)
+        if start > end:
+            raise OcrError(f"页段 `{token}` 起止顺序颠倒。", EXIT_USAGE)
+        selected.update(range(start, end + 1))
+    if not selected:
+        raise OcrError("页段选择为空。", EXIT_USAGE)
+    return sorted(selected)
+
+
+def _render_pdf_page(path: str, page: int, dpi: int, page_dir: str) -> str:
+    pdftoppm = _ensure_command("pdftoppm", "请安装 poppler（pdfinfo / pdftotext / pdftoppm）。")
+    prefix = os.path.join(page_dir, "page")
+    _run_command(
+        [
+            pdftoppm,
+            "-f",
+            str(page),
+            "-l",
+            str(page),
+            "-r",
+            str(dpi),
+            "-gray",
+            "-png",
+            "-singlefile",
+            path,
+            prefix,
+        ]
+    )
+    image_path = prefix + ".png"
+    if not os.path.isfile(image_path):
+        raise OcrError(f"pdftoppm 没有生成第 {page} 页图像。", EXIT_USAGE)
+    return image_path
+
+
+def _process_pdf(path: str, display: str, opts: Options, work: str) -> dict:
+    page_count = _inspect_pdf(path)
+    selected = _parse_page_selection(opts.pages, page_count)
+
+    text_pages: list[str] | None = None
+    if opts.mode != "ocr":
+        text_pages = _extract_pdf_text_pages(path, page_count)
+
+    tessdata: str | None = None
+    pages: list[dict] = []
+    for page in selected:
+        if opts.mode != "ocr" and text_pages is not None:
+            text = text_pages[page - 1]
+            if opts.mode == "text" or _visible_length(text) >= OCR_MIN_TEXT_CHARS:
+                pages.append({"page": page, "source": "text", "text": text})
+                continue
+
+        _ensure_command(
+            "tesseract",
+            "请安装 tesseract（以及 tesseract-data-chi_sim / tesseract-data-eng 等语言包）。",
+        )
+        if tessdata is None:
+            tessdata = _resolve_tessdata(opts.lang, opts.tessdata_dir)
+        with tempfile.TemporaryDirectory(prefix=f"page-{page}-", dir=work) as page_dir:
+            image_path = _render_pdf_page(path, page, opts.dpi, page_dir)
+            text, lines = _run_tesseract(
+                image_path,
+                lang=opts.lang,
+                psm=opts.psm,
+                tessdata=tessdata,
+                need_lines=opts.as_json,
+                work=page_dir,
+            )
+        entry: dict = {"page": page, "source": "ocr", "text": text}
+        if opts.as_json:
+            entry["lines"] = lines or []
+        pages.append(entry)
+
+    has_text = any(_visible_length(entry["text"]) > 0 for entry in pages)
+    if len(selected) > 1:
+        if has_text:
+            blocks = [
+                f"## Page {entry['page']}\n\n{entry['text']}" if entry["text"] else f"## Page {entry['page']}"
+                for entry in pages
+            ]
+            combined = _normalize_text("\n\n".join(blocks))
+        else:
+            combined = ""
+    else:
+        combined = pages[0]["text"] if pages else ""
+
+    sources = {entry["source"] for entry in pages}
+    if sources == {"text"}:
+        source = "text"
+    elif sources == {"ocr"}:
+        source = "ocr"
+    else:
+        source = "mixed"
+    return {
+        "input": display,
+        "kind": "pdf",
+        "source": source,
+        "text": combined,
+        "pages": pages,
+    }
+
+
+def _process_input(spec: str, opts: Options) -> dict:
+    with tempfile.TemporaryDirectory(prefix="ocr-") as work:
+        if spec == "-":
+            data = sys.stdin.buffer.read()
+            if not data:
+                raise OcrError("标准输入为空。", EXIT_USAGE)
+            detected = _sniff_bytes(data[:512])
+            if detected is None:
+                raise OcrError(
+                    "无法识别标准输入的数据类型（只支持 PDF 和常见图片格式，且 stdin 不回退扩展名）。",
+                    EXIT_USAGE,
+                )
+            kind, fmt = detected
+            extension = _FORMAT_EXT.get(fmt, "img")
+            path = os.path.join(work, f"stdin.{extension}")
+            try:
+                with open(path, "wb") as handle:
+                    handle.write(data)
+            except OSError as exc:
+                raise OcrError(f"无法写入临时文件：{exc}", EXIT_USAGE) from exc
+            display = "-"
+        else:
+            path = os.path.abspath(spec)
+            if not os.path.exists(path):
+                raise OcrError(f"文件不存在：{spec}", EXIT_USAGE)
+            if not os.path.isfile(path):
+                raise OcrError(f"不是普通文件：{spec}", EXIT_USAGE)
+            try:
+                with open(path, "rb") as handle:
+                    head = handle.read(512)
+            except OSError as exc:
+                raise OcrError(f"无法读取文件 {spec}：{exc}", EXIT_USAGE) from exc
+            detected = _sniff_bytes(head) or _sniff_extension(path)
+            if detected is None:
+                raise OcrError(
+                    f"不支持的输入类型：{spec}。支持 PDF、PNG、JPEG、WebP、BMP、TIFF、GIF、"
+                    "PPM/PGM、HEIC/HEIF、AVIF 及 Pillow/ImageMagick 可解码的位图。",
+                    EXIT_USAGE,
+                )
+            kind, fmt = detected
+            display = spec
+
+        if kind == "pdf":
+            return _process_pdf(path, display, opts, work)
+        if opts.mode == "text":
+            raise OcrError("--mode text 仅适用于 PDF（图片没有文本层）。", EXIT_USAGE)
+        if opts.pages is not None:
+            raise OcrError("--pages 仅适用于 PDF。", EXIT_USAGE)
+        return _process_image(path, display, fmt, opts, work)
+
+
+def _format_plain(results: list[dict]) -> str:
+    multiple = len(results) > 1
+    blocks: list[str] = []
+    for result in results:
+        if not result["text"]:
+            continue
+        if multiple:
+            blocks.append(f"## File: {result['input']}\n\n{result['text']}")
+        else:
+            blocks.append(result["text"])
+    if not blocks:
+        return ""
+    return _normalize_text("\n\n".join(blocks))
+
+
+def _build_json(results: list[dict], combined_text: str) -> dict:
+    if len(results) == 1:
+        result = results[0]
+        return {
+            "input": result["input"],
+            "kind": result["kind"],
+            "source": result["source"],
+            "text": result["text"],
+            "pages": result["pages"],
+        }
+    sources = {result["source"] for result in results}
+    if sources == {"text"}:
+        source = "text"
+    elif sources == {"ocr"}:
+        source = "ocr"
+    else:
+        source = "mixed"
+    flat_pages: list[dict] = []
+    for result in results:
+        for page in result["pages"]:
+            entry = dict(page)
+            entry["input"] = result["input"]
+            flat_pages.append(entry)
+    return {
+        "source": source,
+        "text": combined_text,
+        "pages": flat_pages,
+        "files": results,
+    }
+
+
+def _emit(content: str, output_path: str | None) -> None:
+    data = content.encode("utf-8")
+    if output_path is not None:
+        try:
+            with open(output_path, "wb") as handle:
+                handle.write(data)
+        except OSError as exc:
+            raise OcrError(f"无法写入输出文件 {output_path}：{exc}", EXIT_USAGE) from exc
+        return
+    try:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
+
+
+def _validate_options(args: argparse.Namespace) -> Options:
+    lang = str(args.lang).strip()
+    tokens = [token.strip() for token in lang.split("+")]
+    if not lang or any(not token or not re.fullmatch(r"[A-Za-z0-9_.-]+", token) for token in tokens):
+        raise OcrError(f"无效的 --lang：{args.lang!r}。示例：chi_sim+eng", EXIT_USAGE)
+    if not 0 <= args.psm <= 13:
+        raise OcrError("--psm 必须在 0–13 之间（默认 3；截图可试 6 或 11）。", EXIT_USAGE)
+    if not 100 <= args.dpi <= 600:
+        raise OcrError("--dpi 必须在 100–600 之间（默认 300）。", EXIT_USAGE)
+    return Options(
+        lang="+".join(tokens),
+        psm=args.psm,
+        dpi=args.dpi,
+        mode=args.mode,
+        pages=args.pages,
+        tessdata_dir=args.tessdata_dir,
+        output=args.output,
+        as_json=args.json,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ocr",
+        usage="ocr [options] <file> [more files...]",
+        description="通用 OCR：识别图片和 PDF（PDF 文本层优先，扫描页自动走 OCR）。",
+        epilog=_HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("files", nargs="+", metavar="FILE", help="要识别的文件；`-` 表示从 stdin 读取")
+    parser.add_argument("-l", "--lang", default=DEFAULT_LANG, help=f"tesseract 语言（默认 {DEFAULT_LANG}）")
+    parser.add_argument(
+        "--psm",
+        type=int,
+        default=DEFAULT_PSM,
+        metavar="N",
+        help=f"tesseract 页面分割模式 0–13（默认 {DEFAULT_PSM}；截图翻译可试 6/11）",
+    )
+    parser.add_argument(
+        "--dpi",
+        type=int,
+        default=DEFAULT_DPI,
+        metavar="N",
+        help=f"PDF OCR 渲染 DPI，100–600（默认 {DEFAULT_DPI}）",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "text", "ocr"),
+        default="auto",
+        help="PDF 模式：auto（默认，文本层优先）、text（仅文本层）、ocr（强制 OCR）",
+    )
+    parser.add_argument(
+        "--pages",
+        metavar="SPEC",
+        help="PDF 页段，如 1-5,8,- 或 -（全部）",
+    )
+    parser.add_argument(
+        "--tessdata-dir",
+        metavar="DIR",
+        help="显式指定 tessdata 目录（默认优先 ~/.local/share/dsh-pdf-ocr/tessdata，再 /usr/share/tessdata）",
+    )
+    parser.add_argument("-o", "--output", metavar="PATH", help="把结果写入文件而不是 stdout")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="输出 JSON（含 text/pages，OCR 页带 TSV 行框 lines；详见下方说明）",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        opts = _validate_options(args)
+        results = [_process_input(spec, opts) for spec in args.files]
+        combined = _format_plain(results)
+        has_text = any(result["text"] for result in results)
+        if opts.as_json:
+            payload = _build_json(results, combined)
+            content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        else:
+            content = combined + "\n" if combined else ""
+        _emit(content, opts.output)
+        return EXIT_OK if has_text else EXIT_NO_TEXT
+    except OcrError as exc:
+        print(f"ocr: {exc.message}", file=sys.stderr)
+        return exc.code
+    except KeyboardInterrupt:
+        print("ocr: 已中断", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

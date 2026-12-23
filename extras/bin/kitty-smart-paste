@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Smart paste for kitty (bound to Ctrl+V):
+#   - clipboard contains image/png  -> save it to a temp PNG, paste that file path
+#   - otherwise                     -> paste the clipboard text
+# Needs kitty remote control enabled (allow_remote_control) and wl-clipboard.
+
+set -u
+
+types=$(wl-paste --list-types 2>/dev/null) || exit 0
+
+if printf '%s\n' "$types" | grep -qx 'image/png'; then
+    dir="${XDG_CACHE_HOME:-$HOME/.cache}/kitty-paste"
+    mkdir -p "$dir" || exit 1
+    payload="$dir/$(date +%Y%m%d-%H%M%S-%3N)-$$.png"
+    if ! wl-paste --type image/png >"$payload" 2>/dev/null; then
+        rm -f "$payload"
+        exit 1
+    fi
+else
+    payload=$(wl-paste --no-newline 2>/dev/null) || exit 0
+    [ -n "$payload" ] || exit 0
+fi
+
+# Test hook: print what would be pasted, without touching kitty.
+if [ "${KITTY_PASTE_DEBUG:-0}" = "1" ]; then
+    printf '%s' "$payload"
+    exit 0
+fi
+
+args=(send-text --stdin --bracketed-paste=auto)
+
+printf '%s' "$payload" | kitty @ "${args[@]}"

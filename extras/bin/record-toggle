@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Toggle full-screen recording with wf-recorder.
+# Bound to Mod+Shift+V in niri (see ~/.config/niri/__custom__.kdl).
+
+set -u
+
+state="${XDG_RUNTIME_DIR:-/tmp}/wf-recorder.state"
+notify() { notify-send -a "录屏" -i media-record "$1" "${2:-}" 2>/dev/null || true; }
+
+if pgrep -x wf-recorder >/dev/null 2>&1; then
+    kill -INT "$(pgrep -x wf-recorder | head -n 1)" 2>/dev/null
+    for _ in $(seq 1 30); do
+        pgrep -x wf-recorder >/dev/null 2>&1 || break
+        sleep 0.1
+    done
+    file=$(cat "$state" 2>/dev/null || true)
+    rm -f "$state"
+    notify "录屏已停止" "${file:-已保存到 ~/Videos}"
+    exit 0
+fi
+
+mkdir -p "$HOME/Videos"
+file="$HOME/Videos/rec-$(date +%F-%H%M%S).mp4"
+printf '%s' "$file" > "$state"
+setsid wf-recorder -r 60 -p preset=ultrafast -f "$file" >/dev/null 2>&1 &
+sleep 0.6
+
+if ! pgrep -x wf-recorder >/dev/null 2>&1; then
+    rm -f "$state"
+    notify "录屏启动失败" "试试在终端手动运行 wf-recorder"
+    exit 1
+fi
+notify "开始录屏" "再按 Mod+Shift+V 停止"
