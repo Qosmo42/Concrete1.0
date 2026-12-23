@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unasked: what randomized trials found that nobody asked</title>
+<link rel="alternate" type="application/atom+xml" title="Unasked verdicts" href="feed.xml">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--fg:#e6edf3;--mute:#8b949e;--good:#3fb950;--bad:#f85149;--warn:#d29922;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:40px 20px 80px}h1{font-size:40px;margin:0 0 8px;letter-spacing:-.5px}h2{margin:48px 0 12px;font-size:22px}
+.lede{font-size:18px;color:var(--mute);max-width:760px}.mute{color:var(--mute)}a{color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}.big{font-size:30px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--bg)}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td{white-space:normal}#led td:nth-child(6),#led code{white-space:nowrap;word-break:normal}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.confirmed{color:var(--good);border-color:var(--good)}.refuted{color:var(--bad);border-color:var(--bad)}.accruing{color:var(--warn);border-color:var(--warn)}.awaiting,.inconclusive{color:var(--mute)}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.steps .card:before{counter-increment:s;content:counter(s);font-weight:700;color:var(--acc);margin-right:6px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}input,select{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit}
+input{flex:1;min-width:220px}.scroll{max-height:620px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+code{background:var(--panel);padding:2px 6px;border-radius:5px;font-size:13px;word-break:break-all}.warn{border-left:3px solid var(--warn);padding:10px 14px;background:var(--panel);border-radius:6px;margin-top:24px}
+</style>
+</head>
+<body><main>
+<h1>Unasked</h1>
+<p class="lede">Unasked looks for unexpectedly high or low event rates in published drug and placebo trial arms. It records each hypothesis in a SHA-256 hash chain and grades it against results posted later.</p>
+<p id="snapshot" class="warn" hidden></p>
+<div class="grid" id="stats"></div>
+
+<h2>Does it work? The backtest</h2>
+<p class="mute">Hypotheses come only from trials posted before a cutoff. They are graded only by trials posted after it. "Chance" applies the same grading to drug/event pairs that showed no signal at discovery. "Replicated" means the same direction at p&lt;0.05 in the later trials alone.</p>
+<div class="scroll" style="max-height:none"><table id="bt"></table></div>
+<section id="examples" hidden>
+<h3>Protective calls from pre-2019 trials, graded by 2019+ trials</h3>
+<div class="scroll" style="max-height:420px"><table id="ex"></table></div>
+</section>
+
+<h2>How it works</h2>
+<div class="steps">
+<div class="card"><b>Read.</b> Download randomized interventional trials with posted results from ClinicalTrials.gov and extract drug and placebo adverse-event counts.</div>
+<div class="card"><b>Normalize.</b> Drugs map to RxNorm ingredients and ATC classes, and events to MeSH. Events inside any indication the drug was ever trialed for are dropped.</div>
+<div class="card"><b>Pool.</b> Mantel-Haenszel risk ratios across trials, then Benjamini-Hochberg FDR. A claim needs q&lt;0.05 from at least 2 independent trials.</div>
+<div class="card"><b>Seal and grade.</b> New claims are appended to a hash-chained ledger. Each old claim is re-scored using only trials posted after its seal date.</div>
+</div>
+
+<section id="records" hidden>
+<h2>The live ledger</h2>
+<p class="mute" id="chain"></p>
+<div class="controls">
+<input id="q" placeholder="Search drug, class or event (e.g. semaglutide, gout, SGLT2)">
+<select id="dir"><option value="protective">Protective (drug lowers the event)</option><option value="harmful">Harmful (drug raises the event)</option><option value="">Both directions</option></select>
+<select id="st"><option value="">Any status</option><option>confirmed</option><option>refuted</option><option>accruing</option><option>awaiting</option></select>
+</div>
+<div class="scroll"><table id="led"></table></div>
+<p class="mute" id="count"></p>
+
+<h2>Verify it yourself</h2>
+<p>Each sealed record carries <code>sha256</code> of its canonical JSON. Each weekly batch file is hashed. <code>ledger/chain.jsonl</code> links batches as <code>link = sha256(prev + batch_sha256)</code>. Editing any past claim breaks every later link, and git history records when each batch went in. Run <code>python -m unasked.ledger</code> to check the whole chain.</p>
+</section>
+<div class="warn"><b>Not medical advice.</b> These are statistical hypotheses from published trial summaries. Adverse-event tables are incomplete, often thresholded, and sometimes mis-entered. A protective signal can come from rescue medication, from mechanism, or from how events were counted. Nothing here should change anyone's treatment.</div>
+<p class="mute" id="gen"></p>
+</main>
+<script>
+const fmt=(x,d=2)=>x==null?'–':(+x).toFixed(d), pct=x=>x==null?'–':(100*x).toFixed(1)+'%', esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pv=p=>p==null?'–':p<1e-4?p.toExponential(1):(+p).toFixed(4);
+async function readData(file) {
+  const response = await fetch('data/' + file);
+  if (!response.ok) throw new Error(`Cannot load ${file} (${response.status})`);
+  return response.json();
+}
+readData('site.json').then(async s=>{
+  const snapshot=s.snapshot, t=s.ledger?.tally, m=s.backtest.find(b=>b.cutoff==='2019-01-01');
+  const count=snapshot ? snapshot.protective+snapshot.harmful : s.ledger.hypotheses;
+  const lift=x=>x==null?'–':x+'×';
+  document.getElementById('stats').innerHTML=[
+    [s.trials.toLocaleString(),'placebo-controlled trials parsed'],[s.agents.toLocaleString(),'drugs and investigational agents'],
+    [count.toLocaleString(),snapshot?'hypotheses reported':'sealed hypotheses'],[lift(m?.protective.lift_vs_chance),'protective replication vs chance (2019 backtest)'],
+    ...(snapshot?[]:[[(t.protective?.confirmed||0)+(t.harmful?.confirmed||0),'live claims confirmed so far']])
+  ].map(([a,b])=>`<div class="card"><div class="big">${a}</div><div class="mute">${b}</div></div>`).join('');
+  document.getElementById('bt').innerHTML='<tr><th>Cutoff</th><th>Discovery trials</th><th>Later trials</th><th>Direction</th><th class="n">Claims</th><th class="n">Testable later</th><th class="n">Replicated</th><th class="n">Contradicted</th><th class="n">Chance</th><th class="n">Lift</th></tr>'+
+    s.backtest.flatMap(b=>['protective','harmful'].map(d=>`<tr><td>${b.cutoff}</td><td class="n">${b.discovery_trials}</td><td class="n">${b.later_trials}</td><td>${d}</td><td class="n">${b[d].hypotheses}</td><td class="n">${b[d].testable}</td><td class="n">${b[d].replicated} (${pct(b[d].replication_rate)})</td><td class="n">${b[d].contradicted}</td><td class="n">${pct(b.chance[d+'_rate'])}</td><td class="n"><b>${lift(b[d].lift_vs_chance)}</b></td></tr>`)).join('');
+  if (snapshot) {
+    const notice=document.getElementById('snapshot');
+    notice.textContent=`Historical results from ${snapshot.date}. All ${count.toLocaleString()} hypotheses were awaiting new evidence. The original ledger is unavailable. Run the pipeline to start a new one.`;
+    notice.hidden=false;
+    return;
+  }
+  const L=await readData('ledger.json');
+  document.getElementById('examples').hidden=!s.examples.length;
+  document.getElementById('records').hidden=false;
+  document.getElementById('ex').innerHTML='<tr><th>Drug / class</th><th>Event it lowered</th><th class="n">Discovery RR (trials)</th><th class="n">Later RR (trials)</th><th class="n">Later p</th><th>Verdict</th></tr>'+
+    s.examples.map(e=>`<tr><td>${esc(e.agent)}</td><td>${esc(e.event)}</td><td class="n">${fmt(e.rr)} (${e.k})</td><td class="n">${fmt(e.rr_v)} (${e.k_v})</td><td class="n">${pv(e.p_v)}</td><td><span class="pill ${e.outcome}">${e.outcome}</span></td></tr>`).join('');
+  const head=s.ledger.head; document.getElementById('chain').innerHTML=`${s.ledger.batches} weekly batch(es) sealed. Chain head <code>${head}</code>. <a href="feed.xml">Atom feed</a> of new seals and verdicts.`;
+  document.getElementById('gen').textContent='Generated '+s.generated+'.';
+  const q=document.getElementById('q'),dir=document.getElementById('dir'),st=document.getElementById('st'),tb=document.getElementById('led');
+  const ord={confirmed:0,refuted:1,accruing:2,awaiting:3};
+  function draw(){const w=q.value.toLowerCase().trim();let r=L.filter(x=>(!dir.value||x.direction===dir.value)&&(!st.value||x.status===st.value)&&(!w||(x.agent+' '+x.event).toLowerCase().includes(w)));
+    r.sort((a,b)=>ord[a.status]-ord[b.status]||a.q-b.q);document.getElementById('count').textContent=r.length+' of '+L.length+' sealed hypotheses shown'+(r.length>500?' (first 500)':'')+'.';
+    tb.innerHTML='<tr><th>Drug / class</th><th>Event</th><th></th><th class="n">Sealed RR [95% CI]</th><th class="n">Trials</th><th>Sealed</th><th class="n">Later RR (trials)</th><th>Status</th><th>SHA-256</th></tr>'+
+    r.slice(0,500).map(x=>`<tr id="h-${x.id}"><td>${esc(x.agent)}</td><td>${esc(x.event)}</td><td>${x.direction==='protective'?'↓':'↑'}</td><td class="n">${fmt(x.rr)} [${fmt(x.ci[0])}–${fmt(x.ci[1])}]</td><td class="n">${x.k}</td><td>${x.sealed_on}</td><td class="n">${x.later_k?fmt(x.later_rr)+' ('+x.later_k+')':'–'}</td><td><span class="pill ${x.status}">${x.status}</span></td><td><code title="${x.sha256}">${x.sha256.slice(0,12)}…</code></td></tr>`).join('');}
+  [q,dir,st].forEach(e=>e.addEventListener('input',draw));draw();
+}).catch(error=>{
+  document.getElementById('gen').textContent='Results unavailable. Serve the docs directory over HTTP. '+error.message;
+});
+</script>
+</body></html>

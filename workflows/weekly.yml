@@ -1,0 +1,40 @@
+name: weekly
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Cache NLM vocabularies (MeSH, RxNorm)
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/mesh_desc.json
+            data/rxnorm/rrf
+          key: vocab-${{ github.run_id }}
+          restore-keys: vocab-
+      - name: Verify ledger before touching it
+        run: python -m unasked.ledger
+      - name: Refresh, seal, score, publish
+        run: python -m unasked.pipeline
+      - name: Commit the new seal batch and verdicts
+        run: |
+          git config user.name "unasked-bot"
+          git config user.email "unasked-bot@users.noreply.github.com"
+          git add ledger docs data/atc_cache.json
+          git diff --cached --quiet && exit 0
+          git commit -m "weekly: seal + score $(date -u +%F)"
+          git push
