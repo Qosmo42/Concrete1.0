@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1433">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Autopilot">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Autopilot control room</title>
+<meta name="claude:search" content="A control room for a faceless short-video account. Live progress bars show the reel factory and GPU jobs at work, and a Training tab shows a live view of the research agent watching trending videos, everything it took in, what it learned, its playbook and token use. The owner reviews each generated reel in a phone-shaped preview and presses Approve, Another or Deny, then checks a posting calendar, per-post performance across Instagram, TikTok and YouTube, and affiliate earnings. Dark navy app dashboard with teal, yellow and red accents, like a social media scheduler or content approval queue.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--panel:#121d48;--panel2:#18255a;--line:#263672;--ink:#eef1ff;--mute:#a6b0d8;--teal:#4fc1c6;--blue:#3b4fd8;--yel:#f7e463;--red:#e8452c;--ok:#4fc1c6}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:clamp(22px,2.6vw,28px)}
+h3{font-size:18px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border-radius:12px;min-height:44px;padding:0 18px;border:2px solid var(--line);background:var(--panel2);font-weight:700}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+input,select{font-size:16px;min-height:44px;background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:0 12px;width:100%}
+a{color:var(--teal)}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+.scroll{overflow-x:auto}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+.sample{font-size:13px;color:var(--mute)}
+
+/* top bar */
+header{background:#081029;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;padding-block:10px}
+.brand{display:flex;align-items:center;gap:10px;font-family:"Red Hat Display";font-weight:800;font-size:20px}
+.brand svg{flex:none}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:10px;color:var(--mute);text-decoration:none;font-weight:700}
+nav a[aria-current=page]{background:var(--panel2);color:var(--ink)}
+nav .n{background:var(--yel);color:#0b1433;border-radius:99px;font-size:13px;padding:0 7px;line-height:20px}
+nav .n.r{background:var(--red);color:#fff}
+.who{margin-left:auto;font-size:14px;color:var(--mute)}
+
+/* status strip */
+.strip{display:flex;flex-wrap:wrap;gap:8px 20px;padding-block:10px;font-size:14px;color:var(--mute);border-bottom:1px solid var(--line)}
+.strip b{color:var(--ink);font-weight:500}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:6px;vertical-align:middle}
+.dot.y{background:var(--yel)}.dot.r{background:var(--red)}
+
+main{padding-block:clamp(20px,3vw,40px) 80px}
+section[hidden]{display:none}
+.head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;margin-bottom:20px}
+.head p{margin:6px 0 0;color:var(--mute)}
+
+/* queue */
+.slots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.slot{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;padding:8px 14px;min-height:56px;background:var(--panel);border-color:var(--line);font-weight:500}
+.slot b{font-size:15px}
+.slot span{font-size:13px;color:var(--mute)}
+.slot[aria-pressed=true]{border-color:var(--yel);background:var(--panel2)}
+.slot.done{opacity:.55}
+.q{display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:680px){.q{grid-template-columns:minmax(0,1fr)}.phone{max-width:300px;margin-inline:auto}}
+
+.phone{position:relative;aspect-ratio:9/16;border-radius:34px;padding:10px;background:linear-gradient(160deg,#2a3561,#0a0f24);box-shadow:0 30px 60px -20px #000c,inset 0 0 0 2px #3a4780}
+.screen{position:relative;height:100%;border-radius:26px;overflow:hidden;background:#000}
+.scene{position:absolute;inset:0;transition:opacity .5s}
+.scene svg{width:100%;height:100%;display:block}
+.cap{position:absolute;left:8%;right:8%;top:58%;text-align:center;font-family:"Red Hat Display";font-weight:800;font-size:clamp(20px,2.4vw,26px);line-height:1.1;color:#fff;text-shadow:0 2px 0 #000,0 0 12px #000a}
+.cap em{font-style:normal;color:var(--yel)}
+.hookbar{position:absolute;left:0;right:0;top:9%;text-align:center;padding:0 10%;font-family:"Red Hat Display";font-weight:800;font-size:clamp(17px,2vw,21px);line-height:1.1;color:#0b1433}
+.hookbar span{background:#fff;padding:2px 8px;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:6px}
+.aitag{position:absolute;left:12px;bottom:46px;font-size:12px;background:#0009;color:#fff;border-radius:6px;padding:2px 8px}
+.ctrl{position:absolute;left:10px;right:10px;bottom:12px;display:flex;align-items:center;gap:10px}
+.ctrl button{min-height:36px;width:36px;padding:0;border-radius:50%;background:#fffd;color:#0b1433;border:0;display:grid;place-items:center}
+.bar{flex:1;height:4px;border-radius:2px;background:#fff4;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff}
+.ctrl time{font-size:12px;color:#fff;text-shadow:0 1px 2px #000}
+.regen{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b1433e6;color:var(--ink);padding:20px;font-weight:700}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--yel);margin:0 auto 12px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+.detail{display:grid;gap:18px}
+.detail .meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mute)}
+.field{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.field label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.field p{margin:0}
+.tags{color:var(--teal)}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.acts button{min-height:56px;font-size:17px}
+.ap{background:var(--teal);border-color:var(--teal);color:#06202a}
+.an{background:transparent;border-color:var(--yel);color:var(--yel)}
+.de{background:transparent;border-color:var(--red);color:#ff8b78}
+.deny{background:var(--panel);border:2px solid var(--red);border-radius:14px;padding:16px;display:grid;gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;border-radius:99px;padding:0 14px;font-weight:500;background:var(--bg)}
+.chip[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 140px}
+.avoid{margin-top:28px;font-size:14px;color:var(--mute)}
+.avoid span{display:inline-block;background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:2px 10px;margin:4px 4px 0 0;color:var(--ink)}
+.login{max-width:420px;margin:clamp(20px,8vh,80px) auto;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:28px;display:grid;gap:14px}
+.login label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.login p{margin:0}
+[hidden]{display:none!important}
+.empty{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:40px 24px;text-align:center}
+
+/* calendar */
+.days{display:grid;gap:10px}
+.day{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.day>div:first-child b{display:block;font-family:"Red Hat Display";font-size:18px}
+.day.today>div:first-child b{color:var(--yel)}
+.cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:760px){.day{grid-template-columns:minmax(0,1fr)}.cells{grid-template-columns:minmax(0,1fr)}}
+.cell{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;display:grid;gap:6px}
+.cell .t{display:flex;justify-content:space-between;gap:8px;color:var(--mute)}
+.cell .h{font-weight:700;color:var(--ink)}
+.cell.posted{border-left-color:var(--teal)}
+.cell.approved{border-left-color:var(--blue)}
+.cell.pending{border-left-color:var(--yel)}
+.cell.failed{border-color:var(--red);border-left-color:var(--red);background:#3a1626}
+.cell.open{border-style:dashed;color:var(--mute)}
+.pl{display:flex;gap:6px;flex-wrap:wrap}
+.pl span{font-size:13px;border-radius:6px;padding:0 6px;background:var(--bg);border:1px solid var(--line)}
+.pl .x{border-color:var(--red);color:#ff8b78}
+.pl .d{border-color:var(--yel);color:var(--yel)}
+.cell button{min-height:40px;background:var(--red);border-color:var(--red);color:#fff}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-bottom:8px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+/* figures + charts */
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:28px}
+.fig{background:var(--panel);border-radius:16px;padding:16px 18px}
+.fig b{display:block;font-family:"Red Hat Display";font-weight:800;font-size:clamp(30px,3.6vw,42px);line-height:1.05}
+.fig span{font-size:14px;color:var(--mute)}
+.fig .up{color:var(--teal)}
+.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(20px,3vw,36px);margin-bottom:32px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border-radius:18px;padding:18px 20px}
+.lv-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.lv-stats .card{padding:14px 16px}.lv-stats b{display:block;font:800 22px/1.2 "Red Hat Display",sans-serif;margin-top:4px}
+.lv-stats .card small{color:var(--mute)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--teal);box-shadow:0 0 0 0 rgba(79,193,198,.6);animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(79,193,198,0)}100%{box-shadow:0 0 0 0 rgba(79,193,198,0)}}
+@media (prefers-reduced-motion:reduce){.dot.on{animation:none}}
+.feed{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.feed li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;padding:12px 14px;background:var(--panel);border-radius:12px}
+.feed li.posted{border-left:3px solid var(--teal)}.feed li.error{border-left:3px solid var(--red)}.feed li.ready{border-left:3px solid var(--yel)}
+.feed time{color:var(--mute);font-size:13px;white-space:nowrap}.feed a{color:var(--teal)}
+.plats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}.plats span{background:var(--panel);border-radius:999px;padding:6px 12px;font-size:14px}
+.card h3{margin-bottom:14px}
+.cols{display:flex;align-items:flex-end;gap:4px;height:200px;border-bottom:1px solid var(--line)}
+.col{flex:1;display:flex;flex-direction:column-reverse;height:100%}
+.col i{display:block;width:100%}
+.col i:last-child{border-radius:4px 4px 0 0}
+.xl{display:flex;gap:4px;font-size:13px;color:var(--mute);margin-top:6px}
+.xl span{flex:1;text-align:center}
+.lg{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-top:10px}
+.lg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.hbar{display:grid;gap:12px}
+.hb{display:grid;gap:4px;font-size:14px}
+.hb div:first-child{display:flex;justify-content:space-between;gap:8px}
+.hb .tr{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}
+.hb .tr i{display:block;height:100%;background:var(--teal);border-radius:6px}
+.hb.top .tr i{background:var(--yel)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:500}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+td:first-child{min-width:200px}
+form.add{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end}
+form.add label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+form.add button{background:var(--yel);border-color:var(--yel);color:#0b1433}
+
+/* factory progress */
+.jobs{display:grid;gap:10px;padding-block:14px;border-bottom:1px solid var(--line)}
+.job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center}
+.job b{font-weight:700}
+.job .st{color:var(--mute);font-size:14px}
+.job .pc{font-family:"Red Hat Display";font-weight:800;font-size:20px}
+.job .tr{grid-column:1/-1;height:10px;border-radius:5px;background:var(--panel2);overflow:hidden}
+.job .tr i{display:block;height:100%;background:var(--teal);border-radius:5px;transition:width .6s}
+.job.running .tr i{background:linear-gradient(90deg,var(--teal),var(--yel))}
+.job.failed .tr i{background:var(--red)}
+.job.failed .st{color:#ff8b78}
+.job.done{opacity:.7}
+
+/* training */
+.pb{font-size:17px;white-space:pre-wrap;margin:0}
+.finds{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.find{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:6px;align-content:start}
+.find b{font-size:17px}
+.find .sc{float:right;background:var(--yel);color:#0b1433;border-radius:99px;padding:0 9px;font-weight:800;font-size:14px}
+.find p{margin:0;font-size:15px}
+.find .s{font-size:13px;color:var(--mute)}
+.find button{min-height:40px;justify-self:start}
+
+/* live visualizer */
+.live{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,2.5vw,28px);background:#081029;border:1px solid var(--line);border-radius:20px;padding:clamp(14px,2vw,22px);margin-bottom:24px}
+@media(max-width:760px){.live{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:var(--panel2);display:grid;place-items:center;text-align:center}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.stage .cap2{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,#000c);text-align:left;font-weight:700}
+.stage .tag{position:absolute;top:10px;left:10px;background:var(--red);color:#fff;border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700}
+.stage .scan{position:absolute;left:0;right:0;height:3px;background:var(--yel);box-shadow:0 0 18px var(--yel);animation:scan 2.4s linear infinite}
+@keyframes scan{from{top:0}to{top:100%}}
+.steps{display:grid;gap:8px;margin:0 0 14px;padding:0;list-style:none}
+.steps li{display:flex;gap:10px;align-items:center;color:var(--mute)}
+.steps li i{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:13px;flex:none}
+.steps li.on{color:var(--ink);font-weight:700}.steps li.on i{border-color:var(--yel);color:var(--yel)}
+.steps li.ok i{background:var(--teal);border-color:var(--teal);color:#06202a}
+.log{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:230px;overflow:auto;font-size:14px}
+.log li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.log time{color:var(--mute)}
+.log .error{color:#ff8b78}
+.intake{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px;display:grid;align-content:start;text-decoration:none;color:var(--ink)}
+.tile .th{aspect-ratio:16/9;background:var(--panel2);display:grid;place-items:center;color:var(--mute);position:relative}
+.tile .th img{width:100%;height:100%;object-fit:cover}
+.tile .b{padding:8px 10px;display:grid;gap:4px}
+.tile .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st2{justify-self:start;border-radius:99px;padding:0 8px;font-weight:700;background:var(--panel2);color:var(--mute)}
+.st2.watched{background:var(--teal);color:#06202a}.st2.read{background:var(--blue);color:#fff}.st2.now{background:var(--yel);color:#0b1433}
+.st2.could{background:var(--red);color:#fff}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#0b1433;border-radius:14px;padding:8px 8px 8px 18px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 30px #0008;max-width:calc(100% - 32px);z-index:9}
+.toast[hidden]{display:none}
+.toast button{background:#0b1433;color:var(--ink);border:0}
+
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="7" y="2" width="16" height="26" rx="4" fill="#4fc1c6"/><path d="M13 10l6 5-6 5z" fill="#0b1433"/></svg>
+      Autopilot
+    </div>
+    <nav id="nav">
+      <a href="#live" data-v="live">Live</a>
+      <a href="#queue" data-v="queue">Queue <span class="n" id="nq"></span></a>
+      <a href="#calendar" data-v="calendar">Calendar <span class="n r" id="nf"></span></a>
+      <a href="#performance" data-v="performance">Performance</a>
+      <a href="#money" data-v="money">Money</a>
+      <a href="#training" data-v="training">Training</a>
+    </nav>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+<div class="wrap strip" id="strip"></div>
+<section class="wrap jobs" id="jobs" aria-label="Factory progress" hidden></section>
+
+<main class="wrap">
+  <section id="v-login" hidden>
+    <form class="login" id="login">
+      <h1>Control room</h1>
+      <p class="mute">Sign in with the login you made in Supabase.</p>
+      <label>Email<input type="email" id="l-email" autocomplete="username" required></label>
+      <label>Password<input type="password" id="l-pass" autocomplete="current-password" required></label>
+      <button type="submit" class="ap">Sign in</button>
+      <p id="lmsg" role="status" class="small"></p>
+    </form>
+  </section>
+  <section id="v-live" hidden>
+    <div class="head"><div><h1>Live</h1><p class="mute" id="lvsub">Updates by itself. Add this page to your phone's home screen to keep it one tap away.</p></div></div>
+    <div class="lv-stats" id="lvstats"></div>
+    <div class="plats" id="lvplats"></div>
+    <h2 style="margin:4px 0 12px">What just happened</h2>
+    <ul class="feed" id="lvfeed"></ul>
+  </section>
+  <section id="v-queue">
+    <div class="head">
+      <div>
+        <h1 id="qtitle">Tomorrow's reels</h1>
+        <p id="qsub"></p>
+      </div>
+    </div>
+    <div class="slots" id="slots"></div>
+    <div id="qbody"></div>
+    <div class="avoid" id="avoid"></div>
+  </section>
+
+  <section id="v-calendar" hidden>
+    <div class="head">
+      <div>
+        <h1>This week on the account</h1>
+        <p>Three reels a day to Instagram Reels, TikTok and YouTube Shorts. The publisher checks every 30 minutes.</p>
+      </div>
+    </div>
+    <div class="key">
+      <span><i style="background:var(--teal)"></i>Posted</span>
+      <span><i style="background:var(--blue)"></i>Approved, waiting for its time</span>
+      <span><i style="background:var(--yel)"></i>Needs your review</span>
+      <span><i style="background:var(--red)"></i>Failed</span>
+    </div>
+    <div class="days" id="days"></div>
+  </section>
+
+  <section id="v-performance" hidden>
+    <div class="head">
+      <div>
+        <h1 id="pfind"></h1>
+        <p>Last 14 days across all three platforms, pulled nightly.</p>
+      </div>
+    </div>
+    <div class="figs" id="pfigs"></div>
+    <div class="two">
+      <div class="card">
+        <h3>Views per day</h3>
+        <div class="cols" id="pcols"></div>
+        <div class="xl" id="pxl"></div>
+        <div class="lg"><span><i style="background:var(--teal)"></i>YouTube Shorts</span><span><i style="background:var(--blue)"></i>Instagram Reels</span><span><i style="background:var(--yel)"></i>TikTok</span></div>
+      </div>
+      <div class="card">
+        <h3>Hook styles, average views</h3>
+        <div class="hbar" id="phooks"></div>
+        <p class="small mute" style="margin:14px 0 0">The weekly job feeds the top style back into the script writer.</p>
+      </div>
+    </div>
+    <h2 style="margin-bottom:12px">Every post</h2>
+    <div class="scroll"><table class="stack" id="ptab"></table></div>
+  </section>
+
+  <section id="v-money" hidden>
+    <div class="head">
+      <div>
+        <h1 id="mfind"></h1>
+        <p>Affiliate links on the link-in-bio page. Expect close to $0 for the first 4 to 8 weeks.</p>
+      </div>
+    </div>
+    <div class="figs" id="mfigs"></div>
+    <div class="two">
+      <div class="card">
+        <h3>Earnings by program, this month</h3>
+        <div class="hbar" id="mprog"></div>
+      </div>
+      <div class="card">
+        <h3>Add this week's numbers</h3>
+        <form class="add" id="madd">
+          <label>Week ending<input type="date" id="m-date" required></label>
+          <label>Program<select id="m-src"></select></label>
+          <label id="m-other" hidden>Program name<input id="m-other-in" autocomplete="off"></label>
+          <label>Clicks<input type="number" id="m-clicks" min="0" inputmode="numeric" required></label>
+          <label>Earned ($)<input type="number" id="m-amt" min="0" step="0.01" inputmode="decimal" required></label>
+          <button type="submit">Save</button>
+        </form>
+        <p class="small mute" style="margin:12px 0 0">Programs with a reporting API fill in by themselves; the rest take a minute on Sundays.</p>
+      </div>
+    </div>
+    <h2 style="margin-bottom:12px">Weekly entries</h2>
+    <div class="scroll"><table class="stack" id="mtab"></table></div>
+  </section>
+  <section id="v-training" hidden>
+    <div class="head">
+      <div>
+        <h1>What the research agent is learning</h1>
+        <p id="tstat"></p>
+      </div>
+    </div>
+    <div class="live" id="tlive"></div>
+    <h2 style="margin:4px 0 12px" id="tinh"></h2>
+    <div class="intake" id="tin"></div>
+    <div class="two" style="margin-top:28px">
+      <div class="card">
+        <h3>Current playbook</h3>
+        <p id="tpb" class="pb"></p>
+        <p id="twhy" class="small mute" style="margin:10px 0 0"></p>
+      </div>
+      <div class="card">
+        <h3>Tokens used</h3>
+        <div class="figs" id="ttok" style="margin:0"></div>
+        <div class="cols" id="tcols" style="height:90px;margin-top:12px"></div>
+        <p class="small mute" style="margin:8px 0 0">Each bar is one run. Free Groq tokens; none are Claude's.</p>
+      </div>
+    </div>
+    <h2 style="margin-bottom:12px">Videos it watched</h2>
+    <div class="finds" id="tvid"></div>
+    <h2 style="margin:28px 0 12px">New findings</h2>
+    <div class="finds" id="tfind"></div>
+    <h2 style="margin:28px 0 12px">Reel ideas from the agent</h2>
+    <div class="finds" id="tidea"></div>
+    <h2 style="margin:28px 0 12px">Playbook history</h2>
+    <div class="finds" id="thist"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden><span id="tmsg"></span><button id="tundo">Undo</button></div>
+
+<script src="config.js"></script>
+<script>
+{
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);
+const money=n=>'$'+(+n).toFixed(2);
+const day0=new Date();day0.setHours(0,0,0,0);
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const at=(d,h,m)=>{const x=new Date(d);x.setHours(h,m,0,0);return x};
+const dkey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const dname=d=>d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+const tname=d=>d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+const dayLabel=d=>{const k=dkey(d);return k===dkey(day0)?'today':k===dkey(addDays(day0,1))?'tomorrow':dname(d)};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+/* ---------- mode ---------- */
+const CFG=window.AUTOPILOT||{};
+const LIVE=!!(CFG.supabaseUrl&&CFG.supabaseKey);
+let sb=null;
+// All data is kept in the same shape as the database tables (supabase/schema.sql).
+let rows=[],stats=[],earnings=[],settings={};
+let TIMES=[[9,0],[12,30],[19,0]];
+const SCENES=[['#1b2a6b','#4fc1c6'],['#3b1d5e','#e8452c'],['#0e3b4a','#f7e463'],['#2b1a3f','#3b4fd8']];
+
+/* ---------- sample data, used when no config.js is present ---------- */
+const POOL=[
+ {topic:'Meeting notes',style:'Tool comparison',hook:'Stop taking meeting notes by hand',script:'This free tool joins your call, writes the notes, and emails action items to everyone. Here is how to set it up in under a minute. Open it, connect your calendar, and turn on auto-join. After the call you get a summary, decisions, and who owes what.',caption:'Your next meeting can write its own notes. Setup takes 60 seconds.',tags:'#aitools #productivity #meetings #worksmarter'},
+ {topic:'Slide decks',style:'Before and after',hook:'I made this deck in 40 seconds',script:'Type one sentence about your talk and this AI builds the whole deck: layout, images, and speaker notes. Change the theme with one click. Export to PowerPoint when you are done. Perfect for the Monday update you forgot about.',caption:'One sentence in, full deck out. Link in bio.',tags:'#aitools #presentation #productivityhacks'},
+ {topic:'Inbox cleanup',style:'Number list',hook:'3 AI tricks that empty your inbox',script:'One: let AI draft replies in your own tone. Two: auto-sort newsletters into a weekly digest. Three: ask your inbox a question instead of searching. Together they save me about four hours a week.',caption:'Three settings, four hours back every week.',tags:'#email #aitools #timesaver #inboxzero'},
+ {topic:'Video editing',style:'Tool comparison',hook:'Edit video by deleting words',script:'This editor turns your video into a transcript. Delete a sentence and the clip is gone. Remove every um with one button. Add captions automatically. It is how most faceless creators edit now.',caption:'Edit video like a text document.',tags:'#videoediting #aitools #contentcreator'},
+ {topic:'Research',style:'Question',hook:'Why are you still googling this?',script:'Ask this AI research tool a question and it reads the sources for you, then answers with citations you can click. Upload a PDF and ask it to find the three numbers you need. It is a search engine that shows its work.',caption:'Search that cites its sources.',tags:'#research #aitools #studytips'},
+];
+const PROGRAMS=['Descript','Gamma','Otter.ai','ElevenLabs','Notion'];
+const demoContent=i=>{const p=POOL[i%POOL.length];return {topic:p.topic,style:p.style,hook:p.hook,script:p.script,caption:p.caption,hashtags:p.tags}};
+const loadDemo=()=>{
+  let id=100;const now=new Date();
+  const mk=(i,when,k,status,extra={})=>{rows.push({id:++id,...demoContent(i),duration_s:34+i%5,version:1,status,scheduled_at:when.toISOString(),slot_index:k,deny_reason:null,ig_state:null,tt_state:null,yt_state:null,error:null,video_path:null,created_at:addDays(when,-1).toISOString(),...extra});return id};
+  for(let d=-13;d<=0;d++)TIMES.forEach(([h,m],k)=>{const w=at(addDays(day0,d),h,m),i=(d+13)*3+k;
+    if(w>now){mk(i,w,k,'approved');return}
+    const failed=d===-1&&k===2;
+    const pid=mk(i,w,k,failed?'failed':'posted',failed?{error:'Instagram: video still processing after 10 minutes',ig_state:'failed',tt_state:'draft',yt_state:'posted'}:{ig_state:'posted',tt_state:'draft',yt_state:'posted',posted_at:w.toISOString()});
+    const boost={'Tool comparison':2.3,'Before and after':1.6,'Number list':1.2,'Question':.8}[POOL[i%POOL.length].style];
+    const base=(400+rnd()*900)*boost*Math.min(-d+1,4)/2;
+    [['youtube',1.4],['instagram',failed?0:1],['tiktok',.25]].forEach(([pl,f])=>{const v=Math.round(base*f);
+      stats.push({post_id:pid,platform:pl,date:dkey(day0),views:v,likes:Math.round(v*(.04+rnd()*.03)),follows:Math.round(v*(.004+rnd()*.004))})});
+  });
+  TIMES.forEach(([h,m],k)=>mk(k+2,at(addDays(day0,1),h,m),k,'pending'));
+  mk(1,at(addDays(day0,2),9,0),0,'approved');
+  jobs=[{id:'s1',label:'Making tomorrow\'s reels',stage:'Making the video on the GPU',progress:46,state:'running',started_at:new Date(Date.now()-11*60000).toISOString()},
+        {id:'s2',label:'Trend scout',stage:'Finished',progress:100,state:'done',started_at:new Date(Date.now()-3.6e6).toISOString(),finished_at:new Date(Date.now()-3.4e6).toISOString()}];
+  const H=h=>new Date(Date.now()-h*3600e3).toISOString();
+  const PB='1. Open on a character looking away; turn to camera at second 3. 2. One deadpan line, lowercase, max 12 words. 3. Template: "you met me at a very ___ time in my life" with an everyday phase (gym, sleep schedule, Sunday reset). 4. Episodes: same character, cliffhanger last line. 5. Night city or cloud balcony beats bright daylight.';
+  const training={runs:Array.from({length:9},(_,i)=>({at:H(i*3+0.5),new_items:20+((i*7)%30),findings:2+(i%4),tokens:1300+((i*173)%500)})),
+    videos:[{platform:'youtube',url:'https://www.youtube.com/shorts/',per_hour:4200,views:310000,length_s:11,cuts:1,hook:'Character with his back to camera on a cloudy balcony; slow turn at second 2',on_screen_text:['you met me at a very gym time in my life'],visual_style:'PS2-era pre-rendered CGI, blue haze, 4:3 letterboxed in 9:16, soft bloom',template:'[character] turns to camera: "you met me at a very ___ time in my life"',why_it_spreads:'Deadpan line plus nostalgic graphics; people tag friends in that phase.'},
+      {platform:'instagram',url:'https://www.instagram.com/',likes:52000,length_s:8,cuts:0,hook:'Night parking garage, car headlights flick on',on_screen_text:['me after one productive day','i will now rest for 3 business weeks'],visual_style:'Early-2000s racing-game cutscene, orange sodium lights, grain',template:'top: "me after ___" / subtitle: absurd overreaction',why_it_spreads:'Relatable exaggeration; the save-worthy line is in the subtitle.'}],
+    findings:[{at:H(1),title:'Short-drama episodes',why:'15-second episodes with a cliffhanger get rewatched and followed for part 2.',use:'Run the cast as a weekly mini-series with EP numbers.',score:8,src:'News: TikTok trends',url:''},
+      {at:H(4),title:'"Very ___ time" variations',why:'The template keeps spreading as people swap in their own phase or culture.',use:'Swap in everyday phases: gym era, villain era, Sunday reset.',score:9,src:'YouTube Shorts',url:''},
+      {at:H(7),title:'Frutiger Aero nostalgia',why:'Glossy 2000s UI look rides the same nostalgia wave as PS2 graphics.',use:'Use glossy blue menus in the top text bar.',score:6,src:'Know Your Meme',url:''}],
+    ideas:[{at:H(1),top:'me at 2am deciding to fix my whole life',line:'you met me at a very sunday reset time in my life',scene:'rooftop at night',character:'The anti-hero'},
+      {at:H(4),top:'',line:'i do not have a gym era. the gym has a me era',scene:'neon parking garage',character:'The street racer'}],
+    history:[{at:H(1),playbook:PB,why:'Added episode format after short-drama findings.'},{at:H(13),playbook:'1. Turn to camera at second 3. 2. Deadpan line, max 12 words. 3. Night city scenes.',why:'First playbook.'}]};
+  const training_live={running:true,step:2,now:{at:H(0),kind:'watching',text:'Watching: you met me at a very gym time in my life',url:'https://www.youtube.com/',n:3,of:6},
+    events:[{at:H(0),kind:'watching',text:'Watching: you met me at a very gym time in my life'},{at:H(0.02),kind:'breakdown',text:'Hook: man in a red jacket turns to camera at 1.8 s | Why it spreads: deadpan line plus nostalgic graphics'},
+      {at:H(0.03),kind:'watching',text:'Watching: me after one productive day (PS2 edit)'},{at:H(0.05),kind:'found',text:'Found 34 trending videos: 20 YouTube Shorts, 14 Instagram reels'},{at:H(0.06),kind:'read',text:'Read 22 new news and meme-database items'}],
+    intake:[['YouTube search','you met me at a very gym time in my life','watched',4200],['Instagram #ps2cutscene','me after one productive day','watched',0],['YouTube search','you met me at a very gym time in my life','now',3100],
+      ['Instagram #ps2','pov: the npc remembers you','queued',0],['YouTube search','ps2 dad finally gets the remote','already seen',1800],['Instagram #ps2edit','a very sunday reset time','not picked',0],['Know Your Meme','Frutiger Aero','read',0]]
+      .map(([src,title,status,ph],i)=>({platform:src.startsWith('Inst')?'instagram':src.startsWith('You')?'youtube':'news',src,title,status,per_hour:ph,url:'https://example.com/'+i}))};
+  training_live.intake[2].url=training_live.now.url;
+  settings={training,training_live,playbook:PB,avoid_list:['Crypto trading bots','"You won\'t believe" hooks','AI girlfriend apps'],affiliate_programs:PROGRAMS};
+  let eid=1;
+  for(let w=3;w>=0;w--){const d=addDays(day0,-7*w);PROGRAMS.forEach(s=>{const c=Math.round((8+rnd()*30)*(4-w*.7));earnings.push({id:eid++,week_ending:dkey(d),source:s,clicks:c,amount:+(c*(.15+rnd()*.35)*(w<2?1:.4)).toFixed(2)})})}
+};
+
+/* ---------- live data from Supabase ---------- */
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+const loadLive=async()=>{
+  const since=addDays(day0,-14).toISOString();
+  const [a,b,c,d]=await Promise.all([
+    sb.from('posts').select('*').or(`scheduled_at.gte.${since},status.in.(pending,regenerating,failed)`).order('scheduled_at'),
+    sb.from('post_stats').select('*').gte('date',dkey(addDays(day0,-30))),
+    sb.from('earnings').select('*').order('week_ending',{ascending:false}).limit(300),
+    sb.from('settings').select('*')]);
+  const err=[a,b,c,d].find(x=>x.error);if(err)throw err.error;
+  rows=a.data;stats=b.data;earnings=c.data;settings=Object.fromEntries(d.data.map(s=>[s.key,s.value]));
+  if(Array.isArray(settings.posting_times))TIMES=settings.posting_times.map(t=>t.split(':').map(Number));
+};
+
+/* ---------- one view of a post row ---------- */
+const view=r=>{
+  const mine=stats.filter(x=>x.post_id===r.id),last={};
+  mine.forEach(x=>{if(!last[x.platform]||x.date>last[x.platform].date)last[x.platform]=x});
+  const sum=k=>Object.values(last).reduce((a,x)=>a+(x[k]||0),0);
+  const when=new Date(r.scheduled_at||r.created_at);
+  return {...r,when,regen:r.status==='regenerating',scene:r.id%SCENES.length,duration:Math.round(r.duration_s||35),ver:r.version||1,
+    slot:r.slot_index??TIMES.findIndex(([h,m])=>h===when.getHours()&&m===when.getMinutes()),
+    video:LIVE&&r.video_path?`${CFG.supabaseUrl}/storage/v1/object/public/reels/${r.video_path.split('/').map(encodeURIComponent).join('/')}`:null,
+    stats:(r.status==='posted'||r.status==='failed')?{yt:last.youtube?.views||0,ig:last.instagram?.views||0,tt:last.tiktok?.views||0}:null,
+    likes:sum('likes'),follows:sum('follows')};
+};
+const latestPerSlot=list=>{const m={};list.forEach(p=>{const k=dkey(p.when)+'|'+p.slot;if(!m[k]||p.id>m[k].id)m[k]=p});return Object.values(m)};
+
+/* ---------- writes ---------- */
+let undoFn=null,tTimer;
+const toast=(msg,undo)=>{$('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').hidden=!undo;$('#toast').hidden=false;clearTimeout(tTimer);tTimer=setTimeout(()=>{$('#toast').hidden=true;undoFn=null},6000)};
+$('#tundo').onclick=()=>{const f=undoFn;undoFn=null;$('#toast').hidden=true;if(f)f()};
+
+const act=async(id,patch,msg,undoable=true)=>{
+  const r=rows.find(x=>x.id===id);if(!r)return false;
+  const before={};for(const k in patch)before[k]=r[k];
+  Object.assign(r,patch);renderAll();
+  if(LIVE){const {error}=await sb.from('posts').update(patch).eq('id',id);
+    if(error){Object.assign(r,before);renderAll();toast('Could not save: '+error.message);return false}}
+  toast(msg,undoable?()=>act(id,before,'Undone.',false):null);return true;
+};
+// Sample mode only: pretend the factory and publisher answered.
+const fakeFactory=id=>setTimeout(()=>{const r=rows.find(x=>x.id===id);if(!r||r.status!=='regenerating')return;
+  Object.assign(r,demoContent(POOL.findIndex(p=>p.hook===r.hook)+3),{status:'pending',version:r.version+1,duration_s:33+r.version});toast('The new version is ready.');renderAll()},3500);
+const fakePublisher=id=>setTimeout(()=>{const r=rows.find(x=>x.id===id);if(!r||r.status!=='approved')return;
+  Object.assign(r,{status:'posted',ig_state:'posted',error:null,posted_at:new Date().toISOString()});toast('Posted on the second try.');renderAll()},2500);
+
+/* ---------- factory progress panel ---------- */
+let jobs=[];
+const ago=iso=>{const s=Math.max(0,Math.round((Date.now()-new Date(iso))/1000));return s<90?`${s}s`:s<5400?`${Math.round(s/60)} min`:`${(s/3600).toFixed(1)} h`};
+const renderJobs=()=>{
+  const day=Date.now()-864e5;
+  const show=jobs.filter(j=>j.state==='running'||new Date(j.finished_at||j.updated_at)>day).slice(0,4);
+  $('#jobs').hidden=!show.length;
+  $('#jobs').innerHTML=show.map(j=>`<div class="job ${esc(j.state)}" role="group" aria-label="${esc(j.label)}">
+    <div><b>${esc(j.label)}</b> <span class="st">· ${esc(j.stage)}${j.state==='running'?` · ${ago(j.started_at)} so far`:j.state==='done'?` · took ${Math.max(1,Math.round((new Date(j.finished_at)-new Date(j.started_at))/60000))} min`:''}${j.detail&&j.state==='failed'?' · '+esc(j.detail.slice(0,160)):''}</span></div>
+    <span class="pc">${j.state==='failed'?'!':esc(j.progress)+'%'}</span>
+    <div class="tr" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(j.progress)}"><i style="width:${Math.max(2,+j.progress||0)}%"></i></div></div>`).join('');
+};
+const loadJobs=async()=>{
+  if(!LIVE){renderJobs();return}
+  const {data}=await sb.from('settings').select('key,value').in('key',['jobs','training','playbook','training_live','activity','platforms']);
+  const m=Object.fromEntries((data||[]).map(r=>[r.key,r.value]));
+  jobs=Array.isArray(m.jobs)?m.jobs:[];renderJobs();
+  settings.activity=Array.isArray(m.activity)?m.activity:[];if(m.platforms)settings.platforms=m.platforms;renderLiveTab();
+  if(m.training)settings.training=m.training;if(m.playbook!==undefined)settings.playbook=m.playbook;if(m.training_live)settings.training_live=m.training_live;renderTraining();
+  const busy=settings.training_live?.running||jobs.some(j=>j.state==='running');
+  clearTimeout(window._jobsT);window._jobsT=setTimeout(loadJobs,busy?3000:15000);
+};
+
+/* ---------- training tab ---------- */
+const STEPS=['Find trending videos','Watch and break them down','Compare winners, update the playbook','Done'];
+const thumb=(u,alt)=>u?`<img src="${esc(u)}" alt="${esc(alt||'')}" loading="lazy" referrerpolicy="no-referrer">`:'';
+const renderLive=()=>{
+  const L=settings.training_live;
+  if(!L){$('#tlive').innerHTML='<p class="mute" style="margin:0">The live view appears with the first research run.</p>';$('#tin').innerHTML='';$('#tinh').textContent='';return}
+  const now=L.now,run=L.running,step=L.step||1;
+  $('#tlive').innerHTML=`<div><div class="stage">${now?thumb(now.thumb,now.text):''}
+      ${run&&now?'<span class="tag">Watching now</span><div class="scan"></div>':''}
+      <div class="cap2">${esc(now?now.text.replace(/^Watching: /,''):run?'Getting ready…':'Not running. Next run starts on its own.')}</div></div>
+      ${now?`<p class="small" style="margin:8px 0 0"><a href="${esc(now.url)}" target="_blank" rel="noopener">Open this video</a>${now.n?` · video ${esc(now.n)} of ${esc(now.of)}`:''}</p>`:''}</div>
+    <div><ol class="steps">${STEPS.map((t,i)=>`<li class="${i+1<step||(!run&&step>=4)?'ok':i+1===step&&run?'on':''}"><i>${i+1<step||(!run&&step>=4)?'✓':i+1}</i>${t}</li>`).join('')}</ol>
+      <ul class="log">${(L.events||[]).map(e=>`<li><time>${esc(tname(new Date(e.at)))}</time><span class="${e.kind==='error'?'error':''}">${esc(e.text)}</span></li>`).join('')}</ul></div>`;
+  const items=L.intake||[];
+  $('#tinh').textContent=items.length?`Everything it took in ${run?'this run':'last run'} (${items.length})`:'';
+  $('#tin').innerHTML=items.map(c=>{const st=now&&run&&c.url===now.url?'now':c.status||'queued';
+    const lab={now:'Watching',watched:'Watched',read:'Read','already seen':'Seen before','not picked':'Not picked','could not watch':'Could not watch',queued:'Queued'}[st]||st;
+    return `<a class="tile" href="${esc(c.url)}" target="_blank" rel="noopener"><div class="th">${thumb(c.thumb,c.title)||esc(c.platform==='news'?'Article':c.platform)}</div>
+      <div class="b"><span class="st2 ${esc(st.split(' ')[0])}">${esc(lab)}</span><span class="t">${esc(c.title||c.url)}</span>
+      <span class="mute">${esc(c.src||c.platform)}${c.per_hour?` · ${fmt(c.per_hour)}/h`:''}${c.likes?` · ${fmt(c.likes)} likes`:''}</span></div></a>`}).join('');
+};
+const renderTraining=()=>{
+  renderLive();
+  const tr=settings.training||{},runs=tr.runs||[];
+  const last=runs[0];const next=last?new Date(new Date(last.at).getTime()+3*3600e3):null;
+  $('#tstat').textContent=last?`Runs every 3 hours. Last run ${dayLabel(new Date(last.at))} at ${tname(new Date(last.at))}: watched ${last.videos||0} videos, read ${last.new_items} news items, kept ${last.findings||0} findings.${last.gemini_tokens?` Gemini (free) used ${fmt(last.gemini_tokens)} tokens watching.`:''}${next&&next>new Date()?` Next run around ${tname(next)}.`:''}`:'Runs every 3 hours. No runs yet.';
+  $('#tpb').textContent=settings.playbook||'Empty until the first run.';
+  $('#twhy').textContent=tr.history?.[0]?.why?`Last change: ${tr.history[0].why}`:'';
+  const today=dkey(day0),month=today.slice(0,7);
+  const tok=f=>runs.filter(r=>f(dkey(new Date(r.at)))).reduce((a,r)=>a+(r.tokens||0),0);
+  $('#ttok').innerHTML=[[fmt(tok(d=>d===today)),'today'],[fmt(tok(d=>d.startsWith(month))),'this month'],[runs.length?fmt(Math.round(tok(()=>true)/runs.length)):'0','per run']].map(([b,x])=>`<div class="fig"><b>${b}</b><span>${x}</span></div>`).join('');
+  const rr=runs.slice(0,24).reverse(),mx=Math.max(1,...rr.map(r=>r.tokens||0));
+  $('#tcols').innerHTML=rr.map(r=>`<div class="col" title="${esc(new Date(r.at).toLocaleString())}: ${esc(r.tokens||0)} tokens"><i style="height:${(r.tokens||0)/mx*100}%;background:var(--teal)"></i></div>`).join('')||'<p class="mute small">No runs yet.</p>';
+  $('#tvid').innerHTML=(tr.videos||[]).slice(0,9).map(v=>`<div class="find">
+    <span class="s">${v.platform==='instagram'?'Instagram reel':'YouTube Short'}${v.per_hour?` · ${fmt(v.per_hour)} views/hour`:''}${v.views?` · ${fmt(v.views)} views`:''}${v.likes?` · ${fmt(v.likes)} likes`:''}${v.length_s?` · ${esc(v.length_s)}s`:''}${v.cuts!=null?` · ${esc(v.cuts)} cuts`:''}</span>
+    <b>${esc(v.hook||v.title)}</b>
+    ${(v.on_screen_text||[]).length?`<p>“${esc((v.on_screen_text||[]).join(' / ').slice(0,160))}”</p>`:''}
+    <p><span class="mute">Look:</span> ${esc((v.visual_style||'').slice(0,140))}</p>
+    <p><span class="mute">Template:</span> ${esc(v.template||'')}</p>
+    <p><span class="mute">Why it spreads:</span> ${esc(v.why_it_spreads||'')}</p>
+    <span class="s"><a href="${esc(v.url)}" target="_blank" rel="noopener">Watch the original</a></span></div>`).join('')||'<p class="mute">No videos watched yet. Starts once the Google keys are in; Instagram after the Instagram setup.</p>';
+  $('#tfind').innerHTML=(tr.findings||[]).slice(0,12).map(f=>`<div class="find"><b>${esc(f.title)}${f.score?`<span class="sc">${esc(f.score)}/10</span>`:''}</b>
+    <p>${esc(f.why)}</p><p><span class="mute">Use it:</span> ${esc(f.use)}</p>
+    <span class="s">${esc(f.src||'')}${f.url?` · <a href="${esc(f.url)}" target="_blank" rel="noopener">source</a>`:''} · ${esc(dayLabel(new Date(f.at)))}</span></div>`).join('')||'<p class="mute">Nothing yet.</p>';
+  $('#tidea').innerHTML=(tr.ideas||[]).slice(0,9).map(i=>`<div class="find">${i.top?`<p class="s">${esc(i.top)}</p>`:''}<b>“${esc(i.line)}”</b><p class="s">${esc(i.character||'')} · ${esc(i.scene||'')}</p></div>`).join('')||'<p class="mute">Nothing yet.</p>';
+  $('#thist').innerHTML=(tr.history||[]).slice(0,6).map((h,k)=>`<div class="find"><span class="s">${esc(dayLabel(new Date(h.at)))} at ${esc(tname(new Date(h.at)))}${k===0?' · in use':''}</span><p>${esc(h.playbook)}</p>${h.why?`<p class="s">${esc(h.why)}</p>`:''}${h.playbook!==settings.playbook?`<button data-pb="${k}">Use this version</button>`:''}</div>`).join('')||'<p class="mute">No changes yet.</p>';
+};
+document.addEventListener('click',async e=>{const b=e.target.closest('button[data-pb]');if(!b)return;
+  const h=(settings.training?.history||[])[+b.dataset.pb];if(!h)return;const before=settings.playbook;
+  settings.playbook=h.playbook;renderTraining();
+  if(LIVE){const {error}=await sb.from('settings').update({value:h.playbook}).eq('key','playbook');if(error){settings.playbook=before;renderTraining();toast('Could not save: '+error.message);return}}
+  toast('The factory will use this playbook version.')});
+
+/* ---------- status strip + badges ---------- */
+const renderStrip=()=>{
+  const P=rows,pend=P.filter(p=>p.status==='pending').length,fail=P.filter(p=>p.status==='failed').length;
+  $('#nq').textContent=pend||'';$('#nq').hidden=!pend;$('#nf').textContent=fail||'';$('#nf').hidden=!fail;
+  const mins=30-new Date().getMinutes()%30;
+  const made=P.reduce((m,p)=>p.created_at>m?p.created_at:m,'');
+  const factory=LIVE?(made?`last made a reel ${dayLabel(new Date(made))} at ${tname(new Date(made))}`:'has not run yet'):'ran today at 6:02 AM';
+  $('#strip').innerHTML=`<span><span class="dot ${LIVE&&!made?'y':''}"></span>Factory <b>${esc(factory)}</b></span>
+  <span><span class="dot"></span>Publisher <b>next check in ${mins} min</b></span>
+  <span><span class="dot y"></span>TikTok <b>posts as drafts until its app audit passes</b></span>
+  <span><span class="dot"></span>AI-generated label <b>on for every platform</b></span>`;
+};
+
+/* ---------- reel preview ---------- */
+let cur=null,shown=null,playing=true,off=0,start=0,tick;
+const elapsed=()=>playing?off+(performance.now()-start)/1000:off;
+const sceneSvg=(i,k)=>{const [a,b]=SCENES[i];return `<svg viewBox="0 0 90 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <defs><linearGradient id="g${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="#05081a"/></linearGradient></defs>
+ <rect width="90" height="160" fill="url(#g${k})"/>
+ <circle cx="70" cy="30" r="34" fill="${b}" opacity=".22"/>
+ <rect x="14" y="52" width="62" height="40" rx="4" fill="#0c1230" stroke="${b}" stroke-width="1"/>
+ <rect x="14" y="52" width="62" height="6" rx="2" fill="${b}" opacity=".5"/>
+ <rect x="19" y="63" width="30" height="3" rx="1.5" fill="#fff" opacity=".7"/><rect x="19" y="70" width="44" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="19" y="77" width="38" height="3" rx="1.5" fill="#fff" opacity=".35"/>
+ <path d="M10 160 Q45 118 80 160Z" fill="#000" opacity=".35"/></svg>`};
+const chunks=s=>{const w=String(s||'').split(/\s+/),out=[];for(let i=0;i<w.length;i+=3)out.push(w.slice(i,i+3).join(' '));return out};
+let curView=null;
+const drawFrame=()=>{
+  const p=curView;if(!p||!$('#cap'))return;
+  const el=elapsed()%p.duration;
+  const cs=chunks(p.script);const ci=Math.min(cs.length-1,Math.floor(el/p.duration*cs.length));
+  const words=cs[ci].split(' ');const hi=Math.floor(((el/p.duration*cs.length)%1)*words.length);
+  $('#cap').innerHTML=words.map((w,i)=>i===hi?`<em>${esc(w)}</em>`:esc(w)).join(' ');
+  $('#hook').hidden=el>2.5;
+  $('#pbar').style.width=(el/p.duration*100)+'%';
+  $('#ptime').textContent=`0:${String(Math.floor(el)).padStart(2,'0')} / 0:${p.duration}`;
+  $('#sc1').style.opacity=Math.floor(el/6)%2?0:1;
+};
+const loop=()=>{drawFrame();if(playing)tick=requestAnimationFrame(loop)};
+
+/* ---------- queue ---------- */
+let denyOpen=false,denyPick=new Set();
+const REASONS=['Boring hook','Wrong facts','Off niche','Bad footage','Voice sounds off','Already covered'];
+const renderQueue=()=>{
+  const P=rows.map(view),now=new Date();
+  const open=P.filter(p=>p.status==='pending'||p.regen).sort((a,b)=>a.when-b.when);
+  const qday=open[0]?open[0].when:addDays(day0,1);
+  const q=latestPerSlot(P.filter(p=>dkey(p.when)===dkey(qday))).sort((a,b)=>a.when-b.when);
+  const pend=q.filter(p=>p.status==='pending'||p.regen);
+  if(!pend.find(p=>p.id===cur))cur=(pend[0]||open[0]||{}).id;
+  $('#qtitle').textContent=`Reels for ${dayLabel(qday)}`;
+  $('#qsub').textContent=pend.length?`${pend.length} of ${q.length} waiting for you. Approved reels post at their slot time.`:q.length?`All ${q.length} slots are decided. The factory makes the next batch each morning.`:'Nothing made yet. The factory makes the next batch each morning.';
+  $('#slots').innerHTML=q.map((p,i)=>`<button class="slot ${p.status!=='pending'&&!p.regen?'done':''}" data-id="${p.id}" aria-pressed="${p.id===cur}">
+    <b>Slot ${i+1} · ${tname(p.when)}</b><span>${p.regen?'Making another…':{pending:'Needs review',approved:'Approved',denied:'Denied',posted:'Posted',failed:'Failed'}[p.status]}</span></button>`).join('');
+  const denied=rows.filter(r=>r.status==='denied'&&r.deny_reason).slice(-6).map(r=>`${r.style||'Reel'} about ${(r.topic||'').toLowerCase()}`);
+  $('#avoid').innerHTML='The factory avoids: '+[...new Set([...(settings.avoid_list||[]),...denied])].map(a=>`<span>${esc(a)}</span>`).join('');
+  const p=curView=P.find(x=>x.id===cur);
+  cancelAnimationFrame(tick);
+  if(!p){$('#qbody').innerHTML=`<div class="empty"><h2>You're done for ${esc(dayLabel(qday))}</h2><p class="mute">Approved reels are on the calendar. The next batch arrives after the factory's morning run.</p><p><a href="#calendar">Open the calendar</a></p></div>`;return}
+  const screen=p.video?`<video src="${esc(p.video)}" controls playsinline loop style="width:100%;height:100%;object-fit:cover;background:#000"></video>`
+   :`<div class="scene">${sceneSvg((p.scene+1)%SCENES.length,'b')}</div>
+     <div class="scene" id="sc1">${sceneSvg(p.scene,'a')}</div>
+     <div class="hookbar" id="hook"><span>${esc(p.hook)}</span></div>
+     <div class="cap" id="cap"></div>
+     <div class="aitag">AI-generated</div>
+     <div class="ctrl"><button id="pp" aria-label="${playing?'Pause':'Play'}">${playing?'<svg width="14" height="14"><rect x="2" y="1" width="3.5" height="12" fill="currentColor"/><rect x="8.5" y="1" width="3.5" height="12" fill="currentColor"/></svg>':'<svg width="14" height="14"><path d="M3 1l10 6-10 6z" fill="currentColor"/></svg>'}</button>
+     <div class="bar"><i id="pbar"></i></div><time id="ptime"></time></div>`;
+  const dis=p.regen?'disabled':'';
+  $('#qbody').innerHTML=`<div class="q">
+   <div class="phone"><div class="screen">${screen}
+     ${p.regen?'<div class="regen"><div><div class="spin"></div>The factory is making another version.<br><span class="mute small">Usually 3 to 5 minutes.</span></div></div>':''}
+   </div></div>
+   <div class="detail">
+     <div class="meta"><span>Posts ${esc(dname(p.when))}, ${esc(tname(p.when))}</span><span>${p.duration} seconds</span><span>Topic: ${esc(p.topic)}</span><span>Version ${p.ver}</span></div>
+     <h2>${esc(p.hook)}</h2>
+     <div class="field"><label>Caption</label><p>${esc(p.caption)}</p><p class="tags">${esc(p.hashtags)}</p></div>
+     <div class="field"><label>Voiceover script</label><p>${esc(p.script)}</p></div>
+     ${denyOpen?`<div class="deny"><b>Why deny it? Optional, and it teaches the factory.</b>
+       <div class="chips">${REASONS.map(r=>`<button class="chip" data-r="${esc(r)}" aria-pressed="${denyPick.has(r)}">${esc(r)}</button>`).join('')}</div>
+       <div class="row"><button class="de" id="dconf">Deny this reel</button><button id="dcan">Keep it</button></div></div>`
+     :`<div class="acts"><button class="ap" id="bA" ${dis}>Approve</button><button class="an" id="bN" ${dis}>Another</button><button class="de" id="bD" ${dis}>Deny</button></div>`}
+   </div></div>`;
+  if(p.video)return;
+  const key=p.id+'.'+p.ver;if(shown!==key){shown=key;off=0;start=performance.now()}
+  if(playing&&matchMedia('(prefers-reduced-motion:reduce)').matches){playing=false;off=0}
+  if(playing)loop();else drawFrame();
+};
+const closeDeny=()=>{denyOpen=false;denyPick.clear()};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  const p=curView;
+  if(b.classList.contains('slot')){cur=+b.dataset.id;closeDeny();renderQueue();return}
+  if(b.id==='pp'){if(playing){off=elapsed();playing=false}else{start=performance.now();playing=true}renderQueue();return}
+  if(b.id==='bA'){closeDeny();act(p.id,{status:'approved'},`Approved. Posts ${dname(p.when)} at ${tname(p.when)}.`);return}
+  if(b.id==='bN'){closeDeny();act(p.id,{status:'regenerating'},'Asked the factory for another version.').then(ok=>{if(ok&&!LIVE)fakeFactory(p.id)});return}
+  if(b.id==='bD'){denyOpen=true;renderQueue();return}
+  if(b.id==='dcan'){closeDeny();renderQueue();return}
+  if(b.dataset.r){const r=b.dataset.r;denyPick.has(r)?denyPick.delete(r):denyPick.add(r);b.setAttribute('aria-pressed',denyPick.has(r));return}
+  if(b.id==='dconf'){const reason=[...denyPick].join(', ')||null;closeDeny();act(p.id,{status:'denied',deny_reason:reason},`Denied. The factory will fill the ${tname(p.when)} slot with something else.`);return}
+  if(b.dataset.retry){const id=+b.dataset.retry;act(id,{status:'approved',error:null},LIVE?'Queued. The publisher retries within 30 minutes.':'Retrying…',false).then(ok=>{if(ok&&!LIVE)fakePublisher(id)});return}
+  if(b.id==='signout'){sb.auth.signOut();return}
+});
+
+/* ---------- calendar ---------- */
+const PL=p=>{const s=(v,n)=>{if(p.status==='approved'||p.status==='pending'||p.regen)return `<span>${n}</span>`;
+  if(v==='failed')return `<span class="x">${n} failed</span>`;if(v==='draft'||v==='private')return `<span class="d">${n} ${v}</span>`;if(v==='posted')return `<span>${n} ✓</span>`;return `<span>${n}</span>`};
+  return s(p.ig_state,'Instagram')+s(p.tt_state,'TikTok')+s(p.yt_state,'YouTube')};
+const renderCal=()=>{
+  const P=latestPerSlot(rows.map(view).filter(p=>p.status!=='denied'));
+  const out=[];
+  for(let d=-3;d<=3;d++){const day=addDays(day0,d);
+    const cells=TIMES.map(([h,m],k)=>{const w=at(day,h,m);const p=P.find(x=>dkey(x.when)===dkey(day)&&x.slot===k);
+      if(!p)return `<div class="cell open"><div class="t"><span>${tname(w)}</span></div>${w<new Date()?'Nothing posted':'Open slot, the factory refills it'}</div>`;
+      const st=p.regen?'pending':p.status;
+      const lab={posted:'Posted',approved:'Approved',pending:p.regen?'Being remade':'Needs review',failed:'Failed'}[st];
+      return `<div class="cell ${st}"><div class="t"><span>${tname(p.when)}</span><span>${lab}</span></div><div class="h">${esc(p.hook)}</div><div class="pl">${PL(p)}</div>
+       ${p.status==='failed'?`<div class="small" style="color:#ffb3a6">${esc(p.error||'Unknown error')}</div><button data-retry="${p.id}">Retry</button>`:''}
+       ${p.status==='pending'?`<a href="#queue">Review it</a>`:''}</div>`}).join('');
+    out.push(`<div class="day ${d===0?'today':''}"><div><b>${d===0?'Today':d===1?'Tomorrow':day.toLocaleDateString(undefined,{weekday:'long'})}</b><span class="small mute">${day.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div><div class="cells">${cells}</div></div>`)}
+  // failed reels older than the week still need a retry button
+  const old=rows.map(view).filter(p=>p.status==='failed'&&p.when<addDays(day0,-3));
+  if(old.length)out.unshift(`<div class="day"><div><b>Older failures</b></div><div class="cells">${old.map(p=>`<div class="cell failed"><div class="t"><span>${esc(dname(p.when))}</span><span>Failed</span></div><div class="h">${esc(p.hook)}</div><div class="small" style="color:#ffb3a6">${esc(p.error||'')}</div><button data-retry="${p.id}">Retry</button></div>`).join('')}</div></div>`);
+  $('#days').innerHTML=out.join('');
+};
+
+/* ---------- performance ---------- */
+const renderPerf=()=>{
+  const done=rows.map(view).filter(p=>p.stats&&p.when>=addDays(day0,-13));
+  const tot=p=>p.stats.yt+p.stats.ig+p.stats.tt;
+  const sum=f=>done.reduce((a,p)=>a+f(p),0);
+  const byStyle={};done.forEach(p=>{(byStyle[p.style||'Other']??=[]).push(tot(p))});
+  const styles=Object.entries(byStyle).map(([k,v])=>[k,Math.round(v.reduce((a,b)=>a+b)/v.length)]).sort((a,b)=>b[1]-a[1]);
+  const lo=styles[styles.length-1];
+  $('#pfind').textContent=styles.length>1&&lo[1]>0?`${styles[0][0]} hooks get ${(styles[0][1]/lo[1]).toFixed(1)}× the views of ${lo[0].toLowerCase()} hooks`:done.length?'Early numbers from the first reels':'No posted reels yet';
+  const clicks=earnings.filter(e=>e.week_ending>=dkey(addDays(day0,-13))).reduce((a,e)=>a+e.clicks,0);
+  $('#pfigs').innerHTML=[[fmt(sum(tot)),'views'],[fmt(sum(p=>p.likes)),'likes'],['+'+sum(p=>p.follows),'new followers'],[clicks,'affiliate link clicks']].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
+  const days=[];for(let d=-13;d<=0;d++){const day=addDays(day0,d);const ps=done.filter(p=>dkey(p.when)===dkey(day));days.push({day,yt:ps.reduce((a,p)=>a+p.stats.yt,0),ig:ps.reduce((a,p)=>a+p.stats.ig,0),tt:ps.reduce((a,p)=>a+p.stats.tt,0)})}
+  const max=Math.max(...days.map(d=>d.yt+d.ig+d.tt))||1;
+  $('#pcols').innerHTML=days.map(d=>`<div class="col" title="${d.day.toLocaleDateString()}: ${fmt(d.yt+d.ig+d.tt)} views"><i style="height:${d.yt/max*100}%;background:var(--teal)"></i><i style="height:${d.ig/max*100}%;background:var(--blue)"></i><i style="height:${d.tt/max*100}%;background:var(--yel)"></i></div>`).join('');
+  $('#pxl').innerHTML=days.map((d,i)=>`<span>${i%2?'':d.day.getDate()}</span>`).join('');
+  $('#phooks').innerHTML=styles.length?styles.map(([k,v],i)=>`<div class="hb ${i?'':'top'}"><div><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="tr"><i style="width:${styles[0][1]?v/styles[0][1]*100:0}%"></i></div></div>`).join(''):'<p class="mute">Appears after the first reels are posted.</p>';
+  $('#ptab').innerHTML=`<thead><tr><th>Reel</th><th>YouTube</th><th>Instagram</th><th>TikTok</th><th>Likes</th><th>Follows</th></tr></thead><tbody>`+
+   (done.length?done.sort((a,b)=>tot(b)-tot(a)).map(p=>`<tr><td>${esc(p.hook)}<br><span class="small mute">${esc(dname(p.when))} · ${esc(p.style||'')}</span></td><td>${fmt(p.stats.yt)}</td><td>${p.ig_state==='failed'?'<span style="color:#ff8b78">failed</span>':fmt(p.stats.ig)}</td><td>${fmt(p.stats.tt)}${p.tt_state&&p.tt_state!=='posted'?` <span class="small mute">${esc(p.tt_state)}</span>`:''}</td><td>${fmt(p.likes)}</td><td>${p.follows}</td></tr>`).join(''):'<tr><td colspan="6" class="mute">No posted reels yet.</td></tr>')+'</tbody>';
+};
+
+/* ---------- money ---------- */
+const renderMoney=()=>{
+  const month=dkey(day0).slice(0,7);
+  const m=earnings.filter(e=>String(e.week_ending).startsWith(month));
+  const amt=m.reduce((a,e)=>a+ +e.amount,0),clk=m.reduce((a,e)=>a+e.clicks,0);
+  const prog={};m.forEach(e=>prog[e.source]=(prog[e.source]||0)+ +e.amount);
+  const pr=Object.entries(prog).sort((a,b)=>b[1]-a[1]);
+  $('#mfind').textContent=pr.length&&pr[0][1]>0?`${pr[0][0]} earns the most so far this month`:'No earnings logged this month yet';
+  $('#mfigs').innerHTML=[[money(amt),'earned this month'],[clk,'affiliate clicks this month'],[clk?money(amt/clk):'$0.00','per click']].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
+  const mx=pr[0]?.[1]||1;
+  $('#mprog').innerHTML=pr.length?pr.map(([k,v],i)=>`<div class="hb ${i?'':'top'}"><div><span>${esc(k)}</span><b>${money(v)}</b></div><div class="tr"><i style="width:${v/mx*100}%"></i></div></div>`).join(''):'<p class="mute">Add your first week on the right.</p>';
+  $('#mtab').innerHTML=`<thead><tr><th>Program</th><th>Week ending</th><th>Clicks</th><th>Earned</th></tr></thead><tbody>`+
+   (earnings.length?[...earnings].sort((a,b)=>String(b.week_ending).localeCompare(a.week_ending)||b.amount-a.amount).map(e=>`<tr><td>${esc(e.source)}</td><td>${esc(e.week_ending)}</td><td>${esc(e.clicks)}</td><td>${money(e.amount)}</td></tr>`).join(''):'<tr><td colspan="4" class="mute">No entries yet.</td></tr>')+'</tbody>';
+  const progs=[...new Set([...(settings.affiliate_programs||[]),...earnings.map(e=>e.source)])];
+  const sel=$('#m-src'),was=sel.value;
+  sel.innerHTML=progs.map(p=>`<option>${esc(p)}</option>`).join('')+'<option value="">Other…</option>';
+  if(progs.includes(was))sel.value=was;
+  $('#m-other').hidden=sel.value!=='';
+};
+$('#m-src').addEventListener('change',()=>{$('#m-other').hidden=$('#m-src').value!==''});
+$('#m-date').value=dkey(day0);
+$('#madd').addEventListener('submit',async e=>{e.preventDefault();
+  const source=($('#m-src').value||$('#m-other-in').value).trim();if(!source){$('#m-other-in').focus();return}
+  let row={week_ending:$('#m-date').value,source,clicks:+$('#m-clicks').value,amount:+(+$('#m-amt').value).toFixed(2)};
+  if(LIVE){const {data,error}=await sb.from('earnings').insert(row).select().single();if(error){toast('Could not save: '+error.message);return}row=data}
+  else row.id=Date.now();
+  earnings.push(row);$('#m-clicks').value='';$('#m-amt').value='';$('#m-other-in').value='';
+  toast(`Saved ${money(row.amount)} from ${row.source}.`,async()=>{
+    if(LIVE){const {error}=await sb.from('earnings').delete().eq('id',row.id);if(error){toast('Could not undo: '+error.message);return}}
+    earnings=earnings.filter(x=>x!==row);renderMoney()});
+  renderMoney()});
+
+/* ---------- routing ---------- */
+const VIEWS=['live','queue','calendar','performance','money','training'];
+const route=()=>{const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'live';
+  VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v;const a=document.querySelector(`nav a[data-v=${x}]`);if(x===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  if(v!=='queue')cancelAnimationFrame(tick);else renderQueue()};
+const renderLiveTab=()=>{
+  const el=$('#lvfeed');if(!el)return;
+  const P=rows||[];
+  const now=Date.now();
+  const waiting=P.filter(p=>p.status==='pending').length;
+  const next=P.filter(p=>p.status==='approved'&&p.scheduled_at).sort((a,b)=>new Date(a.scheduled_at)-new Date(b.scheduled_at))[0];
+  const today=P.filter(p=>p.status==='posted'&&p.posted_at&&new Date(p.posted_at).toDateString()===new Date().toDateString()).length;
+  const tl=settings.training_live||{};const lastScroll=tl.events&&tl.events[0]&&tl.events[0].at;
+  const running=jobs.find(j=>j.state==='running');
+  const card=(t,v,sub,on)=>`<div class="card"><small><span class="dot ${on?'on':''}"></span>${esc(t)}</small><b>${esc(v)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>`;
+  $('#lvstats').innerHTML=
+    card('Working now',running?running.stage:'Idle',running?running.label:'',!!running)+
+    card('Waiting for your OK',String(waiting),waiting?'Open Queue to decide':'',waiting>0)+
+    card('Next post',next?new Date(next.scheduled_at).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}):'None approved','',!!next)+
+    card('Posted today',String(today),'',today>0)+
+    card('Trend agent',lastScroll?ago(lastScroll)+' ago':'Not yet',tl.running?'Scrolling now':'Scrolls every 15 min',!!tl.running||(lastScroll&&now-new Date(lastScroll)<20*60000));
+  const pl=settings.platforms||{};
+  $('#lvplats').innerHTML=[['yt','YouTube'],['ig','Instagram'],['tt','TikTok']].map(([k,n])=>`<span><span class="dot ${pl[k]?'on':''}"></span>${n}: ${pl[k]?'connected':'not connected yet'}</span>`).join('');
+  const f=settings.activity||[];
+  el.innerHTML=f.length?f.slice(0,40).map(a=>`<li class="${esc(a.kind||'')}"><time datetime="${esc(a.at)}">${ago(a.at)} ago</time><span>${esc(a.text)}</span>${a.link?`<a href="${esc(a.link)}" target="_blank" rel="noopener">Open</a>`:'<span></span>'}</li>`).join('')
+    :'<li><span></span><span class="mute">Nothing yet. Each reel made, approved and posted shows up here as it happens.</span><span></span></li>';
+};
+const renderAll=()=>{renderLiveTab();renderStrip();renderJobs();renderTraining();renderCal();renderPerf();renderMoney();route()};
+addEventListener('hashchange',()=>{if(!$('#v-login').hidden)return;route()});
+
+/* ---------- start ---------- */
+const showApp=on=>{$('#v-login').hidden=on;$('#nav').hidden=!on;$('#strip').hidden=!on;if(!on)$('#jobs').hidden=true;if(!on)VIEWS.forEach(x=>$('#v-'+x).hidden=true)};
+const startLive=async()=>{
+  sb.removeAllChannels();
+  const {data:isOwner,error}=await sb.rpc('is_owner');
+  if(error||!isOwner){$('#lmsg').textContent=error?error.message:'This login is not the owner of this control room.';await sb.auth.signOut();showApp(false);return}
+  const {data:{user}}=await sb.auth.getUser();
+  $('#who').innerHTML=`${esc(user.email)} <button id="signout" style="min-height:36px;margin-left:8px">Sign out</button>`;
+  await loadLive();showApp(true);renderAll();clearTimeout(window._jobsT);loadJobs();
+  sb.channel('posts').on('postgres_changes',{event:'*',schema:'public',table:'posts'},({eventType,new:n,old:o})=>{
+    rows=rows.filter(r=>r.id!==(n?.id??o?.id));if(eventType!=='DELETE')rows.push(n);renderAll()}).subscribe();
+};
+$('#login').addEventListener('submit',async e=>{e.preventDefault();$('#lmsg').textContent='Signing in…';
+  const {error}=await sb.auth.signInWithPassword({email:$('#l-email').value.trim(),password:$('#l-pass').value});
+  if(error){$('#lmsg').textContent=error.message;return}
+  $('#lmsg').textContent='';try{await startLive()}catch(err){$('#lmsg').textContent='Signed in, but loading failed: '+(err.message||err)}});
+const boot=async()=>{
+  if(!LIVE){showApp(false);$('#lmsg').textContent='This copy is not connected to your database. Open the control room from the autopilot-account folder (Open control room.command).';return}
+  document.querySelectorAll('.sample').forEach(e=>e.hidden=true);
+  showApp(false);$('#lmsg').textContent='Connecting…';
+  try{await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js')}
+  catch{$('#lmsg').textContent='Could not load the database library. Check your internet connection and reload.';return}
+  sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey);
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){rows=[];$('#who').textContent='';showApp(false)}});
+  const {data:{session}}=await sb.auth.getSession();
+  $('#lmsg').textContent='';
+  if(session){try{await startLive()}catch(err){$('#lmsg').textContent='Loading failed: '+(err.message||err)}}
+  setInterval(()=>{if(!$('#strip').hidden)renderStrip()},60000);
+};
+boot();
+}
+</script>
+</body>
+</html>

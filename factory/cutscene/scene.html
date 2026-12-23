@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>cutscene</title>
+<style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+// Original early-2000s-style cutscene. Low-res 3D, scaled up with hard pixels, inside a 4:3 frame on a 9:16 canvas.
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const OW=1080,OH=1920, FW=1080,FH=810, FY=Math.round((OH-FH)/2), RW=400,RH=300;
+let rnd=()=>Math.random();
+const seeded=s=>()=>((s=Math.imul(s^s>>>15,1|s)+0x6D2B79F5|0,((s^s>>>7)>>>0)/4294967296));
+const ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
+
+const gl=new THREE.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});
+gl.setPixelRatio(1);gl.setSize(RW,RH);gl.outputColorSpace=THREE.SRGBColorSpace;
+const out=document.createElement('canvas');out.width=OW;out.height=OH;document.body.appendChild(out);
+const ctx=out.getContext('2d');ctx.imageSmoothingEnabled=false;
+
+let scene,cam,mixer,robot,P,shots;
+
+function sky(top,mid,bot,sunDir,sunCol){
+  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{t:{value:new THREE.Color(top)},m:{value:new THREE.Color(mid)},b:{value:new THREE.Color(bot)},sd:{value:sunDir.clone().normalize()},sc:{value:new THREE.Color(sunCol)}},
+    vertexShader:'varying vec3 v;void main(){v=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'uniform vec3 t,m,b,sc,sd;varying vec3 v;void main(){float h=v.y;vec3 c=h>0.?mix(m,t,pow(h,.6)):mix(m,b,pow(-h,.5));float s=max(dot(v,sd),0.);c+=sc*(pow(s,400.)*2.+pow(s,12.)*.35);gl_FragColor=vec4(c,1.);}'});
+  return new THREE.Mesh(new THREE.SphereGeometry(400,16,12),m);
+}
+
+function stone(w,h,d,c){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c,flatShading:true}));return m}
+
+function balcony(c){
+  const g=new THREE.Group();
+  const floor=stone(6,0.3,4,c);floor.position.set(0,-0.15,0);g.add(floor);
+  for(let x=-2.8;x<=2.81;x+=0.7){const p=stone(0.14,1,0.14,c);p.position.set(x,0.5,-1.85);g.add(p)}
+  const rail=stone(6,0.16,0.3,c);rail.position.set(0,1.05,-1.85);g.add(rail);
+  return g;
+}
+
+const BUILD={
+  clouds(){ // stone balcony above a sea of clouds at sunset
+    scene.fog=new THREE.Fog(0xf4c7a8,20,110);
+    scene.add(sky(0x2a4a9a,0xf6b48a,0xffe6d2,new THREE.Vector3(0.6,0.08,-1),0xffe0b0));
+    const geo=new THREE.IcosahedronGeometry(1,1);
+    const mat=new THREE.MeshLambertMaterial({color:0xffffff,emissive:0xf3b8a0,emissiveIntensity:0.35,flatShading:true});
+    const n=420,inst=new THREE.InstancedMesh(geo,mat,n),o=new THREE.Object3D();
+    for(let i=0;i<n;i++){const a=rnd()*Math.PI*1.4+Math.PI*0.8,r=8+rnd()*90;
+      o.position.set(Math.cos(a)*r,-6-rnd()*4,Math.sin(a)*r);const s=2.5+rnd()*5;o.scale.set(s*1.3,s*0.7,s);o.rotation.set(rnd(),rnd()*6,rnd());o.updateMatrix();inst.setMatrixAt(i,o.matrix)}
+    scene.add(inst);
+    scene.add(balcony(0xb9a48f));
+    scene.add(new THREE.HemisphereLight(0xffd7b5,0x4a3a6a,1.6));
+    const k=new THREE.DirectionalLight(0xffb27a,2.6);k.position.set(6,4,-8);scene.add(k);
+    const r=new THREE.DirectionalLight(0x8fb0ff,1.2);r.position.set(-5,3,6);scene.add(r);
+  },
+  night(){ // balcony over a city at night
+    scene.fog=new THREE.Fog(0x0b1638,14,110);
+    scene.add(sky(0x02040f,0x0f2257,0x0b1638,new THREE.Vector3(-0.5,0.35,-1),0xbfd4ff));
+    const n=420,geo=new THREE.BoxGeometry(1,1,1);
+    const cv=document.createElement('canvas');cv.width=32;cv.height=64;const c2=cv.getContext('2d');
+    c2.fillStyle='#0c1124';c2.fillRect(0,0,32,64);
+    for(let y=2;y<64;y+=5)for(let x=2;x<32;x+=5)if(rnd()<0.42){c2.fillStyle=rnd()<0.8?'#ffd98a':'#9fd0ff';c2.fillRect(x,y,3,3)}
+    const tex=new THREE.CanvasTexture(cv);tex.magFilter=THREE.NearestFilter;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.colorSpace=THREE.SRGBColorSpace;
+    const mat=new THREE.MeshLambertMaterial({map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:0.9});
+    const inst=new THREE.InstancedMesh(geo,mat,n),o=new THREE.Object3D();
+    for(let i=0;i<n;i++){const x=(rnd()-0.5)*160,z=-12-rnd()*90,h=4+rnd()*rnd()*40,w=2+rnd()*5;
+      o.position.set(x,-14+h/2,z);o.scale.set(w,h,w);o.rotation.set(0,0,0);o.updateMatrix();inst.setMatrixAt(i,o.matrix)}
+    scene.add(inst);
+    scene.add(balcony(0x5d6478));
+    scene.add(new THREE.HemisphereLight(0x5a78d8,0x10131f,1.1));
+    const k=new THREE.DirectionalLight(0xa9c2ff,1.8);k.position.set(-4,6,-6);scene.add(k);
+    const w=new THREE.PointLight(0xffa25a,18,10);w.position.set(2.2,2.2,2);scene.add(w);
+  },
+};
+
+window.setup=async p=>{
+  P=p;rnd=seeded(p.seed||7);
+  const f=new FontFace('Sub','url(/Inter.ttf)',{weight:'100 900'});await f.load();document.fonts.add(f);
+  scene=new THREE.Scene();
+  cam=new THREE.PerspectiveCamera(38,RW/RH,0.1,800);
+  (BUILD[p.scene]||BUILD.clouds)();
+  const g=await new GLTFLoader().loadAsync('/models/RobotExpressive.glb');
+  robot=SkeletonUtils.clone(g.scene);
+  const tint=new THREE.Color(p.tint||'#c9ced8');
+  robot.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.flatShading=true;
+    if(/Main|Grey|Black/i.test(o.material.name)===false)o.material.color.lerp(tint,0.65);o.material.needsUpdate=true}});
+  robot.scale.setScalar(0.42);robot.position.set(0,0,-1.1);scene.add(robot);
+  mixer=new THREE.AnimationMixer(robot);
+  const clip=n=>g.animations.find(a=>a.name===n);
+  const idle=mixer.clipAction(clip('Idle'));idle.play();
+  P.endAct=p.end?mixer.clipAction(clip(p.end)):null;
+  if(P.endAct){P.endAct.setLoop(THREE.LoopOnce);P.endAct.clampWhenFinished=true}
+  return true;
+};
+
+function subtitle(text,y,size,alpha){
+  ctx.save();ctx.globalAlpha=alpha;ctx.font=`600 ${size}px Sub`;ctx.textAlign='center';ctx.textBaseline='alphabetic';
+  const words=text.split(/\s+/),lines=[];let cur='';
+  for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width>FW-120&&cur){lines.push(cur);cur=w}else cur=t}
+  if(cur)lines.push(cur);
+  lines.forEach((l,i)=>{const yy=y+(i-(lines.length-1))*size*1.18;
+    ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillText(l,OW/2+3,yy+3);ctx.fillStyle='#fff';ctx.fillText(l,OW/2,yy)});
+  ctx.restore();
+}
+function toptext(text){
+  ctx.save();ctx.font=`800 58px Sub`;ctx.textAlign='center';ctx.fillStyle='#fff';
+  const words=text.split(/\s+/),lines=[];let cur='';
+  for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width>OW-140&&cur){lines.push(cur);cur=w}else cur=t}
+  if(cur)lines.push(cur);
+  lines.forEach((l,i)=>ctx.fillText(l,OW/2,FY-60-(lines.length-1-i)*70));ctx.restore();
+}
+
+window.frame=t=>{
+  const D=P.duration, turn0=P.turnAt||3.2, turn1=turn0+1.4;
+  // robot faces the horizon, then turns to the camera
+  const k=ease((t-turn0)/(turn1-turn0));
+  robot.rotation.y=Math.PI*(1-k)+(-0.15*k);
+  mixer.setTime(t);
+  if(P.endAct&&t>D-2.6){if(!P.endAct.isRunning()&&P.endAct.time===0){P.endAct.reset().play()}}
+  // slow drifting camera: wide over the shoulder, then a gentle push-in on the face
+  const a=ease(t/D);
+  const from=new THREE.Vector3(2.4,1.7,3.6),to=new THREE.Vector3(0.75,1.3,1.75);
+  cam.position.lerpVectors(from,to,a);cam.position.y+=Math.sin(t*0.7)*0.03;
+  cam.lookAt(0,0.95+0.1*a,-1.3);
+  gl.render(scene,cam);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,OW,OH);
+  ctx.drawImage(gl.domElement,0,FY,FW,FH);
+  if(P.top)toptext(P.top);
+  const s0=turn1+0.25;
+  if(t>s0)subtitle(P.line,FY+FH-70,46,Math.min(1,(t-s0)/0.25));
+  return out.toDataURL('image/jpeg',0.9);
+};
+window.ready=true;
+</script>
+</body></html>
