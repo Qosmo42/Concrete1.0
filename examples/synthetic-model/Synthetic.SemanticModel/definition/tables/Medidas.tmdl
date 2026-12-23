@@ -1,0 +1,83 @@
+table Medidas
+	lineageTag: 00000000-0000-4000-8000-000000000301
+
+	measure 'Ventas Totales' = ```
+			//Suma del importe
+			SUM( Ventas[Importe] )
+			```
+		formatString: #,0.00
+		displayFolder: Ventas
+		lineageTag: 00000000-0000-4000-8000-000000000311
+
+	measure 'Nº Ventas' = ```
+			COUNTROWS( Ventas )
+			```
+		formatString: 0
+		displayFolder: Ventas
+		lineageTag: 00000000-0000-4000-8000-000000000312
+
+	measure 'Ticket Medio' = ```
+			DIVIDE( [Ventas Totales], [Nº Ventas] )
+			```
+		formatString: #,0.00
+		displayFolder: Ventas
+		lineageTag: 00000000-0000-4000-8000-000000000313
+
+	measure 'Ventas Bebidas' = ```
+			CALCULATE( [Ventas Totales], Producto[Categoría] = "Bebidas" )
+			```
+		formatString: #,0.00
+		displayFolder: Categorías
+		lineageTag: 00000000-0000-4000-8000-000000000314
+
+	measure '% Bebidas' = ```
+			DIVIDE( [Ventas Bebidas], CALCULATE( [Ventas Totales], REMOVEFILTERS( Producto ) ) )
+			```
+		formatString: 0.0%
+		displayFolder: Categorías
+		lineageTag: 00000000-0000-4000-8000-000000000315
+
+	measure 'Ventas Producto Alt' = ```
+			CALCULATE(
+			    [Ventas Totales],
+			    USERELATIONSHIP( Ventas[ProductoAltId], Producto[ProductoId] )
+			)
+			```
+		formatString: #,0.00
+		displayFolder: Especiales
+		lineageTag: 00000000-0000-4000-8000-000000000316
+
+	measure 'Ventas Interno' = ```
+			SUM( Ventas[Importe] ) * 1
+			```
+		isHidden
+		formatString: #,0.00
+		displayFolder: Especiales
+		lineageTag: 00000000-0000-4000-8000-000000000317
+
+	measure 'Etiqueta Categoría' = ```
+			SELECTEDVALUE( Producto[Categoría], "Varias" )
+			```
+		displayFolder: Especiales
+		lineageTag: 00000000-0000-4000-8000-000000000318
+
+	column Valor
+		isHidden
+		lineageTag: 00000000-0000-4000-8000-000000000321
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Valor]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Medidas = calculated
+		mode: import
+		source =
+				DATATABLE(
+				    "Valor", STRING,
+				    {
+				        { "" }
+				    }
+				)
+
+	annotation PBI_Id = 0000000000000000000000000000a301

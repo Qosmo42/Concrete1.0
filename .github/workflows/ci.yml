@@ -1,0 +1,17 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      # Authoring CLI (version used in development). The install step succeeded in the CI runner; it stays non-blocking so an npm outage does not hide test results.
+      - run: npm install --global @microsoft/powerbi-report-authoring-cli@0.5.0
+        continue-on-error: true
+      - run: python tests/make_synthetic_model.py
+      # No credentials, no Power BI Desktop: tests that need Desktop (TMDL parser, DAX) are skipped automatically.
+      - run: python -m unittest discover -s tests -v
