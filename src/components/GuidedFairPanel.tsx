@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Bike, Car, Coffee, Footprints, Loader2, MapPin, RefreshCw, Sparkles, Trees, Users, UtensilsCrossed, X } from 'lucide-react'
+import type { FairOrigin, FairOutcome, FairPreset } from '../appTypes'
+import type { LatLng, Place, POI } from '../services/types'
+import type { TravelMode } from '../services/osrm'
+import { fairPresets } from './FairSpotPanel'
+import LocationSearch from './LocationSearch'
+
+type Audience = 'solo' | 'couple' | 'group'
+const AUDIENCES: { key: Audience; label: string; hint: string; count: number; Icon: typeof Footprints }[] = [
+  { key: 'solo', label: 'Solo', hint: 'Work + Gym / School', count: 2, Icon: Footprints },
+  { key: 'couple', label: 'Couple / Roommates', hint: '2 Offices — find a fair neighborhood between both', count: 2, Icon: Users },
+  { key: 'group', label: 'Family / Group', hint: '3–5 daily anchors', count: 3, Icon: Users }
+]
+const transport: { key: TravelMode; label: string; Icon: typeof Footprints }[] = [{ key: 'walk', label: 'Walk', Icon: Footprints }, { key: 'drive', label: 'Drive', Icon: Car }, { key: 'cycle', label: 'Cycle', Icon: Bike }]
+const venueIcon: Record<string, typeof Coffee> = { cafe: Coffee, restaurant: UtensilsCrossed, park: Trees }
+const venueLabel: Record<string, string> = { cafe: 'Café', restaurant: 'Restaurant', park: 'Park / garden' }
+type Props = {
+  origins: FairOrigin[]; onAddOrigin: (place: Place) => void; onRemoveOrigin: (id: string) => void; onSetPeopleCount: (count: number) => void; peopleCount: number; onPrefillHome: (place: Place) => void; homePlace: Place | null
+  onLoadPreset: (preset: FairPreset) => void; mode: TravelMode; setMode: (mode: TravelMode) => void; outcome: FairOutcome | null; loading: boolean; error: string | null; onFind: () => void; onRetry: () => void
+  selectedVenueId: string | null; onSelectVenue: (poi: POI) => void; onScoutFairZone: (candidate: LatLng) => void; onHome: () => void
+}
+function Steps({ step }: { step: number }) { return <div className="flex items-center gap-1.5">{[1, 2, 3].map(n => <span key={n} className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ${n === step ? 'w-6 bg-emerald-600' : n < step ? 'w-3 bg-emerald-300' : 'w-3 bg-slate-200'}`}/>)}</div> }
+export default function GuidedFairPanel({ origins, onAddOrigin, onRemoveOrigin, onSetPeopleCount, peopleCount, onPrefillHome, homePlace, onLoadPreset, mode, setMode, outcome, loading, error, onFind, onRetry, selectedVenueId, onSelectVenue, onScoutFairZone, onHome }: Props) {
+  const [step, setStep] = useState<'audience' | 'people' | 'origins' | 'results'>('audience')
+  const [audience, setAudience] = useState<Audience>('couple')
+  const panelRef = useRef<HTMLElement>(null)
+  useEffect(() => { if (outcome && !loading) { setStep('results'); window.setTimeout(() => panelRef.current?.scrollTo({ top: 0 }), 60) } }, [outcome, loading])
+  const goto = (next: typeof step) => { setStep(next); panelRef.current?.scrollTo({ top: 0 }) }
+  const goOrigins = () => { goto('origins') }
+  const chooseAudience = (key: Audience) => { const next = AUDIENCES.find(item => item.key === key)!; setAudience(key); onSetPeopleCount(next.count); goto('people') }
+  const startSample = () => { setAudience('couple'); setStep('results'); onLoadPreset(fairPresets[1]) }
+  const countOptions = audience === 'group' ? [3, 4, 5] : [2]
+  const anchorLabel = (index: number) => audience === 'solo' ? (index === 0 ? 'Work' : 'Gym / School') : audience === 'couple' ? `Office ${index === 0 ? 'A' : 'B'}` : `Daily anchor ${index + 1}`
+  const etas = outcome ? outcome.routes.map(item => item.etaSeconds).filter(Number.isFinite) : []
+  const minMin = etas.length ? Math.round(Math.min(...etas) / 60) : 0, maxMin = etas.length ? Math.round(Math.max(...etas) / 60) : 0, gap = maxMin - minMin
+  const sortedVenues = outcome ? [...outcome.venues].sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0)) : []
+  return <section ref={panelRef} aria-label="Commute" className="ceramic pointer-events-auto max-h-[calc(100vh-11rem)] w-[370px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[22px] p-5">
+    <div className="flex items-center justify-between"><span className="text-[12px] font-bold text-slate-500">Guided commute</span><Steps step={step === 'audience' ? 1 : step === 'people' ? 2 : step === 'origins' ? 3 : 3}/></div>
+
+    {step === 'audience' && <div className="mt-4">
+      <div className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-700">Commute · Step 1 of 3</div>
+      <h1 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-0.035em] text-ink">Who are you balancing commutes for?</h1>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">Tell us whose daily routine the neighborhood needs to fit. We&apos;ll minimize the worst commute for a home worth signing for.</p>
+      <div className="mt-4 space-y-2">{AUDIENCES.map(({ key, label, hint, Icon }) => { const active = audience === key; return <button type="button" key={key} onClick={() => chooseAudience(key)} aria-pressed={active} className={`flex w-full items-center gap-3 rounded-[16px] border p-3 text-left transition duration-200 ${active ? 'border-emerald-400 bg-emerald-50/90 shadow-sm ring-2 ring-emerald-100' : 'border-black/[0.06] bg-white/70 hover:bg-white'}`}><span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${active ? 'bg-emerald-600 text-white' : 'bg-black/[0.055] text-slate-500'}`}><Icon size={16}/></span><span className="min-w-0 flex-1"><span className="block text-[12px] font-extrabold text-ink">{label}</span><span className="mt-0.5 block text-[9.5px] leading-snug text-slate-500">{hint}</span></span><ArrowRight size={14} className="shrink-0 text-slate-400"/></button> })}</div>
+      <button type="button" onClick={startSample} className="mt-4 w-full py-1 text-center text-[11px] font-bold text-emerald-700 transition-colors duration-200 hover:text-emerald-900">Try a sample commute — San Francisco couple →</button>
+    </div>}
+    {step === 'people' && <div className="mt-4">
+      <div className="flex items-center justify-between"><div className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-700">Step 2 of 3</div><button type="button" onClick={() => goto('audience')} className="text-[10px] font-bold text-slate-500 hover:text-ink">Back</button></div>
+      <h1 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-0.035em] text-ink">How many daily anchors are you balancing?</h1>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">We’ll create one starting point for every work, gym, school or family anchor.</p>
+      <div className={`mt-4 grid gap-2 ${audience === 'group' ? 'grid-cols-3' : 'grid-cols-1'}`}>{countOptions.map(count => { const active = peopleCount === count; return <button type="button" key={count} onClick={() => onSetPeopleCount(count)} aria-pressed={active} className={`rounded-[18px] border py-4 text-center transition duration-200 ${active ? 'border-emerald-400 bg-emerald-50/90 text-emerald-800 shadow-sm ring-2 ring-emerald-100' : 'border-black/[0.06] bg-white/70 text-slate-600 hover:bg-white'}`}><span className="block text-[25px] font-black leading-none tracking-[-0.04em] tabular-nums">{count}</span><span className="mt-1.5 block text-[9px] font-semibold uppercase tracking-wide">{audience === 'group' ? 'anchors' : 'daily anchors'}</span></button> })}</div>
+      <button type="button" onClick={goOrigins} className="mt-4 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-ink text-[12.5px] font-bold text-white transition duration-200 hover:bg-slate-800 active:scale-[.99]">Set daily anchors <ArrowRight size={14}/></button>
+    </div>}
+
+    {step === 'origins' && <div className="mt-4">
+      <div className="flex items-center justify-between"><div className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-700">Step 3 of 3</div><button type="button" onClick={() => goto('people')} className="text-[10px] font-bold text-slate-500 hover:text-ink">{peopleCount} anchors · change</button></div>
+      <h1 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-0.035em] text-ink">Where are the daily anchors?</h1>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">Search each work, gym, school or family anchor — or click the map to fill the next empty slot.</p>
+      <div className="mt-4 space-y-2">{Array.from({ length: peopleCount }, (_, index) => { const origin = origins[index]; return <div key={index} className="ceramic-card rounded-[16px] p-2.5">{origin ? <div className="flex items-center gap-2.5"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold text-white shadow-sm" style={{ backgroundColor: origin.color }}>{origin.letter}</span><span className="min-w-0 flex-1"><span className="block text-[9px] font-semibold uppercase tracking-wide text-slate-500">{anchorLabel(index)}</span><span className="mt-0.5 block truncate text-[11px] font-bold text-ink" title={origin.label}>{origin.label}</span></span><button type="button" onClick={() => onRemoveOrigin(origin.id)} aria-label={`Clear ${anchorLabel(index)}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-slate-400 transition-colors duration-200 hover:bg-rose-50 hover:text-rose-600"><X size={13}/></button></div> : <div><div className="mb-1.5 flex items-center gap-2"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-black/[0.06] text-[10px] font-extrabold text-slate-500">{index + 1}</span><span className="text-[10px] font-bold text-slate-600">{anchorLabel(index)}</span></div><LocationSearch placeholder={`${anchorLabel(index)}: office, gym, school or station…`} onPick={onAddOrigin} ariaLabel={`Search starting point for ${anchorLabel(index)}`}/></div>}</div> })}</div>
+      <div className="mt-4"><div className="text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-500">How will you commute?</div><div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-black/[0.05] p-1">{transport.map(({ key, label, Icon }) => <button type="button" key={key} onClick={() => setMode(key)} aria-pressed={mode === key} className={`flex items-center justify-center gap-1.5 rounded-[10px] py-2 text-[11px] font-bold transition duration-200 ${mode === key ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-black/[0.04]' : 'text-slate-500 hover:text-ink'}`}><Icon size={14}/>{label}</button>)}</div>{mode !== 'drive' && <div className="mt-1.5 text-[9px] leading-snug text-slate-600">{mode === 'walk' ? 'Real walking times from the FOSSGIS OSRM foot profile.' : 'Real cycling times from the FOSSGIS OSRM bike profile.'}</div>}</div>
+      {origins.length < peopleCount && <div className="mt-3 rounded-xl border border-dashed border-emerald-300/70 bg-emerald-50/60 px-3 py-2 text-[10px] leading-snug text-emerald-900"><b>{peopleCount - origins.length} more {peopleCount - origins.length === 1 ? 'start' : 'starts'} needed.</b> Fill every slot or click the map.</div>}
+      <button type="button" disabled={origins.length !== peopleCount} onClick={() => { setStep('results'); onFind() }} className="mt-4 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 text-[12.5px] font-bold text-white shadow-sm transition duration-200 hover:bg-emerald-800 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-40">Find Fairest Neighborhood <ArrowRight size={14}/></button>
+      <button type="button" onClick={startSample} className="mt-3 w-full py-1 text-center text-[10px] font-bold text-emerald-700 transition-colors duration-200 hover:text-emerald-900">Try a sample commute instead →</button>
+    </div>}
+
+    {step === 'results' && <div className="mt-4">
+      <div className="flex items-center justify-between"><div className="flex items-center gap-1.5"><button type="button" onClick={() => goto('audience')} className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition-colors duration-200 hover:bg-black/[0.085] hover:text-ink"><ArrowLeft size={13}/>Edit commute</button></div><span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-700">{audience === 'solo' ? 'Solo routine' : audience === 'couple' ? 'Couple / roommates' : 'Family / group'}</span></div>
+      {loading && <div className="ceramic-card mt-4 flex items-center gap-2.5 rounded-[18px] p-4 text-[11.5px] font-semibold text-emerald-800"><Loader2 size={16} className="animate-spin"/>Finding the fairest neighborhood with live OSRM…</div>}
+      {error && !loading && <div className="ceramic-card mt-4 rounded-[18px] p-4"><div className="text-[11px] font-bold text-amber-900">OSRM could not finish this solve</div><div className="mt-1 text-[10px] text-slate-600">{error}</div><button type="button" onClick={onRetry} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200"><RefreshCw size={11}/>Retry live solve</button></div>}
+      {outcome && !loading && <>
+        <div className="ceramic-card mt-3 rounded-[18px] p-4">
+          <div className="flex items-center justify-between"><div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-emerald-800"><Sparkles size={13}/>Fairest Neighborhood to Live</div><span className="rounded-full bg-white/75 px-2 py-0.5 text-[9px] font-bold text-emerald-700 ring-1 ring-emerald-200">{outcome.mode === 'drive' ? 'Drive' : outcome.mode === 'walk' ? 'Walk' : 'Cycle'}</span></div>
+          <div className="mt-2 text-[17px] font-extrabold leading-tight tracking-[-0.025em] text-ink">Max spread: {gap} min <span className="font-semibold text-slate-500">— everyone arrives in {minMin}–{maxMin} min</span></div>
+          <div className="mt-3 space-y-2.5">{outcome.routes.map(item => <div key={item.origin.id}><div className="flex items-center gap-2 text-[11.5px] font-bold text-slate-700"><span className="grid h-5 w-5 place-items-center rounded-full text-[9px] text-white" style={{ backgroundColor: item.origin.color }}>{item.origin.letter}</span><span className="min-w-0 flex-1 truncate" title={item.origin.label}>{item.origin.label}</span><span className="tabular-nums text-emerald-900">{Math.round(item.etaSeconds / 60)} min</span></div><div className="mt-1 ml-7 h-1.5 overflow-hidden rounded-full bg-emerald-100/80"><div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${maxMin > 0 ? Math.max(8, (item.etaSeconds / 60 / Math.max(...etas) * 60) * 100) : 0}%` }}/></div></div>)}</div>
+          <div className="mt-3 text-[9px] leading-snug text-slate-600">Minimax objective: worst travel time + 25% of the spread · {outcome.result.evaluated} real candidates over {outcome.result.iterations} refinement stages.</div>
+          {outcome.partial.map(item => <div key={item} className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[9.5px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">{item}</div>)}
+          <button type="button" onClick={() => onScoutFairZone(outcome.result.candidate)} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 py-2.5 text-[11.5px] font-bold text-white shadow-sm transition duration-200 hover:bg-emerald-800">Scout This Neighborhood →</button>
+        </div>
+        <div className="mt-4"><div className="flex items-end justify-between"><h3 className="text-[12px] font-extrabold text-ink">Daily life inside this neighborhood</h3><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700 tabular-nums">{outcome.venues.length} · {outcome.result.radiusM}m halo</span></div><div className="mt-1 text-[9.5px] leading-snug text-slate-500">Real cafés, dining and parks in the zone · matching rental price pills appear on the map.</div>
+          <div className="mt-2 space-y-1.5">{sortedVenues.map(venue => { const Icon = venueIcon[venue.category] ?? Coffee; const active = selectedVenueId === venue.id; return <button type="button" key={venue.id} onClick={() => onSelectVenue(venue)} className={`flex w-full items-center gap-2.5 rounded-[14px] border px-2.5 py-2 text-left transition duration-200 ${active ? 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-100' : 'border-black/[0.055] bg-white/75 hover:border-emerald-200 hover:bg-emerald-50/60'}`}><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${venue.category === 'cafe' ? 'bg-violet-50 text-violet-700' : venue.category === 'restaurant' ? 'bg-orange-50 text-orange-600' : 'bg-emerald-50 text-emerald-700'}`}><Icon size={13}/></span><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-bold text-ink">{venue.name}</span><span className="block text-[9px] text-slate-500">{venueLabel[venue.category] ?? venue.category} · {venue.distanceM ?? 0}m from centre</span></span><ArrowRight size={12} className="shrink-0 text-slate-400"/></button> })}</div>
+          {outcome.venues.length === 0 && <div className="mt-2 rounded-[14px] border border-dashed border-slate-300 bg-white/60 p-3 text-[10px] leading-snug text-slate-600">No named venues were mapped inside this zone right now. The commute result is still live.</div>}
+        </div>
+      </>}
+    </div>}
+  </section>
+}
