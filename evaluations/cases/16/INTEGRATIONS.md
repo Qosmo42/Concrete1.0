@@ -1,0 +1,1 @@
+Two supported partners consume the catalog and dispatch formats respectively. Their schemas are fixed for this season. A previous agent proposed a separate pieces table, keyed by exhibit name, to keep dispatch terminology consistent.

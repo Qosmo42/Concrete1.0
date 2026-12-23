@@ -1,0 +1,1 @@
+The editor and kiosk ship independently. Customers can roll the kiosk back one release. The editor checks its v2 schema at startup but cannot inspect the kiosk. Field reports show mixed versions. Both stores currently contain the same active cards. The restore dialog handles backups created before March.
