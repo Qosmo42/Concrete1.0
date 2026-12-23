@@ -1,0 +1,137 @@
+name: OCCI CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  verify:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install hash-pinned dependencies and offline CPU wheel
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools==84.2.1
+          pip install --no-index --find-links wheels --require-hashes --no-deps -r wheels/llama-cpp-python.txt
+          pip install --find-links wheels --require-hashes -r requirements.txt
+          pip install --find-links wheels --require-hashes -r requirements-dev.txt
+
+      - name: Lint with ruff
+        run: ruff check app.py occi tools tests
+
+      - name: Check formatting with black
+        run: black --check app.py occi tools tests
+
+      - name: Type check with mypy
+        run: mypy occi app.py
+
+      - name: Static offline import scan
+        run: python tools/verify_offline.py
+
+      - name: Lint knowledge packs
+        run: python tools/lint_packs.py
+
+      - name: Complexity gate (no radon D/E/F functions in occi/)
+        run: radon cc occi app.py -n D --total-average
+
+      - name: Run unit tests with coverage (excluding model/audio suites)
+        run: coverage run -m pytest -m "not needs_model and not needs_audio" -q
+
+      - name: Enforce coverage thresholds (>=85% total, >=90% critical modules)
+        run: |
+          coverage report --fail-under=85
+          python tools/check_coverage.py
+
+  asr-regression:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install hash-pinned dependencies and offline CPU wheel
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools==84.2.1
+          pip install --no-index --find-links wheels --require-hashes --no-deps -r wheels/llama-cpp-python.txt
+          pip install --find-links wheels --require-hashes -r requirements.txt
+          pip install --find-links wheels --require-hashes -r requirements-dev.txt
+
+      - name: Fetch CI ASR models (Silero VAD + Vosk small)
+        run: python tools/dev_fetch_models.py --yes --asr-only
+
+      - name: Run ASR unit & regression test suites
+        run: pytest tests/test_asr.py tests/test_asr_engines.py tests/test_asr_metrics.py tests/test_asr_postprocess.py tests/test_asr_confidence.py tests/test_asr_regression.py tests/test_hotwords.py tests/test_two_pass_and_hinglish.py tests/test_frontend.py tests/test_voice_setup.py tests/test_check_asr_regression.py -q
+
+      - name: Evaluate ASR regression benchmark and enforce baseline thresholds
+        shell: pwsh
+        run: |
+          python tools/asr_eval.py --regression --engine vosk
+          python tools/check_asr_regression.py --max-abs-rtf 0.50
+
+  security-audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install hash-pinned dependencies and offline CPU wheel
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools==84.2.1
+          pip install --no-index --find-links wheels --require-hashes --no-deps -r wheels/llama-cpp-python.txt
+          pip install --find-links wheels --require-hashes -r requirements.txt
+          pip install --find-links wheels --require-hashes -r requirements-dev.txt
+
+      - name: Audit dependencies with pip-audit
+        run: pip-audit --progress-spinner off
+
+      - name: Static security scan with bandit
+        run: bandit -r occi app.py -q

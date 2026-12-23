@@ -1,0 +1,131 @@
+# OCCI (Offline Conversation Copilot) - Default Configuration
+# User overrides (sparse diffs) are stored in %LOCALAPPDATA%\OCCI\user_config.yaml.
+
+config_version: 2
+
+audio:
+  input_device: null           # null = Windows default microphone
+  output_device: null          # null = Windows default output device (for WASAPI loopback)
+  sample_rate: 16000           # 16 kHz mono PCM required by Silero VAD and Vosk
+  chunk_samples: 512           # 32 ms at 16 kHz
+  ring_buffer_seconds: 10.0    # Fixed cap per stream to bound memory
+  recording_enabled: false     # Audio is never saved to disk unless explicitly enabled
+
+vad:
+  model_path: "models/silero_vad.onnx"
+  threshold: 0.5
+  min_silence_ms: 700
+  speech_pad_ms: 300
+
+asr:
+  session_language: "english"  # "english" or "hindi_hinglish"
+  normalizer_path: "config/hinglish_normalizer.json"
+  english_corrections_path: "config/english_corrections.json"
+  itn_enabled: true
+  frontend:
+    highpass_enabled: false    # 80 Hz DC-removal HPF on both streams
+    agc_enabled: false         # Mic-only slow AGC (-20 dBFS, +18 dB max) + limiter
+    denoise: false             # Optional RNNoise (pyrnnoise 48 kHz)
+  first_pass:
+    engine: "vosk"             # "vosk" or "sherpa_zipformer"
+    model: "auto"
+    num_threads: 1
+    language_overrides: {}
+  second_pass:
+    enabled: false
+    engine: "none"             # "none", "sherpa_moonshine", "sherpa_zipformer", "faster_whisper"
+    model: ""
+    num_threads: 1
+    max_turn_seconds: 20.0
+  hotwords:
+    enabled: false
+    default_boost: 1.5
+    max_entries: 300
+    session_boost: 2.0
+    session_boost_ttl_s: 60.0
+  models:
+    english: "models/vosk-model-small-en-in-0.4"
+    hindi_hinglish: "models/vosk-model-small-hi-0.22"
+
+llm:
+  active_profile: "auto"       # "auto" (normal on >=6GB RAM & >=2.5GB free, else low_memory), "normal", "low_memory", "alternative"
+  custom_model_path: null      # Optional override path to a local GGUF model
+  timeout_seconds: 20.0
+  suggestion_budget_s: 20.0    # Single total wall-clock budget shared by attempts/retries per suggestion
+  trust_custom_model: false    # Must be true when loading an unlisted custom GGUF outside models/MANIFEST.json
+  top_p: 0.9
+  profiles:
+    normal:
+      model_path: "models/llm/Qwen3-1.7B-Q4_K_M.gguf"
+      n_ctx: 1024
+      n_threads: 0             # 0 = auto-detect physical CPU cores
+      n_batch: 128
+      temperature: 0.3
+      max_tokens: 120
+      prompt_suffix: "/no_think"
+    low_memory:
+      model_path: "models/llm/Qwen3-0.6B-Q4_K_M.gguf"
+      n_ctx: 1024
+      n_threads: 0
+      n_batch: 64
+      temperature: 0.3
+      max_tokens: 120
+      prompt_suffix: "/no_think"
+    alternative:
+      model_path: "models/llm/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+      n_ctx: 1024
+      n_threads: 0
+      n_batch: 128
+      temperature: 0.3
+      max_tokens: 120
+      prompt_suffix: ""
+
+low_memory_mode: false         # Enables low_memory LLM profile, single ASR model, n_ctx<=1536, no rolling summary
+auto_low_memory: true          # Automatically enable low_memory_mode at startup on <= 4.5 GB RAM PCs
+
+trigger:
+  min_words: 8
+  debounce_ms: 1200
+  fast_debounce_ms: 400
+  # Thresholds chosen empirically on dev set: small-talk phatics score <= 1.0
+  # (BM25 noise on filler words like "thank"/"hear" tops out at ~5.04), while pack rule
+  # (+3.0), strong retrieval >= 6.5 (+2.5), or vocab + question/length (1.5+1.0) >= 2.0.
+  score_threshold: 2.0
+  retrieval_threshold: 6.5
+  skip_llm_on_strong_card: true
+  skip_llm_score_threshold: 12.0
+
+retrieval:
+  top_k: 3
+
+context:
+  llm_summary_enabled: false   # Keep LLM rolling summary off so live suggestions never block
+
+packs:
+  directory: "packs"
+  active_pack: "sales"
+
+language:
+  reply_language: "match_other"  # "match_other", "english", "hinglish_roman", "hindi_devanagari"
+
+storage:
+  retention_days: 7
+
+privacy:
+  redact_phone_numbers: true   # Redact 10-digit Indian mobile numbers starting with 6-9
+
+ui:
+  theme: "dark"                # "dark" or "light"
+  hotkeys:
+    toggle_listening: "Ctrl+Shift+L"
+    suggest_now: "Ctrl+Shift+S"
+    dismiss: "Ctrl+Shift+D"
+    toggle_overlay: "Ctrl+Shift+O"
+
+logging:
+  level: "INFO"                # Never log raw transcript text at INFO level
+  max_bytes: 5242880           # 5 MB per log file
+  backup_count: 5
+
+system:
+  allow_loopback: false        # Outbound and loopback sockets blocked unless explicitly required and documented
