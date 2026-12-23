@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Shiro-ls — Asistente conversacional interactivo paso a paso para Illustrator, Photoshop e InDesign.">
+  <title>Shiro-ls</title>
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("shiro_programa_activo");
+        var valid = ["illustrator", "photoshop", "indesign", "todos"];
+        if (saved && valid.indexOf(saved) !== -1) {
+          document.documentElement.setAttribute("data-program", saved);
+        } else {
+          document.documentElement.setAttribute("data-selector-open", "true");
+        }
+      } catch (_e) {
+        document.documentElement.setAttribute("data-selector-open", "true");
+      }
+    })();
+  </script>
+</head>
+<body>
+  <!-- Panel de selección inicial de programa (3 columnas grises con hover por programa) -->
+  <section
+    id="program-selector-screen"
+    class="program-selector-screen"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="selector-heading"
+    tabindex="-1"
+    hidden
+  >
+    <header class="selector-topbar">
+      <div class="selector-brand">
+        <span class="selector-brand-mark" aria-hidden="true">
+          <svg
+            viewBox="0 0 128 128"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+            data-shiro-mood="happy"
+            class="shiro-logo shiro-logo-interactive shiro-logo-sm"
+          >
+            <g data-part="head">
+              <path
+                d="M 54.5 26.2 C 60.5 22.8 67.5 22.8 73.5 26.2 L 103.8 43.4 C 109.0 46.4 111.8 51.4 111.8 57.5 L 111.8 87.2 C 111.8 93.2 108.8 98.2 103.5 101.2 L 75.0 117.2 C 68.5 120.8 60.5 120.8 54.0 117.1 L 24.5 100.4 C 19.3 97.4 16.4 92.4 16.4 86.4 L 16.4 56.6 C 16.4 50.6 19.4 45.6 24.6 42.6 Z"
+                class="shiro-head-fill shiro-stroke"
+                stroke-width="3.6"
+                stroke-linejoin="round"
+              />
+            </g>
+            <g data-part="ear-left">
+              <path
+                d="M 35.6 8.5 L 29.0 39.2 L 52.0 44.2 Z"
+                class="shiro-head-fill shiro-stroke"
+                stroke-width="3.5"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M 35.6 8.5 L 52.0 44.2 L 64.9 27.2 Z"
+                class="shiro-ear-shade shiro-stroke"
+                stroke-width="3.5"
+                stroke-linejoin="round"
+              />
+            </g>
+            <g data-part="ear-right">
+              <path
+                d="M 86.8 24.8 L 69.2 48.1 L 94.3 63.6 Z"
+                class="shiro-head-fill shiro-stroke"
+                stroke-width="3.5"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M 86.8 24.8 L 94.3 63.6 L 105.5 47.6 Z"
+                class="shiro-ear-shade shiro-stroke"
+                stroke-width="3.5"
+                stroke-linejoin="round"
+              />
+            </g>
+            <g data-part="face">
+              <path data-part="eye-left" d="M 22.5 77.8 Q 30.0 73.0 33.4 86.5" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+              <path data-part="eye-right" d="M 52.4 96.2 Q 59.9 88.3 67.4 97.3" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+              <g data-part="nose-mouth">
+                <path d="M 39.4 93.2 L 44.8 95.6 L 41.2 97.7 Z" class="shiro-stroke shiro-ink-fill" stroke-width="1.4" stroke-linejoin="round" />
+                <path d="M 41.2 96.9 C 40.2 100.8 36.2 101.0 35.4 95.8 M 41.2 96.9 C 41.5 101.6 45.2 104.0 47.8 101.4" class="shiro-stroke" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
+              </g>
+              <g data-part="whiskers-left" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                <path d="M 16.8 79.0 L 20.3 81.6" />
+                <path d="M 16.8 84.9 L 19.7 85.7" />
+                <path d="M 16.8 90.8 L 20.5 89.8" />
+              </g>
+              <g data-part="whiskers-right" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                <path d="M 74.6 99.2 L 80.8 96.4" />
+                <path d="M 75.2 103.1 L 82.3 103.1" />
+                <path d="M 74.2 106.8 L 80.0 109.5" />
+              </g>
+            </g>
+          </svg>
+        </span>
+        <span class="selector-brand-name">Shiro-ls</span>
+      </div>
+
+      <h1 id="selector-heading" class="selector-heading">
+        Elige el programa con el que vas a trabajar
+      </h1>
+
+      <div class="selector-topbar-actions">
+        <button
+          type="button"
+          id="selector-close-btn"
+          class="selector-close-btn"
+          hidden
+        >
+          Volver al chat
+        </button>
+      </div>
+    </header>
+
+    <div class="selector-columns" role="group" aria-label="Programas de Adobe disponibles">
+      <button
+        type="button"
+        class="selector-column"
+        data-select-program="illustrator"
+        data-badge="Ai"
+      >
+        <div class="selector-column-inner">
+          <div class="selector-logo-tile" aria-hidden="true">
+            <span class="selector-logo-glyph">Ai</span>
+          </div>
+          <div class="selector-column-copy">
+            <span class="selector-program-name">Illustrator</span>
+            <span class="selector-program-desc">Vectores, logotipos e ilustración</span>
+            <span class="selector-count-pill" data-count-program="illustrator" hidden></span>
+          </div>
+          <span class="selector-current-pill" hidden>Programa actual</span>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        class="selector-column"
+        data-select-program="photoshop"
+        data-badge="Ps"
+      >
+        <div class="selector-column-inner">
+          <div class="selector-logo-tile" aria-hidden="true">
+            <span class="selector-logo-glyph">Ps</span>
+          </div>
+          <div class="selector-column-copy">
+            <span class="selector-program-name">Photoshop</span>
+            <span class="selector-program-desc">Fotografía, retoque y composición</span>
+            <span class="selector-count-pill" data-count-program="photoshop" hidden></span>
+          </div>
+          <span class="selector-current-pill" hidden>Programa actual</span>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        class="selector-column"
+        data-select-program="indesign"
+        data-badge="Id"
+      >
+        <div class="selector-column-inner">
+          <div class="selector-logo-tile" aria-hidden="true">
+            <span class="selector-logo-glyph">Id</span>
+          </div>
+          <div class="selector-column-copy">
+            <span class="selector-program-name">InDesign</span>
+            <span class="selector-program-desc">Revistas, libros y maquetación</span>
+            <span class="selector-count-pill" data-count-program="indesign" hidden></span>
+          </div>
+          <span class="selector-current-pill" hidden>Programa actual</span>
+        </div>
+      </button>
+    </div>
+  </section>
+
+  <div id="app-shell" class="app-shell">
+    <!-- Brillo ambiental pastel animado desde la zona inferior (color del programa) -->
+    <div class="ambient-glow" aria-hidden="true">
+      <span class="ambient-orb ambient-orb-1"></span>
+      <span class="ambient-orb ambient-orb-2"></span>
+      <span class="ambient-orb ambient-orb-3"></span>
+    </div>
+
+    <!-- Barra superior minimalista (52px) con menús desplegables compactos -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button
+          type="button"
+          id="brand-home-btn"
+          class="brand-btn"
+          title="Cambiar programa"
+          aria-label="Shiro-ls — Cambiar de programa"
+        >
+          <span class="brand-mark" aria-hidden="true">
+            <svg
+              viewBox="0 0 128 128"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              data-shiro-mood="happy"
+              class="shiro-logo shiro-logo-interactive shiro-logo-sm"
+            >
+              <g data-part="head">
+                <path
+                  d="M 54.5 26.2 C 60.5 22.8 67.5 22.8 73.5 26.2 L 103.8 43.4 C 109.0 46.4 111.8 51.4 111.8 57.5 L 111.8 87.2 C 111.8 93.2 108.8 98.2 103.5 101.2 L 75.0 117.2 C 68.5 120.8 60.5 120.8 54.0 117.1 L 24.5 100.4 C 19.3 97.4 16.4 92.4 16.4 86.4 L 16.4 56.6 C 16.4 50.6 19.4 45.6 24.6 42.6 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.6"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="ear-left">
+                <path
+                  d="M 35.6 8.5 L 29.0 39.2 L 52.0 44.2 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M 35.6 8.5 L 52.0 44.2 L 64.9 27.2 Z"
+                  class="shiro-ear-shade shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="ear-right">
+                <path
+                  d="M 86.8 24.8 L 69.2 48.1 L 94.3 63.6 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M 86.8 24.8 L 94.3 63.6 L 105.5 47.6 Z"
+                  class="shiro-ear-shade shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="face">
+                <path data-part="eye-left" d="M 22.5 77.8 Q 30.0 73.0 33.4 86.5" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+                <path data-part="eye-right" d="M 52.4 96.2 Q 59.9 88.3 67.4 97.3" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+                <g data-part="nose-mouth">
+                  <path d="M 39.4 93.2 L 44.8 95.6 L 41.2 97.7 Z" class="shiro-stroke shiro-ink-fill" stroke-width="1.4" stroke-linejoin="round" />
+                  <path d="M 41.2 96.9 C 40.2 100.8 36.2 101.0 35.4 95.8 M 41.2 96.9 C 41.5 101.6 45.2 104.0 47.8 101.4" class="shiro-stroke" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+                <g data-part="whiskers-left" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                  <path d="M 16.8 79.0 L 20.3 81.6" />
+                  <path d="M 16.8 84.9 L 19.7 85.7" />
+                  <path d="M 16.8 90.8 L 20.5 89.8" />
+                </g>
+                <g data-part="whiskers-right" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                  <path d="M 74.6 99.2 L 80.8 96.4" />
+                  <path d="M 75.2 103.1 L 82.3 103.1" />
+                  <path d="M 74.2 106.8 L 80.0 109.5" />
+                </g>
+              </g>
+            </svg>
+          </span>
+          <span class="brand-name">Shiro-ls</span>
+        </button>
+
+        <button
+          type="button"
+          id="new-chat-btn"
+          class="topbar-ghost-btn is-fade-hidden"
+          aria-label="Iniciar nueva conversación"
+          hidden
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span>Nueva</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Menú desplegable: Catálogo rápido de guías -->
+        <div class="dropdown" id="catalog-dropdown">
+          <button
+            type="button"
+            id="catalog-trigger"
+            class="topbar-menu-btn"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="catalog-menu"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 6H20M4 12H14M4 18H18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span>Guías</span>
+            <svg class="chevron-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <div
+            id="catalog-menu"
+            class="dropdown-panel dropdown-panel-wide"
+            role="menu"
+            aria-label="Catálogo de guías disponibles"
+            hidden
+          >
+            <div class="dropdown-header">
+              <span class="dropdown-title">Guías verificadas</span>
+              <span class="dropdown-count" id="catalog-count">0</span>
+            </div>
+            <div class="catalog-search-wrap">
+              <label for="catalog-filter-input" class="sr-only">Filtrar guías</label>
+              <input
+                type="text"
+                id="catalog-filter-input"
+                class="catalog-filter-input"
+                placeholder="Filtrar herramienta o menú..."
+                autocomplete="off"
+              >
+              <div class="catalog-filter-pills" role="group" aria-label="Filtros rápidos de catálogo">
+                <button type="button" id="catalog-scope-active" class="catalog-pill-btn is-active" aria-pressed="true">Programa actual</button>
+                <button type="button" id="catalog-scope-all" class="catalog-pill-btn" aria-pressed="false">Todos</button>
+                <button type="button" id="catalog-only-rescues" class="catalog-pill-btn" aria-pressed="false">Problemas</button>
+              </div>
+            </div>
+            <div class="dropdown-scroll" id="catalog-list"></div>
+          </div>
+        </div>
+
+        <!-- Menú desplegable: Estado del sistema y modo rápido -->
+        <div class="dropdown" id="status-dropdown">
+          <button
+            type="button"
+            id="status-trigger"
+            class="status-trigger status-checking"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="status-menu"
+            aria-label="Estado del asistente y ajustes"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-label" id="status-short-label">Conectando</span>
+            <svg class="chevron-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <div
+            id="status-menu"
+            class="dropdown-panel dropdown-panel-status"
+            role="menu"
+            aria-label="Ajustes y diagnóstico del asistente"
+            hidden
+          >
+            <div class="status-summary" id="status-summary">
+              <p class="status-summary-title" id="status-detail-title">Verificando servidor...</p>
+              <p class="status-summary-sub" id="status-detail-sub">Comprobando modelos locales</p>
+            </div>
+
+            <div class="dropdown-divider"></div>
+
+            <label class="dropdown-toggle-row" for="fast-mode-toggle">
+              <span class="toggle-copy">
+                <span class="toggle-title">Modo instantáneo</span>
+                <span class="toggle-sub">Omite IA generativa (~20 ms)</span>
+              </span>
+              <input type="checkbox" id="fast-mode-toggle" class="toggle-input">
+              <span class="toggle-track" aria-hidden="true"></span>
+            </label>
+
+            <div class="dropdown-divider"></div>
+
+            <div class="os-switch-row">
+              <span class="toggle-copy">
+                <span class="toggle-title">Atajos de teclado</span>
+                <span class="toggle-sub">Sistema de tu computadora</span>
+              </span>
+              <div class="os-switch" role="group" aria-label="Elegir sistema operativo para atajos">
+                <button type="button" class="os-switch-btn is-active" data-os="windows" aria-pressed="true">Win</button>
+                <button type="button" class="os-switch-btn" data-os="mac" aria-pressed="false">Mac</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Menú desplegable: Cuenta autenticada y cierre de sesión -->
+        <div class="dropdown" id="account-dropdown" hidden>
+          <button
+            type="button"
+            id="account-trigger"
+            class="topbar-menu-btn account-trigger"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="account-menu"
+            aria-label="Cuenta de usuario y cierre de sesión"
+          >
+            <span class="account-avatar" id="account-avatar" aria-hidden="true">U</span>
+            <span class="account-name" id="account-short-name">Usuario</span>
+            <svg class="chevron-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <div
+            id="account-menu"
+            class="dropdown-panel dropdown-panel-account"
+            role="menu"
+            aria-label="Opciones de cuenta"
+            hidden
+          >
+            <div class="account-summary">
+              <p class="account-summary-name" id="account-full-name">Usuario</p>
+              <p class="account-summary-meta">
+                <span id="account-username">@usuario</span>
+                <span class="account-role-pill" id="account-role-pill">Alumno</span>
+              </p>
+            </div>
+
+            <div class="dropdown-divider"></div>
+
+            <a
+              href="/admin"
+              id="account-admin-link"
+              class="account-menu-item"
+              role="menuitem"
+              hidden
+            >
+              <span>Panel Docente</span>
+            </a>
+
+            <button
+              type="button"
+              id="account-logout-btn"
+              class="account-menu-item account-menu-item-danger"
+              role="menuitem"
+            >
+              <span>Cerrar sesión</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Lienzo conversacional central -->
+    <main class="chat-viewport" id="chat-viewport">
+      <!-- Estado inicial minimalista y sereno (desaparece con fade-out al consultar) -->
+      <section id="empty-state" class="empty-state" aria-label="Inicio de conversación">
+        <div class="empty-inner">
+          <div class="empty-emblem">
+            <svg
+              viewBox="0 0 128 128"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              role="img"
+              aria-label="Shiro-ls"
+              data-shiro-mood="happy"
+              class="shiro-logo shiro-logo-interactive shiro-logo-lg"
+            >
+              <title>Shiro-ls</title>
+              <g data-part="head">
+                <path
+                  d="M 54.5 26.2 C 60.5 22.8 67.5 22.8 73.5 26.2 L 103.8 43.4 C 109.0 46.4 111.8 51.4 111.8 57.5 L 111.8 87.2 C 111.8 93.2 108.8 98.2 103.5 101.2 L 75.0 117.2 C 68.5 120.8 60.5 120.8 54.0 117.1 L 24.5 100.4 C 19.3 97.4 16.4 92.4 16.4 86.4 L 16.4 56.6 C 16.4 50.6 19.4 45.6 24.6 42.6 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.6"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="ear-left">
+                <path
+                  d="M 35.6 8.5 L 29.0 39.2 L 52.0 44.2 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M 35.6 8.5 L 52.0 44.2 L 64.9 27.2 Z"
+                  class="shiro-ear-shade shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="ear-right">
+                <path
+                  d="M 86.8 24.8 L 69.2 48.1 L 94.3 63.6 Z"
+                  class="shiro-head-fill shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M 86.8 24.8 L 94.3 63.6 L 105.5 47.6 Z"
+                  class="shiro-ear-shade shiro-stroke"
+                  stroke-width="3.5"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g data-part="face">
+                <path data-part="eye-left" d="M 22.5 77.8 Q 30.0 73.0 33.4 86.5" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+                <path data-part="eye-right" d="M 52.4 96.2 Q 59.9 88.3 67.4 97.3" class="shiro-stroke" stroke-width="3.2" stroke-linecap="round" />
+                <g data-part="nose-mouth">
+                  <path d="M 39.4 93.2 L 44.8 95.6 L 41.2 97.7 Z" class="shiro-stroke shiro-ink-fill" stroke-width="1.4" stroke-linejoin="round" />
+                  <path d="M 41.2 96.9 C 40.2 100.8 36.2 101.0 35.4 95.8 M 41.2 96.9 C 41.5 101.6 45.2 104.0 47.8 101.4" class="shiro-stroke" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+                <g data-part="whiskers-left" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                  <path d="M 16.8 79.0 L 20.3 81.6" />
+                  <path d="M 16.8 84.9 L 19.7 85.7" />
+                  <path d="M 16.8 90.8 L 20.5 89.8" />
+                </g>
+                <g data-part="whiskers-right" class="shiro-stroke" stroke-width="2.8" stroke-linecap="round">
+                  <path d="M 74.6 99.2 L 80.8 96.4" />
+                  <path d="M 75.2 103.1 L 82.3 103.1" />
+                  <path d="M 74.2 106.8 L 80.0 109.5" />
+                </g>
+              </g>
+            </svg>
+          </div>
+          <h1 id="empty-title" class="empty-title">¿Qué necesitas hacer en Adobe?</h1>
+          <p class="empty-subtitle">
+            Describe con tus palabras la herramienta o tarea y te guiaré paso a paso.
+          </p>
+
+          <!-- Carrusel vertical tipo cubo 3D con preguntas frecuentes de la base de datos -->
+          <div class="faq-rotator" aria-label="Preguntas frecuentes sugeridas">
+            <div class="faq-rotator-stage" id="faq-rotator-stage"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hilo conversacional activo -->
+      <section
+        id="chat-thread"
+        class="chat-thread"
+        aria-label="Conversación con Shiro-ls"
+        aria-live="polite"
+        hidden
+      ></section>
+    </main>
+
+    <!-- Dock flotante en el centro inferior (Caja de texto conversacional) -->
+    <div class="composer-dock">
+      <div class="composer-inner">
+        <p id="composer-feedback" class="composer-feedback" role="alert" hidden></p>
+
+        <form id="chat-form" class="composer-box" novalidate>
+          <label for="query-input" class="sr-only">Escribe tu duda sobre Adobe</label>
+          <textarea
+            id="query-input"
+            name="pregunta"
+            class="composer-textarea"
+            rows="1"
+            maxlength="400"
+            placeholder="Pregunta sobre una herramienta, menú o atajo..."
+            autocomplete="off"
+          ></textarea>
+
+          <div class="composer-toolbar">
+            <!-- Menú desplegable compacto de programa (abre hacia arriba) -->
+            <div class="dropdown dropdown-up" id="program-dropdown">
+              <button
+                type="button"
+                id="program-trigger"
+                class="program-trigger"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="program-menu"
+              >
+                <span class="program-badge" id="program-badge">Ai</span>
+                <span class="program-label" id="program-label">Illustrator</span>
+                <svg class="chevron-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+
+              <div
+                id="program-menu"
+                class="dropdown-panel dropdown-panel-up"
+                role="listbox"
+                aria-label="Seleccionar programa de Adobe"
+                hidden
+              >
+                <button type="button" class="program-option is-selected" role="option" aria-selected="true" data-programa="illustrator" data-badge="Ai">
+                  <span class="program-badge badge-ai">Ai</span>
+                  <span>Illustrator</span>
+                  <span class="option-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="program-option" role="option" aria-selected="false" data-programa="photoshop" data-badge="Ps">
+                  <span class="program-badge badge-ps">Ps</span>
+                  <span>Photoshop</span>
+                  <span class="option-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="program-option" role="option" aria-selected="false" data-programa="indesign" data-badge="Id">
+                  <span class="program-badge badge-id">Id</span>
+                  <span>InDesign</span>
+                  <span class="option-check" aria-hidden="true">✓</span>
+                </button>
+                <div class="dropdown-divider"></div>
+                <button type="button" class="program-option" role="option" aria-selected="false" data-programa="todos" data-badge="All">
+                  <span class="program-badge badge-all">All</span>
+                  <span>Todos los programas</span>
+                  <span class="option-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="composer-actions">
+              <span class="composer-hint" aria-hidden="true">Enter para enviar</span>
+              <button
+                type="button"
+                id="stop-btn"
+                class="stop-btn"
+                aria-label="Detener respuesta"
+                title="Detener generación"
+                hidden
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <rect x="3" y="3" width="10" height="10" rx="2"/>
+                </svg>
+              </button>
+              <button
+                type="submit"
+                id="submit-btn"
+                class="send-btn"
+                aria-label="Enviar consulta"
+                disabled
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 19V5M6 11L12 5L18 11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal interactivo de zoom y paneo para inspeccionar GIFs -->
+  <div
+    id="media-zoom-modal"
+    class="zoom-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="zoom-modal-title"
+    tabindex="-1"
+    hidden
+  >
+    <div class="zoom-modal-topbar">
+      <div class="zoom-modal-meta">
+        <span id="zoom-modal-title" class="zoom-modal-title">Demostración visual</span>
+        <span class="zoom-modal-hint">Rueda para zoom · Arrastra para mover · Doble clic para acercar</span>
+      </div>
+
+      <div class="zoom-modal-controls">
+        <div class="zoom-control-group" role="group" aria-label="Controles de zoom">
+          <button type="button" id="zoom-out-btn" class="zoom-ctrl-btn" aria-label="Alejar" title="Alejar (-)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button type="button" id="zoom-level-btn" class="zoom-level-btn" title="Restablecer al 100%">
+            100%
+          </button>
+          <button type="button" id="zoom-in-btn" class="zoom-ctrl-btn" aria-label="Acercar" title="Acercar (+)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" id="zoom-reset-btn" class="zoom-action-btn" title="Restablecer vista (0)">
+          Restablecer
+        </button>
+
+        <button type="button" id="zoom-close-btn" class="zoom-close-btn" aria-label="Cerrar vista ampliada" title="Cerrar (Esc)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="zoom-modal-stage" class="zoom-modal-stage">
+      <img
+        id="zoom-modal-img"
+        class="zoom-modal-img"
+        src=""
+        alt="Demostración ampliada"
+        draggable="false"
+      >
+      <video
+        id="zoom-modal-video"
+        class="zoom-modal-img"
+        autoplay
+        loop
+        muted
+        playsinline
+        controls
+        hidden
+      ></video>
+    </div>
+  </div>
+
+  <!-- Aviso flotante discreto (toast) para notificaciones de sistema -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

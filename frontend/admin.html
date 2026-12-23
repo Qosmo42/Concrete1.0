@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shiro-ls · Panel Docente</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    body { overflow-y: auto; background: var(--canvas); color: var(--ink); padding: 24px 16px 64px; }
+    .admin-wrap { max-width: 1060px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .admin-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .admin-title { margin: 0; font-size: 1.35rem; font-weight: 700; }
+    .admin-sub { margin: 2px 0 0; font-size: 0.85rem; color: var(--ink-secondary); }
+    .admin-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .admin-input { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font: inherit; font-size: 0.86rem; min-width: 130px; }
+    .admin-user-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow-card); }
+    .stat-label { font-size: 0.78rem; color: var(--ink-secondary); margin: 0 0 4px; }
+    .stat-value { font-size: 1.45rem; font-weight: 700; margin: 0; color: var(--ink); }
+    .admin-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: var(--shadow-card); }
+    .admin-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .admin-card h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+    .admin-table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-secondary); }
+    .pill-role { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: var(--surface-subtle); }
+    .admin-msg { padding: 10px 14px; border-radius: 10px; font-size: 0.86rem; background: var(--accent-soft); border: 1px solid var(--accent-border); }
+    .admin-msg.is-err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+    .btn-sm { height: 28px; padding: 0 10px; font-size: 0.78rem; border-radius: 8px; }
+    .btn-danger-ghost { color: var(--err); border-color: var(--err-border); }
+    .btn-danger-ghost:hover { background: var(--err-soft); }
+  </style>
+</head>
+<body>
+  <main class="admin-wrap">
+    <header class="admin-head">
+      <div>
+        <h1 class="admin-title">Shiro-ls · Panel Docente (KAMRUI E3B)</h1>
+        <p class="admin-sub">Telemetría anónima del aula, gestión de sesiones Moodle y recarga en caliente.</p>
+      </div>
+      <div class="admin-bar">
+        <span id="admin-user-pill" class="admin-user-pill" hidden>Docente</span>
+        <select id="admin-days" class="admin-input">
+          <option value="7">Últimos 7 días</option>
+          <option value="30" selected>Últimos 30 días</option>
+          <option value="90">Últimos 90 días</option>
+        </select>
+        <button id="btn-refresh" class="btn btn-ghost" type="button">Actualizar</button>
+        <button id="btn-reload" class="btn btn-primary" type="button">Recargar guías</button>
+        <a href="/" class="btn btn-ghost" style="text-decoration:none;">Ir al chat</a>
+        <button id="btn-logout" class="btn btn-ghost btn-danger-ghost" type="button">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <div id="admin-feedback" class="admin-msg" hidden></div>
+
+    <section class="admin-grid" id="stats-grid"></section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <h2>Sesiones activas en el aula</h2>
+        <button id="btn-revoke-students" class="btn btn-ghost btn-sm btn-danger-ghost" type="button">
+          Cerrar sesiones de estudiantes
+        </button>
+      </div>
+      <div class="admin-table-wrap" id="table-sessions"></div>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <h2>Top preguntas sin guía verificada (oportunidades de nuevo contenido)</h2>
+      </div>
+      <div class="admin-table-wrap" id="table-unanswered"></div>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <h2>Guías más consultadas</h2>
+      </div>
+      <div class="admin-table-wrap" id="table-top-guides"></div>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <h2>Pasos donde más alumnos abrieron ayuda de rescate</h2>
+      </div>
+      <div class="admin-table-wrap" id="table-rescues"></div>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <h2>Auditoría reciente de inicios de sesión</h2>
+      </div>
+      <div class="admin-table-wrap" id="table-audit"></div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const daysSelect = document.getElementById("admin-days");
+      const userPill = document.getElementById("admin-user-pill");
+      const feedback = document.getElementById("admin-feedback");
+      const statsGrid = document.getElementById("stats-grid");
+      const tblSessions = document.getElementById("table-sessions");
+      const tblUnanswered = document.getElementById("table-unanswered");
+      const tblGuides = document.getElementById("table-top-guides");
+      const tblRescues = document.getElementById("table-rescues");
+      const tblAudit = document.getElementById("table-audit");
+
+      function showMsg(txt, isErr = false) {
+        feedback.textContent = txt;
+        feedback.className = isErr ? "admin-msg is-err" : "admin-msg";
+        feedback.hidden = false;
+      }
+
+      function fmtHora(ts) {
+        if (!ts) return "—";
+        try {
+          return new Date(Number(ts) * 1000).toLocaleString("es-MX", {
+            month: "short",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+        } catch (_e) {
+          return "—";
+        }
+      }
+
+      async function adminFetch(url, opts = {}) {
+        const resp = await fetch(url, {
+          credentials: "same-origin",
+          cache: "no-store",
+          ...opts,
+        });
+        if (resp.status === 401) {
+          window.location.replace("/login?next=/admin");
+        }
+        return resp;
+      }
+
+      function renderTable(container, cols, rows, emptyText) {
+        container.textContent = "";
+        if (!rows || rows.length === 0) {
+          const p = document.createElement("p");
+          p.className = "admin-sub";
+          p.textContent = emptyText;
+          container.appendChild(p);
+          return;
+        }
+        const table = document.createElement("table");
+        const thead = document.createElement("thead");
+        const trH = document.createElement("tr");
+        cols.forEach((c) => {
+          const th = document.createElement("th");
+          th.textContent = c.label;
+          trH.appendChild(th);
+        });
+        thead.appendChild(trH);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        rows.forEach((r) => {
+          const tr = document.createElement("tr");
+          cols.forEach((c) => {
+            const td = document.createElement("td");
+            if (c.renderNode) {
+              td.appendChild(c.renderNode(r));
+            } else {
+              const val = c.render ? c.render(r) : (r[c.key] ?? "—");
+              td.textContent = String(val);
+            }
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        container.appendChild(table);
+      }
+
+      async function cargarUsuario() {
+        try {
+          const resp = await adminFetch("/auth/me");
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (data && data.usuario) {
+            userPill.textContent = `${data.usuario.nombre_completo} (${data.usuario.rol_shiro})`;
+            userPill.hidden = false;
+          }
+        } catch (_e) {}
+      }
+
+      async function revocarSesion(alcance, extra = {}) {
+        try {
+          const resp = await adminFetch("/admin/sesiones/revocar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ alcance, ...extra }),
+          });
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok) throw new Error((data && data.detail) || `HTTP ${resp.status}`);
+          showMsg(`Sesiones revocadas: ${data.revocadas}.`);
+          cargarTodo();
+        } catch (err) {
+          showMsg(`No se pudo revocar la sesión: ${err.message}`, true);
+        }
+      }
+
+      async function cargarSesiones() {
+        try {
+          const resp = await adminFetch("/admin/sesiones?limite=100");
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok) throw new Error((data && data.detail) || `HTTP ${resp.status}`);
+
+          renderTable(
+            tblSessions,
+            [
+              { key: "username", label: "Usuario" },
+              { key: "nombre_completo", label: "Nombre" },
+              { key: "rol_shiro", label: "Rol" },
+              { key: "ip_origen", label: "IP" },
+              { label: "Última actividad", render: (r) => fmtHora(r.ultima_actividad) },
+              {
+                label: "Acción",
+                renderNode: (r) => {
+                  const btn = document.createElement("button");
+                  btn.type = "button";
+                  btn.className = "btn btn-ghost btn-sm btn-danger-ghost";
+                  btn.textContent = "Cerrar";
+                  btn.addEventListener("click", () => revocarSesion("sesion", { sesion_id: r.sesion_id }));
+                  return btn;
+                },
+              },
+            ],
+            data.sesiones_activas,
+            "No hay sesiones activas registradas."
+          );
+
+          renderTable(
+            tblAudit,
+            [
+              { label: "Fecha", render: (r) => fmtHora(r.ts) },
+              { key: "username_intentado", label: "Usuario" },
+              { key: "evento", label: "Evento" },
+              { key: "detalle", label: "Detalle" },
+              { key: "ip_origen", label: "IP" },
+            ],
+            data.auditoria_reciente,
+            "Aún no hay eventos de acceso registrados."
+          );
+        } catch (err) {
+          showMsg(`No se pudieron cargar las sesiones: ${err.message}`, true);
+        }
+      }
+
+      async function cargarMetricas() {
+        feedback.hidden = true;
+        try {
+          const resp = await adminFetch(`/admin/metricas?dias=${encodeURIComponent(daysSelect.value)}`);
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok) {
+            throw new Error((data && data.detail) || `HTTP ${resp.status}`);
+          }
+          const tot = (data.telemetria && data.telemetria.totales) || {};
+          const salud = data.salud || {};
+          const authInfo = salud.auth || {};
+          const met = salud.metricas || {};
+          const cards = [
+            ["Guías indexadas", salud.guias_indexadas ?? 0],
+            ["Sesiones activas", authInfo.sesiones_activas ?? 0],
+            ["Moodle DB (RO)", authInfo.moodle_db_disponible ? "Conectada" : "Sin conexión"],
+            ["Consultas (periodo)", tot.consultas ?? 0],
+            ["Tasa de acierto", `${tot.tasa_acierto_pct ?? 0}%`],
+            ["Sin respuesta", tot.sin_guia ?? 0],
+            ["Hits caché LLM", met.llm_cache_hits ?? 0],
+            ["Rescates abiertos", tot.rescates_abiertos ?? 0],
+          ];
+          statsGrid.textContent = "";
+          cards.forEach(([label, val]) => {
+            const div = document.createElement("div");
+            div.className = "stat-card";
+            const p1 = document.createElement("p");
+            p1.className = "stat-label";
+            p1.textContent = label;
+            const p2 = document.createElement("p");
+            p2.className = "stat-value";
+            p2.textContent = String(val);
+            div.append(p1, p2);
+            statsGrid.appendChild(div);
+          });
+
+          renderTable(
+            tblUnanswered,
+            [
+              { key: "ejemplo", label: "Pregunta" },
+              { key: "programa", label: "Programa" },
+              { key: "veces", label: "Veces" },
+              { key: "sim_media", label: "Similitud %" },
+            ],
+            data.telemetria.sin_respuesta,
+            "Sin consultas fallidas registradas en este periodo."
+          );
+          renderTable(
+            tblGuides,
+            [
+              { key: "guia_id", label: "ID" },
+              { key: "titulo", label: "Guía" },
+              { key: "programa", label: "Programa" },
+              { key: "veces", label: "Consultas" },
+            ],
+            data.telemetria.guias_mas_consultadas,
+            "Aún no hay consultas registradas."
+          );
+          renderTable(
+            tblRescues,
+            [
+              { key: "guia_id", label: "Guía ID" },
+              { key: "guia_titulo", label: "Guía" },
+              { key: "paso_titulo", label: "Paso con dificultad" },
+              { key: "veces", label: "Veces" },
+            ],
+            data.telemetria.rescates_frecuentes,
+            "Aún no se han registrado aperturas de rescate."
+          );
+        } catch (err) {
+          showMsg(`No se pudieron cargar las métricas: ${err.message}`, true);
+        }
+      }
+
+      async function recargar() {
+        showMsg("Recargando guías e índice vectorial...");
+        try {
+          const resp = await adminFetch("/recargar", { method: "POST" });
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok) throw new Error((data && data.detail) || `HTTP ${resp.status}`);
+          showMsg(`Recarga exitosa: ${data.guias_indexadas} guías indexadas.`);
+          cargarTodo();
+        } catch (err) {
+          showMsg(`Error al recargar: ${err.message}`, true);
+        }
+      }
+
+      async function logout() {
+        try {
+          await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+        } catch (_e) {}
+        window.location.replace("/login");
+      }
+
+      function cargarTodo() {
+        cargarMetricas();
+        cargarSesiones();
+      }
+
+      document.getElementById("btn-refresh").addEventListener("click", cargarTodo);
+      document.getElementById("btn-reload").addEventListener("click", recargar);
+      document.getElementById("btn-logout").addEventListener("click", logout);
+      document.getElementById("btn-revoke-students").addEventListener("click", () => {
+        if (window.confirm("¿Cerrar todas las sesiones activas de estudiantes en el aula?")) {
+          revocarSesion("alumnos");
+        }
+      });
+      daysSelect.addEventListener("change", cargarMetricas);
+
+      cargarUsuario();
+      cargarTodo();
+    })();
+  </script>
+</body>
+</html>

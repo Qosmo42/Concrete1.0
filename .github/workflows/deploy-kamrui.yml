@@ -1,0 +1,80 @@
+name: Desplegar en KAMRUI E3B
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-kamrui-e3b
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, x64, kamrui]
+    steps:
+      - name: Sincronizar repositorio y aplicar actualizacion inteligente
+        run: |
+          set -euo pipefail
+          APP_DIR="${TUTOR_APP_DIR:-$HOME/srv/shiro-ls}"
+          REPO_URL="https://github.com/${{ github.repository }}.git"
+
+          mkdir -p "$APP_DIR"
+          cd "$APP_DIR"
+
+          if [ ! -d ".git" ]; then
+            echo "Inicializando seguimiento Git en $APP_DIR..."
+            git init -b main
+            git remote add origin "$REPO_URL"
+            git fetch origin main
+            git reset --hard origin/main
+            OLD_SHA=""
+          else
+            OLD_SHA="$(git rev-parse HEAD)"
+            git fetch origin main
+            git reset --hard origin/main
+          fi
+
+          NEW_SHA="$(git rev-parse HEAD)"
+          echo "Commit activo: $NEW_SHA"
+
+          if [ -n "$OLD_SHA" ] && [ "$OLD_SHA" != "$NEW_SHA" ]; then
+            CHANGED="$(git diff --name-only "$OLD_SHA" "$NEW_SHA")"
+          else
+            CHANGED="FULL_DEPLOY"
+          fi
+
+          echo "Archivos modificados:"
+          echo "$CHANGED"
+
+          if echo "$CHANGED" | grep -qE '^(FULL_DEPLOY|requirements\.txt)$'; then
+            echo "Actualizando dependencias Python..."
+            ./venv/bin/pip install --quiet -r requirements.txt
+          fi
+
+          echo "Validando integridad de datos JSON y suite de pruebas..."
+          ./venv/bin/python -c "from buscador_rag import validar_integridad_datos; r = validar_integridad_datos(lanzar_si_falla=True); print('Integridad OK:', r)"
+          ./venv/bin/python -m unittest discover -s tests -p "test_*.py" -v
+
+          if echo "$CHANGED" | grep -qE '^(FULL_DEPLOY|.*\.py|requirements\.txt)$'; then
+            echo "Reiniciando tutor-adobe.service..."
+            sudo -n /usr/bin/systemctl restart tutor-adobe
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:8000/salud | grep -q '"estado":"activo"'; then
+                echo "Servidor activo y saludable tras reinicio."
+                break
+              fi
+              sleep 1
+            done
+          elif echo "$CHANGED" | grep -qE '^datos/'; then
+            echo "Recargando guias en caliente (sin reiniciar)..."
+            curl -fsS -X POST http://127.0.0.1:8000/recargar
+            echo ""
+          else
+            echo "Cambios estaticos (frontend/media/docs): aplicados al instante sin reiniciar."
+          fi
+
+          echo "Estado final:"
+          curl -fsS http://127.0.0.1:8000/salud
+          echo ""
