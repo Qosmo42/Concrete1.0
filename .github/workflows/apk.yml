@@ -1,0 +1,43 @@
+name: Android APK derle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Debug APK derle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: APK'yı adlandır
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk turkiye-hava.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turkiye-hava-apk
+          path: turkiye-hava.apk
+      - name: Sürüm sayfasına ekle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" turkiye-hava.apk \
+            --title "Türkiye Hava 1.0.${{ github.run_number }}" \
+            --notes "Telefonda bu sayfayı açıp turkiye-hava.apk dosyasına dokun, sonra yüklemeye izin ver."
