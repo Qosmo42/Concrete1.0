@@ -1,0 +1,32 @@
+# For a VPS (Oracle Cloud Always Free, or any Linux server).
+# Usage: put your settings in .env, then:  docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      FLASK_ENV: production
+    volumes:
+      - ./data:/data              # database + uploads live here, on the server's disk
+    expose:
+      - "8000"
+
+  caddy:                          # free automatic HTTPS (Let's Encrypt)
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
