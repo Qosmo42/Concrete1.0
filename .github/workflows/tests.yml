@@ -1,0 +1,90 @@
+name: backend-tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Run tests
+        run: PYTHONPATH=backend pytest -q backend/tests
+
+      - name: Build Docker image
+        run: docker build --tag mitma-lab-dz:ci .
+
+      - name: Smoke test Docker container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name mitma-lab-dz-smoke --publish 8000:8000 mitma-lab-dz:ci
+          cleanup() {
+            docker logs mitma-lab-dz-smoke || true
+            docker rm --force mitma-lab-dz-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health >/tmp/mitma-health.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          grep -q '"status":"ok"' /tmp/mitma-health.json
+          curl --fail --silent http://127.0.0.1:8000/ | grep -q 'MITMA LAB DZ'
+          curl --fail --silent http://127.0.0.1:8000/app.js | grep -q 'evaluation-synthetic'
+          curl --fail --silent http://127.0.0.1:8000/api/v1/ai/evaluation-synthetic | grep -q 'synthetic_only'
+
+      - name: Upgrade migrations for append-only trigger checks
+        env:
+          DATABASE_URL: sqlite+pysqlite:///./ci_migrations.db
+        run: |
+          alembic -c alembic.ini upgrade head
+      - name: Verify append-only experiment database triggers
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from uuid import uuid4
+
+          connection = sqlite3.connect("./ci_migrations.db")
+          connection.execute(
+              """
+              INSERT INTO ai_research_experiments
+                  (id, experiment_id, report_sha256, report_json, recorded_by_ref, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)
+              """,
+              (str(uuid4()), "ci-trigger-check", "a" * 64, "{}", "ci", "2026-12-21T00:00:00+00:00"),
+          )
+          connection.commit()
+          for statement in (
+              "UPDATE ai_research_experiments SET recorded_by_ref = 'changed' WHERE experiment_id = 'ci-trigger-check'",
+              "DELETE FROM ai_research_experiments WHERE experiment_id = 'ci-trigger-check'",
+          ):
+              try:
+                  connection.execute(statement)
+              except sqlite3.IntegrityError:
+                  pass
+              else:
+                  raise AssertionError("append-only database trigger did not block mutation")
+          connection.rollback()
+          connection.close()
+          PY
+      - name: Downgrade and re-upgrade migration smoke test
+        env:
+          DATABASE_URL: sqlite+pysqlite:///./ci_migrations.db
+        run: |
+          alembic -c alembic.ini downgrade base
+          alembic -c alembic.ini upgrade head

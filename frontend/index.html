@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10251e">
+  <meta name="description" content="MITMA LAB DZ — tableau de recherche défensive sur des indicateurs synthétiques.">
+  <title>MITMA LAB DZ — Research Dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="MITMA LAB DZ accueil">
+      <span class="brand-mark">M</span>
+      <span><strong>MITMA LAB DZ</strong><small>DEFENSIVE SECURITY RESEARCH</small></span>
+    </a>
+    <div class="top-status"><span class="status-dot"></span><span id="api-status">Connexion à l'API…</span></div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">PLATEFORME DE RECHERCHE · VERSION 0.5</div>
+      <h1>Comprendre les signaux.<br><span>Renforcer la défense.</span></h1>
+      <p>Un espace de démonstration pour analyser des indicateurs synthétiques, examiner les résultats et comprendre les limites du prototype.</p>
+      <div class="notice"><strong>Mode recherche uniquement</strong><span>Cette interface utilise des données synthétiques. Elle ne surveille aucun réseau, ne capture aucun paquet et ne prouve pas qu'une attaque est en cours.</span></div>
+    </section>
+
+    <section class="panel model-status-panel" aria-live="polite">
+      <div class="eyebrow">IA DÉFENSIVE / MODÈLE DE RECHERCHE</div>
+      <h2>Modèle de classification des métadonnées</h2>
+      <p id="model-status" class="muted">Chargement de la fiche du modèle…</p>
+      <div class="model-details">
+        <div><span class="metric-label">Algorithme</span><strong>Régression logistique</strong></div>
+        <div><span class="metric-label">Mode</span><strong>Entraînement hors ligne</strong></div>
+        <div><span class="metric-label">Validation opérationnelle</span><strong>Non validée</strong></div>
+      </div>
+      <p class="muted">Le dépôt contient le code d'entraînement et d'inférence, mais aucun modèle entraîné sur des données réseau réelles autorisées. Un jeu de données documenté et revu indépendamment est requis.</p>
+      <div class="model-feature-block">
+        <strong>Quatre entrées autorisées</strong>
+        <ul id="model-features">
+          <li>Écart à la référence</li>
+          <li>Nombre de signaux concordants</li>
+          <li>Observations répétées</li>
+          <li>Taille de la référence</li>
+        </ul>
+      </div>
+      <p class="model-disclaimer">Le score sert uniquement à prioriser une revue humaine. Ce n'est ni une probabilité d'attaque ni une preuve de compromission. Aucune capture réseau, inspection de paquets ou collecte d'identifiants.</p>
+    </section>
+
+    <section class="section-heading">
+      <div><div class="eyebrow">01 / ÉTAT DU SYSTÈME</div><h2>Vue d'ensemble</h2></div>
+      <button class="secondary" id="refresh-button" type="button">Actualiser les données</button>
+    </section>
+    <section class="metrics-grid" aria-live="polite">
+      <article class="metric-card"><span class="metric-label">Échantillons évalués</span><strong id="sample-count">—</strong><small>Benchmark synthétique</small></article>
+      <article class="metric-card"><span class="metric-label">Précision</span><strong id="accuracy">—</strong><small>Sur le jeu de démonstration</small></article>
+      <article class="metric-card"><span class="metric-label">Rappel</span><strong id="recall">—</strong><small>Sur le jeu de démonstration</small></article>
+      <article class="metric-card"><span class="metric-label">Spécificité</span><strong id="specificity">—</strong><small>Sur le jeu de démonstration</small></article>
+    </section>
+
+    <section class="workspace">
+      <article class="panel">
+        <div class="eyebrow">02 / ANALYSE SYNTHÉTIQUE</div>
+        <h2>Tester un indicateur fictif</h2>
+        <p class="muted">Saisissez uniquement des valeurs de démonstration. Les résultats donnent une priorité de revue, pas une probabilité d'attaque.</p>
+        <form id="analysis-form">
+          <label for="scenario">Famille de signal</label>
+          <select id="scenario" name="scenario">
+            <option value="arp_identity_change">Changement d'identité ARP</option>
+            <option value="unexpected_dhcp_server">Serveur DHCP inattendu</option>
+            <option value="dns_resolver_change">Changement de résolveur DNS</option>
+            <option value="unknown_wifi_access_point">Point d'accès Wi-Fi inconnu</option>
+            <option value="certificate_validation_failure">Échec de validation TLS</option>
+            <option value="llmnr_nbns_mdns_anomaly">Anomalie de résolution locale</option>
+            <option value="smb_relay_indicator">Indicateur de relais SMB</option>
+            <option value="bgp_route_anomaly">Anomalie de route BGP</option>
+            <option value="unauthorized_traffic_exposure">Exposition de trafic non autorisée</option>
+            <option value="session_integrity_anomaly">Anomalie d'intégrité de session</option>
+          </select>
+          <label for="asset-id">Identifiant fictif de l'actif</label>
+          <input id="asset-id" name="asset_id" value="LAB-ASSET-01" maxlength="64" pattern="[A-Za-z0-9_.:-]+" required>
+          <div class="form-row">
+            <div><label for="deviation">Écart de référence (0–1)</label><input id="deviation" name="deviation_score" type="number" min="0" max="1" step="0.01" value="0.60" required></div>
+            <div><label for="baseline">Taille de référence</label><input id="baseline" name="baseline_sample_count" type="number" min="0" max="100000" value="100" required></div>
+          </div>
+          <div class="form-row">
+            <div><label for="corroboration">Signaux concordants (0–20)</label><input id="corroboration" name="corroborating_signal_count" type="number" min="0" max="20" value="2" required></div>
+            <div><label for="repeats">Observations répétées (0–100)</label><input id="repeats" name="repeated_observations" type="number" min="0" max="100" value="2" required></div>
+          </div>
+          <button class="primary" type="submit" id="analyze-button">Analyser l'exemple</button>
+        </form>
+        <div id="analysis-error" class="error" role="alert" hidden></div>
+      </article>
+
+      <article class="panel result-panel">
+        <div class="eyebrow">03 / RÉSULTAT EXPLICABLE</div>
+        <h2>Résultat de l'analyse</h2>
+        <div id="empty-result" class="empty-state"><span class="empty-icon">◎</span><strong>En attente d'un exemple</strong><span>Lancez une analyse synthétique pour afficher les explications.</span></div>
+        <div id="analysis-result" hidden aria-live="polite">
+          <div class="score-row"><div><span class="metric-label">Score de revue</span><strong id="result-score">—</strong></div><span id="result-status" class="pill">—</span></div>
+          <p id="result-summary" class="muted"></p>
+          <h3>Contributions au score</h3>
+          <div id="breakdown" class="breakdown"></div>
+          <h3>Limites à retenir</h3>
+          <ul id="limitations" class="limitations"></ul>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel scenarios-panel">
+      <div class="eyebrow">04 / COUVERTURE EXPÉRIMENTALE</div>
+      <h2>Évaluation par famille</h2>
+      <p class="muted">Ces valeurs proviennent des fixtures synthétiques du dépôt. Elles ne représentent pas des performances sur des réseaux réels.</p>
+      <div class="table-wrap"><table><thead><tr><th>Famille</th><th>Échantillons</th><th>Précision</th><th>Rappel</th><th>F1</th></tr></thead><tbody id="scenario-rows"><tr><td colspan="5">Chargement…</td></tr></tbody></table></div>
+    </section>
+
+    <footer>
+      <span>MITMA LAB DZ · Recherche défensive</span>
+      <span>Prototype expérimental · Pas de détection opérationnelle validée</span>
+    </footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
