@@ -1,0 +1,120 @@
+---
+// Rendered by the project page in its demo area. Scripts here load only on this project's page.
+---
+<div class="snake">
+  <div class="snake-bar">
+    <span>Score: <b data-score>0</b></span>
+    <button type="button" class="snake-start" data-start>Start</button>
+  </div>
+  <canvas id="snake-canvas" width="400" height="400" tabindex="0" aria-label="Snake game board. Use arrow keys or WASD."></canvas>
+  <div class="snake-pad" aria-label="Controls">
+    <button type="button" data-dir="up" aria-label="Up">▲</button>
+    <button type="button" data-dir="left" aria-label="Left">◀</button>
+    <button type="button" data-dir="down" aria-label="Down">▼</button>
+    <button type="button" data-dir="right" aria-label="Right">▶</button>
+  </div>
+</div>
+
+<style>
+  .snake { max-width: 400px; margin: 0 auto; }
+  .snake-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
+  .snake-bar b { color: var(--heading); }
+  .snake-start, .snake-pad button { background: var(--bg); color: var(--heading); border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; font-size: 14px; padding: 6px 14px; cursor: pointer; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; touch-action: none; }
+  canvas:focus-visible { outline: 2px solid var(--game); outline-offset: 2px; }
+  .snake-pad { display: none; grid-template-columns: repeat(3, 56px); grid-template-areas: '. up .' 'left down right'; gap: 6px; justify-content: center; margin-top: 12px; }
+  .snake-pad [data-dir='up'] { grid-area: up; }
+  .snake-pad [data-dir='left'] { grid-area: left; }
+  .snake-pad [data-dir='down'] { grid-area: down; }
+  .snake-pad [data-dir='right'] { grid-area: right; }
+  .snake-pad button { padding: 10px 0; }
+  @media (max-width: 640px) { .snake-pad { display: grid; } }
+</style>
+
+<script>
+  import { createGame, step, turn, type Dir, type Game } from './snake.ts';
+
+  const SIZE = 20;
+  const TICK_MS = 120;
+  const canvas = document.getElementById('snake-canvas') as HTMLCanvasElement;
+  const ctx = canvas.getContext('2d')!;
+  const scoreEl = document.querySelector<HTMLElement>('[data-score]')!;
+  const startBtn = document.querySelector<HTMLButtonElement>('[data-start]')!;
+  const css = getComputedStyle(document.documentElement);
+  const colour = (name: string) => css.getPropertyValue(name).trim();
+
+  let game: Game = createGame(SIZE, Math.random);
+  let timer: number | undefined;
+
+  function draw() {
+    const cell = canvas.width / SIZE;
+    ctx.fillStyle = colour('--bg');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = colour('--writeup');
+    ctx.fillRect(game.food.x * cell + 3, game.food.y * cell + 3, cell - 6, cell - 6);
+    game.snake.forEach((p, i) => {
+      ctx.fillStyle = i === 0 ? colour('--heading') : colour('--game');
+      ctx.fillRect(p.x * cell + 1, p.y * cell + 1, cell - 2, cell - 2);
+    });
+    scoreEl.textContent = String(game.score);
+    if (!game.alive) {
+      ctx.fillStyle = 'rgba(13,17,23,0.7)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = colour('--heading');
+      ctx.font = '600 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Game over', canvas.width / 2, canvas.height / 2);
+    }
+  }
+
+  function start() {
+    game = createGame(SIZE, Math.random);
+    clearInterval(timer);
+    timer = window.setInterval(() => {
+      game = step(game, Math.random);
+      draw();
+      if (!game.alive) {
+        clearInterval(timer);
+        startBtn.textContent = 'Play again';
+      }
+    }, TICK_MS);
+    startBtn.textContent = 'Restart';
+    canvas.focus();
+    draw();
+  }
+
+  const KEYS: Record<string, Dir> = {
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    w: 'up', s: 'down', a: 'left', d: 'right',
+  };
+
+  canvas.addEventListener('keydown', (e) => {
+    const dir = KEYS[e.key];
+    if (!dir) return;
+    e.preventDefault(); // keep arrow keys from scrolling the page
+    game = turn(game, dir);
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.snake-pad button').forEach((b) =>
+    b.addEventListener('click', () => (game = turn(game, b.dataset.dir as Dir))),
+  );
+
+  let touchStart: { x: number; y: number } | null = null;
+  canvas.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    touchStart = { x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchend', (e) => {
+    if (!touchStart) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStart.x;
+    const dy = t.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+    game = turn(game, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+  });
+
+  startBtn.addEventListener('click', start);
+  draw();
+</script>

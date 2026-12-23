@@ -1,0 +1,67 @@
+---
+title: "ACDC: finding corrosion in inspection photos"
+summary: "Bachelor's thesis: a large general model labels the first images, then a small one learns to take over."
+date: 2026-05-20
+types: [ml, writeup]
+problem: "Map corrosion in photos without drawing every label by hand"
+stack: "SAM 3, YOLO26, Label Studio, Python, Docker"
+result: "A small model close to SAM 3 in accuracy (0.43 vs 0.46 mIoU), in under a quarter of the time"
+repo: "https://github.com/ConradOsvik/ACDC"
+tags: [computer-vision, segmentation]
+---
+
+import Results from './Results.astro';
+import Viewer from './Viewer.astro';
+
+ACDC (Automatic Corrosion Detection Cycle) is the bachelor's thesis I wrote with Conrad Tinius
+Osvik at NTNU in spring 2026, in collaboration with SINTEF Industry.
+
+## The problem
+
+Corrosion on bridges and other metal structures is mostly assessed by people looking at it. Drones
+and cameras can collect far more photos than anyone has time to go through. A segmentation model can
+mark the corroded pixels, but it needs training images where someone has already marked them, and
+that can take several minutes per image.
+
+Large models such as Meta's SAM 3 can find things from a text prompt with no extra training, but
+they are slow and heavy to run. Small models are fast, but have to be taught what corrosion looks
+like. We built a workflow that uses the first kind to train the second.
+
+## How it works
+
+1. **SAM 3 drafts the first labels** from the prompts "red rust" and "white rust". A person corrects
+   them in Label Studio, an annotation tool.
+2. **YOLO26 trains on the corrected images.** One click or command exports the data, trains the
+   model and loads the new weights.
+3. **YOLO26 starts drafting labels too**, and the cycle repeats with more data.
+
+Everything runs in Docker containers, controlled by a command-line tool we wrote. Each model is a
+separate service, so it can be swapped without changing the rest. We ran the same setup on three
+workstations with no machine-specific changes.
+
+## Results
+
+We labelled 220 images, about half with each model, and kept 20 of them for testing. Experts at
+SINTEF Industry checked the test labels. The table shows IoU, the overlap between the predicted and the
+correct area, where 1 is a perfect match. YOLO26 scores are averages over five training runs.
+
+<Results />
+
+With 200 training images, YOLO26 came close to SAM 3 overall and beat it on white rust, which SAM 3
+often missed or confused with white paint. It processed the test set in about 20 seconds, against 91
+for SAM 3.
+
+Choose a test photo below, then switch between the results to compare them.
+
+<Viewer />
+
+## Where it falls short
+
+- **It needs a person to check it.** Both models found about 59% of the corroded area on average.
+  That is useful for drafting labels, but not for judging a structure's condition unsupervised.
+- **It failed on high-resolution drone photos.** Neither model found the rust in the ones we tried.
+  A likely cause is that the photos are shrunk from 9504 × 6336 pixels to 640 × 640 first, and that
+  the training photos were taken much closer. Splitting each photo into tiles is the obvious next
+  thing to try.
+- **We didn't test the workflow against a simpler one.** We can't say how much switching models
+  helped compared with labelling everything with SAM 3 and training once.

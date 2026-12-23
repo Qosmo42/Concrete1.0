@@ -1,0 +1,46 @@
+---
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import TypeLabel from '../../components/TypeLabel.astro';
+import FactBoxes from '../../components/FactBoxes.astro';
+import { formatMonth, includeDrafts, resolveDemo, visible } from '../../lib/projects.ts';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('projects');
+  return visible(entries.map((entry) => ({ entry, draft: entry.data.draft })), includeDrafts()).map(({ entry }) => ({
+    params: { id: entry.id },
+    props: { entry },
+  }));
+}
+
+interface Props {
+  entry: CollectionEntry<'projects'>;
+}
+const { entry } = Astro.props;
+const { data } = entry;
+const { Content } = await render(entry);
+
+// Each project's demo component lives in its own folder; only the one used here ships to this page.
+const demos = import.meta.glob<{ default: any }>('/src/content/projects/*/*.astro');
+const Demo = data.demo ? (await demos[resolveDemo(Object.keys(demos), entry.id, data.demo)]()).default : null;
+---
+<BaseLayout title={data.title} description={data.summary}>
+  <article class="project">
+    <a class="back" href="/">← All projects</a>
+    <h1>{data.title}</h1>
+    <div class="meta">
+      <span>{formatMonth(data.date)}</span>
+      <TypeLabel types={data.types} hasDemo={Boolean(data.demo)} />
+      {data.repo && <a class="repo" href={data.repo}>Source on GitHub ↗</a>}
+    </div>
+    <FactBoxes problem={data.problem} stack={data.stack} result={data.result} />
+    {Demo && (
+      <section class="demo" aria-label="Live demo">
+        <Demo />
+      </section>
+    )}
+    <div class="prose">
+      <Content />
+    </div>
+  </article>
+</BaseLayout>

@@ -1,0 +1,95 @@
+---
+// Lets visitors switch between saved results on four test photos. No model runs here.
+import { PHOTOS, PHOTO_WIDTH, VIEWS, imageAlt, imageFile } from './viewer.ts';
+
+const files = import.meta.glob<string>('./images/*.webp', { eager: true, query: '?url&no-inline', import: 'default' });
+const startPhoto = 'beam';
+const startView = 'yolo200';
+const isYolo = (view: { id: string }) => view.id.startsWith('yolo');
+---
+<figure class="viewer" data-viewer>
+  <div class="choices" role="group" aria-label="Test photo">
+    {PHOTOS.map((p) => (
+      <button type="button" data-photo={p.id} aria-pressed={p.id === startPhoto ? 'true' : 'false'}>{p.label}</button>
+    ))}
+  </div>
+  <div class="frame">
+    {PHOTOS.flatMap((p) => VIEWS.map((v) => (
+      <img
+        src={files[`./images/${imageFile(p.id, v.id)}`]}
+        alt={imageAlt(p, v)}
+        width={PHOTO_WIDTH}
+        height={p.height}
+        loading="lazy"
+        data-image={`${p.id}/${v.id}`}
+        hidden={p.id !== startPhoto || v.id !== startView}
+      />
+    )))}
+  </div>
+  <div class="choices" role="group" aria-label="Result">
+    {VIEWS.filter((v) => !isYolo(v)).map((v) => (
+      <button type="button" data-view={v.id} aria-pressed={v.id === startView ? 'true' : 'false'}>{v.label}</button>
+    ))}
+  </div>
+  <div class="choices" role="group" aria-labelledby="viewer-yolo">
+    <span id="viewer-yolo">YOLO26 trained on</span>
+    {VIEWS.filter(isYolo).map((v) => (
+      <button type="button" data-view={v.id} aria-pressed={v.id === startView ? 'true' : 'false'}>{v.label}</button>
+    ))}
+  </div>
+  <figcaption>
+    <p class="legend"><span class="red">Red rust</span><span class="white">White rust</span></p>
+    {PHOTOS.map((p) => <p data-note={p.id} hidden={p.id !== startPhoto}>{p.note}</p>)}
+    <p class="source">These are saved results on test photos from SINTEF Industry.</p>
+  </figcaption>
+  <noscript><style is:inline>.viewer .choices { display: none; }</style></noscript>
+</figure>
+
+<style>
+  .viewer { max-width: 634px; margin: 20px 0; padding: 16px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; font-size: 14px; }
+  .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .choices + .choices { margin-top: 8px; }
+  .choices span { color: var(--muted); font-size: 13px; }
+  .choices button { min-height: 32px; padding: 4px 10px; background: none; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .choices button:hover { color: var(--heading); }
+  .choices button[aria-pressed='true'] { color: var(--heading); border-color: var(--muted); background: var(--bg); }
+  /* The tallest photo sets the shape, so nothing below moves when the photo changes. */
+  .frame { display: grid; place-items: center; aspect-ratio: 600 / 450; margin: 12px 0; background: var(--bg); }
+  .frame img { display: block; width: 100%; height: auto; }
+  .frame img[hidden] { display: none; }
+  figcaption p { margin: 12px 0 0; }
+  .legend { display: flex; gap: 16px; color: var(--muted); }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+  /* The overlay colours used in the images. */
+  .legend .red::before { background: #d63a28; }
+  .legend .white::before { background: #3c82d8; }
+  figcaption .source { color: var(--muted); font-size: 13px; }
+</style>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-viewer]')!;
+  const all = <T extends HTMLElement>(selector: string) => [...root.querySelectorAll<T>(selector)];
+  const photoButtons = all<HTMLButtonElement>('[data-photo]');
+  const viewButtons = all<HTMLButtonElement>('[data-view]');
+  const pressed = (buttons: HTMLButtonElement[]) => buttons.find((b) => b.getAttribute('aria-pressed') === 'true')!;
+
+  function show() {
+    const photo = pressed(photoButtons).dataset.photo!;
+    const view = pressed(viewButtons).dataset.view!;
+    for (const img of all<HTMLImageElement>('[data-image]')) {
+      img.hidden = img.dataset.image !== `${photo}/${view}`;
+      // Fetch the rest of this photo's results now, so switching between them is instant.
+      if (img.dataset.image!.startsWith(`${photo}/`)) img.loading = 'eager';
+    }
+    for (const note of all('[data-note]')) note.hidden = note.dataset.note !== photo;
+  }
+
+  for (const buttons of [photoButtons, viewButtons]) {
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const b of buttons) b.setAttribute('aria-pressed', String(b === button));
+        show();
+      });
+    }
+  }
+</script>

@@ -1,0 +1,95 @@
+# Tests, builds and deploys the site.
+#
+# - Pull requests to main: tests + build. Both are required checks, so nothing merges unless they pass.
+# - Push to main (i.e. a merged pull request): tests + build, then deploy to Cloudflare.
+# - Every Monday: tests + build, to catch a build that broke without any code change.
+#
+# GitHub emails you when a run fails (Settings → Notifications → Actions).
+# Deploying needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch: # "Run workflow" button; deploys when run on main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Superseded pull-request runs are cancelled; runs on main always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false # would need pnpm before it is installed
+      # Same pnpm version as package.json's "packageManager" field.
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      # Fails if pnpm-lock.yaml is out of date.
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests
+        run: pnpm test
+      - name: Build tests
+        run: pnpm run test:build
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false # would need pnpm before it is installed
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      # The production build, including the check for missing site details and the CV.
+      - name: Production build
+        run: pnpm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: [tests, build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://huuse.dev
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # wrangler.jsonc says what to deploy: the static files in dist/.
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist/
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false # would need pnpm before it is installed
+      # Runs Cloudflare's wrangler on GitHub's machine only; it is not a project dependency.
+      - name: Deploy to Cloudflare
+        run: npx --yes wrangler@4 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

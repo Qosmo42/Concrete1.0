@@ -1,0 +1,58 @@
+---
+title: "A Cell Painting pipeline for SINTEF Industry"
+summary: "Summer internship: software that turns microscope images of treated cells into profiles that can be compared."
+date: 2026-07-31
+types: [ml, writeup]
+problem: "Turn large sets of cell images into one comparable profile per compound"
+stack: "Nextflow, Python, DuckDB, DeepProfiler, Docker, SLURM, OpenStack"
+result: "Three open-source tools that take raw images to finished profiles, on a laptop or a cluster"
+repo: "https://github.com/jakobhuuse/cell-paint-pipeline"
+tags: [bioinformatics, data-pipelines, hpc]
+---
+
+I spent the summer of 2026 at SINTEF Industry in Trondheim, building the software that processes
+images from Cell Painting experiments.
+
+## The problem
+
+In Cell Painting, cells are treated with different compounds, stained with fluorescent dyes and
+photographed under a microscope. Measuring how the cells change gives each compound a profile, and
+compounds that affect cells in similar ways should get similar profiles.
+
+Getting from images to profiles takes several specialised programs that expect different file
+formats, and the image sets can run to terabytes.
+
+## What I built
+
+- **[cell-paint-pipeline](https://github.com/jakobhuuse/cell-paint-pipeline)** runs the whole
+  analysis with one command. It can describe each cell with a neural network (DeepProfiler) or with
+  classical image measurements (CellProfiler), then combines the cells into one profile per
+  compound. Every step runs in a container, so the same workflow runs on a laptop or a cluster.
+- **[cytopipe](https://github.com/jakobhuuse/cytopipe)** is the Python tool that connects the steps.
+  It splits the images into batches, converts between file formats, and makes the quality-control
+  pages and figures.
+- **[openstack-orchestrator](https://github.com/jakobhuuse/openstack-orchestrator)** builds the
+  cluster. From one manually created server on a private OpenStack cloud, it sets up the other
+  machines, shared storage and the SLURM job queue.
+
+## Three problems I had to solve
+
+**Running out of memory.** The standard tool for combining cells into profiles loads every cell on a
+plate into memory, and crashed on large plates. I replaced that step with one that calculates the
+same medians in DuckDB, within a fixed memory limit, using disk when it needs more room.
+
+**Bad images.** Blurry images distort the results. An optional first run collects thumbnails and
+quality measurements for the whole experiment on one web page. A researcher sets limits for each
+measurement, sees which images fall outside them, and downloads a list that the main run uses to
+skip those images.
+
+**A cloud I couldn't reach from outside.** The cloud's API was only available from inside its own
+network, so a tool on my laptop couldn't create machines. Instead, the first server installs the
+tool on itself when it starts, and builds the rest of the cluster from the inside.
+
+## Testing and limits
+
+All three projects have automated tests that run on every change, with more than 300 across the two
+Python tools. The full pipeline has no automated end-to-end test, so that check is still manual. It
+also assumes the channel order of the microscope setup it was written for, and another setup would
+need that mapping changed.
