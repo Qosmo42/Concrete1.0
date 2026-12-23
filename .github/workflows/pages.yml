@@ -1,0 +1,65 @@
+name: Deploy CodeAtlas to Pages
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+    paths:
+      - 'website/**'
+      - 'LICENSE'
+      - 'test/holdout-usage.json'
+      - 'test/behavior-usage.json'
+      - 'test/blind-usage.json'
+      - 'test/cross-usage.json'
+      - 'test/cross-latency.json'
+      - 'test/sandbox-usage.json'
+      - 'test/sandbox-latency.json'
+      - '.github/workflows/pages.yml'
+      - 'package.json'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeatlas-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm --prefix website ci
+      - run: npm run site:build
+        env:
+          CODEATLAS_RELEASES_ONLY: '1'
+          CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ vars.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

@@ -1,0 +1,83 @@
+[
+  {
+    "label": "Session refresh",
+    "query": "Fix session token refresh",
+    "files": [
+      "Account.tsx",
+      "useSession.ts",
+      "auth.ts",
+      "api.ts"
+    ],
+    "dependencies": [
+      {
+        "file": "useSession.ts",
+        "depth": 1
+      },
+      {
+        "file": "auth.ts",
+        "depth": 2
+      },
+      {
+        "file": "api.ts",
+        "depth": 3
+      }
+    ],
+    "context": "// auth.ts:1-6\nimport { request } from './api'\n\nexport async function refreshToken() {\n  return request('/session/refresh')\n}\n\n// useSession.ts:2-2\nimport { refreshToken } from './auth'\n// useSession.ts:5-11\n  const [user, setUser] = useState({ name: 'Guest' })\n  async function refresh() {\n    setUser(await refreshToken())\n  }\n  return { user, refresh }\n}",
+    "tokens": 94,
+    "source": "// Account.tsx\nimport { useSession } from './useSession'\n\nexport function Account() {\n  const { user, refresh } = useSession()\n  return <button onClick={refresh}>{user.name}</button>\n}\n\n// useSession.ts\nimport { useState } from 'react'\nimport { refreshToken } from './auth'\n\nexport function useSession() {\n  const [user, setUser] = useState({ name: 'Guest' })\n  async function refresh() {\n    setUser(await refreshToken())\n  }\n  return { user, refresh }\n}\n\n// auth.ts\nimport { request } from './api'\n\nexport async function refreshToken() {\n  return request('/session/refresh')\n}\n\n// api.ts\nexport async function request(url: string) {\n  const result = await fetch(url, { method: 'POST' })\n  if (!result.ok) throw new Error('Request failed')\n  return result.json()\n}\n"
+  },
+  {
+    "label": "Cart quantity",
+    "query": "Increase cart quantity limit",
+    "files": [
+      "Cart.tsx",
+      "useCart.ts",
+      "quantity.ts",
+      "limits.ts"
+    ],
+    "dependencies": [
+      {
+        "file": "useCart.ts",
+        "depth": 1
+      },
+      {
+        "file": "quantity.ts",
+        "depth": 2
+      },
+      {
+        "file": "limits.ts",
+        "depth": 3
+      }
+    ],
+    "context": "// useCart.ts:1-9\nimport { useState } from 'react'\nimport { nextQuantity } from './quantity'\n\nexport function useCart() {\n  const [count, setCount] = useState(0)\n  const add = () => setCount(nextQuantity(count))\n  return { count, add }\n}\n\n// quantity.ts:1-6\nimport { maxItems } from './limits'\n\nexport function nextQuantity(count: number) {\n  return Math.min(count + 1, maxItems)\n}\n\n// Cart.tsx:1-7\nimport { useCart } from './useCart'\n\nexport function Cart() {\n  const { count, add } = useCart()\n  return <button onClick={add}>Add item ({count})</button>\n}",
+    "tokens": 156,
+    "source": "// Cart.tsx\nimport { useCart } from './useCart'\n\nexport function Cart() {\n  const { count, add } = useCart()\n  return <button onClick={add}>Add item ({count})</button>\n}\n\n// useCart.ts\nimport { useState } from 'react'\nimport { nextQuantity } from './quantity'\n\nexport function useCart() {\n  const [count, setCount] = useState(0)\n  const add = () => setCount(nextQuantity(count))\n  return { count, add }\n}\n\n// quantity.ts\nimport { maxItems } from './limits'\n\nexport function nextQuantity(count: number) {\n  return Math.min(count + 1, maxItems)\n}\n\n// limits.ts\nexport const maxItems = 12\n"
+  },
+  {
+    "label": "Checkout",
+    "query": "Validate email at checkout",
+    "files": [
+      "Checkout.tsx",
+      "order.ts",
+      "validation.ts",
+      "policy.ts"
+    ],
+    "dependencies": [
+      {
+        "file": "order.ts",
+        "depth": 1
+      },
+      {
+        "file": "validation.ts",
+        "depth": 2
+      },
+      {
+        "file": "policy.ts",
+        "depth": 3
+      }
+    ],
+    "context": "// validation.ts:1-6\nimport { allowedDomain } from './policy'\n\nexport function validateEmail(email: string) {\n  return email.trim().endsWith('@' + allowedDomain)\n}\n\n// order.ts:1-7\nimport { validateEmail } from './validation'\n\nexport function submitOrder(email: string) {\n  if (!validateEmail(email)) throw new Error('Invalid email')\n  return { email }\n}\n\n// Checkout.tsx:3-5\nexport function Checkout({ email }: { email: string }) {\n  return <button onClick={() => submitOrder(email)}>Pay</button>\n}",
+    "tokens": 122,
+    "source": "// Checkout.tsx\nimport { submitOrder } from './order'\n\nexport function Checkout({ email }: { email: string }) {\n  return <button onClick={() => submitOrder(email)}>Pay</button>\n}\n\n// order.ts\nimport { validateEmail } from './validation'\n\nexport function submitOrder(email: string) {\n  if (!validateEmail(email)) throw new Error('Invalid email')\n  return { email }\n}\n\n// validation.ts\nimport { allowedDomain } from './policy'\n\nexport function validateEmail(email: string) {\n  return email.trim().endsWith('@' + allowedDomain)\n}\n\n// policy.ts\nexport const allowedDomain = 'example.org'\n"
+  }
+]
