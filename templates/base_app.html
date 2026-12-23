@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+
+{% block body %}
+<aside class='fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-800 bg-slate-900 lg:flex'>
+    <div class='flex h-16 shrink-0 items-center px-6'>
+        <a href='{% url 'dashboard' %}' class='inline-flex shrink-0 items-center gap-2 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900'>
+            <span class='flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-cyan-400 text-lg font-bold text-white' aria-hidden='true'>F</span>
+            <span class='text-lg font-bold tracking-tight text-slate-100'>Finanpy</span>
+        </a>
+    </div>
+    {% include 'components/nav_links.html' %}
+</aside>
+
+{# Gaveta mobile: aberta como modal, o navegador cuida do Esc, do foco e de isolar o fundo. #}
+<dialog id='mobile-menu' class='h-dvh max-h-none w-72 max-w-[85vw] border-r border-slate-800 bg-slate-900 text-slate-100 backdrop:bg-slate-950/80 lg:hidden' aria-label='Menu'>
+    <div class='flex h-full flex-col'>
+        <div class='flex h-16 shrink-0 items-center justify-between gap-2 pl-6 pr-3'>
+            <span class='min-w-0 truncate text-sm font-medium text-slate-300'>{% firstof user.get_full_name user.email %}</span>
+            <form method='dialog' class='shrink-0'>
+                <button type='submit' class='btn-ghost px-2.5' aria-label='Fechar menu' autofocus>
+                    <svg class='h-5 w-5 shrink-0' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>
+                </button>
+            </form>
+        </div>
+        {% include 'components/nav_links.html' %}
+    </div>
+</dialog>
+
+<div class='min-h-screen lg:pl-64'>
+    <header class='sticky top-0 z-30 border-b border-slate-800 bg-slate-950/80 backdrop-blur'>
+        <div class='mx-auto flex h-16 w-full max-w-7xl items-center gap-2 px-4 sm:gap-4 md:px-8'>
+            <button type='button' id='mobile-menu-button' class='btn-ghost -ml-2.5 shrink-0 px-2.5 lg:hidden' aria-label='Abrir menu' aria-haspopup='dialog' aria-controls='mobile-menu'>
+                <svg class='h-5 w-5 shrink-0' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 6h16M4 12h16M4 18h16'/></svg>
+            </button>
+            <a href='{% url 'dashboard' %}' class='inline-flex shrink-0 items-center gap-2 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 lg:hidden'>
+                <span class='flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-cyan-400 text-lg font-bold text-white' aria-hidden='true'>F</span>
+                <span class='text-lg font-bold tracking-tight text-slate-100'>Finanpy</span>
+            </a>
+            {# Não é h1: o da página vem de components/page_header.html. Abaixo de sm não cabe ao lado do logo. #}
+            <p class='hidden min-w-0 flex-1 truncate text-sm font-semibold text-slate-100 sm:block'>{% block page_title %}{% endblock %}</p>
+            <a href='{% url 'transactions:create' %}' class='btn-primary btn-sm ml-auto shrink-0 whitespace-nowrap'>
+                <span>Nova <span class='sr-only sm:not-sr-only'>transação</span></span>
+            </a>
+            <span class='hidden max-w-48 truncate text-sm text-slate-300 md:block' title='{% firstof user.get_full_name user.email %}'>{% firstof user.get_full_name user.email %}</span>
+        </div>
+    </header>
+
+    <main class='mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8'>
+        {# Sem mensagens, o contêiner não é renderizado, para não deixar espaço vazio. #}
+        {% if messages %}
+            <div class='mb-6'>
+                {% include 'components/messages.html' %}
+            </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+</div>
+
+{# Fica em body, e não em extra_js, para que as páginas filhas não o sobrescrevam. #}
+<script>
+    (() => {
+        const root = document.documentElement;
+        const menu = document.getElementById('mobile-menu');
+
+        document.getElementById('mobile-menu-button').addEventListener('click', () => {
+            menu.showModal();
+            root.classList.add('overflow-hidden');
+        });
+        menu.addEventListener('close', () => root.classList.remove('overflow-hidden'));
+        // O conteúdo cobre toda a gaveta: um clique no próprio dialog é um clique fora dela.
+        menu.addEventListener('click', (event) => {
+            if (event.target === menu) menu.close();
+        });
+        // Fecha ao chegar no lg do Tailwind e ao sair da página, para não reaparecer aberta no botão Voltar.
+        window.matchMedia('(min-width: 64rem)').addEventListener('change', () => menu.close());
+        window.addEventListener('pagehide', () => menu.close());
+    })();
+</script>
+{% endblock %}
