@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
+  <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
+  <link rel="stylesheet" href="styles.css?v=9" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="top-header top-header-clean">
+      <div class="header-left">
+        <span class="symbol-title" id="symbolTitle">BSE SENSEX</span>
+        <span class="pill-badge" id="headerPill">HistoricalNSEData • Loading…</span>
+      </div>
+      <div class="header-center">
+        <button class="action-search-bar" id="searchSymBtn" title="Search or load any of 3,182 NSE stocks, ETFs &amp; indices (Ctrl+K)">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+            <circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/>
+          </svg>
+          <span class="asb-text">Search NSE Stocks &amp; Indices (3,182)…</span>
+          <kbd class="asb-kbd">Ctrl+K</kbd>
+        </button>
+      </div>
+      <div class="header-right">
+        <label class="date-picker-wrap" title="Jump to any historical trading date">
+          <span class="muted-label">End Date</span>
+          <input type="date" id="endDateInput" />
+        </label>
+        <button class="hdr-btn live-btn" id="liveToggleBtn" title="Stream latest Yahoo Finance candle &amp; quote onto the chart (every 15s)">● Live: OFF</button>
+        <div class="ind-dd-wrap" id="headerMenuWrap">
+          <button class="hdr-btn" id="headerMenuBtn" title="Open Menu">☰ Menu ▾</button>
+          <div class="ind-dd-menu hdr-dd-menu" id="headerMenu" hidden>
+            <button class="hdr-dd-item" id="compareBtn" title="Overlay normalized % comparison">⇄ Compare</button>
+            <a class="hdr-dd-item hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (G)">⊞ Multi-Chart Grid</a>
+            <a class="hdr-dd-item hdr-link" href="/screener" title="Open Nifty50 S/R Screener, Backtest, Movers &amp; Trade Log">📊 S/R Screener</a>
+            <button class="hdr-dd-item" id="updateDataBtn" title="Check Hugging Face or sync latest data from yfinance">⟳ Update / Sync Data</button>
+            <button class="hdr-dd-item" id="statsToggleBtn" title="Toggle Analytics Panel">▤ Period Stats</button>
+            <div class="ind-dd-section">App</div>
+            <button class="hdr-dd-item" id="fullscreenBtn" title="Toggle Fullscreen">⛶ Fullscreen</button>
+            <button class="hdr-dd-item" id="themeToggleBtn" title="Toggle Light / Dark Theme">☀ Light Theme</button>
+            <button class="hdr-dd-item" id="settingsBtn" title="Settings &amp; Telegram Alert Config">⚙ Settings &amp; Telegram</button>
+            <button class="hdr-dd-item danger-item" id="lockAppBtn" title="Lock app (require PIN)">🔒 Lock App</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Primary Toolbar (scrollable on narrow screens) -->
+    <div class="toolbar-row">
+      <div class="tf-wrap" title="Candle interval">
+        <span class="muted-label">Timeframe</span>
+        <select id="tfSelect" class="tb-select">
+          <option value="1m">1m</option>
+          <option value="5m" selected>5m</option>
+          <option value="15m">15m</option>
+          <option value="30m">30m</option>
+          <option value="1h">1h</option>
+          <option value="1d">1D</option>
+          <option value="1w">1W</option>
+          <option value="1mo">1Mo</option>
+        </select>
+      </div>
+
+      <div class="tf-wrap" title="History duration">
+        <span class="muted-label">Duration</span>
+        <select id="rangeSelect" class="tb-select">
+          <option value="1D">1D</option>
+          <option value="2D">2D</option>
+          <option value="3D">3D</option>
+          <option value="5D">5D</option>
+          <option value="10D">10D</option>
+          <option value="1M">1M</option>
+          <option value="3M">3M</option>
+          <option value="6M">6M</option>
+          <option value="1Y">1Y</option>
+          <option value="3Y">3Y</option>
+          <option value="Max" selected>Max</option>
+        </select>
+      </div>
+
+      <div class="toolbar-divider"></div>
+
+      <select id="chartTypeSelect" class="tb-select" title="Chart style">
+        <option value="candles" selected>Candles</option>
+        <option value="hollow">Hollow Candles</option>
+        <option value="heikin">Heikin-Ashi</option>
+        <option value="bars">OHLC Bars</option>
+        <option value="line">Line</option>
+        <option value="area">Area</option>
+      </select>
+
+      <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings (Ctrl+S)">Save</button>
+      <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings">Del</button>
+      <button class="tb-btn active-soft" id="autoScaleBtn" title="Toggle Auto Y-Scale">Auto</button>
+      <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (P)">Psych Levels: OFF</button>
+
+      <div class="toolbar-divider"></div>
+
+      <div class="ref-inline" title="Draw horizontal reference line at a specific candle time (e.g. 09:25)">
+        <input type="text" id="refTimeInput" value="09:25" maxlength="5" placeholder="HH:MM" />
+        <select id="refPriceSelect" class="tb-select">
+          <option value="close" selected>Close</option>
+          <option value="open">Open</option>
+          <option value="high">High</option>
+          <option value="low">Low</option>
+        </select>
+        <button class="tb-btn ref-draw-btn" id="drawRefBtn">Draw</button>
+        <button class="tb-btn action-btn danger" id="clearRefBtn" title="Clear reference line">×</button>
+      </div>
+
+      <button class="tb-btn action-btn" id="resetViewBtn" title="Reset chart zoom, pan &amp; Y-scale (Double-click chart)">↺ Reset</button>
+      <label class="date-picker-wrap" title="Jump viewport directly to a specific date (keeps surrounding candles)">
+        <span class="muted-label">Go to</span>
+        <input type="date" id="goToDateInput" />
+      </label>
+    </div>
+
+    <!-- Info & Overlay Row -->
+    <div class="info-row">
+      <div class="price-summary">
+        <span class="kv">Prev Close: <strong id="prevCloseVal">₹—</strong></span>
+        <span class="kv">Price: <strong id="lastPriceVal">₹—</strong></span>
+        <span class="chg-pill" id="changeVal">—</span>
+        <span class="muted-meta" id="barCountVal"></span>
+      </div>
+      <div class="ind-dd-wrap" id="indDdWrap">
+        <button class="tb-btn ind-dd-btn" id="indDdBtn" title="Toggle chart indicators &amp; overlays">
+          Indicators <span class="ind-badge" id="indCountBadge">1</span> ▾
+        </button>
+        <div class="ind-dd-menu" id="indDdMenu" hidden>
+          <div class="ind-dd-section">Overlays</div>
+          <label class="ind-dd-item"><input type="checkbox" id="ovEma9" /><span class="swatch sw-ema9"></span>EMA 9</label>
+          <label class="ind-dd-item"><input type="checkbox" id="ovEma21" /><span class="swatch sw-ema21"></span>EMA 21</label>
+          <label class="ind-dd-item"><input type="checkbox" id="ovSma50" /><span class="swatch sw-sma50"></span>SMA 50</label>
+          <label class="ind-dd-item" title="Intraday typical-price running average"><input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*</label>
+          <label class="ind-dd-item" title="Bollinger Bands (20, 2σ) (B)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>Bollinger Bands (20)</label>
+          <label class="ind-dd-item" title="Supertrend (10, 3)"><input type="checkbox" id="ovSupertrend" /><span class="swatch sw-st"></span>Supertrend (10, 3)</label>
+          <label class="ind-dd-item" title="Central Pivot Range &amp; Classic Pivots"><input type="checkbox" id="ovCpr" /><span class="swatch sw-cpr"></span>CPR / Pivots</label>
+          <label class="ind-dd-item" title="Opening Range Breakout (09:15–09:30)"><input type="checkbox" id="ovOrb" /><span class="swatch sw-orb"></span>ORB (15m)</label>
+          <label class="ind-dd-item" title="Support &amp; Resistance Levels (S)"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R Levels</label>
+          <label class="ind-dd-item" title="Auto-detect daily candlestick &amp; Double Top/Bottom patterns"><input type="checkbox" id="ovPatterns" /><span class="swatch" style="background:#f472b6;"></span>Chart Patterns (1D)</label>
+          <div class="ind-dd-section">Oscillators &amp; Volume</div>
+          <label class="ind-dd-item"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI (14)</label>
+          <label class="ind-dd-item" title="MACD (12, 26, 9)"><input type="checkbox" id="ovMacd" /><span class="swatch sw-macd"></span>MACD (12, 26, 9)</label>
+          <label class="ind-dd-item" title="Volume bars (real volume for stocks/ETFs)"><input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Volume</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Left Drawing Toolbar -->
+      <aside class="draw-toolbar" id="drawToolbar" aria-label="Drawing tools">
+        <button class="dt-btn active" data-tool="crosshair" title="Crosshair (C / 1)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="range" title="Range Measure with Date (M / 2)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M16 3l5 5-13 13-5-5L16 3z"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="trend" title="Trendline (T / 3)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="hline" title="Horizontal Line (H / 4)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="rect" title="Rectangle Zone (R / 5)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="fib" title="Fibonacci Retracement (F / 6)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="vline" title="Vertical Line (V / 7)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="ray" title="Extended Ray (E / 8)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="4" y1="18" x2="20" y2="6"/><polyline points="15 6 20 6 20 11"/></svg>
+        </button>
+        <button class="dt-btn" data-tool="position" title="Long/Short Risk-Reward Tool (L / 9)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.6" fill="none">
+            <rect x="4" y="4" width="16" height="8" fill="rgba(34,197,94,0.22)" stroke="#4ade80"/>
+            <rect x="4" y="12" width="16" height="8" fill="rgba(239,68,68,0.22)" stroke="#f87171"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="text" title="Text Note Annotation (N / 0)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
+        </button>
+        <div class="dt-spacer"></div>
+        <button class="dt-btn" id="undoBtn" title="Undo Last Drawing (Z / Ctrl+Z)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button class="dt-btn" id="delLastBtn" title="Delete Last Drawing (X / Del)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        </button>
+      </aside>
+
+      <!-- Chart Canvas Container -->
+      <div class="chart-stage" id="chartStage">
+        <canvas id="chartCanvas"></canvas>
+        <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
+        <div class="compare-legend" id="compareLegend"></div>
+        <div class="toast" id="toast"></div>
+      </div>
+
+      <!-- Collapsible Analytics Drawer -->
+      <aside class="stats-drawer" id="statsDrawer">
+        <div class="stats-header">
+          <span id="statsTitle">Period Analytics</span>
+          <button class="close-x" id="closeStatsBtn" title="Close">×</button>
+        </div>
+        <div class="stats-body" id="statsBody">
+          <p class="muted-label">Loading analytics…</p>
+        </div>
+      </aside>
+
+      <!-- Collapsible Watchlist Sidebar (starts collapsed for max chart space) -->
+      <aside class="stats-drawer watchlist-drawer" id="watchlistDrawer">
+        <div class="stats-header">
+          <span>★ Watchlist</span>
+          <button class="close-x" id="closeWatchlistBtn" title="Collapse">×</button>
+        </div>
+        <div style="padding:6px 6px 2px;border-bottom:1px solid #151e2c;">
+          <input type="text" id="wlSearchInput" placeholder="Filter watchlist…" autocomplete="off"
+            style="width:100%;background:#111927;border:1px solid #24324a;border-radius:6px;color:#f1f5f9;font-size:11.5px;padding:5px 8px;outline:none;" />
+        </div>
+        <div class="watchlist-body" id="watchlistBody">
+          <p class="muted-label" style="padding:10px">Loading…</p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Floating Bar Replay Controls -->
+    <div class="replay-bar" id="replayBar" hidden>
+      <button class="tb-btn" id="rpBackBtn" title="Step Back">⏮</button>
+      <button class="tb-btn active" id="rpPlayBtn">▶ Play</button>
+      <button class="tb-btn" id="rpStepBtn" title="Step Forward">⏭</button>
+      <select id="rpSpeedSel" class="tb-select" title="Replay Speed">
+        <option value="0.1">0.1x</option>
+        <option value="0.25" selected>0.25x</option>
+        <option value="0.5">0.5x</option>
+        <option value="0.75">0.75x</option>
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="5">5x</option>
+        <option value="10">10x</option>
+      </select>
+      <input type="range" id="rpSlider" min="20" max="100" value="50" />
+      <span class="rp-label" id="rpLabel">—</span>
+      <button class="tb-btn action-btn danger" id="rpExitBtn">Exit</button>
+    </div>
+
+    <!-- Bottom Action Footer Bar (moves secondary tools down for a cleaner top toolbar) -->
+    <footer class="bottom-action-bar">
+      <div class="bab-group">
+        <button class="tb-btn" id="replayBtn" title="Bar Replay Mode">Replay</button>
+        <button class="tb-btn" id="layoutsBtn" title="Save / Load Chart Layouts">Layouts</button>
+        <button class="tb-btn" id="backtestBtn" title="Quick Strategy Backtester">Backtest</button>
+        <button class="tb-btn" id="scannerBtn" title="Gap Up / Gap Down Scanner">Scanner</button>
+        <button class="tb-btn" id="patternScannerBtn" title="Scan all loaded symbols for today's 1D candlestick &amp; Double Top/Bottom patterns">Patterns</button>
+        <button class="tb-btn" id="alertsBtn" title="Price Alerts">Alerts</button>
+        <button class="tb-btn" id="journalBtn" title="Paper Trading &amp; Trade Journal">Journal</button>
+        <button class="tb-btn" id="optionChainBtn" title="Live NSE Option Chain (manual refresh, 5m cached)">Options</button>
+        <button class="tb-btn" id="watchlistBtn" title="Toggle Collapsible Watchlist Sidebar">★ Watchlist</button>
+        <a class="tb-btn" href="/screener" style="text-decoration:none;" title="Open Nifty50 S/R Screener (same server)">S/R Screener</a>
+      </div>
+      <div class="bab-group">
+        <button class="tb-btn" id="screenshotBtn" title="Save Chart Screenshot (PNG)">📷 Shot</button>
+        <button class="tb-btn help-btn" id="helpBtn" title="Keyboard shortcuts &amp; chart hints">? Help</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Search 3,182 Symbols Modal -->
+  <div class="sym-modal" id="symModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Search 3,182 NSE Stocks, ETFs &amp; Indices</strong>
+        <button class="close-x" id="closeSymModalBtn" title="Close">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="text" id="symSearchInput" placeholder="Type symbol or company (e.g. TCS, SBIN, ITC, ZOMATO, INDIA VIX)…" autocomplete="off" />
+        <select id="symTypeFilter" class="tb-select">
+          <option value="ALL">All</option>
+          <option value="STOCK">Stocks / ETFs</option>
+          <option value="INDEX">Indices</option>
+        </select>
+      </div>
+      <div class="sym-modal-status" id="symModalStatus">Search to load any symbol directly from Hugging Face (cached locally on first load).</div>
+      <div class="sym-progress-wrap" id="symProgressWrap" hidden>
+        <div class="sym-progress-bar"></div>
+      </div>
+      <div class="sym-results" id="symResults"></div>
+    </div>
+  </div>
+
+  <!-- Update Data Modal -->
+  <div class="sym-modal" id="updateModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Check &amp; Update Market Data</strong>
+        <button class="close-x" id="closeUpdateModalBtn" title="Close">×</button>
+      </div>
+      <div class="sym-modal-status" id="updateModalStatus">Click below to compare your local DBs with Hugging Face or sync latest from yfinance.</div>
+      <div class="sym-progress-wrap" id="updateProgressWrap" hidden>
+        <div class="sym-progress-bar"></div>
+      </div>
+      <div class="sym-results" id="updateResults"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;flex-wrap:wrap;">
+        <button class="tb-btn" id="recheckUpdatesBtn">Check HF</button>
+        <button class="tb-btn ref-draw-btn" id="syncYfBtn" title="Update all loaded DBs up to today from Yahoo Finance (yfinance)">Sync Latest (yfinance)</button>
+        <button class="tb-btn active" id="runUpdateBtn" disabled>Update Outdated</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Layouts Modal -->
+  <div class="sym-modal" id="layoutsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Saved Chart Layouts</strong>
+        <button class="close-x" id="closeLayoutsBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="text" id="layoutNameInput" placeholder="Layout name (e.g. My Scalping Setup)…" />
+        <button class="tb-btn active" id="saveLayoutBtn">Save Current</button>
+      </div>
+      <div class="sym-results" id="layoutsList"></div>
+    </div>
+  </div>
+
+  <!-- Quick Backtester Modal -->
+  <div class="sym-modal" id="backtestModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Quick Strategy Backtester</strong>
+        <button class="close-x" id="closeBtBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <select id="btStrategySel" class="tb-select" style="flex:1">
+          <option value="ema921">EMA 9 / 21 Crossover (Long-Only)</option>
+          <option value="rsi3070">RSI(14) Mean Reversion (&lt;30 Buy / &gt;70 Exit)</option>
+          <option value="orb925">09:25 Candle High Breakout (Intraday)</option>
+        </select>
+        <button class="tb-btn active" id="btRunBtn">Run</button>
+      </div>
+      <div style="padding:10px 14px;" id="btResults"></div>
+      <div style="padding:0 14px 12px;">
+        <canvas id="btEquityCanvas" width="590" height="120" style="width:100%;border-radius:6px;border:1px solid #1b2538;"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gap Up / Gap Down Scanner Modal -->
+  <div class="sym-modal" id="scannerModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Gap Up / Gap Down Scanner</strong>
+        <button class="close-x" id="closeScannerBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="date" id="scannerDateInput" style="color-scheme:dark;" />
+        <button class="tb-btn active" id="runScannerBtn">Scan All</button>
+      </div>
+      <div class="sym-results" id="scannerResults"></div>
+    </div>
+  </div>
+
+  <!-- Price Alerts Modal -->
+  <div class="sym-modal" id="alertsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Local Price Alerts (Active while ● Live is ON)</strong>
+        <button class="close-x" id="closeAlertsBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <select id="alertSymbolSel" class="tb-select" title="Select any loaded stock or index"></select>
+        <select id="alertCondSel" class="tb-select">
+          <option value="above">Price ≥</option>
+          <option value="below">Price ≤</option>
+        </select>
+        <input type="number" step="0.05" id="alertPriceInput" placeholder="Target price (₹)" />
+        <button class="tb-btn active" id="addAlertBtn">Add Alert</button>
+      </div>
+      <div class="sym-results" id="alertsList"></div>
+    </div>
+  </div>
+
+  <!-- Settings & Telegram Alert Config Modal -->
+  <div class="sym-modal" id="settingsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>⚙ Settings &amp; Telegram Alerts</strong>
+        <button class="close-x" id="closeSettingsBtn">×</button>
+      </div>
+      <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#e2e8f0;cursor:pointer;">
+          <input type="checkbox" id="tgEnabledChk" style="width:15px;height:15px;accent-color:#2563eb;" />
+          Enable Telegram Alerts (forwards triggered price alerts to Telegram)
+        </label>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label class="muted-label">Telegram Bot Token <span id="tgTokenState" style="color:#4ade80;"></span></label>
+          <input type="password" id="tgTokenInput" placeholder="Paste BotFather token (leave blank to keep existing)" autocomplete="off"
+            style="background:#111927;border:1px solid #26344d;border-radius:7px;color:#f8fafc;padding:8px 10px;font-size:12.5px;outline:none;" />
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label class="muted-label">Telegram Chat ID</label>
+          <input type="text" id="tgChatIdInput" placeholder="e.g. 123456789 or -1001234567890" autocomplete="off"
+            style="background:#111927;border:1px solid #26344d;border-radius:7px;color:#f8fafc;padding:8px 10px;font-size:12.5px;outline:none;" />
+        </div>
+        <div class="muted-label" style="line-height:1.45;background:#0a0f18;border:1px solid #151d2c;padding:8px 10px;border-radius:6px;">
+          <strong>Daily Auto-Sync:</strong> Active inside <code>server.py</code> (Mon–Fri at <strong>15:45 IST</strong> via yfinance).<br/>
+          <strong>Security:</strong> Telegram credentials are stored locally in gitignored <code>data/settings.json</code>.
+        </div>
+        <div id="tgStatusMsg" style="font-size:12px;min-height:16px;color:#93c5fd;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;">
+        <button class="tb-btn" id="tgTestBtn">Send Test Alert</button>
+        <button class="tb-btn active" id="tgSaveBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help / Shortcuts & Hints Modal -->
+  <div class="sym-modal" id="helpModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>? Keyboard Shortcuts &amp; Chart Hints</strong>
+        <button class="close-x" id="closeHelpBtn">×</button>
+      </div>
+      <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:12px;line-height:1.55;overflow-y:auto;">
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-label">Crosshair</div><div class="stat-val" style="font-size:12px">C / 1</div></div>
+          <div class="stat-card"><div class="stat-label">Range Measure (w/ Date)</div><div class="stat-val" style="font-size:12px">M / 2</div></div>
+          <div class="stat-card"><div class="stat-label">Trendline / Ray</div><div class="stat-val" style="font-size:12px">T / 3  •  E / 8</div></div>
+          <div class="stat-card"><div class="stat-label">H-Line / V-Line</div><div class="stat-val" style="font-size:12px">H / 4  •  V / 7</div></div>
+          <div class="stat-card"><div class="stat-label">Rect / Fib</div><div class="stat-val" style="font-size:12px">R / 5  •  F / 6</div></div>
+          <div class="stat-card"><div class="stat-label">R:R 1:2 / Text Note</div><div class="stat-val" style="font-size:12px">L / 9  •  N / 0</div></div>
+          <div class="stat-card"><div class="stat-label">Undo / Delete Last</div><div class="stat-val" style="font-size:12px">Z / Ctrl+Z  •  X / Del</div></div>
+          <div class="stat-card"><div class="stat-label">Save / Search</div><div class="stat-val" style="font-size:12px">Ctrl+S  •  Ctrl+K</div></div>
+          <div class="stat-card"><div class="stat-label">Psych / BB20 / S/R</div><div class="stat-val" style="font-size:12px">P  •  B  •  S</div></div>
+          <div class="stat-card"><div class="stat-label">Multi-Chart Grid</div><div class="stat-val" style="font-size:12px">G</div></div>
+        </div>
+        <div class="muted-label" style="background:#0a0f18;border:1px solid #151d2c;padding:8px 10px;border-radius:6px;">
+          <strong>Mouse Hints:</strong> Drag to pan left/right &amp; up/down • Mouse wheel to zoom at cursor • <strong>Shift+Wheel</strong> / trackpad to scroll • Drag right price axis to Y-scale • <strong>Double-click</strong> chart to reset • <strong>← / →</strong> arrows pan.
+        </div>
+        <div class="muted-label" style="background:#0a0f18;border:1px solid #151d2c;padding:8px 10px;border-radius:6px;">
+          <strong>Data Tips:</strong> Click <strong>Update → Sync Latest (yfinance)</strong> for latest candles (auto-runs daily after <strong>15:45 IST</strong> Mon–Fri). Use <strong>Go to</strong> to jump dates without cutting surrounding candles.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paper Trading & Trade Journal Modal -->
+  <div class="sym-modal" id="journalModal" hidden>
+    <div class="sym-modal-card" style="width:min(700px, calc(100vw - 24px));">
+      <div class="sym-modal-head">
+        <strong>Paper Trading &amp; Trade Journal <span id="jnActiveBadge" class="ind-badge" style="margin-left:6px;background:#2962ff;">—</span></strong>
+        <button class="close-x" id="closeJournalBtn">×</button>
+      </div>
+      <div style="padding:10px 14px;border-bottom:1px solid #1b2538;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <select id="jnSymbolSel" class="tb-select" title="Select any loaded stock or index"></select>
+        <select id="jnSideSel" class="tb-select">
+          <option value="LONG">BUY (Long)</option>
+          <option value="SHORT">SELL (Short)</option>
+        </select>
+        <input type="number" id="jnQtyInput" value="1" min="1" step="1" title="Quantity"
+          style="width:68px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
+        <input type="number" id="jnPriceInput" step="0.05" placeholder="Entry ₹" title="Entry price (auto-filled for selected symbol)"
+          style="width:105px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
+        <input type="text" id="jnNoteInput" placeholder="Note / setup / screenshot URL…"
+          style="flex:1;min-width:140px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
+        <button class="tb-btn active" id="jnLogBtn">+ Log Trade</button>
+      </div>
+      <div style="padding:10px 14px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div id="jnSummary" style="flex:1;min-width:260px;"></div>
+        <select id="jnFilterSel" class="tb-select" title="Filter journal by symbol">
+          <option value="ALL">All Symbols</option>
+        </select>
+      </div>
+      <div class="sym-results" id="jnList" style="max-height:290px;"></div>
+    </div>
+  </div>
+
+  <!-- Option Chain Modal (Manual refresh, respectful 5m cache) -->
+  <div class="sym-modal oc-modal" id="ocModal" hidden>
+    <div class="sym-modal-card oc-modal-card">
+      <div class="sym-modal-head">
+        <strong>NSE Option Chain <span id="ocStatusBadge" class="muted-label" style="margin-left:8px;font-weight:500;">Manual refresh • 5m cache</span></strong>
+        <button class="close-x" id="closeOcBtn">×</button>
+      </div>
+      <div class="sym-modal-search" style="flex-wrap:wrap;">
+        <select id="ocSymbolSel" class="tb-select"></select>
+        <select id="ocExpirySel" class="tb-select"><option value="">Nearest Expiry</option></select>
+        <button class="tb-btn active" id="ocRefreshBtn">Refresh</button>
+        <button class="tb-btn" id="ocPlotBtn" title="Plot Max Pain, Top CE OI (Resistance) &amp; Top PE OI (Support) as H-Lines on chart">Plot OI Levels</button>
+      </div>
+      <div style="padding:8px 14px;" id="ocSummary"></div>
+      <div class="oc-table-wrap" id="ocTableWrap">
+        <div class="muted-label" style="padding:14px">Click <strong>Refresh</strong> to fetch live NSE Option Chain (strictly manual, cached 5 min).</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pattern Scanner Modal (1D patterns across all loaded symbols) -->
+  <div class="sym-modal" id="patternScannerModal" hidden>
+    <div class="sym-modal-card" style="width:min(760px,96vw);">
+      <div class="sym-modal-head">
+        <strong>1D Pattern &amp; Gap Scanner <span class="muted-label" id="psStatusBadge"></span></strong>
+        <button class="close-x" id="closePsBtn">×</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid #1b2538;">
+        <button class="tb-btn active" id="psRefreshBtn">⟳ Scan All Symbols</button>
+        <span class="muted-label">Scans Hammer, Engulfing, Morning/Evening Star, Doji, Double Top/Bottom &amp; Gap ≥ 0.6%. Click a row to open on 1D.</span>
+      </div>
+      <div id="psBody" style="max-height:62vh;overflow:auto;padding:10px 14px;">
+        <div class="muted-label">Click <strong>Scan All Symbols</strong> to analyze all local symbols.</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=21"></script>
+  <script src="pro_features.js?v=10"></script>
+</body>
+</html>

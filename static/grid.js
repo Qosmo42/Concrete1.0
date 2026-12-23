@@ -1,0 +1,1802 @@
+/* Synchronized 2-Row Multi-Index Chart Grid (SENSEX, NIFTY 50, BANKNIFTY) */
+(() => {
+  "use strict";
+
+  let INDICES = [];
+
+  const MARGIN = { top: 8, right: 72, bottom: 20, left: 6 };
+
+  const shared = {
+    endDate: "",
+    commonLatest: "",
+    syncedTs: null,
+    refLine: null, // { time: "09:25", field: "close" }
+    psychLevels: false,
+    activePanel: null,
+  };
+
+  function setActivePanel(p) {
+    if (!p || shared.activePanel === p) return;
+    shared.activePanel = p;
+    panels.forEach((x) => x.card.classList.toggle("focused", x === p));
+  }
+
+  function setPanelTool(p, tool) {
+    if (!p) return;
+    p.tool = tool;
+    p.card.querySelectorAll(".ct-btn[data-tool]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.tool === tool)
+    );
+    p.canvas.style.cursor = tool === "crosshair" ? "crosshair" : "cell";
+  }
+
+  const panels = [];
+
+  // DOM refs
+  const gridEl = document.getElementById("chartsGrid");
+  const sharedDateInput = document.getElementById("sharedDateInput");
+  const globalTf = document.getElementById("globalTf");
+  const globalRange = document.getElementById("globalRange");
+  const globalType = document.getElementById("globalType");
+  const refTimeInput = document.getElementById("refTimeInput");
+  const refPriceSelect = document.getElementById("refPriceSelect");
+  const refStatus = document.getElementById("refStatus");
+
+  const fmtNum = (v) =>
+    v == null || !Number.isFinite(v)
+      ? "—"
+      : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const fmtShortDate = (iso) => {
+    if (!iso) return "";
+    const p = iso.split("-");
+    if (p.length !== 3) return iso;
+    const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${parseInt(p[2], 10)} ${m[parseInt(p[1], 10) - 1] || ""} ${p[0]}`;
+  };
+
+  function calcEMA(closes, period) {
+    const out = new Array(closes.length).fill(null);
+    if (closes.length < period) return out;
+    let sum = 0;
+    for (let i = 0; i < period; i++) sum += closes[i];
+    let prev = sum / period;
+    out[period - 1] = prev;
+    const k = 2 / (period + 1);
+    for (let i = period; i < closes.length; i++) {
+      prev = closes[i] * k + prev * (1 - k);
+      out[i] = prev;
+    }
+    return out;
+  }
+
+  function calcSessionVwap(candles) {
+    const out = new Array(candles.length).fill(null);
+    let cur = null, sum = 0, cnt = 0;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].date !== cur) { cur = candles[i].date; sum = 0; cnt = 0; }
+      sum += (candles[i].high + candles[i].low + candles[i].close) / 3;
+      out[i] = sum / ++cnt;
+    }
+    return out;
+  }
+
+  function calcSR(candles) {
+    if (candles.length < 20) return [];
+    const slice = candles.length > 1500 ? candles.slice(candles.length - 1500) : candles;
+    const win = Math.max(3, Math.min(7, Math.floor(slice.length / 40)));
+    const pivots = [];
+    for (let i = win; i < slice.length - win; i++) {
+      let isH = true, isL = true;
+      for (let j = i - win; j <= i + win; j++) {
+        if (j === i) continue;
+        if (slice[j].high >= slice[i].high) isH = false;
+        if (slice[j].low <= slice[i].low) isL = false;
+      }
+      if (isH) pivots.push({ price: slice[i].high, type: "R" });
+      if (isL) pivots.push({ price: slice[i].low, type: "S" });
+    }
+    if (!pivots.length) return [];
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < slice.length; i++) {
+      if (slice[i].low < lo) lo = slice[i].low;
+      if (slice[i].high > hi) hi = slice[i].high;
+    }
+    const tol = Math.max((hi - lo) * 0.03, 1);
+    pivots.sort((a, b) => a.price - b.price);
+    const clusters = [];
+    for (const p of pivots) {
+      const last = clusters[clusters.length - 1];
+      if (last && Math.abs(p.price - last.price) <= tol) {
+        last.sum += p.price; last.count++; last.price = last.sum / last.count;
+      } else {
+        clusters.push({ price: p.price, sum: p.price, count: 1, type: p.type });
+      }
+    }
+    clusters.sort((a, b) => b.count - a.count);
+    return clusters.slice(0, 4);
+  }
+
+  function createPanel(cfg, isSpan2) {
+    const card = document.createElement("section");
+    card.className = "chart-card" + (isSpan2 ? " span-2" : "");
+    card.innerHTML = `
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <span class="card-idx">${cfg.num}</span>
+          <select class="c-select" data-role="sympick" title="Switch symbol for this chart card"></select>
+          <span class="card-chg" data-role="chg">—</span>
+          <span class="card-price" data-role="price">₹—</span>
+        </div>
+        <div class="card-controls">
+          <button class="c-btn active-soft" data-tf="5m">5m</button>
+          <button class="c-btn" data-tf="15m">15m</button>
+          <select class="c-select" data-role="type">
+            <option value="candles" selected>Candles</option>
+            <option value="hollow">Hollow</option>
+            <option value="line">Line</option>
+            <option value="area">Area</option>
+          </select>
+          <button class="c-btn" data-act="save" title="Save drawings for this symbol">Save</button>
+          <button class="c-btn danger" data-act="cleard" title="Clear drawings for this symbol">Del</button>
+          <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
+          <button class="c-btn" data-act="reset" title="Reset chart zoom, pan &amp; Y-scale">↺ Reset</button>
+        </div>
+      </div>
+      <div class="card-sub">
+        <div class="card-ohlc" data-role="ohlc">Loading…</div>
+        <div class="card-ov">
+          <label class="gov-chk"><input type="checkbox" data-ov="ema9" /><span class="sw sw-ema9"></span>EMA 9</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="ema21" /><span class="sw sw-ema21"></span>EMA 21</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="vwap" /><span class="sw sw-vwap"></span>VWAP*</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="sr" /><span class="sw sw-sr"></span>S/R</label>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="card-tools">
+          <button class="ct-btn active" data-tool="crosshair" title="Crosshair">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="range" title="Range Measure">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M16 3l5 5-13 13-5-5L16 3z"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="trend" title="Trendline">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="hline" title="Horizontal Line">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="rect" title="Rectangle">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="fib" title="Fibonacci Retracement (F / 6)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="vline" title="Vertical Line (V / 7)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="ray" title="Extended Ray (E / 8)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="4" y1="18" x2="20" y2="6"/><polyline points="15 6 20 6 20 11"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="position" title="Long/Short R:R 1:2 (L / 9)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none"><rect x="4" y="4" width="16" height="8" fill="rgba(34,197,94,0.25)" stroke="#4ade80"/><rect x="4" y="12" width="16" height="8" fill="rgba(239,68,68,0.25)" stroke="#f87171"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="text" title="Text Note (N / 0)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
+          </button>
+          <div class="ct-spacer"></div>
+          <button class="ct-btn" data-act="undo" title="Undo Last Drawing">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          </button>
+          <button class="ct-btn" data-act="dellast" title="Delete Last Drawing">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          </button>
+        </div>
+        <div class="canvas-wrap"><canvas></canvas></div>
+      </div>
+    `;
+    gridEl.appendChild(card);
+
+    const panel = {
+      cfg,
+      card,
+      canvas: card.querySelector("canvas"),
+      ctx: card.querySelector("canvas").getContext("2d"),
+      wrap: card.querySelector(".canvas-wrap"),
+      chgEl: card.querySelector('[data-role="chg"]'),
+      priceEl: card.querySelector('[data-role="price"]'),
+      ohlcEl: card.querySelector('[data-role="ohlc"]'),
+      typeSel: card.querySelector('[data-role="type"]'),
+      symPick: card.querySelector('[data-role="sympick"]'),
+      autoBtn: card.querySelector('[data-act="auto"]'),
+      tf: "5m",
+      range: "2D",
+      chartType: "candles",
+      autoScale: true,
+      candles: [],
+      tsIndex: new Map(),
+      prevClose: null,
+      ema9: [],
+      ema21: [],
+      vwap: [],
+      sr: [],
+      ov: { ema9: false, ema21: false, vwap: false, sr: false },
+      viewStart: 0,
+      viewEnd: 50,
+      yZoom: 1,
+      yPan: 0,
+      yMin: 0,
+      yMax: 100,
+      hoverX: -1,
+      hoverY: -1,
+      dragging: false,
+      dragMode: null,
+      dragStartX: 0,
+      dragStartY: 0,
+      origStart: 0,
+      origEnd: 0,
+      origYZoom: 1,
+      origYPan: 0,
+      tool: "crosshair",
+      drawings: [],
+      activeDrawing: null,
+    };
+
+    wirePanel(panel);
+    return panel;
+  }
+
+  function resetPanelView(p) {
+    const n = p.candles.length;
+    const intraday = ["1m", "5m", "15m", "30m", "1h"].includes(p.tf);
+    const padR = Math.max(2, Math.min(6, n * 0.02));
+    if (intraday && n > 260) {
+      p.viewStart = n - 220;
+      p.viewEnd = n - 0.5 + padR;
+    } else {
+      p.viewStart = -0.5;
+      p.viewEnd = Math.max(10, n - 0.5 + padR);
+    }
+    p.yZoom = 1;
+    p.yPan = 0;
+    p.autoScale = true;
+    p.autoBtn.classList.add("active-soft");
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hitTestPanelDrawing(p, x, y, plotW, plotH) {
+    const left = MARGIN.left, right = MARGIN.left + plotW;
+    const top = MARGIN.top, bottom = MARGIN.top + plotH;
+    const span = (p.viewEnd - p.viewStart) || 1;
+    const ySpan = (p.yMax - p.yMin) || 1;
+    const toX = (i) => MARGIN.left + ((i - p.viewStart) / span) * plotW;
+    const toY = (pr) => MARGIN.top + (1 - (pr - p.yMin) / ySpan) * plotH;
+    for (let i = p.drawings.length - 1; i >= 0; i--) {
+      const d = p.drawings[i];
+      if (!d) continue;
+      if (d.type === "hline") {
+        if (Math.abs(y - toY(d.price)) <= 7 && x >= left && x <= right) return { index: i, mode: "move", cursor: "ns-resize" };
+      } else if (d.type === "vline") {
+        if (Math.abs(x - toX(d.idx)) <= 7 && y >= top && y <= bottom) return { index: i, mode: "move", cursor: "ew-resize" };
+      } else if (d.type === "text") {
+        const tx = toX(d.idx), ty = toY(d.price);
+        const tw = Math.max(48, (d.text || "Note").length * 7 + 14);
+        if (x >= tx - 8 && x <= tx + tw && y >= ty - 14 && y <= ty + 14) return { index: i, mode: "move", cursor: "move" };
+      } else if (d.i1 != null && d.p1 != null && d.i2 != null && d.p2 != null) {
+        const x1 = toX(d.i1), y1 = toY(d.p1), x2 = toX(d.i2), y2 = toY(d.p2);
+        if (Math.hypot(x - x1, y - y1) <= 10) return { index: i, mode: "p1", cursor: "grab" };
+        if (Math.hypot(x - x2, y - y2) <= 10) return { index: i, mode: "p2", cursor: "grab" };
+        if (d.type === "trend") {
+          if (distToSegment(x, y, x1, y1, x2, y2) <= 7) return { index: i, mode: "move", cursor: "move" };
+        } else if (d.type === "ray") {
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          if (len > 1) {
+            const ex = x1 + (dx / len) * (plotW * 2);
+            const ey = y1 + (dy / len) * (plotW * 2);
+            if (distToSegment(x, y, x1, y1, ex, ey) <= 7) return { index: i, mode: "move", cursor: "move" };
+          }
+        } else {
+          const minX = Math.min(x1, x2) - 4, maxX = Math.max(x1, x2) + 4;
+          const minY = Math.min(y1, y2) - 4, maxY = Math.max(y1, y2) + 4;
+          if (x >= minX && x <= maxX && y >= minY && y <= maxY) return { index: i, mode: "move", cursor: "move" };
+        }
+      }
+    }
+    return null;
+  }
+
+  let _rafDrawAll = 0;
+  function scheduleDrawAll() {
+    if (_rafDrawAll) return;
+    _rafDrawAll = requestAnimationFrame(() => {
+      _rafDrawAll = 0;
+      panels.forEach(drawPanel);
+    });
+  }
+
+  function recomputePanel(p) {
+    const closes = p.candles.map((c) => c.close);
+    p.ema9 = calcEMA(closes, 9);
+    p.ema21 = calcEMA(closes, 21);
+    p.vwap = calcSessionVwap(p.candles);
+    p.sr = calcSR(p.candles);
+  }
+
+  async function loadPanel(p) {
+    const qs = new URLSearchParams({
+      symbol: p.cfg.id,
+      tf: p.tf,
+      range: p.range,
+    });
+    if (shared.endDate) qs.set("end", shared.endDate);
+    try {
+      const res = await fetch(`/api/candles?${qs.toString()}`);
+      const d = await res.json();
+      p.candles = d.candles || [];
+      p.prevClose = d.prevClose;
+      p.tsIndex = new Map();
+      p.candles.forEach((c, i) => p.tsIndex.set(c.ts, i));
+      recomputePanel(p);
+      try {
+        const dr = await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`);
+        const dj = await dr.json();
+        p.drawings = Array.isArray(dj.drawings) ? dj.drawings : [];
+      } catch {
+        p.drawings = [];
+      }
+      resetPanelView(p);
+      updatePanelHeader(p);
+      drawPanel(p);
+    } catch (e) {
+      p.ohlcEl.textContent = "Failed to load";
+      console.error(e);
+    }
+  }
+
+  function updatePanelHeader(p) {
+    if (!p.candles.length) {
+      p.priceEl.textContent = "₹—";
+      p.chgEl.textContent = "—";
+      return;
+    }
+    const last = p.candles[p.candles.length - 1].close;
+    p.priceEl.textContent = "₹" + fmtNum(last);
+    if (p.prevClose) {
+      const pct = ((last - p.prevClose) / p.prevClose) * 100;
+      p.chgEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+      p.chgEl.className = `card-chg ${pct >= 0 ? "up" : "down"}`;
+    }
+  }
+
+  function drawPanel(p) {
+    const rect = p.wrap.getBoundingClientRect();
+    const w = Math.max(180, Math.floor(rect.width));
+    const h = Math.max(120, Math.floor(rect.height));
+    const dpr = window.devicePixelRatio || 1;
+    if (p.canvas.width !== w * dpr || p.canvas.height !== h * dpr) {
+      p.canvas.width = w * dpr;
+      p.canvas.height = h * dpr;
+      p.canvas.style.width = w + "px";
+      p.canvas.style.height = h + "px";
+    }
+    const ctx = p.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.fillStyle = isLight ? "#f7f9fc" : "#0b1019";
+    ctx.fillRect(0, 0, w, h);
+
+    if (!p.candles.length) {
+      ctx.fillStyle = isLight ? "#64748b" : "#64748b";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No data", w / 2, h / 2);
+      return;
+    }
+
+    const plotW = w - MARGIN.left - MARGIN.right;
+    const plotH = h - MARGIN.top - MARGIN.bottom;
+    const i0 = Math.max(0, Math.floor(p.viewStart));
+    const i1 = Math.min(p.candles.length - 1, Math.ceil(p.viewEnd));
+    const span = p.viewEnd - p.viewStart;
+
+    let lo = Infinity, hi = -Infinity;
+    for (let i = i0; i <= i1; i++) {
+      const c = p.candles[i];
+      if (c.low < lo) lo = c.low;
+      if (c.high > hi) hi = c.high;
+    }
+    if (!Number.isFinite(lo) || hi === lo) { lo = lo || 0; hi = lo + 50; }
+    const pad = (hi - lo) * 0.08;
+    lo -= pad; hi += pad;
+    const mid = (lo + hi) / 2;
+    const half = ((hi - lo) / 2) * p.yZoom;
+    const yMin = mid - half + p.yPan;
+    const yMax = mid + half + p.yPan;
+    p.yMin = yMin;
+    p.yMax = yMax;
+
+    const idxToX = (idx) => MARGIN.left + ((idx - p.viewStart) / span) * plotW;
+    const pToY = (val) => MARGIN.top + (1 - (val - yMin) / (yMax - yMin)) * plotH;
+
+    // Grid & Y labels
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let k = 0; k <= 4; k++) {
+      const v = yMin + (k / 4) * (yMax - yMin);
+      const y = Math.round(pToY(v)) + 0.5;
+      ctx.strokeStyle = isLight ? "#e2e8f0" : "#141d2c";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, y);
+      ctx.lineTo(MARGIN.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = isLight ? "#475569" : "#7b8ca6";
+      ctx.fillText(v.toFixed(1), MARGIN.left + plotW + 6, y);
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(MARGIN.left, MARGIN.top, plotW, plotH);
+    ctx.clip();
+
+    // Day separators
+    const intraday = ["1m", "5m", "15m", "30m", "1h"].includes(p.tf);
+    const visCount = i1 - i0 + 1;
+    const dayMarks = [];
+    if (intraday && visCount <= 1200) {
+      for (let i = i0; i <= i1; i++) {
+        if (i > 0 && p.candles[i].date !== p.candles[i - 1].date) {
+          const x = Math.round(idxToX(i)) + 0.5;
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = isLight ? "#cbd5e1" : "#223047";
+          ctx.beginPath();
+          ctx.moveTo(x, MARGIN.top);
+          ctx.lineTo(x, MARGIN.top + plotH);
+          ctx.stroke();
+          ctx.restore();
+          dayMarks.push({ x, date: p.candles[i].date });
+        }
+      }
+    }
+
+    // Psychological round-number levels
+    if (shared.psychLevels) {
+      const ySpan = yMax - yMin;
+      const isLarge = p.cfg.id === "BANKNIFTY" || p.cfg.id === "SENSEX";
+      let step = isLarge ? 500 : 100;
+      let major = isLarge ? 1000 : 500;
+      if (!isLarge) {
+        if (ySpan > 3500) { step = 1000; major = 2000; }
+        else if (ySpan > 1800) { step = 500; major = 1000; }
+        else if (ySpan < 180) { step = 50; major = 100; }
+      } else {
+        if (ySpan > 12000) { step = 2000; major = 5000; }
+        else if (ySpan > 6000) { step = 1000; major = 2000; }
+        else if (ySpan < 450) { step = 100; major = 500; }
+      }
+      const firstLv = Math.ceil(yMin / step) * step;
+      ctx.save();
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      for (let lv = firstLv; lv <= yMax; lv += step) {
+        const y = Math.round(pToY(lv)) + 0.5;
+        const isMajor = lv % major === 0;
+        ctx.setLineDash(isMajor ? [6, 4] : [2, 4]);
+        ctx.strokeStyle = isMajor ? "rgba(245, 158, 11, 0.55)" : "rgba(245, 158, 11, 0.25)";
+        ctx.lineWidth = isMajor ? 1.2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = isMajor ? "rgba(252, 211, 77, 0.9)" : "rgba(245, 158, 11, 0.55)";
+        ctx.fillText(lv.toLocaleString("en-IN"), MARGIN.left + 6, y - 2);
+      }
+      ctx.restore();
+    }
+
+    // S/R levels
+    if (p.ov.sr) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      for (const lv of p.sr) {
+        const y = pToY(lv.price);
+        ctx.strokeStyle = lv.type === "R" ? "rgba(248,113,113,0.45)" : "rgba(56,189,248,0.45)";
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Series
+    if (p.chartType === "line" || p.chartType === "area") {
+      ctx.beginPath();
+      let started = false, fx = 0, lx = 0;
+      const step = Math.max(1, Math.floor(visCount / Math.max(300, plotW)));
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i), y = pToY(p.candles[i].close);
+        if (!started) { ctx.moveTo(x, y); fx = x; started = true; } else ctx.lineTo(x, y);
+        lx = x;
+      }
+      ctx.strokeStyle = p.cfg.color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      if (p.chartType === "area" && started) {
+        ctx.lineTo(lx, MARGIN.top + plotH);
+        ctx.lineTo(fx, MARGIN.top + plotH);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(0, MARGIN.top, 0, MARGIN.top + plotH);
+        g.addColorStop(0, "rgba(56,189,248,0.22)");
+        g.addColorStop(1, "rgba(56,189,248,0.0)");
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+    } else if (visCount > plotW * 1.5) {
+      const buckets = Math.max(1, Math.floor(plotW));
+      const perPx = visCount / buckets;
+      for (let b = 0; b < buckets; b++) {
+        const s = i0 + Math.floor(b * perPx);
+        const e = Math.min(i1, i0 + Math.floor((b + 1) * perPx));
+        if (s > i1) break;
+        let bhi = -Infinity, blo = Infinity;
+        for (let i = s; i <= e; i++) {
+          if (p.candles[i].high > bhi) bhi = p.candles[i].high;
+          if (p.candles[i].low < blo) blo = p.candles[i].low;
+        }
+        const x = MARGIN.left + b + 0.5;
+        ctx.strokeStyle = p.candles[e].close >= p.candles[s].open ? "#22c55e" : "#ef4444";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, pToY(bhi));
+        ctx.lineTo(x, pToY(blo));
+        ctx.stroke();
+      }
+    } else {
+      const bw = Math.max(1.5, Math.min(12, (plotW / span) * 0.66));
+      for (let i = i0; i <= i1; i++) {
+        const c = p.candles[i];
+        const x = idxToX(i);
+        const yO = pToY(c.open), yC = pToY(c.close), yH = pToY(c.high), yL = pToY(c.low);
+        const up = c.close >= c.open;
+        const col = up ? "#22c55e" : "#ef4444";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(x) + 0.5, yH);
+        ctx.lineTo(Math.round(x) + 0.5, yL);
+        ctx.stroke();
+        const top = Math.min(yO, yC);
+        const bh = Math.max(1.2, Math.abs(yC - yO));
+        if (p.chartType === "hollow" && up) {
+          ctx.fillStyle = isLight ? "#f7f9fc" : "#0b1019";
+          ctx.fillRect(x - bw / 2, top, bw, bh);
+          ctx.strokeRect(x - bw / 2, top, bw, bh);
+        } else {
+          ctx.fillStyle = col;
+          ctx.fillRect(x - bw / 2, top, bw, bh);
+        }
+      }
+    }
+
+    // Overlays
+    const drawOv = (arr, col, dashed = false) => {
+      ctx.save();
+      if (dashed) ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let st = false;
+      for (let i = i0; i <= i1; i++) {
+        const v = arr[i];
+        if (v == null) { st = false; continue; }
+        const x = idxToX(i), y = pToY(v);
+        if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (p.ov.ema9) drawOv(p.ema9, "#f59e0b");
+    if (p.ov.ema21) drawOv(p.ema21, "#a855f7");
+    if (p.ov.vwap) drawOv(p.vwap, "#ec4899", true);
+
+    // User drawings on this card
+    const dList = p.activeDrawing ? [...p.drawings, p.activeDrawing] : p.drawings;
+    for (const d of dList) {
+      if (d.type === "hline") {
+        const y = pToY(d.price);
+        ctx.strokeStyle = d.color || "#38bdf8";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+      } else if (d.type === "trend") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        ctx.strokeStyle = d.color || "#facc15";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      } else if (d.type === "rect" || d.type === "range") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        const isUp = d.p2 >= d.p1;
+        ctx.fillStyle = d.type === "range"
+          ? isUp ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)"
+          : "rgba(56,189,248,0.12)";
+        ctx.strokeStyle = d.type === "range"
+          ? isUp ? "#4ade80" : "#f87171"
+          : "#38bdf8";
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        if (d.type === "range") {
+          const diff = d.p2 - d.p1;
+          const pct = d.p1 ? (diff / d.p1) * 100 : 0;
+          const idxA = Math.max(0, Math.min(p.candles.length - 1, Math.round(Math.min(d.i1, d.i2))));
+          const idxB = Math.max(0, Math.min(p.candles.length - 1, Math.round(Math.max(d.i1, d.i2))));
+          const bars = Math.abs(idxB - idxA);
+          const cA = p.candles[idxA];
+          const cB = p.candles[idxB];
+          const isIntra = ["1m", "5m", "15m", "30m", "1h"].includes(p.tf);
+          const fmtS = (c) => (!c ? "" : isIntra ? `${fmtShortDate(c.date)} ${c.time}` : fmtShortDate(c.date));
+          const lbl1 = `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%) • ${bars} bars`;
+          const lbl2 = cA && cB ? `${fmtS(cA)} → ${fmtS(cB)}` : "";
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          const w1 = ctx.measureText(lbl1).width;
+          ctx.font = "9px ui-monospace, monospace";
+          const w2 = lbl2 ? ctx.measureText(lbl2).width : 0;
+          const bw = Math.max(w1, w2) + 12;
+          const bh = lbl2 ? 30 : 18;
+          const lx = Math.max(MARGIN.left + bw / 2 + 2, Math.min(MARGIN.left + plotW - bw / 2 - 2, (x1 + x2) / 2));
+          const boxTop = Math.min(y1, y2);
+          const boxBot = Math.max(y1, y2);
+          let ly = boxBot + bh / 2 + 8;
+          if (ly + bh / 2 > MARGIN.top + plotH - 2) {
+            ly = boxTop - bh / 2 - 8;
+          }
+          ly = Math.max(MARGIN.top + bh / 2 + 2, Math.min(MARGIN.top + plotH - bh / 2 - 2, ly));
+          ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+          ctx.strokeStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(lx - bw / 2, ly - bh / 2, bw, bh, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          ctx.fillStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.fillText(lbl1, lx, lbl2 ? ly - 6 : ly);
+          if (lbl2) {
+            ctx.font = "9px ui-monospace, monospace";
+            ctx.fillStyle = "#cbd5e1";
+            ctx.fillText(lbl2, lx, ly + 7);
+          }
+        }
+      } else if (d.type === "fib") {
+        const x1 = idxToX(Math.min(d.i1, d.i2));
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 70);
+        const diff = d.p2 - d.p1;
+        ctx.font = "9px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        for (const lv of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+          const pr = d.p2 - diff * lv;
+          const y = pToY(pr);
+          ctx.strokeStyle = lv === 0.618 || lv === 0.5 ? "#f59e0b" : "rgba(148,163,184,0.55)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+          ctx.fillStyle = lv === 0.618 || lv === 0.5 ? "#fcd34d" : "#cbd5e1";
+          ctx.fillText(`${(lv * 100).toFixed(1)}%`, x1 + 3, y - 1);
+        }
+      } else if (d.type === "vline") {
+        const x = Math.round(idxToX(d.idx)) + 0.5;
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = d.color || "#c084fc";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, MARGIN.top);
+        ctx.lineTo(x, MARGIN.top + plotH);
+        ctx.stroke();
+        ctx.restore();
+      } else if (d.type === "ray") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        let ex = x2, ey = y2;
+        const dx = x2 - x1;
+        if (Math.abs(dx) > 1) {
+          ex = dx > 0 ? MARGIN.left + plotW : MARGIN.left;
+          ey = y1 + ((y2 - y1) / dx) * (ex - x1);
+        }
+        ctx.strokeStyle = d.color || "#38bdf8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      } else if (d.type === "position") {
+        const x1 = idxToX(Math.min(d.i1, d.i2));
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 65);
+        const entry = d.p1, target = d.p2, reward = target - entry, risk = reward * 0.5, stop = entry - risk;
+        const yE = pToY(entry), yT = pToY(target), yS = pToY(stop);
+        ctx.fillStyle = "rgba(34,197,94,0.16)";
+        ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        ctx.strokeStyle = "#4ade80";
+        ctx.strokeRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        ctx.fillStyle = "rgba(239,68,68,0.16)";
+        ctx.fillRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        ctx.strokeStyle = "#f87171";
+        ctx.strokeRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        ctx.font = "bold 9px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText(`TGT ${target.toFixed(1)} (1:2)`, x1 + 4, (yE + yT) / 2);
+        ctx.fillStyle = "#f87171";
+        ctx.fillText(`SL ${stop.toFixed(1)}`, x1 + 4, (yE + yS) / 2);
+      } else if (d.type === "text") {
+        const x = idxToX(d.idx), y = pToY(d.price);
+        const txt = d.text || "Note";
+        ctx.font = "bold 10px -apple-system, Segoe UI, sans-serif";
+        const tw = ctx.measureText(txt).width + 10;
+        ctx.fillStyle = "rgba(15,23,42,0.92)";
+        ctx.strokeStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.roundRect(x - 3, y - 9, tw, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f1f5f9";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, x + 2, y);
+      }
+    }
+
+    // Synced reference horizontal line (e.g. 09:25 Close)
+    let refPrice = null;
+    if (shared.refLine) {
+      const latestDate = p.candles[p.candles.length - 1].date;
+      const targetDate = (shared.endDate && shared.endDate < latestDate) ? latestDate : (shared.endDate || latestDate);
+      let match = null;
+      for (let i = p.candles.length - 1; i >= 0; i--) {
+        if (p.candles[i].date === targetDate && p.candles[i].time === shared.refLine.time) {
+          match = p.candles[i];
+          break;
+        }
+      }
+      if (!match) {
+        for (let i = p.candles.length - 1; i >= 0; i--) {
+          if (p.candles[i].time === shared.refLine.time) {
+            match = p.candles[i];
+            break;
+          }
+        }
+      }
+      if (match) {
+        refPrice = match[shared.refLine.field];
+        const ry = pToY(refPrice);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, ry);
+        ctx.lineTo(MARGIN.left + plotW, ry);
+        ctx.stroke();
+      }
+    }
+
+    // Synced crosshair
+    let activeIdx = p.candles.length - 1;
+    if (shared.syncedTs && p.tsIndex.has(shared.syncedTs)) {
+      activeIdx = p.tsIndex.get(shared.syncedTs);
+      const sx = Math.round(idxToX(activeIdx)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(148,163,184,0.5)";
+      ctx.beginPath();
+      ctx.moveTo(sx, MARGIN.top);
+      ctx.lineTo(sx, MARGIN.top + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.hoverY >= MARGIN.top && p.hoverY <= MARGIN.top + plotH) {
+      const hy = Math.round(p.hoverY) + 0.5;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(148,163,184,0.4)";
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, hy);
+      ctx.lineTo(MARGIN.left + plotW, hy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore(); // end clip
+
+    // Ref-line right axis tag
+    if (refPrice != null) {
+      const ry = pToY(refPrice);
+      if (ry >= MARGIN.top && ry <= MARGIN.top + plotH) {
+        const tag = `${shared.refLine.time} ${refPrice.toFixed(0)}`;
+        ctx.fillStyle = "#0ea5e9";
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + plotW + 2, ry - 8, MARGIN.right - 5, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#04131c";
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ry);
+      }
+    }
+
+    // Latest candle price tag on right Y-axis
+    const lastBar = p.candles[p.candles.length - 1];
+    if (lastBar) {
+      const ly = pToY(lastBar.close);
+      if (ly >= MARGIN.top && ly <= MARGIN.top + plotH) {
+        ctx.fillStyle = lastBar.close >= lastBar.open ? "#16a34a" : "#dc2626";
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + plotW + 2, ly - 8, MARGIN.right - 5, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lastBar.close.toFixed(1), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ly);
+      }
+    }
+
+    // X-axis labels (show day boundary dates + intraday times in between)
+    ctx.font = "9.5px ui-monospace, monospace";
+    ctx.fillStyle = isLight ? "#475569" : "#6e809d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    if (intraday) {
+      const dayXs = dayMarks.map((m) => m.x);
+      if (dayMarks.length) {
+        ctx.fillStyle = isLight ? "#1e293b" : "#94a3b8";
+        for (const m of dayMarks) {
+          if (m.x > MARGIN.left + 30 && m.x < MARGIN.left + plotW - 30) {
+            ctx.fillText(fmtShortDate(m.date), m.x, MARGIN.top + plotH + 4);
+          }
+        }
+      }
+      ctx.fillStyle = isLight ? "#64748b" : "#6e809d";
+      const minSpacing = 62;
+      const step = Math.max(1, Math.ceil((visCount * minSpacing) / Math.max(1, plotW)));
+      let lastDrawnX = -999;
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i);
+        if (x < MARGIN.left + 26 || x > MARGIN.left + plotW - 26) continue;
+        if (x - lastDrawnX < minSpacing - 6) continue;
+        if (dayXs.some((dx) => Math.abs(dx - x) < 42)) continue;
+        ctx.fillText(p.candles[i].time, x, MARGIN.top + plotH + 4);
+        lastDrawnX = x;
+      }
+    } else {
+      const step = Math.max(1, Math.floor(visCount / 5));
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i);
+        if (x > MARGIN.left + 28 && x < MARGIN.left + plotW - 28) {
+          ctx.fillText(p.candles[i].date, x, MARGIN.top + plotH + 4);
+        }
+      }
+    }
+
+    // Synced crosshair X-axis timestamp pill
+    if (shared.syncedTs && p.tsIndex.has(shared.syncedTs)) {
+      const sc = p.candles[activeIdx];
+      if (sc) {
+        const sx = idxToX(activeIdx);
+        if (sx >= MARGIN.left && sx <= MARGIN.left + plotW) {
+          const tLabel = intraday ? `${fmtShortDate(sc.date).replace(/\s+\d{4}$/, "")} • ${sc.time}` : sc.date;
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          const tw = ctx.measureText(tLabel).width + 10;
+          const bx = Math.max(MARGIN.left, Math.min(MARGIN.left + plotW - tw, sx - tw / 2));
+          ctx.fillStyle = "#1e293b";
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, MARGIN.top + plotH + 1, tw, 16, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#f1f5f9";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tLabel, bx + tw / 2, MARGIN.top + plotH + 9);
+        }
+      }
+    }
+
+    // Hover crosshair Y-axis price pill
+    if (p.hoverY >= MARGIN.top && p.hoverY <= MARGIN.top + plotH) {
+      const hp = yMin + (1 - (p.hoverY - MARGIN.top) / plotH) * (yMax - yMin);
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.roundRect(MARGIN.left + plotW + 2, p.hoverY - 8, MARGIN.right - 5, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(hp.toFixed(1), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, p.hoverY);
+    }
+
+    // Update compact OHLC line
+    const c = p.candles[activeIdx];
+    if (c) {
+      const cls = c.close >= c.open ? "up" : "down";
+      p.ohlcEl.innerHTML =
+        `${c.ts} • O:<span class="${cls}">${c.open.toFixed(1)}</span> ` +
+        `H:<span class="${cls}">${c.high.toFixed(1)}</span> ` +
+        `L:<span class="${cls}">${c.low.toFixed(1)}</span> ` +
+        `C:<span class="${cls}">${c.close.toFixed(1)}</span>`;
+    }
+  }
+
+  function wirePanel(p) {
+    // Per-card symbol picker (mix indices & stocks freely in the 2×2 grid)
+    if (p.symPick && typeof allSymbols !== "undefined" && allSymbols.length) {
+      p.symPick.innerHTML = allSymbols
+        .map((s) => `<option value="${s.symbol}"${s.symbol === p.cfg.id ? " selected" : ""}>${s.label}</option>`)
+        .join("");
+      p.symPick.addEventListener("change", () => {
+        const chosen = allSymbols.find((s) => s.symbol === p.symPick.value);
+        if (!chosen) return;
+        p.cfg = {
+          id: chosen.symbol,
+          num: p.cfg.num,
+          label: chosen.label,
+          name: chosen.name,
+          color: chosen.color,
+          hasVolume: Boolean(chosen.hasVolume),
+        };
+        loadPanel(p);
+      });
+    }
+
+    // Per-card quick TF buttons
+    p.card.querySelectorAll(".c-btn[data-tf]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        p.tf = btn.dataset.tf;
+        p.card.querySelectorAll(".c-btn[data-tf]").forEach((b) =>
+          b.classList.toggle("active-soft", b.dataset.tf === p.tf)
+        );
+        loadPanel(p);
+      });
+    });
+
+    p.typeSel.addEventListener("change", () => {
+      p.chartType = p.typeSel.value;
+      drawPanel(p);
+    });
+
+    p.card.querySelector('[data-act="zin"]')?.addEventListener("click", () => {
+      const span = p.viewEnd - p.viewStart;
+      const mid = (p.viewStart + p.viewEnd) / 2;
+      const next = Math.max(12, span * 0.75);
+      p.viewStart = mid - next / 2;
+      p.viewEnd = mid + next / 2;
+      drawPanel(p);
+    });
+    p.card.querySelector('[data-act="zout"]')?.addEventListener("click", () => {
+      const span = p.viewEnd - p.viewStart;
+      const mid = (p.viewStart + p.viewEnd) / 2;
+      const next = Math.min(p.candles.length * 1.3, span * 1.33);
+      p.viewStart = mid - next / 2;
+      p.viewEnd = mid + next / 2;
+      drawPanel(p);
+    });
+    p.autoBtn.addEventListener("click", () => {
+      p.autoScale = !p.autoScale;
+      if (p.autoScale) { p.yZoom = 1; p.yPan = 0; }
+      p.autoBtn.classList.toggle("active-soft", p.autoScale);
+      drawPanel(p);
+    });
+    p.card.querySelector('[data-act="reset"]').addEventListener("click", () => {
+      resetPanelView(p);
+      drawPanel(p);
+    });
+
+    // Save / Clear drawings for this symbol
+    p.card.querySelector('[data-act="save"]').addEventListener("click", async () => {
+      try {
+        await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ drawings: p.drawings }),
+        });
+        const btn = p.card.querySelector('[data-act="save"]');
+        const old = btn.textContent;
+        btn.textContent = "Saved!";
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      } catch {}
+    });
+
+    p.card.querySelector('[data-act="cleard"]').addEventListener("click", async () => {
+      p.drawings = [];
+      try {
+        await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`, { method: "DELETE" });
+      } catch {}
+      drawPanel(p);
+    });
+
+    // Left drawing toolbar
+    p.card.querySelectorAll(".ct-btn[data-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setActivePanel(p);
+        setPanelTool(p, btn.dataset.tool);
+      });
+    });
+
+    p.card.querySelector('[data-act="undo"]').addEventListener("click", () => {
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+    });
+    p.card.querySelector('[data-act="dellast"]').addEventListener("click", () => {
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+    });
+
+    p.card.querySelectorAll("input[data-ov]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        p.ov[chk.dataset.ov] = chk.checked;
+        drawPanel(p);
+      });
+    });
+
+    p.canvas.addEventListener("mousemove", (e) => {
+      setActivePanel(p);
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+      p.hoverX = x;
+      p.hoverY = y;
+
+      if (p.dragging) {
+        if (p.dragMode === "pan") {
+          const span = p.origEnd - p.origStart;
+          const dIdx = -((x - p.dragStartX) / plotW) * span;
+          p.viewStart = p.origStart + dIdx;
+          p.viewEnd = p.origEnd + dIdx;
+          if (!p.autoScale) {
+            p.yPan = p.origYPan + ((y - p.dragStartY) / plotH) * (p.yMax - p.yMin || 1);
+          }
+        } else if (p.dragMode === "yscale") {
+          p.yZoom = Math.max(0.2, Math.min(5, p.origYZoom * Math.exp((y - p.dragStartY) * 0.008)));
+          p.autoScale = false;
+          p.autoBtn.classList.remove("active-soft");
+        } else if (p.dragMode === "draw" && p.activeDrawing) {
+          p.activeDrawing.i2 = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          p.activeDrawing.p2 = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+        } else if (p.dragMode === "editDraw" && p.editDraw) {
+          const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          const curP = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+          const { drawing, mode, startIdx, startPrice, orig } = p.editDraw;
+          const dIdx = idxF - startIdx;
+          const dP = curP - startPrice;
+          if (mode === "p1") {
+            drawing.i1 = idxF;
+            drawing.p1 = curP;
+          } else if (mode === "p2") {
+            drawing.i2 = idxF;
+            drawing.p2 = curP;
+          } else if (drawing.type === "hline") {
+            drawing.price = orig.price + dP;
+          } else if (drawing.type === "vline") {
+            drawing.idx = orig.idx + dIdx;
+          } else if (drawing.type === "text") {
+            drawing.idx = orig.idx + dIdx;
+            drawing.price = orig.price + dP;
+          } else {
+            drawing.i1 = orig.i1 + dIdx;
+            drawing.p1 = orig.p1 + dP;
+            drawing.i2 = orig.i2 + dIdx;
+            drawing.p2 = orig.p2 + dP;
+          }
+        }
+        drawPanel(p);
+        return;
+      }
+
+      if (x > MARGIN.left + plotW) {
+        p.canvas.style.cursor = "ns-resize";
+      } else if (p.tool === "crosshair") {
+        const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+        p.canvas.style.cursor = hit ? hit.cursor : "crosshair";
+      } else {
+        p.canvas.style.cursor = "cell";
+      }
+      const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
+      if (p.candles[idx]) {
+        shared.syncedTs = p.candles[idx].ts;
+        scheduleDrawAll();
+      }
+    });
+
+    p.canvas.addEventListener("mouseleave", () => {
+      p.hoverX = -1;
+      p.hoverY = -1;
+      shared.syncedTs = null;
+      scheduleDrawAll();
+    });
+
+    p.canvas.addEventListener("mousedown", (e) => {
+      setActivePanel(p);
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+      p.dragStartX = x;
+      p.dragStartY = y;
+      if (x > MARGIN.left + plotW) {
+        p.dragging = true;
+        p.dragMode = "yscale";
+        p.origYZoom = p.yZoom;
+      } else if (p.tool !== "crosshair") {
+        const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+        const price = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+        if (p.tool === "hline") {
+          p.drawings.push({ type: "hline", price, color: "#38bdf8" });
+          setPanelTool(p, "crosshair");
+          drawPanel(p);
+          return;
+        }
+        if (p.tool === "vline") {
+          p.drawings.push({ type: "vline", idx: idxF, color: "#c084fc" });
+          setPanelTool(p, "crosshair");
+          drawPanel(p);
+          return;
+        }
+        if (p.tool === "text") {
+          const note = window.prompt(`Note for ${p.cfg.label}:`);
+          if (note && note.trim()) {
+            p.drawings.push({ type: "text", idx: idxF, price, text: note.trim() });
+          }
+          setPanelTool(p, "crosshair");
+          drawPanel(p);
+          return;
+        }
+        p.dragging = true;
+        p.dragMode = "draw";
+        p.activeDrawing = { type: p.tool, i1: idxF, p1: price, i2: idxF, p2: price };
+        drawPanel(p);
+      } else {
+        const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+        if (hit) {
+          p.selectedDrawIdx = hit.index;
+          const target = p.drawings[hit.index];
+          p.dragging = true;
+          p.dragMode = "editDraw";
+          p.editDraw = {
+            drawing: target,
+            mode: hit.mode,
+            startIdx: p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart),
+            startPrice: p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin),
+            orig: { ...target },
+          };
+          p.canvas.style.cursor = "grabbing";
+          drawPanel(p);
+          return;
+        }
+        p.selectedDrawIdx = -1;
+        p.dragging = true;
+        p.dragMode = "pan";
+        p.origStart = p.viewStart;
+        p.origEnd = p.viewEnd;
+        p.origYPan = p.yPan;
+      }
+    });
+
+    // Right-click drawing on grid card deletes just that drawing
+    p.canvas.addEventListener("contextmenu", (e) => {
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+      const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+      if (hit) {
+        e.preventDefault();
+        p.drawings.splice(hit.index, 1);
+        p.selectedDrawIdx = -1;
+        drawPanel(p);
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (p.dragging && p.dragMode === "draw" && p.activeDrawing) {
+        p.drawings.push(p.activeDrawing);
+        p.activeDrawing = null;
+        setPanelTool(p, "crosshair");
+        drawPanel(p);
+      } else if (p.dragging && p.dragMode === "editDraw") {
+        p.editDraw = null;
+        p.canvas.style.cursor = "crosshair";
+        drawPanel(p);
+      }
+      p.dragging = false;
+      p.dragMode = null;
+    });
+
+    p.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = p.canvas.getBoundingClientRect();
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - MARGIN.left) / plotW));
+      const span = p.viewEnd - p.viewStart;
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        const sh = ((e.shiftKey ? e.deltaY : e.deltaX) / 500) * span;
+        p.viewStart += sh;
+        p.viewEnd += sh;
+      } else {
+        const next = Math.max(12, Math.min(p.candles.length * 1.3, span * (e.deltaY > 0 ? 1.15 : 0.87)));
+        const anchor = p.viewStart + span * ratio;
+        p.viewStart = anchor - next * ratio;
+        p.viewEnd = anchor + next * (1 - ratio);
+      }
+      drawPanel(p);
+    }, { passive: false });
+
+    p.canvas.addEventListener("dblclick", () => {
+      resetPanelView(p);
+      drawPanel(p);
+    });
+  }
+
+  function loadAll() {
+    panels.forEach(loadPanel);
+  }
+
+  // Global controls
+  document.getElementById("loadDateBtn").addEventListener("click", () => {
+    shared.endDate = sharedDateInput.value;
+    loadAll();
+  });
+
+  document.getElementById("latestBtn").addEventListener("click", () => {
+    shared.endDate = shared.commonLatest;
+    sharedDateInput.value = shared.commonLatest;
+    loadAll();
+  });
+
+  globalTf.addEventListener("change", () => {
+    const tf = globalTf.value;
+    panels.forEach((p) => {
+      p.tf = tf;
+      p.card.querySelectorAll(".c-btn[data-tf]").forEach((b) =>
+        b.classList.toggle("active-soft", b.dataset.tf === tf)
+      );
+    });
+    loadAll();
+  });
+
+  globalRange.addEventListener("change", () => {
+    const rng = globalRange.value;
+    panels.forEach((p) => { p.range = rng; });
+    loadAll();
+  });
+
+  globalType.addEventListener("change", () => {
+    const t = globalType.value;
+    panels.forEach((p) => {
+      p.chartType = t;
+      p.typeSel.value = t;
+      drawPanel(p);
+    });
+  });
+
+  // Global overlay checkboxes
+  [
+    ["gEma9", "ema9"],
+    ["gEma21", "ema21"],
+    ["gVwap", "vwap"],
+    ["gSr", "sr"],
+  ].forEach(([id, key]) => {
+    document.getElementById(id).addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      panels.forEach((p) => {
+        p.ov[key] = checked;
+        const local = p.card.querySelector(`input[data-ov="${key}"]`);
+        if (local) local.checked = checked;
+        drawPanel(p);
+      });
+    });
+  });
+
+  // Reference H-Line Draw / Clear
+  document.getElementById("drawRefBtn").addEventListener("click", () => {
+    const t = (refTimeInput.value || "").trim();
+    if (!/^\d{2}:\d{2}$/.test(t)) {
+      refStatus.textContent = "Use HH:MM";
+      return;
+    }
+    shared.refLine = { time: t, field: refPriceSelect.value };
+    refStatus.textContent = `${t} (${refPriceSelect.value})`;
+    panels.forEach(drawPanel);
+  });
+
+  document.getElementById("clearRefBtn").addEventListener("click", () => {
+    shared.refLine = null;
+    refStatus.textContent = "";
+    panels.forEach(drawPanel);
+  });
+
+  const psychBtn = document.getElementById("psychBtn");
+  psychBtn.addEventListener("click", () => {
+    shared.psychLevels = !shared.psychLevels;
+    psychBtn.classList.toggle("on", shared.psychLevels);
+    psychBtn.textContent = shared.psychLevels ? "Psych Levels: ON" : "Psych Levels: OFF";
+    panels.forEach(drawPanel);
+  });
+
+  const gridFullscreenBtn = document.getElementById("gridFullscreenBtn");
+  if (gridFullscreenBtn) {
+    const syncGridFs = () => {
+      const isFs = Boolean(document.fullscreenElement);
+      gridFullscreenBtn.classList.toggle("active-soft", isFs);
+      gridFullscreenBtn.textContent = isFs ? "✕ Exit" : "⛶ Full";
+      setTimeout(() => panels.forEach(drawPanel), 60);
+    };
+    gridFullscreenBtn.addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {}
+    });
+    document.addEventListener("fullscreenchange", syncGridFs);
+  }
+
+  window.addEventListener("resize", () => panels.forEach(drawPanel));
+
+  // Global keyboard shortcuts targeting the active (hovered / last clicked) chart card
+  window.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    const p = shared.activePanel || panels[0];
+    if (!p) return;
+    const k = e.key.toLowerCase();
+
+    if ((e.ctrlKey || e.metaKey) && k === "z") {
+      e.preventDefault();
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && k === "s") {
+      e.preventDefault();
+      p.card.querySelector('[data-act="save"]')?.click();
+      return;
+    }
+    if (k === "c" || k === "1") setPanelTool(p, "crosshair");
+    else if (k === "m" || k === "2") setPanelTool(p, "range");
+    else if (k === "t" || k === "3") setPanelTool(p, "trend");
+    else if (k === "h" || k === "4") setPanelTool(p, "hline");
+    else if (k === "r" || k === "5") setPanelTool(p, "rect");
+    else if (k === "f" || k === "6") setPanelTool(p, "fib");
+    else if (k === "v" || k === "7") setPanelTool(p, "vline");
+    else if (k === "e" || k === "8") setPanelTool(p, "ray");
+    else if (k === "l" || k === "9") setPanelTool(p, "position");
+    else if (k === "n" || k === "0") setPanelTool(p, "text");
+    else if (k === "z" || k === "x" || k === "delete" || k === "backspace") {
+      if (p.selectedDrawIdx != null && p.selectedDrawIdx >= 0 && p.selectedDrawIdx < p.drawings.length) {
+        p.drawings.splice(p.selectedDrawIdx, 1);
+        p.selectedDrawIdx = -1;
+        drawPanel(p);
+      } else if (p.drawings.length) {
+        p.drawings.pop();
+        drawPanel(p);
+      }
+    } else if (k === "p") {
+      psychBtn.click();
+    } else if (k === "s") {
+      const gSr = document.getElementById("gSr");
+      if (gSr) { gSr.checked = !gSr.checked; gSr.dispatchEvent(new Event("change")); }
+    } else if (k === "g") {
+      window.location.href = "index.html";
+    } else if (k === "escape") {
+      setPanelTool(p, "crosshair");
+      p.activeDrawing = null;
+      resetPanelView(p);
+      drawPanel(p);
+    } else if (k === "+" || k === "=") {
+      p.card.querySelector('[data-act="zin"]')?.click();
+    } else if (k === "-") {
+      p.card.querySelector('[data-act="zout"]')?.click();
+    } else if (e.key === "ArrowLeft") {
+      const span = p.viewEnd - p.viewStart;
+      p.viewStart -= span * 0.12;
+      p.viewEnd -= span * 0.12;
+      drawPanel(p);
+    } else if (e.key === "ArrowRight") {
+      const span = p.viewEnd - p.viewStart;
+      p.viewStart += span * 0.12;
+      p.viewEnd += span * 0.12;
+      drawPanel(p);
+    }
+  });
+
+  let allSymbols = [];
+  let gridGroup = "indices";
+
+  function rebuildGridPanels() {
+    gridEl.innerHTML = "";
+    panels.length = 0;
+    const filtered = allSymbols.filter((s) =>
+      gridGroup === "stocks" ? s.hasVolume : !s.hasVolume
+    );
+    const list = filtered.length ? filtered : allSymbols;
+    INDICES = list.slice(0, 6).map((s, idx) => ({
+      id: s.symbol,
+      num: `#${idx + 1}`,
+      label: s.label,
+      name: s.name,
+      color: s.color,
+      hasVolume: Boolean(s.hasVolume),
+    }));
+    const tf = globalTf.value;
+    const rng = globalRange.value;
+    const cType = globalType.value;
+    INDICES.forEach((cfg, idx) => {
+      const isSpan2 = INDICES.length % 2 === 1 && idx === INDICES.length - 1;
+      const p = createPanel(cfg, isSpan2);
+      p.tf = tf;
+      p.range = rng;
+      p.chartType = cType;
+      p.typeSel.value = cType;
+      panels.push(p);
+    });
+    if (panels.length) setActivePanel(panels[0]);
+    loadAll();
+  }
+
+  const gridGroupSelect = document.getElementById("gridGroupSelect");
+  if (gridGroupSelect) {
+    gridGroupSelect.addEventListener("change", () => {
+      gridGroup = gridGroupSelect.value;
+      rebuildGridPanels();
+    });
+  }
+
+  function isMarketTimeIST() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      if (map.weekday === "Sat" || map.weekday === "Sun") return false;
+      const hm = Number(map.hour) * 60 + Number(map.minute);
+      return hm >= 9 * 60 + 15 && hm <= 15 * 60 + 30;
+    } catch {
+      return false;
+    }
+  }
+
+  function checkGridAlerts(sym, price) {
+    try {
+      const raw = localStorage.getItem("hnse_alerts");
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list) || !list.length) return;
+      let changed = false;
+      for (const a of list) {
+        if (a.triggered || a.symbol !== sym) continue;
+        if ((a.cond === "above" && price >= a.price) || (a.cond === "below" && price <= a.price)) {
+          a.triggered = true;
+          changed = true;
+          const pStr = Number(price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const tStr = Number(a.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification(`Price Alert: ${sym}`, { body: `Current: ₹${pStr} (${a.cond} ₹${tStr})` });
+          }
+          fetch("/api/telegram/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: `<b>🔔 Price Alert: ${sym}</b>\nCondition: ${String(a.cond).toUpperCase()} ₹${tStr}\nCurrent: <b>₹${pStr}</b>`,
+            }),
+          }).catch(() => {});
+        }
+      }
+      if (changed) localStorage.setItem("hnse_alerts", JSON.stringify(list));
+    } catch {}
+  }
+
+  let gridLiveInFlight = false;
+  async function pollGridLive() {
+    if (document.hidden || gridLiveInFlight || !panels.length) return;
+    gridLiveInFlight = true;
+    try {
+      await Promise.all(
+        panels.map(async (p) => {
+          if (!p.candles.length) return;
+          const reqSym = p.cfg.id;
+          try {
+            const res = await fetch(`/api/live?symbol=${encodeURIComponent(reqSym)}`);
+            const d = await res.json();
+            if (!res.ok || !d.ok) return;
+            if (reqSym !== p.cfg.id || (d.symbol && d.symbol !== p.cfg.id)) return;
+
+            if (p.priceEl) p.priceEl.textContent = `₹${Number(d.close).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            checkGridAlerts(reqSym, d.close);
+            if (p.chgEl && d.changePct != null) {
+              const sgn = d.changePct >= 0 ? "+" : "";
+              p.chgEl.textContent = `${sgn}${d.changePct.toFixed(2)}%`;
+              p.chgEl.className = `card-chg ${d.changePct >= 0 ? "up" : "down"}`;
+            }
+
+            const last = p.candles[p.candles.length - 1];
+            if (d.date < last.date) return;
+            // Keep date picker & refLine synced when live feed moves into a new trading day
+            if (d.date > (shared.commonLatest || "")) {
+              shared.commonLatest = d.date;
+              shared.endDate = d.date;
+              if (sharedDateInput) {
+                if (!sharedDateInput.max || d.date > sharedDateInput.max) sharedDateInput.max = d.date;
+                sharedDateInput.value = d.date;
+              }
+            }
+
+            const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+            const stepMin = tfStepMap[p.tf];
+            if (stepMin) {
+              const bars = Array.isArray(d.recentBars) && d.recentBars.length
+                ? d.recentBars
+                : [{ ts: d.ts, date: d.date, time: d.time, open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume || 0 }];
+              const aggMap = new Map();
+              for (const b of bars) {
+                const hr = Number(b.time.slice(0, 2));
+                const mn = Number(b.time.slice(3, 5));
+                const bTime = stepMin === 60
+                  ? `${String(hr).padStart(2, "0")}:00`
+                  : `${String(hr).padStart(2, "0")}:${String(Math.floor(mn / stepMin) * stepMin).padStart(2, "0")}`;
+                const bTs = `${b.date} ${bTime}`;
+                const cur = aggMap.get(bTs);
+                if (!cur) {
+                  aggMap.set(bTs, { ts: bTs, date: b.date, time: bTime, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
+                } else {
+                  if (b.high > cur.high) cur.high = b.high;
+                  if (b.low < cur.low) cur.low = b.low;
+                  cur.close = b.close;
+                  cur.volume += b.volume || 0;
+                }
+              }
+              const aggBars = Array.from(aggMap.values()).sort((a, b) => a.ts.localeCompare(b.ts));
+              let added = 0;
+              for (const ab of aggBars) {
+                const exIdx = p.tsIndex.get(ab.ts);
+                if (exIdx != null) {
+                  p.candles[exIdx] = ab;
+                } else if (ab.ts > p.candles[p.candles.length - 1].ts) {
+                  p.tsIndex.set(ab.ts, p.candles.length);
+                  p.candles.push(ab);
+                  added += 1;
+                }
+              }
+              if (added > 0) p.viewEnd += added;
+              recomputePanel(p);
+              drawPanel(p);
+            } else if (p.tf === "1d" && d.date === last.date) {
+              last.close = d.close;
+              if (d.high > last.high) last.high = d.high;
+              if (d.low < last.low) last.low = d.low;
+              last.volume = Math.max(last.volume || 0, d.volume || 0);
+              recomputePanel(p);
+              drawPanel(p);
+            }
+          } catch {}
+        })
+      );
+    } finally {
+      gridLiveInFlight = false;
+    }
+  }
+
+  // Light / Dark Theme toggle (synced with all pages via plain localStorage "hnse_theme")
+  function readGridTheme() {
+    try {
+      const raw = localStorage.getItem("hnse_theme") || "dark";
+      return raw.replace(/^"+|"+$/g, "") === "light" ? "light" : "dark";
+    } catch { return "dark"; }
+  }
+  const gridThemeToggleBtn = document.getElementById("gridThemeToggleBtn");
+  function applyGridTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    if (t === "light") {
+      document.documentElement.dataset.theme = "light";
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☾ Dark Theme"; gridThemeToggleBtn.title = "Switch to Dark Theme"; }
+    } else {
+      delete document.documentElement.dataset.theme;
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☀ Light Theme"; gridThemeToggleBtn.title = "Switch to Light Theme"; }
+    }
+    try { localStorage.setItem("hnse_theme", t); } catch {}
+    scheduleDrawAll();
+  }
+  applyGridTheme(readGridTheme());
+  window.addEventListener("storage", (e) => {
+    if (e.key === "hnse_theme") applyGridTheme(readGridTheme());
+  });
+  if (gridThemeToggleBtn) {
+    gridThemeToggleBtn.addEventListener("click", () => {
+      applyGridTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    });
+  }
+
+  // Common Header Menu (☰ Menu ▾) + Settings & Telegram Modal + Sync + Lock
+  const gridMenuBtn = document.getElementById("gridMenuBtn");
+  const gridMenu = document.getElementById("gridMenu");
+  if (gridMenuBtn && gridMenu) {
+    gridMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = gridMenu.hidden;
+      gridMenu.hidden = !willOpen;
+      if (willOpen) {
+        const r = gridMenuBtn.getBoundingClientRect();
+        gridMenu.style.top = `${Math.round(r.bottom + 5)}px`;
+        gridMenu.style.left = `${Math.max(8, Math.round(r.right - 210))}px`;
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!gridMenu.hidden && !gridMenu.contains(e.target) && e.target !== gridMenuBtn) {
+        gridMenu.hidden = true;
+      }
+    });
+    gridMenu.addEventListener("click", () => { gridMenu.hidden = true; });
+  }
+
+  const gridSyncDataBtn = document.getElementById("gridSyncDataBtn");
+  if (gridSyncDataBtn) {
+    gridSyncDataBtn.addEventListener("click", async () => {
+      const orig = gridSyncDataBtn.textContent;
+      gridSyncDataBtn.textContent = "⟳ Syncing…";
+      try {
+        await fetch("/api/sync-yf", { method: "POST" });
+        loadAll();
+      } catch {}
+      finally {
+        gridSyncDataBtn.textContent = orig;
+      }
+    });
+  }
+
+  const gridLockAppBtn = document.getElementById("gridLockAppBtn");
+  if (gridLockAppBtn) {
+    gridLockAppBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/logout", { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (d.pinConfigured === false) {
+          alert("No APP_PIN configured yet. Create a .env file with APP_PIN=your_pin and restart server.py to enable Lock App.");
+          return;
+        }
+      } catch {}
+      window.location.href = "/login";
+    });
+  }
+
+  const gridSettingsBtn = document.getElementById("gridSettingsBtn");
+  const gridSettingsModal = document.getElementById("gridSettingsModal");
+  const gridCloseSettingsBtn = document.getElementById("gridCloseSettingsBtn");
+  const gridTgEnabledChk = document.getElementById("gridTgEnabledChk");
+  const gridTgTokenInput = document.getElementById("gridTgTokenInput");
+  const gridTgTokenState = document.getElementById("gridTgTokenState");
+  const gridTgChatIdInput = document.getElementById("gridTgChatIdInput");
+  const gridTgStatusMsg = document.getElementById("gridTgStatusMsg");
+  const gridTgSaveBtn = document.getElementById("gridTgSaveBtn");
+  const gridTgTestBtn = document.getElementById("gridTgTestBtn");
+
+  async function loadGridSettingsUI() {
+    try {
+      const res = await fetch("/api/settings");
+      const d = await res.json();
+      gridTgEnabledChk.checked = Boolean(d.telegramEnabled);
+      gridTgChatIdInput.value = d.telegramChatId || "";
+      gridTgTokenInput.value = "";
+      gridTgTokenState.textContent = d.hasBotToken ? `(Saved: ${d.botTokenMasked})` : "(Not set)";
+      gridTgStatusMsg.textContent = "";
+    } catch {
+      gridTgStatusMsg.textContent = "Failed to load settings.";
+    }
+  }
+
+  if (gridSettingsBtn && gridSettingsModal) {
+    gridSettingsBtn.addEventListener("click", () => {
+      gridSettingsModal.hidden = false;
+      loadGridSettingsUI();
+    });
+    gridCloseSettingsBtn?.addEventListener("click", () => { gridSettingsModal.hidden = true; });
+    gridSettingsModal.addEventListener("click", (e) => {
+      if (e.target === gridSettingsModal) gridSettingsModal.hidden = true;
+    });
+    gridTgSaveBtn?.addEventListener("click", async () => {
+      gridTgStatusMsg.style.color = "#60a5fa";
+      gridTgStatusMsg.textContent = "Saving…";
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            telegramEnabled: gridTgEnabledChk.checked,
+            telegramChatId: gridTgChatIdInput.value.trim(),
+            telegramBotToken: gridTgTokenInput.value.trim(),
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || "Save failed");
+        await loadGridSettingsUI();
+        gridTgStatusMsg.style.color = "#4ade80";
+        gridTgStatusMsg.textContent = "Settings saved locally!";
+      } catch (err) {
+        gridTgStatusMsg.style.color = "#f87171";
+        gridTgStatusMsg.textContent = "Error: " + err.message;
+      }
+    });
+    gridTgTestBtn?.addEventListener("click", async () => {
+      gridTgStatusMsg.style.color = "#60a5fa";
+      gridTgStatusMsg.textContent = "Sending test message…";
+      try {
+        const res = await fetch("/api/telegram/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "✅ Test alert from HistoricalNSEData Multi-Chart Grid" }),
+        });
+        const d = await res.json();
+        gridTgStatusMsg.style.color = d.ok ? "#4ade80" : "#f87171";
+        gridTgStatusMsg.textContent = d.ok ? "Test alert sent!" : (d.error || d.message || "Failed");
+      } catch (err) {
+        gridTgStatusMsg.style.color = "#f87171";
+        gridTgStatusMsg.textContent = "Error: " + err.message;
+      }
+    });
+  }
+
+  // Boot: fetch available symbols from API, build 2-per-row grid, and sync all to latest common date
+  (async () => {
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      allSymbols = data.symbols || [];
+      if (allSymbols.length) {
+        const minDates = allSymbols.map((s) => s.minDate).sort();
+        const maxDates = allSymbols.map((s) => s.maxDate).sort();
+        shared.commonLatest = maxDates[0];
+        shared.endDate = shared.commonLatest;
+        sharedDateInput.min = minDates[0];
+        sharedDateInput.max = maxDates[maxDates.length - 1];
+        sharedDateInput.value = shared.commonLatest;
+        rebuildGridPanels();
+        if (isMarketTimeIST()) {
+          setTimeout(pollGridLive, 1500);
+          setInterval(pollGridLive, 5000);
+        } else {
+          // After market close: do a one-time fetch so today's full session (09:15–15:30) is shown
+          setTimeout(pollGridLive, 800);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  })();
+})();
