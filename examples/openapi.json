@@ -1,0 +1,118 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Inventory API",
+    "version": "1.2.0",
+    "description": "Example OpenAPI 3.1 specification bundled with MYRIAD APIXTRACT."
+  },
+  "servers": [{ "url": "https://inventory.example.test/v1" }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" },
+      "storeKey": { "type": "apiKey", "in": "header", "name": "X-Store-Key" }
+    },
+    "schemas": {
+      "Product": {
+        "type": "object",
+        "required": ["id", "name", "price"],
+        "properties": {
+          "id": { "type": "string", "example": "prod_1001" },
+          "name": { "type": "string", "example": "Mechanical Keyboard" },
+          "price": { "type": "number", "example": 129.99 },
+          "currency": { "type": "string", "example": "USD" },
+          "in_stock": { "type": "boolean", "example": true }
+        }
+      },
+      "ProductInput": {
+        "type": "object",
+        "required": ["name", "price"],
+        "properties": {
+          "name": { "type": "string", "example": "Mechanical Keyboard" },
+          "price": { "type": "number", "example": 129.99 },
+          "currency": { "type": "string", "default": "USD" }
+        }
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/products": {
+      "get": {
+        "operationId": "listProducts",
+        "summary": "List products",
+        "tags": ["Products"],
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 25 } },
+          { "name": "category", "in": "query", "schema": { "type": "string", "example": "keyboards" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "products": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } },
+                    "total": { "type": "integer", "example": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProduct",
+        "summary": "Create product",
+        "tags": ["Products"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ProductInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created product",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Product" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{productId}": {
+      "parameters": [
+        { "name": "productId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getProduct",
+        "summary": "Get product",
+        "tags": ["Products"],
+        "responses": {
+          "200": {
+            "description": "The product",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Product" }
+              }
+            }
+          },
+          "404": { "description": "Product not found" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProduct",
+        "summary": "Delete product",
+        "tags": ["Products"],
+        "security": [{ "storeKey": [], "bearerAuth": [] }],
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    }
+  }
+}
