@@ -1,0 +1,45 @@
+name: Scan des boosts
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Un seul passage actif à la fois : le suivant attend la fin du précédent,
+# ce qui enchaîne les passages presque sans trou.
+concurrency:
+  group: scan-boosts
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: |
+          pip install playwright requests
+          playwright install --with-deps chromium
+
+      - name: Scanner les boosts en boucle (55 min)
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          CHECK_EVERY_MINUTES: "2"
+        run: python boost_notifier.py --duration 55
+
+      - name: Sauvegarder les boosts déjà vus
+        if: always()
+        run: |
+          git config user.name "boost-bot"
+          git config user.email "boost-bot@users.noreply.github.com"
+          git add seen_boosts.json || true
+          git diff --staged --quiet || (git commit -m "maj boosts vus" && git push)
