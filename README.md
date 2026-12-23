@@ -1,0 +1,192 @@
+# DD Starter
+
+A modern Payload CMS starter template featuring visual page editing, hierarchical content management, and enhanced authentication. Built and maintained by [Delmare Digital](https://delmaredigital.com).
+
+This template serves as a working demonstration of the `@delmaredigital` plugin ecosystem for Payload CMS.
+
+<p align="center">
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fdelmaredigital%2Fdd-starter&project-name=my-payload-site&build-command=pnpm%20run%20ci&env=PAYLOAD_SECRET,BETTER_AUTH_SECRET,XP_SECRET,CRON_SECRET&stores=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%2C%7B%22type%22%3A%22blob%22%7D%5D"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a>
+</p>
+
+## Included Plugins
+
+### [@delmaredigital/payload-puck](https://github.com/delmaredigital/payload-puck)
+Visual page builder powered by [Puck](https://puckeditor.com). Create pages with a drag-and-drop interface instead of traditional block-based editing.
+
+- Visual WYSIWYG page editing
+- Pre-built components (Section, Flex, Grid, Heading, Text, Button, etc.)
+- Multiple page layouts (Default, Full Width, Landing)
+- Live preview in editor
+- Server-side rendering support
+
+### [@delmaredigital/payload-page-tree](https://github.com/delmaredigital/payload-page-tree)
+Hierarchical content organization with automatic slug generation.
+
+- Visual tree view for content hierarchy
+- Folder-based URL structure
+- Auto-generated slugs from path segments
+- Works with Pages and Posts collections
+
+### [@delmaredigital/payload-better-auth](https://github.com/delmaredigital/payload-better-auth)
+Enhanced authentication using [Better Auth](https://better-auth.com).
+
+- Email/password authentication
+- Passkey/WebAuthn support
+- Two-factor authentication (TOTP)
+- API key management
+- Role-based access control
+
+### [@delmaredigital/payload-experiments](https://plugins.delmaredigital.com/docs/experiments)
+No-code A/B testing with statistics inside the admin.
+
+- **Test block** in the Puck editor (A/B tests category): one slot per version
+- Exposure logging, sequential-safe statistics and plain-English verdicts under **Tests** in the admin
+- Admins are treated as staff, so their visits never count toward results
+
+## Tech Stack
+
+- **Framework**: [Next.js 16](https://nextjs.org) (App Router)
+- **CMS**: [Payload CMS 3](https://payloadcms.com)
+- **Database**: PostgreSQL (`@payloadcms/db-postgres`; Neon on Vercel)
+- **Styling**: [Tailwind CSS v4](https://tailwindcss.com)
+- **Storage**: Vercel Blob Storage
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 22.23.4+ (CI and the Dockerfile use Node 26)
+- pnpm
+- PostgreSQL database
+
+### Installation
+
+1. Clone the repository
+2. Copy environment variables:
+   ```bash
+   cp .env.example .env.local
+   ```
+3. Configure your environment variables (see below)
+4. Install dependencies:
+   ```bash
+   pnpm install
+   ```
+5. Start the development server:
+   ```bash
+   pnpm dev
+   ```
+   The database schema is automatically synced in development mode (push mode).
+
+### Environment Variables
+
+Required:
+- `POSTGRES_URL` - PostgreSQL connection string
+- `PAYLOAD_SECRET` - Secret for JWT signing (min 32 chars)
+- `BETTER_AUTH_SECRET` - Secret for Better Auth (min 32 chars)
+- `XP_SECRET` - Signs A/B test visitor cookies (min 32 chars, keep stable)
+- `CRON_SECRET` - Bearer token for the scheduled routes (experiment results, rate-limit cleanup, jobs)
+
+Optional:
+- `BLOB_READ_WRITE_TOKEN` - Vercel Blob storage token
+- `PUCK_API_KEY` - For Puck AI page generation (from [puckeditor.com](https://puckeditor.com))
+
+## Project Structure
+
+```
+src/
+├── app/(frontend)/     # Next.js frontend routes
+├── app/(payload)/      # Payload admin routes
+├── collections/        # Payload collections (Posts, Media, Users)
+├── components/         # React components
+├── lib/
+│   ├── auth/          # Better Auth configuration
+│   └── puck/          # Puck layouts and options
+├── puck/              # Puck editor configuration
+└── plugins/           # Payload plugin configuration
+```
+
+## Usage
+
+### Creating Pages
+
+1. Navigate to `/admin/page-tree`
+2. Click "New Page" to create a page
+3. Use the Puck visual editor to build your page layout
+4. Publish when ready
+
+### Managing Content Hierarchy
+
+The Page Tree view (`/admin/page-tree`) provides a visual interface for organizing your content. Drag pages to reorder or nest them within folders.
+
+### Authentication and roles
+
+Better Auth handles sign-in; Payload's admin panel manages users. Public sign-up is enabled, so the role model is deliberately strict:
+
+| Role | Admin panel | Author content (pages, posts, media, globals, redirects, templates, folders) | Read published content |
+|------|-------------|-----------------------------------------------------------------------------|------------------------|
+| `admin` | yes | yes | yes |
+| `user` | no | no | yes |
+| anonymous | no | no | yes |
+
+The first account created becomes `admin`; every later sign-up is a `user` and cannot set its own role. Drafts, version history, the Page Tree endpoints, the job runner and draft preview are all admin-only. The access helpers live in `src/access/` and the integration tests in `tests/int/cms-access.int.spec.ts` pin this matrix.
+
+## Development
+
+```bash
+# Start dev server
+pnpm dev
+
+# Type check + lint
+pnpm check
+
+# Integration tests (needs POSTGRES_URL; CI runs them against a Postgres service)
+pnpm test:int
+
+# Build for production
+pnpm build
+
+# Run production build
+pnpm start
+```
+
+## Deploying to Vercel
+
+This template is ready to deploy to Vercel:
+
+1. Push your repository to GitHub
+2. Import the project in Vercel
+3. Configure environment variables in Vercel dashboard
+4. **Important**: Override the build command to `pnpm run ci`
+
+The `ci` script runs migrations before building, which is required for production deployments.
+
+`vercel.json` schedules three routes ([Vercel Schedules](https://vercel.com/docs/schedules)), all of which require `Authorization: Bearer $CRON_SECRET`:
+
+| Route | Schedule | Purpose |
+|-------|----------|---------|
+| `/api/payload-jobs/run` | daily | Payload jobs queue (scheduled publishing) |
+| `/api/cron/xp-results` | hourly | Computes A/B test results |
+| `/api/cron/xp-limits-cleanup` | daily | Deletes expired experiment rate-limit rows |
+
+On other hosts, call them from your own scheduler. The experiment rate limiter keys on Vercel's `x-vercel-forwarded-for` header; behind another proxy, update `addressBucket` in `src/experiments/rateLimit.ts` to read your trusted proxy's client-address header.
+
+## Database Migrations
+
+The project uses **push mode** in development, which automatically syncs schema changes.
+
+For production, migrations are created once and included in the repository. If you make schema changes:
+
+```bash
+# Create a new migration
+pnpm payload migrate:create
+```
+
+The experiment rate limiter's table lives in its own Postgres schema (`xp_host`), created by a migration. Keep host-owned tables out of `public`: push mode introspects that schema and fails on (or tries to drop) tables Payload doesn't know.
+
+## License
+
+MIT
+
+---
+
+Built by [Delmare Digital](https://delmaredigital.com)
