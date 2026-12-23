@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dustbunny: a cleaning planner for Home Assistant</title>
+<meta name="description" content="Dustbunny plans the cleaning at home, shares it out and turns it into a bit of a game. It runs inside Home Assistant, without internet or an extra account.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5faf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1c1d" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://ebooz.github.io/dustbunny/">
+<link rel="icon" href="img/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ebooz.github.io/dustbunny/">
+<meta property="og:title" content="Dustbunny: a cleaning planner for Home Assistant">
+<meta property="og:description" content="A daily list for everyone at home, made by Home Assistant.">
+<meta property="og:image" content="https://ebooz.github.io/dustbunny/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+// The language: what you picked before, or else the first one in your browser's list that the website has.
+{
+  const root = document.documentElement;
+  let lang = null;
+  try { lang = localStorage.getItem('dustbunny-language'); } catch { /* storage is blocked */ }
+  if (lang !== 'nl' && lang !== 'en') lang = navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => l === 'nl' || l === 'en') ?? 'en';
+  root.lang = lang;
+  root.className = lang === 'nl' ? 'js wait' : 'js'; // site.js shows the page once it is in Dutch
+  setTimeout(() => root.classList.remove('wait'), 1500);
+}
+</script>
+<script src="nl.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="bunny" viewBox="0 0 64 64">
+    <path class="fur" d="M23 27C15 18 14 5 19 4s10 9 10 21ZM41 27c8-9 9-22 4-23s-10 9-10 21Z"/>
+    <path class="blush" d="M23.5 22c-3.5-5-5-12-3.5-13s5 5 5.5 12ZM40.5 22c3.5-5 5-12 3.5-13s-5 5-5.5 12Z"/>
+    <path class="fur" d="M32 20c4-2 7 0 8 2 4-1 8 2 8 6 4 1 6 5 4 9 3 3 2 8-2 9 0 4-4 7-8 6-2 4-7 4-10 2-3 2-8 2-10-2-4 1-8-2-8-6-4-1-5-6-2-9-2-4 0-8 4-9 0-4 4-7 8-6 1-2 4-4 8-2Z"/>
+    <circle class="eye" cx="25" cy="37" r="2.6"/><circle class="eye" cx="39" cy="37" r="2.6"/>
+    <ellipse class="blush" cx="20.5" cy="42.5" rx="3" ry="2"/><ellipse class="blush" cx="43.5" cy="42.5" rx="3" ry="2"/>
+    <path class="mouth" d="M28 42c1 3 7 3 8 0"/>
+  </symbol>
+  <clipPath id="union"><path d="M30 15h30v15ZM30 15v15H0ZM30 15H0V0ZM30 15V0h30Z"/></clipPath>
+  <symbol id="flag-en" viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice">
+    <path d="M0 0h60v30H0Z" fill="#012169"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/>
+    <path d="M0 0l60 30M60 0L0 30" stroke="#c8102e" stroke-width="4" clip-path="url(#union)"/>
+    <path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#c8102e" stroke-width="6"/>
+  </symbol>
+  <symbol id="flag-nl" viewBox="0 0 45 30"><path d="M0 0h45v10H0Z" fill="#ae1c28"/><path d="M0 10h45v10H0Z" fill="#fff"/><path d="M0 20h45v10H0Z" fill="#21468b"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="shell">
+    <a class="brand" href="./"><svg aria-hidden="true"><use href="#bunny"/></svg>Dustbunny</a>
+    <nav aria-label="On this page">
+      <a href="#how">How it works</a>
+      <a href="#home-assistant">Home Assistant</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <div class="language" id="language">
+      <button type="button" aria-expanded="false" aria-controls="languages"><svg class="flag" aria-hidden="true"><use href="#flag-en"/></svg><span class="sr">Language:</span><span class="name">English</span></button>
+      <ul id="languages" hidden>
+        <li><button type="button" data-lang="en" lang="en"><svg class="flag" aria-hidden="true"><use href="#flag-en"/></svg>English</button></li>
+        <li><button type="button" data-lang="nl" lang="nl"><svg class="flag" aria-hidden="true"><use href="#flag-nl"/></svg>Nederlands</button></li>
+      </ul>
+    </div>
+    <a class="button small" href="#install">Install</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero shell">
+    <div class="hero-text">
+      <h1>Keep the <span>dust bunnies</span> out</h1>
+      <p>Dustbunny plans the cleaning inside your Home Assistant, shares it out at home and turns it into a bit of a game.</p>
+      <div class="buttons"><a class="button" href="#install">Install Dustbunny</a><a class="text-link" href="#how">See how it works</a></div>
+      <ul class="facts"><li>Free and open source</li><li>Works without internet</li><li>English and Dutch</li></ul>
+    </div>
+    <div class="hero-art">
+      <svg class="sofa" viewBox="0 0 560 420" aria-hidden="true">
+        <rect x="76" y="26" width="112" height="86" rx="8" class="trim"/><rect x="86" y="36" width="92" height="66" rx="4" fill="#ffe3a0"/><circle cx="150" cy="58" r="9" fill="#ffc83a"/><path d="M86 102l30-34 22 22 12-12 28 24Z" fill="#37ab77"/>
+        <path d="M-1200 362h2400v58h-2400Z" class="floor"/><path d="M-1200 362h2400v7h-2400Z" class="trim"/>
+        <ellipse cx="206" cy="384" rx="194" ry="13" fill="#16302f" opacity=".16"/>
+        <path d="M48 340h14v40H48ZM350 340h14v40h-14Z" fill="#8a5a3b"/>
+        <rect x="46" y="172" width="320" height="130" rx="36" fill="#15716c"/>
+        <path d="M206 186v84" stroke="#0f5c59" stroke-width="4" stroke-linecap="round"/>
+        <rect x="46" y="256" width="320" height="84" rx="18" fill="#0f5c59"/>
+        <rect x="64" y="244" width="142" height="44" rx="14" fill="#1c837d"/><rect x="208" y="244" width="142" height="44" rx="14" fill="#1c837d"/>
+        <rect x="18" y="214" width="54" height="130" rx="26" fill="#1c837d"/><rect x="340" y="214" width="54" height="130" rx="26" fill="#1c837d"/>
+        <rect x="216" y="196" width="62" height="58" rx="14" fill="#ffc83a" transform="rotate(9 247 225)"/>
+        <svg x="70" y="112" width="148" height="148"><use href="#bunny"/></svg>
+        <g class="peek"><svg x="98" y="338" width="50" height="50"><use href="#bunny"/></svg></g>
+        <g class="peek later"><svg x="216" y="334" width="56" height="56"><use href="#bunny"/></svg></g>
+      </svg>
+      <div class="phone tilt"><picture><source srcset="img/rooms-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/rooms.webp" width="640" height="1313" alt="The Rooms screen. Each room has a bar that shows how clean it is. Two dust bunnies sit in the garden, which is on bunny alert."></picture></div>
+    </div>
+  </section>
+
+  <section class="welcome shell" id="how">
+    <h2>Four ways it helps</h2>
+    <ul>
+      <li>
+        <svg viewBox="0 0 120 96" aria-hidden="true"><path class="blob" d="M20 52c-8-24 14-42 40-40s50 14 46 40-28 34-50 32-30-12-36-32Z"/><rect x="22" y="26" width="76" height="12" rx="6" fill="#fff"/><rect x="22" y="26" width="62" height="12" rx="6" fill="#37ab77"/><rect x="22" y="46" width="76" height="12" rx="6" fill="#fff"/><rect x="22" y="46" width="42" height="12" rx="6" fill="#e9a21c"/><rect x="22" y="66" width="76" height="12" rx="6" fill="#fff"/><rect x="22" y="66" width="22" height="12" rx="6" fill="#e05a4e"/></svg>
+        <h3>See what needs doing</h3><p>Every room has a bar that fades from green to red as the dust settles.</p></li>
+      <li>
+        <svg viewBox="0 0 120 96" aria-hidden="true"><path class="blob" d="M16 46c2-26 28-36 52-32s42 18 38 42-30 30-54 28-38-14-36-38Z"/><rect x="34" y="16" width="52" height="68" rx="9" fill="#fff"/><rect x="48" y="10" width="24" height="12" rx="6" fill="#0f5c59"/><path d="M43 39l4 4 7-8M43 56l4 4 7-8" fill="none" stroke="#0f5c59" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 40h16M61 57h16M61 73h16" stroke="#cfc9d8" stroke-width="5" stroke-linecap="round"/><rect x="43" y="68" width="10" height="10" rx="3" fill="none" stroke="#0f5c59" stroke-width="3"/></svg>
+        <h3>Get a list that fits</h3><p>You say how much you want to do each day. The list never asks for a spring clean on a Tuesday.</p></li>
+      <li>
+        <svg viewBox="0 0 120 96" aria-hidden="true"><path class="blob" d="M18 56C8 30 34 10 62 12s46 20 42 44-26 30-48 28-31-9-38-28Z"/><rect x="20" y="50" width="26" height="32" rx="5" fill="#fff"/><rect x="47" y="34" width="26" height="48" rx="5" fill="#ffc83a"/><rect x="74" y="58" width="26" height="24" rx="5" fill="#fff"/><circle cx="33" cy="38" r="9" fill="#e0705a"/><circle cx="60" cy="21" r="10" fill="#2a9d8f"/><circle cx="87" cy="46" r="9" fill="#cfc9d8"/><path d="M57 48l4-3v16" fill="none" stroke="#3a2a00" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>Share the work</h3><p>Chores go to whoever has room that day, or take turns. Points show who did what.</p></li>
+      <li>
+        <svg viewBox="0 0 120 96" aria-hidden="true"><path class="blob" d="M18 50c-4-26 20-40 46-38s42 22 38 44-24 30-46 28-35-14-38-34Z"/><path d="M42 58l-8 26 14-5 8 9 5-26ZM78 58l8 26-14-5-8 9-5-26Z" fill="#e0705a"/><circle cx="60" cy="42" r="29" fill="#ffc83a"/><circle cx="60" cy="42" r="21" fill="#fff"/><path d="M50 42l7 7 13-14" fill="none" stroke="#0f5c59" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>Check the kids’ work</h3><p>Children get their own chores. Their points count once an adult has had a look.</p></li>
+    </ul>
+  </section>
+
+  <section class="dust shell" aria-labelledby="dust-title">
+    <div class="dust-text">
+      <h2 id="dust-title">Wait too long, and they move in</h2>
+      <p>This is how Dustbunny looks at a chore you want to do every week. Drag the slider and see what happens to the living room.</p>
+      <label for="days"><span>Last vacuumed:</span> <output id="days-text" for="days">3 days ago</output></label>
+      <input type="range" id="days" min="0" max="14" value="3">
+      <div class="meter"><span class="bar"><b id="bar"></b></span><strong id="word" aria-live="polite">Dust-free</strong></div>
+      <button class="button light" type="button" id="vacuum">Vacuum the floor</button>
+    </div>
+    <div class="room" id="room" aria-hidden="true">
+      <svg class="scene" viewBox="0 0 520 340" preserveAspectRatio="xMidYMax slice">
+        <path d="M0 250h520v90H0Z" class="wood"/><path d="M0 250h520v8H0Z" class="trim"/>
+        <rect x="52" y="40" width="112" height="120" rx="8" class="trim"/><path d="M62 50h42v46H62ZM112 50h42v46h-42ZM62 104h42v46H62ZM112 104h42v46h-42Z" class="sky"/>
+        <path d="M430 110v146" stroke="#8a5a3b" stroke-width="7"/><path d="M398 112l14-46h36l14 46Z" fill="#ffc83a"/><ellipse cx="430" cy="260" rx="26" ry="6" fill="#8a5a3b"/>
+        <ellipse cx="262" cy="306" rx="190" ry="26" class="rug"/>
+        <radialGradient id="glow"><stop offset=".1" stop-color="#ffc83a" stop-opacity=".5"/><stop offset="1" stop-color="#ffc83a" stop-opacity="0"/></radialGradient><circle cx="429" cy="104" r="150" fill="url(#glow)" class="lamp"/>
+        <path d="M152 252h10v30h-10ZM364 252h10v30h-10Z" fill="#8a5a3b"/>
+        <rect x="146" y="134" width="234" height="100" rx="28" fill="#15716c"/><rect x="146" y="196" width="234" height="60" rx="14" fill="#0f5c59"/>
+        <rect x="160" y="186" width="102" height="34" rx="11" fill="#1c837d"/><rect x="264" y="186" width="102" height="34" rx="11" fill="#1c837d"/>
+        <rect x="126" y="164" width="40" height="94" rx="19" fill="#1c837d"/><rect x="360" y="164" width="40" height="94" rx="19" fill="#1c837d"/>
+      </svg>
+      <svg class="lodger" style="left:34%;width:13%"><use href="#bunny"/></svg>
+      <svg class="lodger" style="left:57%;width:15%"><use href="#bunny"/></svg>
+      <svg class="lodger" style="left:12%;width:17%"><use href="#bunny"/></svg>
+    </div>
+  </section>
+
+  <section class="showcase" aria-label="What you can do">
+    <div class="slides" id="slides" tabindex="0" role="group" aria-label="Three slides, scroll sideways">
+      <article class="slide teal">
+        <div class="phone"><picture><source srcset="img/today-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/today.webp" width="640" height="1313" loading="lazy" alt="The Today screen: two chores to go, one ticked off, and one chore to check."></picture></div>
+        <div><h2>A new list every day</h2><p>The most overdue chores come first, up to the effort you picked. Can’t face a list? <em>Just one thing</em> shows you a single chore, the easiest first. You can look a year ahead too.</p></div>
+      </article>
+      <article class="slide yellow">
+        <div class="phone"><picture><source srcset="img/effort-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/effort.webp" width="640" height="1313" loading="lazy" alt="The effort setting, with a number of points for each day of the week."></picture></div>
+        <div><h2>Clean as much as you feel like</h2><p>A quick chore is 1 point, a big one is 3. Give each weekday its own number, and zero for a day off. The app tells you whether that is enough to keep up.</p></div>
+      </article>
+      <article class="slide lilac">
+        <div class="phone"><picture><source srcset="img/streak-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/streak.webp" width="640" height="1313" loading="lazy" alt="A streak of 19 days with 2 wildcards, below today’s chores."></picture></div>
+        <div><h2>Keep your streak, even on a bad day</h2><p>One chore a day keeps it going. Miss a day, and a wildcard saves it. Days off and vacations don’t count against you.</p></div>
+      </article>
+    </div>
+    <div class="slide-nav shell">
+      <button type="button" data-slide="0" aria-current="true">Daily list</button><button type="button" data-slide="1">Effort</button><button type="button" data-slide="2">Streak</button>
+    </div>
+  </section>
+
+  <section class="details shell">
+    <article>
+      <div><h2>Set up in minutes</h2>
+        <p>Dustbunny offers the rooms you already have in Home Assistant, with chores that suit them. Choose how you want to start:</p>
+        <dl><div><dt>Minimal</dt><dd>Only the essentials, on fixed Saturdays. For homes where a robot vacuum does the floors.</dd></div>
+          <div><dt>Full</dt><dd>Up to five common chores for every room, such as vacuuming and dusting.</dd></div></dl>
+        <p>Change anything later: every few days, the first Saturday of the month, or just once.</p></div>
+      <div class="panel blush-panel"><ul class="chores" aria-hidden="true">
+        <li><i>🍳</i><span>Clean the grease filter<small>The second Saturday of the month</small></span></li>
+        <li><i>🛁</i><span>Clean the toilet<small>Every Saturday</small></span></li>
+        <li><i>🌿</i><span>Pull weeds<small>Every 21 days</small></span></li>
+        <li><i>🛋️</i><span>Hang up the new curtains<small>Once</small></span></li></ul></div>
+    </article>
+    <article class="flip">
+      <div><h2>Nobody does it all alone</h2>
+        <p>Add everyone at home, and more than one home if you like. Each person sees their own list on their own phone, and changes show up for everybody straight away.</p>
+        <p>A child without an account can use your device. A PIN keeps them out of your profile.</p></div>
+      <div class="panel yellow-panel"><div class="phone"><picture><source srcset="img/household-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/household.webp" width="640" height="1313" loading="lazy" alt="The Household screen: a chore by Sam to approve, and a leaderboard with Anna first."></picture></div></div>
+    </article>
+  </section>
+
+  <section class="ha shell" id="home-assistant">
+    <div class="ha-text">
+      <h2>Part of your smart home</h2>
+      <p>Dustbunny is an integration, so your dashboards and automations can use everything it knows.</p>
+      <ul>
+        <li><strong>On your dashboard:</strong> to-do lists, a calendar, and how clean each room is.</li>
+        <li><strong>In automations:</strong> the robot vacuum is done, so the floor is ticked off.</li>
+        <li><strong>On your phone:</strong> reminders through the Home Assistant app, with a Done button.</li>
+        <li><strong>On vacation:</strong> flip one switch to freeze the bars and the streaks.</li>
+      </ul>
+    </div>
+    <picture><source srcset="img/dashboard-dark.webp" media="(prefers-color-scheme: dark)"><img class="dashboard" src="img/dashboard.webp" width="1200" height="1006" loading="lazy" alt="A Home Assistant dashboard with a gauge showing a home that is 72% clean, four rooms, and Anna’s chores for today."></picture>
+  </section>
+
+  <section class="install shell" id="install">
+    <div class="install-head"><svg aria-hidden="true"><use href="#bunny"/></svg>
+      <h2>Install Dustbunny</h2>
+      <p>You need Home Assistant 2026.10.4 or newer, and access to its configuration folder.</p>
+      <a class="button" href="dustbunny-1.0.1.zip" download>Download version 1.0.1</a></div>
+    <ol>
+      <li><h3>Copy the folder</h3><p>Unzip the download. Put the folder <code>dustbunny</code> in <code>custom_components</code>, inside your configuration folder. Create <code>custom_components</code> if it isn’t there.</p></li>
+      <li><h3>Restart</h3><p>Restart Home Assistant, then refresh your browser.</p></li>
+      <li><h3>Add the integration</h3><p>Go to <b>Settings</b> &gt; <b>Devices &amp; services</b> &gt; <b>Add integration</b>, and choose <b>Dustbunny</b>. Say who cleans at your place.</p></li>
+      <li><h3>Pick your rooms</h3><p>Open <b>Dustbunny</b> in the sidebar, pick your rooms and chores, and today’s list is ready.</p></li>
+    </ol>
+  </section>
+
+  <section class="questions shell" id="questions">
+    <h2>Questions</h2>
+    <div>
+      <details><summary>Where is my data?</summary><p>In your own Home Assistant, and in its backups. Dustbunny works without internet and sends nothing to the maker.</p></details>
+      <details><summary>Does everyone need a Home Assistant account?</summary><p>Only to open the app as themselves. You can also add people without an account. You tick off their chores, or a child uses your device.</p></details>
+      <details><summary>How do the reminders work?</summary><p>They go to the Home Assistant companion app, at a time each person picks. Everything else works without that app.</p></details>
+      <details><summary>How do I update?</summary><p>Replace the folder <code>dustbunny</code> with the new one and restart Home Assistant. Your rooms, chores and history stay.</p></details>
+      <details><summary>How do I remove it?</summary><p>Delete Dustbunny under Settings, Devices &amp; services. This also deletes all rooms, chores and history. Then delete the folder <code>dustbunny</code> and restart.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="shell">
+    <a class="brand" href="./"><svg aria-hidden="true"><use href="#bunny"/></svg>Dustbunny</a>
+    <p>Free to use, change and share under the MIT License. Inspired by <a href="https://sweepy.com/">Sweepy</a>, but not connected to it, nor to Home Assistant.</p>
+    <a href="#main">Back to top</a>
+  </div>
+</footer>
+</body>
+</html>
