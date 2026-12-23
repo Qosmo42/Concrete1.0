@@ -1,0 +1,272 @@
+rules_version = '2';
+// PHASE 2: Enhanced identity, registration and account security
+// users/{uid}: Firebase user account with role and status
+// candidates/{uid}: Candidate profile with education, skills, availability
+// employers/{uid}: Employer profile with verification status
+// organizations/{orgId}: Multi-member employer organization
+// roles/{roleId}: Role definitions with permissions
+// auditLogs/{logId}: Immutable audit trail of account actions
+// mobileVerification/{uid}: OTP verification state for mobile numbers
+// resumeFiles/{fileId}: Resume PDF storage with references
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function isAuthenticated(){
+    return request.auth!=null && request.auth.token.email_verified==true
+      && request.auth.token.firebase.sign_in_provider=='google.com';
+  }
+  function isOwner(uid){return isAuthenticated() && request.auth.uid==uid;}
+  function getUser(){return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;}
+  function userRole(){return isAuthenticated() ? getUser().get('role','guest') : 'guest';}
+  function isSuperAdmin(){return rootAdmin();}
+  function isAdmin(){return isAuthenticated() && userRole() in ['admin','super_admin'];}
+  function isCandidate(){return isAuthenticated() && userRole()=='candidate';}
+  function isEmployer(){return isAuthenticated() && userRole()=='employer';}
+  function isRecruiter(){return isAuthenticated() && userRole()=='recruiter';}
+  function isReviewer(){return isAuthenticated() && exists(/databases/$(database)/documents/reviewers/$(request.auth.uid));}
+  function userActive(){return isAuthenticated() && getUser().get('status','active')=='active';}
+  function validateEmail(email){return email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');}
+  function validateMobile(mobile){return mobile.matches('[6-9][0-9]{9}');}
+  function text(v,n){return v is string && v.size()<=n;}
+  function slot(w,k){
+   let v=w.get(k,[]);
+   return !(k in w) || (v is list && v.size()==2 && v[0] is int && v[1] is int
+    && v[0]>=0 && v[1]<=1440 && v[0]<v[1]);
+  }
+  function validWeek(w){
+   return w is map && w.keys().hasOnly(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])
+   && w.size()>=2 && slot(w,'Mon') && slot(w,'Tue') && slot(w,'Wed') && slot(w,'Thu')
+   && slot(w,'Fri') && slot(w,'Sat') && slot(w,'Sun');
+  }
+  function eligible(dob){
+   let now=request.time+duration.value(330,'m');
+   let born=timestamp.date(int(dob[0:4]),int(dob[5:7]),int(dob[8:10]));
+   let age=now.year()-born.year()-(now.month()*100+now.day()<born.month()*100+born.day()?1:0);
+   return dob.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && age>=18;
+  }
+  function validProfile(p){
+   return p.keys().hasOnly(['contact','city','dob','college','skills','bio','week','resumeName','experience','mobile'])
+   && p.get('experience','') in ['','Fresher','Experienced']
+   && (p.get('mobile','')=='' || p.mobile.matches('[6-9][0-9]{9}'))
+   && text(p.contact,48) && p.contact.size()>0 && text(p.city,50) && p.city.size()>0
+   && text(p.college,80) && text(p.skills,160) && text(p.bio,400) && text(p.resumeName,120)
+   && text(p.dob,10) && eligible(p.dob) && validWeek(p.week);
+  }
+  function validFile(f){
+   return f.keys().hasOnly(['pdf']) && f.pdf is bytes && f.pdf.size()>4 && f.pdf.size()<=655360;
+  }
+  function validSubmission(a){
+   return a.keys().hasOnly(['job','practice','title','company','employer','email','name','letter','days','status','created','updated','attached','meeting'])
+    && text(a.get('meeting',''),300)
+    && a.job is int && a.practice is bool && a.attached is bool && text(a.title,80)
+    && text(a.company,80) && text(a.employer,128) && text(a.email,320) && text(a.name,48)
+    && text(a.letter,300) && a.days is list && a.days.size()>=2 && a.days.size()<=7
+    && a.days.toSet().size()==a.days.size() && a.created is timestamp && a.updated==request.time;
+  }
+  function validOpening(id,a){
+   let j=get(/databases/$(database)/documents/publishedJobs/$(id)).data;
+   return j.open==true && approved(j.employer) && j.employer!=request.auth.uid && j.employer==a.employer && j.title==a.title && j.company==a.company
+    && a.days.size()>=j.min;
+  }
+  function validNew(uid,id,a){
+   let p=get(/databases/$(database)/documents/candidates/$(uid)).data;
+   return validSubmission(a) && !('meeting' in a) && string(a.job)==id && a.created==request.time
+    && a.email==request.auth.token.email && a.name==p.contact && a.status=='Applied'
+    && eligible(p.dob) && a.days.hasOnly(p.week.keys())
+    && !a.practice && a.job>=1000 && validOpening(id,a);
+  }
+  function rootAdmin(){return isAuthenticated() && request.auth.token.email==get(/databases/$(database)/documents/private/admin).data.owner;}
+  function approved(uid){return get(/databases/$(database)/documents/employers/$(uid)).data.review=='Approved';}
+  function recipient(a){return !a.practice && isOwner(a.employer) && approved(a.employer) && a.status!='Withdrawn';}
+  // Users collection: Core user accounts with role-based access
+  match /users/{uid}{
+   function validUser(u){
+    return u.keys().hasOnly(['uid','email','googleId','displayName','photoUrl','role','status','emailVerified','createdAt','lastLoginAt','loginCount','metadata'])
+    && u.uid==uid && validateEmail(u.email) && u.role in ['guest','candidate','employer','admin','super_admin']
+    && u.status in ['active','suspended','deleted'] && u.emailVerified is bool
+    && u.createdAt is timestamp && u.lastLoginAt is timestamp && u.loginCount is int;
+   }
+   allow read: if isOwner(uid) || isAdmin();
+   allow create: if isOwner(uid) && validUser(request.resource.data)
+    && request.resource.data.email==request.auth.token.email
+    && request.resource.data.emailVerified==true
+    && request.resource.data.status=='active'
+    && request.resource.data.createdAt==request.time
+    && request.resource.data.lastLoginAt==request.time
+    && request.resource.data.loginCount==1;
+   allow update: if isOwner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt','loginCount','metadata','status'])
+    && request.resource.data.uid==uid && request.resource.data.email==resource.data.email;
+   allow update: if isAdmin() && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','metadata']))
+    && request.resource.data.status in ['active','suspended','deleted'];
+  }
+
+  // Roles collection: Role definitions with permissions
+  match /roles/{roleId}{
+   allow get,list: if isAuthenticated();
+  }
+
+  // Mobile verification: OTP verification state for phone numbers
+  match /mobileVerification/{uid}{
+   function validVerification(v){
+    return v.keys().hasOnly(['uid','mobileNumber','otpHash','otpExpires','verified','attemptCount','createdAt'])
+    && validateMobile(v.mobileNumber) && v.otpExpires is timestamp && v.verified is bool
+    && v.attemptCount is int && v.createdAt is timestamp;
+   }
+   allow read: if isOwner(uid);
+   allow create,update: if isOwner(uid) && validVerification(request.resource.data)
+    && request.resource.data.uid==uid;
+   allow delete: if isOwner(uid) || isAdmin();
+  }
+
+  // Audit logs: Immutable audit trail for security events
+  match /auditLogs/{logId}{
+   function validAuditLog(log){
+    return log.keys().hasOnly(['userId','action','resourceType','resourceId','previousState','newState','timestamp','ipAddress','userAgent','status','errorMessage'])
+    && log.action is string && log.resourceType is string
+    && log.timestamp==request.time && log.status in ['success','failure'];
+   }
+   allow create: if isAdmin() && validAuditLog(request.resource.data);
+   allow read,list: if isAdmin();
+  }
+
+  match /private/admin { allow get: if rootAdmin(); }
+  function admin(){
+   return rootAdmin() || (isAuthenticated() &&
+    exists(/databases/$(database)/documents/reviewers/$(request.auth.uid)));
+  }
+  match /reviewers/{uid}{
+   allow get: if rootAdmin() || isOwner(uid);
+   allow list: if rootAdmin();
+   allow delete: if rootAdmin() && uid!=request.auth.uid;
+   allow create: if rootAdmin() && uid!=request.auth.uid
+    && request.resource.data.keys().hasOnly(['email','added'])
+    && request.resource.data.email==get(/databases/$(database)/documents/members/$(uid)).data.email
+    && request.resource.data.added==request.time;
+  }
+  match /members/{uid}{
+   allow read: if rootAdmin();
+   allow create,update: if isOwner(uid)
+    && request.resource.data.keys().hasOnly(['email','name','seen','signedIn'])
+    && request.resource.data.email==request.auth.token.email
+    && text(request.resource.data.name,160)
+    && request.resource.data.seen==request.time && request.resource.data.signedIn is bool;
+  }
+  match /{path=**}/submissions/{id} {
+   allow read: if rootAdmin() && resource.data.practice==false;
+  }
+  function companyValid(e){
+   return e.keys().hasOnly(['company','area','email','review','site','checkedBy','checkedAt','kind','contact','mobile','city']) && text(e.company,60) && e.company.size()>0
+    && text(e.area,120) && e.area.size()>0 && text(e.email,320) && e.review in ['Pending','Approved','Suspended'];
+  }
+  match /employers/{uid}{
+   allow get: if isOwner(uid) || admin();
+   allow list: if admin();
+   allow create: if isOwner(uid) && companyValid(request.resource.data)
+    && request.resource.data.email==request.auth.token.email && request.resource.data.review=='Pending'
+    && request.resource.data.kind in ['Company','Proprietor']
+    && text(request.resource.data.contact,80) && request.resource.data.contact.size()>=2
+    && text(request.resource.data.city,50) && request.resource.data.city.size()>0
+    && request.resource.data.mobile.matches('[6-9][0-9]{9}')
+    && !request.resource.data.keys().hasAny(['checkedBy','checkedAt'])
+    && (request.resource.data.get('site','')=='' ||
+        (text(request.resource.data.site,150) && request.resource.data.site.matches('https://[a-z0-9.-]+[.][a-z]{2,}')));
+   allow update: if admin() && companyValid(request.resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['review','checkedBy','checkedAt'])
+    && request.resource.data.checkedBy==request.auth.uid && request.resource.data.checkedAt==request.time
+    && (request.resource.data.review!='Approved' || uid!=request.auth.uid);
+   match /inbox/{key}{
+    function pointer(p){
+     let job=p.job;
+     let applicant=request.auth.uid;
+     let a=getAfter(/databases/$(database)/documents/candidates/$(applicant)/submissions/$(job)).data;
+     return p.keys().hasOnly(['uid','job']) && p.uid==applicant && job is string && job.matches('[1-9][0-9]{3,15}')
+       && key==applicant+'_'+job && !a.practice && a.created==request.time && a.employer==uid;
+    }
+    allow create: if isAuthenticated() && pointer(request.resource.data);
+    allow get,list: if isOwner(uid) && approved(uid);
+    allow delete: if isOwner(resource.data.uid);
+   }
+  }
+  function validJob(j,id){
+   return id.matches('[1-9][0-9]{3,14}') && j.keys().hasOnly(['employer','company','title','area','city','category','desc','start','end','min','pay','open','review'])
+    && text(j.employer,128) && text(j.company,60) && text(j.title,60) && j.title.size()>0 && text(j.desc,600)
+    && text(j.area,60) && text(j.city,50) && j.category is int && j.category>=1 && j.category<=5
+    && j.pay is int && j.pay>0 && j.pay<=10000 && j.min is int && j.min>=2 && j.min<=7
+    && j.start is int && j.end is int && j.start>=0 && j.end<=24 && j.end-j.start>=3 && j.end-j.start<=8
+    && j.review in ['Pending','Approved','Closed','Hidden'] && j.open==(j.review=='Approved');
+  }
+  match /publishedJobs/{id}{
+   allow get,list: if resource.data.open==true || isOwner(resource.data.employer) || admin();
+   allow create: if isAuthenticated() && validJob(request.resource.data,id) && isOwner(request.resource.data.employer)
+    && approved(request.auth.uid) && request.resource.data.review=='Pending'
+    && request.resource.data.company==get(/databases/$(database)/documents/employers/$(request.auth.uid)).data.company;
+   allow update: if validJob(request.resource.data,id) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open','review'])
+    && ((admin() && (!request.resource.data.open || (resource.data.employer!=request.auth.uid && approved(resource.data.employer))))
+      || (isOwner(resource.data.employer) && resource.data.review=='Approved' && request.resource.data.review=='Closed'));
+  }
+  match /candidates/{uid}{
+   function validCandidate(c){
+    return c.keys().hasOnly(['userId','email','fullName','mobileNumber','mobileVerified','dateOfBirth','currentCity','preferredLocality','education','skills','bio','experience','languages','availability','expectations','resume','profilePhoto','privacySettings','createdAt','updatedAt','status'])
+    && c.userId==uid && validateEmail(c.email) && c.mobileNumber=='' || validateMobile(c.mobileNumber)
+    && c.status in ['incomplete','complete','suspended'] && c.createdAt is timestamp && c.updatedAt is timestamp;
+   }
+   allow read: if isOwner(uid) || isAdmin();
+   allow create: if isOwner(uid) && userActive() && validCandidate(request.resource.data)
+    && request.resource.data.userId==uid && request.resource.data.email==request.auth.token.email
+    && request.resource.data.createdAt==request.time && request.resource.data.updatedAt==request.time;
+   allow update: if isOwner(uid) && userActive() && validCandidate(request.resource.data)
+    && request.resource.data.userId==uid && request.resource.data.email==resource.data.email
+    && request.resource.data.createdAt==resource.data.createdAt
+    && request.resource.data.updatedAt==request.time;
+   allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']);
+
+   match /alerts/search {
+    function validAlert(a){return a.keys().hasOnly(['term','city','pay','shift','maxdays','category']) && text(a.term,100)
+      && text(a.city,50) && a.pay is int && a.shift in ['Any shift','Morning','Afternoon','Evening']
+      && a.maxdays is int && a.maxdays>=2 && a.maxdays<=7 && a.category is int && a.category>=0 && a.category<=5;}
+    allow get,delete: if isOwner(uid) && userActive();
+    allow create,update: if isOwner(uid) && userActive() && validAlert(request.resource.data);
+   }
+
+   match /resumeFiles/{fileId}{
+    function validResume(f){
+     return f.keys().hasOnly(['fileId','fileName','mimeType','fileSize','uploadedAt','public'])
+     && f.fileSize is int && f.fileSize>0 && f.fileSize<=10485760 && f.uploadedAt is timestamp
+     && f.mimeType=='application/pdf' && f.public is bool;
+    }
+    allow read: if isOwner(uid) || (resource.data.public==true && isAuthenticated());
+    allow create,update: if isOwner(uid) && userActive() && validResume(request.resource.data);
+    allow delete: if isOwner(uid);
+   }
+
+   match /files/resume{
+    allow get,delete: if isOwner(uid) && userActive();
+    allow create,update: if isOwner(uid) && userActive() && validFile(request.resource.data);
+   }
+   match /submissions/{id}{
+    allow update: if recipient(resource.data) && validSubmission(request.resource.data)
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','meeting','updated'])
+      && resource.data.status in ['Applied','Shortlisted','Interview','Offered']
+      && request.resource.data.status in ['Shortlisted','Interview','Offered','Rejected']
+      && (request.resource.data.status!='Interview' || request.resource.data.meeting.size()>0);
+    allow get: if isOwner(uid) || recipient(resource.data);
+    allow list: if isOwner(uid);
+    allow create: if isOwner(uid) && validNew(uid,id,request.resource.data);
+    allow update: if isOwner(uid) && validSubmission(request.resource.data)
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updated'])
+      && resource.data.status in ['Applied','Shortlisted','Interview','Offered']
+      && request.resource.data.status=='Withdrawn';
+    allow delete: if isOwner(uid) && resource.data.practice;
+    match /files/resume{
+     function submission(){return get(/databases/$(database)/documents/candidates/$(uid)/submissions/$(id)).data;}
+     function attaching(){
+      let a=getAfter(/databases/$(database)/documents/candidates/$(uid)/submissions/$(id)).data;
+      return a.attached && a.created==request.time && !a.practice;
+     }
+     allow get: if isOwner(uid) || recipient(submission());
+     allow create: if isOwner(uid) && attaching() && validFile(request.resource.data);
+     allow delete: if isOwner(uid);
+    }
+   }
+  }
+ }
+}
