@@ -1,0 +1,1021 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "resume-mailbox",
+    "version": "1.3.0",
+    "description": "收件箱简历附件读取服务（供招聘面试官微应用调用）。服务同时支持两种调用模式：REST 直连（`/`、`/health`、`/api/mailbox/*`）与 c/r 单路由桥接（`/bridge`），两者共用同一份业务逻辑。\n\n依据 `/data/apps/hr/mailbox_server.py`（手写 BaseHTTPRequestHandler，服务自身不产出 OpenAPI，本文件为等价描述）生成。\n\n要点：\n- 无状态：邮箱账号与会话授权码由调用方每次传入，服务端不落库。\n- 业务失败（IMAP 登录失败、邮箱服务端报错、未捕获异常）仍返回 HTTP 200，但 body 里是 `ok:false` + `error`，调用方必须同时判断 `ok` 字段。\n- 只有参数校验失败(400)、令牌错误(401)、路径不存在(404) 才使用非 200 状态码。\n- 所有响应带 `Access-Control-Allow-Origin: *`，`OPTIONS` 预检返回 204。\n- 单次响应体压在 48KB 以内（RESP_BUDGET）：调用方是平台托管数据接口，网关会把整个响应写进调用日志表，响应一大整条就失败（Data too long for column resp_body）。因此 `/api/mailbox/list` 只回元数据（filename / size / textLen / preview），正文与原件都改由 `/api/mailbox/fetch` 分块取：`part=text` 回正文（缺省 6000 字符、上限 8000），`part=base64` 回原件（缺省 36000 字符、上限 40000），都按 nextOffset 续取。\n- 只返回带真实文档附件（.pdf/.doc/.docx/.txt/.md）的邮件，每个附件都带原始字节数；广告、登录提醒这类没有附件的邮件不会出现在列表里（不再做正文兜底）。\\n- 单封邮件最多 3 个简历附件；抽取出的正文与原件字节只缓存在服务进程内存（15 分钟、最多 80 条、原件单份上限 4MB），缓存失效时 `/fetch` 会自动重读该封邮件。\n- 附件文本抽取：PDF 用 PyMuPDF，失败时退回 pdfminer.six；DOCX 用 python-docx；.txt/.md 依次尝试 utf-8 / gb18030 / utf-16。`.doc`（老式二进制 Word）与扫描件 PDF 抽不出文本，调用方可用 `part=base64` 自行解析。\n- IMAP 主机按邮箱域名推导：126.com/163.com/yeah.net/qq.com/foxmail.com/gmail.com/outlook.com/hotmail.com/sina.com/aliyun.com 有内置映射，其他域名用 `imap.<域名>`；固定 993 端口 + SSL。"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8190",
+      "description": "resume-mailbox（端口由 .env 的 MAILBOX_PORT 控制）"
+    }
+  ],
+  "tags": [
+    {
+      "name": "健康检查",
+      "description": "存活探针 / 服务自述"
+    },
+    {
+      "name": "邮箱",
+      "description": "IMAP 连接测试与简历邮件读取"
+    },
+    {
+      "name": "c/r 桥接",
+      "description": "单路由信封层：平台托管只需注册一个 /bridge，内层靠 path/method 区分操作"
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": [
+          "健康检查"
+        ],
+        "operationId": "serviceRoot",
+        "summary": "健康页（与 /health 等价）",
+        "responses": {
+          "200": {
+            "description": "服务存活",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "健康检查"
+        ],
+        "operationId": "health",
+        "summary": "健康检查（容器 healthcheck 打的就是这个）",
+        "responses": {
+          "200": {
+            "description": "服务存活",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/mailbox/test": {
+      "post": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxTest",
+        "summary": "IMAP 连接测试",
+        "description": "用给定账号 + 客户端授权码登录 IMAP 并 SELECT INBOX，返回收件箱邮件数。不下载邮件。",
+        "security": [
+          {
+            "XToken": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              },
+              "example": {
+                "user": "hr@163.com",
+                "authcode": "ABCDEFGHIJKLMNOP"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功返回 `ok:true`；IMAP 登录失败或服务端异常时返回 `ok:false`（HTTP 仍为 200）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TestSuccess"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                },
+                "examples": {
+                  "success": {
+                    "value": {
+                      "ok": true,
+                      "message": "连接成功，收件箱共 42 封邮件"
+                    }
+                  },
+                  "loginFailed": {
+                    "value": {
+                      "ok": false,
+                      "error": "登录失败：请确认使用的是邮箱「客户端授权码」而非网页登录密码，且已在邮箱设置中开启 IMAP 服务"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "options": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxTestPreflight",
+        "summary": "CORS 预检",
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/Preflight"
+          }
+        }
+      }
+    },
+    "/api/mailbox/list": {
+      "post": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxList",
+        "summary": "读取含简历附件的邮件",
+        "description": "拉取收件箱最近 N 封邮件（新邮件优先），只返回能抽出简历文本的邮件，且每份附件只回元数据（filename / size / textLen / preview 一段 80 字预览）——正文不随列表返回，导入时再用 /api/mailbox/fetch 按需分块取。没有可用附件的邮件会被跳过。",
+        "security": [
+          {
+            "XToken": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              },
+              "example": {
+                "user": "hr@163.com",
+                "authcode": "ABCDEFGHIJKLMNOP",
+                "limit": 20,
+                "unseenOnly": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功返回 `ok:true` + `mails`；IMAP 登录失败或服务端异常时返回 `ok:false`（HTTP 仍为 200）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ListSuccess"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "options": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxListPreflight",
+        "summary": "CORS 预检",
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/Preflight"
+          }
+        }
+      }
+    },
+    "/api/mailbox/fetch": {
+      "post": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxFetch",
+        "summary": "取单份附件内容（分块：正文或原件）",
+        "description": "按 uid + filename 取单份附件内容，内容不随 /api/mailbox/list 返回，就是为了让单次响应足够小（平台托管接口会把响应整体写进调用日志表）。`part=text`（缺省）返回抽取正文，单次最多 maxChars 个字符（缺省 6000、上限 8000）；`part=base64` 返回附件原文字节（base64），单次缺省 36000 字符、上限 40000。nextOffset 非 0 时用它作 offset 继续取，nextOffset=0 表示已到末尾。缓存失效（服务重启或超过 15 分钟）时会自动重读该封邮件；重读不到（如邮件已删）返回 ok:false。原件超过 4MB 不缓存，`part=base64` 返回明确错误（正文仍可正常取）。",
+        "security": [
+          {
+            "XToken": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchRequest"
+              },
+              "example": {
+                "user": "hr@163.com",
+                "authcode": "ABCDEFGHIJKLMNOP",
+                "uid": "1234",
+                "filename": "张三-简历.pdf",
+                "part": "text",
+                "offset": 0,
+                "maxChars": 6000
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "命中返回 ok:true + text / nextOffset；缺 uid 或 filename 返回 400；缓存与重读都拿不到时返回 ok:false（HTTP 仍为 200）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FetchSuccess"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                },
+                "examples": {
+                  "success": {
+                    "value": {
+                      "ok": true,
+                      "filename": "张三-简历.pdf",
+                      "size": 182733,
+                      "textTotal": 1580,
+                      "offset": 0,
+                      "text": "张三  |  求职意向：Java 工程师 ...",
+                      "nextOffset": 0
+                    }
+                  },
+                  "expired": {
+                    "value": {
+                      "ok": false,
+                      "error": "该附件内容已过期，请重新「同步收件箱」后再导入"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "options": {
+        "tags": [
+          "邮箱"
+        ],
+        "operationId": "mailboxFetchPreflight",
+        "summary": "CORS 预检",
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/Preflight"
+          }
+        }
+      }
+    },
+    "/bridge": {
+      "post": {
+        "tags": [
+          "c/r 桥接"
+        ],
+        "operationId": "bridge",
+        "summary": "c/r 单路由桥接入口",
+        "description": "请求体 `{\"c\": \"<JSON 字符串>\"}`；`c` 内层为 `{method, path, body}`，`method` 缺省 GET、`path` 必须是服务内已有的 REST 路径、`body` 为内层请求体。响应 HTTP 恒 200，体为 `{\"r\": \"<JSON 字符串>\"}`，`r` 内层为 `{status, data}`，`status` 是内层真实状态码（如内层命中未知路径为 404），`data` 是内层响应体。含递归防护：内层 `path` 指向 `/bridge` 直接返回 `r.status=400`。",
+        "security": [
+          {
+            "XToken": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeRequest"
+              },
+              "examples": {
+                "health": {
+                  "value": {
+                    "c": "{\"method\":\"GET\",\"path\":\"/health\"}"
+                  }
+                },
+                "list": {
+                  "value": {
+                    "c": "{\"method\":\"POST\",\"path\":\"/api/mailbox/list\",\"body\":{\"user\":\"hr@163.com\",\"authcode\":\"ABCDEFGHIJKLMNOP\",\"limit\":20}}"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "通道恒 200；真实状态码与业务结果在 `r` 内层。信封本身非法（缺 c、c 非 JSON、method 非法、path 不以 / 开头、body 非对象）时 `r.status=400`。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeResponse"
+                },
+                "examples": {
+                  "success": {
+                    "value": {
+                      "r": "{\"status\": 200, \"data\": {\"ok\": true, \"mails\": []}}"
+                    }
+                  },
+                  "innerNotFound": {
+                    "value": {
+                      "r": "{\"status\": 404, \"data\": {\"ok\": false, \"error\": \"not found\"}}"
+                    }
+                  },
+                  "badEnvelope": {
+                    "value": {
+                      "r": "{\"status\": 400, \"data\": {\"detail\": \"请求缺少 c 字段\"}}"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "options": {
+        "tags": [
+          "c/r 桥接"
+        ],
+        "operationId": "bridgePreflight",
+        "summary": "CORS 预检",
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/Preflight"
+          }
+        }
+      }
+    },
+    "/api/mailbox/send": {
+      "options": {
+        "operationId": "mailboxSendPreflight",
+        "summary": "CORS 预检",
+        "tags": [
+          "邮箱"
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/Preflight"
+          }
+        }
+      },
+      "post": {
+        "operationId": "mailboxSend",
+        "summary": "发送通知邮件（录用通知书等）",
+        "tags": [
+          "邮箱"
+        ],
+        "description": "用与收信同一份凭据（邮箱账号 + 客户端授权码）发信。优先 SSL 465，失败再试 STARTTLS 587。通道恒 HTTP 200，真实结果在响应体 ok/error 里：ok:true 表示已被 SMTP 服务器接收，ok:false 附带可直接展示的中文原因（授权码错误、端口受限、部分收件人被拒等）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRequest"
+              },
+              "example": {
+                "user": "hr@126.com",
+                "authcode": "ABCDEFGHIJKLMNOP",
+                "to": "candidate@example.com",
+                "subject": "录用通知书 · 示例研究院 · 张三",
+                "text": "录 用 通 知 书\n……",
+                "fromName": "示例研究院"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "发送结果（ok:true/false）",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "success": {
+                    "value": {
+                      "ok": true,
+                      "message": "已发送给 candidate@example.com",
+                      "to": [
+                        "candidate@example.com"
+                      ],
+                      "host": "smtp.126.com:465"
+                    }
+                  },
+                  "authFail": {
+                    "value": {
+                      "ok": false,
+                      "error": "SMTP 登录失败：请确认使用「客户端授权码」并已开启 SMTP 服务（535）"
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SendSuccess"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "XToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Token",
+        "description": "可选。仅当部署时环境变量 MAILBOX_TOKEN 非空才校验；校验只作用于 POST 请求（GET 健康页不校验）。未带或值不匹配返回 401 {\"ok\":false,\"error\":\"令牌不正确\"}。"
+      }
+    },
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "service",
+          "endpoints"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "service": {
+            "type": "string",
+            "example": "resume-mailbox"
+          },
+          "endpoints": {
+            "type": "array",
+            "description": "端点自述（含 REST 业务路径与 c/r 桥接入口），不含 GET / GET /health。",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "/api/mailbox/test",
+              "/api/mailbox/list",
+              "/api/mailbox/fetch",
+              "/bridge"
+            ]
+          }
+        }
+      },
+      "Credentials": {
+        "type": "object",
+        "required": [
+          "user",
+          "authcode"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "description": "邮箱完整地址，域名决定 IMAP 主机",
+            "example": "hr@163.com"
+          },
+          "authcode": {
+            "type": "string",
+            "description": "邮箱「客户端授权码」，不是网页登录密码；需在邮箱设置里开启 IMAP 服务",
+            "example": "ABCDEFGHIJKLMNOP"
+          }
+        }
+      },
+      "ListRequest": {
+        "type": "object",
+        "required": [
+          "user",
+          "authcode"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "example": "hr@163.com"
+          },
+          "authcode": {
+            "type": "string",
+            "example": "ABCDEFGHIJKLMNOP"
+          },
+          "limit": {
+            "type": "integer",
+            "default": 20,
+            "minimum": 1,
+            "description": "取收件箱最近多少封邮件参与扫描，服务端夹到 1..60（缺省 20）。注意是「扫描的邮件数」，不是「返回的邮件数」——无可用附件的邮件会被跳过。"
+          },
+          "unseenOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "true 时只扫 UNSEEN 邮件"
+          }
+        }
+      },
+      "TestSuccess": {
+        "type": "object",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "连接成功，收件箱共 42 封邮件"
+          }
+        }
+      },
+      "ListSuccess": {
+        "type": "object",
+        "required": [
+          "ok",
+          "mails"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "mails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mail"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true 表示响应体超出 48KB 预算，尾部（较老的邮件）已被丢掉；此时的计数小于本次扫描到的邮件数"
+          }
+        }
+      },
+      "Mail": {
+        "type": "object",
+        "required": [
+          "uid",
+          "subject",
+          "from",
+          "date",
+          "attachments"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "IMAP UID",
+            "example": "1234"
+          },
+          "subject": {
+            "type": "string",
+            "description": "已解码邮件主题",
+            "example": "应聘 Java 工程师 - 张三"
+          },
+          "from": {
+            "type": "string",
+            "description": "已解码发件人",
+            "example": "张三 <zhangsan@example.com>"
+          },
+          "date": {
+            "type": "string",
+            "description": "邮件时间，`YYYY-MM-DD HH:MM`；解析失败时为原始 Date 头原文",
+            "example": "2026-11-14 09:30"
+          },
+          "attachments": {
+            "type": "array",
+            "description": "最多 3 个（服务端 atts[:3]）",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          }
+        }
+      },
+      "Attachment": {
+        "type": "object",
+        "required": [
+          "filename",
+          "size",
+          "textLen",
+          "text"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "附件名（已解码）",
+            "example": "张三-简历.pdf"
+          },
+          "size": {
+            "type": "integer",
+            "description": "附件原始字节数",
+            "example": 182733
+          },
+          "textLen": {
+            "type": "integer",
+            "description": "抽取文本去掉所有空白字符后的字符数",
+            "example": 1580
+          },
+          "preview": {
+            "type": "string",
+            "description": "正文预览：压掉空白后取前 80 个字符。响应体超预算时该字段会被整体省略（此时只能靠 filename / size / textLen 判断）。完整正文用 /api/mailbox/fetch 取",
+            "example": "张三  |  求职意向：Java 工程师 ..."
+          }
+        }
+      },
+      "FetchRequest": {
+        "type": "object",
+        "required": [
+          "user",
+          "authcode",
+          "uid",
+          "filename"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "example": "hr@163.com"
+          },
+          "authcode": {
+            "type": "string",
+            "example": "ABCDEFGHIJKLMNOP"
+          },
+          "uid": {
+            "type": "string",
+            "description": "IMAP UID，取自 /api/mailbox/list 的 mails[].uid",
+            "example": "1234"
+          },
+          "filename": {
+            "type": "string",
+            "description": "附件名，取自 mails[].attachments[].filename",
+            "example": "张三-简历.pdf"
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "text",
+              "base64"
+            ],
+            "default": "text",
+            "description": "text 取抽取正文，base64 取附件原件（供调用方自己解析或留档）"
+          },
+          "offset": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "description": "字符偏移（part=base64 时是在 base64 串里的偏移），续取时传上一块的 nextOffset"
+          },
+          "maxChars": {
+            "type": "integer",
+            "default": 6000,
+            "minimum": 200,
+            "description": "本次最多返回的字符数。part=text 夹到 200..8000，part=base64 夹到 200..40000"
+          }
+        }
+      },
+      "FetchSuccess": {
+        "type": "object",
+        "required": [
+          "ok",
+          "part",
+          "filename",
+          "size",
+          "offset",
+          "nextOffset"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "text",
+              "base64"
+            ]
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "附件原始字节数"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "本次返回的这一块在全文（或 base64 串）中的起始偏移"
+          },
+          "nextOffset": {
+            "type": "integer",
+            "description": "下次续取用的 offset；0 表示已到末尾"
+          },
+          "textTotal": {
+            "type": "integer",
+            "description": "part=text 时有值：该附件缓存正文的总字符数（服务端最多保留 60000 字符）"
+          },
+          "text": {
+            "type": "string",
+            "description": "part=text 时有值：本次取到的正文片段；响应体超预算时会被截短"
+          },
+          "total": {
+            "type": "integer",
+            "description": "part=base64 时有值：base64 串总字符数"
+          },
+          "base64": {
+            "type": "string",
+            "description": "part=base64 时有值：本次取到的 base64 片段，逐块拼接后解码即原件"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "error"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "error": {
+            "type": "string",
+            "example": "登录失败：请确认使用的是邮箱「客户端授权码」而非网页登录密码，且已在邮箱设置中开启 IMAP 服务"
+          }
+        }
+      },
+      "BridgeRequest": {
+        "type": "object",
+        "required": [
+          "c"
+        ],
+        "properties": {
+          "c": {
+            "type": "string",
+            "description": "JSON 字符串（也兼容直接传对象的形态）。解析后必须是对象，字段：method（缺省 GET，取值 GET/POST/PUT/PATCH/DELETE）、path（必填，以 / 开头）、body（可选，JSON 对象）",
+            "example": "{\"method\":\"POST\",\"path\":\"/api/mailbox/list\",\"body\":{\"user\":\"hr@163.com\",\"authcode\":\"ABCDEFGHIJKLMNOP\"}}"
+          }
+        }
+      },
+      "BridgeResponse": {
+        "type": "object",
+        "required": [
+          "r"
+        ],
+        "properties": {
+          "r": {
+            "type": "string",
+            "description": "JSON 字符串，内层结构见 BridgeEnvelopeResult",
+            "example": "{\"status\": 200, \"data\": {\"ok\": true, \"mails\": []}}"
+          }
+        }
+      },
+      "BridgeEnvelopeResult": {
+        "type": "object",
+        "required": [
+          "status",
+          "data"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "description": "内层真实 REST 状态码",
+            "example": 200
+          },
+          "data": {
+            "type": "object",
+            "description": "内层响应体，即对应 REST 端点的响应 JSON"
+          }
+        }
+      },
+      "SendRequest": {
+        "type": "object",
+        "required": [
+          "user",
+          "authcode",
+          "to",
+          "subject",
+          "text"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "description": "发件邮箱账号（同时作为 SMTP 用户名）"
+          },
+          "authcode": {
+            "type": "string",
+            "description": "客户端授权码，不是网页登录密码"
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "收件人，数组或分号/逗号分隔的字符串"
+          },
+          "cc": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "抄送（可空）"
+          },
+          "subject": {
+            "type": "string",
+            "description": "邮件主题"
+          },
+          "text": {
+            "type": "string",
+            "description": "纯文本正文（上限 100000 字符）"
+          },
+          "fromName": {
+            "type": "string",
+            "description": "发件人显示名（可空）"
+          }
+        }
+      },
+      "SendSuccess": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "host": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "请求体不是合法 JSON，或缺少 user/authcode",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "examples": {
+              "invalidJson": {
+                "value": {
+                  "ok": false,
+                  "error": "请求体不是合法 JSON"
+                }
+              },
+              "missingCredential": {
+                "value": {
+                  "ok": false,
+                  "error": "缺少邮箱账号或授权码"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "MAILBOX_TOKEN 已配置且 X-Token 缺失或不匹配",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "ok": false,
+              "error": "令牌不正确"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "路径不存在",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "ok": false,
+              "error": "not found"
+            }
+          }
+        }
+      },
+      "Preflight": {
+        "description": "CORS 预检成功（任意路径的 OPTIONS 都返回 204）",
+        "headers": {
+          "Access-Control-Allow-Origin": {
+            "schema": {
+              "type": "string",
+              "example": "*"
+            }
+          },
+          "Access-Control-Allow-Headers": {
+            "schema": {
+              "type": "string",
+              "example": "Content-Type, X-Token"
+            }
+          },
+          "Access-Control-Allow-Methods": {
+            "schema": {
+              "type": "string",
+              "example": "GET, POST, OPTIONS"
+            }
+          }
+        }
+      }
+    }
+  }
+}
