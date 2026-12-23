@@ -1,0 +1,125 @@
+/// Lease decline scored in SQL (dw.lease_decline) as of the latest complete month: average monthly BOE over the latest three months against the same three months a year earlier. Scored only when the year-earlier average is at least 300 BOE a month. Peers are leases of the same type whose primary county is the same; the peer median uses PERCENTILE_CONT.
+table 'Lease Decline'
+
+	column lease_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: lease_key
+
+	column 'As Of Month'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: as_of_month
+
+	column lease_type
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: lease_type
+
+	column peer_county_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: peer_county_key
+
+	/// Average monthly BOE, latest three complete months.
+	column 'Avg Monthly BOE (Recent)'
+		dataType: double
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: boe_avg_recent
+
+	/// Average monthly BOE, the same three months a year earlier.
+	column 'Avg Monthly BOE (Year Earlier)'
+		dataType: double
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: boe_avg_year_ago
+
+	/// Recent average against year-earlier average, minus 1. Negative = declining.
+	column 'Lease Decline %'
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: decline_pct
+
+	/// Scored leases in the peer group (same lease type, same primary county).
+	column 'Peer Leases'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: peer_leases
+
+	column 'Peer Median Decline %'
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: peer_median_decline_pct
+
+	/// Lease decline minus the peer median, in percentage points. Negative = declining faster than its peers.
+	column 'Decline vs Peer Median'
+		dataType: double
+		formatString: +0.0%;-0.0%;0.0%
+		summarizeBy: none
+		sourceColumn: decline_vs_peer_pts
+
+	/// Leases scored for decline in the current filter context.
+	measure 'Leases Scored' = COUNTROWS ( 'Lease Decline' )
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// Producing scored leases declining faster than the median of their peers.
+	measure 'Leases Declining Faster Than Peers' =
+			CALCULATE (
+				COUNTROWS ( 'Lease Decline' ),
+				'Lease Decline'[Decline vs Peer Median] < 0,
+				'Lease Decline'[Avg Monthly BOE (Recent)] > 0
+			)
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// TRUE when exactly one scored lease is in context and it is still producing (recent average above zero). Leases that stopped producing are counted separately; a shut-in is not a decline.
+	measure 'Is Producing Scored Lease' =
+			HASONEVALUE ( 'Lease Decline'[lease_key] ) && MAX ( 'Lease Decline'[Avg Monthly BOE (Recent)] ) > 0
+		displayFolder: 4 Leases
+
+	/// Decline of a single scored lease that is still producing.
+	measure 'Scored Decline %' = IF ( [Is Producing Scored Lease], MAX ( 'Lease Decline'[Lease Decline %] ) )
+		formatString: 0.0%
+		displayFolder: 4 Leases
+
+	/// Peer median decline for a single scored lease that is still producing.
+	measure 'Peer Median %' = IF ( [Is Producing Scored Lease], MAX ( 'Lease Decline'[Peer Median Decline %] ) )
+		formatString: 0.0%
+		displayFolder: 4 Leases
+
+	/// A producing lease's decline minus its peer median, in percentage points. Negative = declining faster than peers.
+	measure 'Decline vs Peers' = IF ( [Is Producing Scored Lease], MAX ( 'Lease Decline'[Decline vs Peer Median] ) )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: 4 Leases
+
+	/// Scored leases whose recent average is zero: they stopped producing between the two periods.
+	measure 'Leases Stopped Producing' =
+			CALCULATE ( COUNTROWS ( 'Lease Decline' ), 'Lease Decline'[Avg Monthly BOE (Recent)] = 0 )
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// Average monthly BOE over the latest three complete months, for the scored leases in context.
+	measure 'Recent Avg Monthly BOE' = SUM ( 'Lease Decline'[Avg Monthly BOE (Recent)] )
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	partition 'Lease Decline' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "lease_decline"]}[Data]
+				in
+					Data
+

@@ -1,0 +1,60 @@
+/// DQ08 by year (dw.v_model_reconciliation_yearly): each lease-month's county-split volumes against RRC's lease total, across all of the lease's counties. Not related to the other tables, so county and date filters do not apply to it.
+table 'Reconciliation by Year'
+
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: year
+
+	column 'Lease-Months'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: lease_months
+
+	column 'Volumes Agree'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: volumes_agree
+
+	column 'Volumes Differ'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: volumes_differ
+
+	/// Lease-months present in both RRC tables with identical volumes.
+	column 'In Both Tables, Identical'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: in_both_identical
+
+	/// Lease-months present in only one RRC table, all with zero volume (they agree).
+	column 'One Table Only, Zero Volume'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: one_table_only_zero_volume
+
+	/// Lease-months whose county-split volumes agree with RRC's lease total, as a share of those checked.
+	measure 'Reconciliation Agreement %' = DIVIDE ( SUM ( 'Reconciliation by Year'[Volumes Agree] ), SUM ( 'Reconciliation by Year'[Lease-Months] ) )
+		formatString: 0.00000%
+		displayFolder: 5 Data Quality
+
+	/// Lease-months whose county-split volumes disagree with RRC's lease total.
+	measure 'Lease-Months Differing' = SUM ( 'Reconciliation by Year'[Volumes Differ] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	partition 'Reconciliation by Year' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "v_model_reconciliation_yearly"]}[Data]
+				in
+					Data
+

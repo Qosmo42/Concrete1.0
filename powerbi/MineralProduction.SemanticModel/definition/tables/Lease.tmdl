@@ -1,0 +1,85 @@
+/// RRC leases and gas wells (dw.dim_lease). A lease is identified by oil/gas code, district and lease number together; Lease ID spells that out (O-7C-12345).
+table Lease
+
+	column lease_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: lease_key
+
+	column 'Lease Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: lease_type
+
+	column 'RRC District'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: district_code
+
+	column 'Lease Number'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: lease_no
+
+	/// Oil/gas code, RRC district and lease number, e.g. O-7C-12345. Unique.
+	column 'Lease ID'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: lease_id
+
+	/// Most recent lease name reported.
+	column 'Lease Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: lease_name
+
+	/// Most recent field reported.
+	column Field
+		dataType: string
+		summarizeBy: none
+		sourceColumn: field_name
+
+	column primary_county_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: primary_county_key
+
+	/// County holding the largest share of the lease's BOE.
+	column 'Primary County'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: primary_county_name
+
+	column 'First Month'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: first_month
+
+	column 'Last Month'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: last_month
+
+	/// Whether the lease is on the RRC regulatory lease table (DQ09).
+	column 'On Lease Register'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: on_lease_register
+
+	partition Lease = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "dim_lease"]}[Data]
+				in
+					Data
+

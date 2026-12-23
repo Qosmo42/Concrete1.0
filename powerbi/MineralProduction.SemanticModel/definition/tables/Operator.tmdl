@@ -1,0 +1,47 @@
+/// RRC operators (dw.dim_operator). Operator is the canonical name from data-quality rule DQ04: the P-5 register name when the operator is on it, otherwise the name on its most recent report. Operator Number -1 / NONE is the unknown member.
+table Operator
+
+	column operator_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: operator_key
+
+	/// RRC operator (P-5) number, six digits.
+	column 'Operator Number'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: operator_no
+
+	column Operator
+		dataType: string
+		summarizeBy: none
+		sourceColumn: operator_name
+
+	/// Distinct spellings of the operator name found in the production reports (DQ04).
+	column 'Name Variants'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: name_variants
+
+	column 'Name Source'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: name_source
+
+	column 'P-5 Status'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: p5_status_code
+
+	partition Operator = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "dim_operator"]}[Data]
+				in
+					Data
+

@@ -1,0 +1,54 @@
+/// The four products the RRC reports: oil and condensate in barrels (BBL), gas well gas and casinghead gas in thousand cubic feet (MCF). Barrels of oil equivalent at 6 MCF = 1 BOE.
+table Product
+
+	column product_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column 'Product Code'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: product_code
+
+	column Product
+		dataType: string
+		summarizeBy: none
+		sourceColumn: product_name
+		sortByColumn: sort_order
+
+	column 'Product Group'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: product_group
+
+	column Unit
+		dataType: string
+		summarizeBy: none
+		sourceColumn: unit
+
+	/// 1 for barrels, 6 for MCF.
+	column 'Units per BOE'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: units_per_boe
+
+	column sort_order
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: sort_order
+
+	partition Product = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "dim_product"]}[Data]
+				in
+					Data
+

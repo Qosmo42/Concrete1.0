@@ -1,0 +1,54 @@
+/// One row describing the build (dw.data_currency): the newest production month, the latest complete month (the newest month whose filed lease reports reach 99% of the median of the previous 12 months), and the RRC extract date.
+table 'Data Currency'
+
+	column 'Build Run'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: build_run_id
+
+	column 'Built At (UTC)'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: built_at_utc
+
+	column 'Newest Production Month'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: newest_production_month
+
+	column 'RRC Extract Date'
+		dataType: dateTime
+		formatString: d mmm yyyy
+		summarizeBy: none
+		sourceColumn: rrc_extract_date
+
+	column 'Latest Complete Month'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: latest_complete_month
+
+	/// Filed lease reports in the newest production month as a share of the median of the previous 12 months (PUF counties).
+	column 'Newest Month Filing Ratio'
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: newest_month_filing_ratio
+
+	column 'Complete Month Rule'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: complete_month_rule
+
+	partition 'Data Currency' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "data_currency"]}[Data]
+				in
+					Data
+

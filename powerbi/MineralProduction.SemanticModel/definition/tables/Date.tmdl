@@ -1,0 +1,104 @@
+/// Calendar at day grain (dw.dim_date), marked as the model's date table. Production facts join on the first day of the production month. Fiscal columns follow the Texas state fiscal year, September 1 to August 31, named for the year it ends.
+table Date
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: date
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: year
+
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: month_no
+
+	column Month
+		dataType: string
+		summarizeBy: none
+		sourceColumn: month_name
+		sortByColumn: 'Month Number'
+
+	column 'Month Short'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: month_short
+		sortByColumn: 'Month Number'
+
+	/// Production month as YYYY-MM.
+	column 'Year-Month'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: year_month
+
+	column 'Month Start'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: month_start
+
+	column Quarter
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: quarter_no
+
+	/// Texas state fiscal year (September to August), named for the calendar year in which it ends.
+	column 'Fiscal Year'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: fiscal_year
+
+	column 'Fiscal Year Label'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: fiscal_year_label
+		sortByColumn: 'Fiscal Year'
+
+	/// September = 1.
+	column 'Fiscal Month Number'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: fiscal_month_no
+
+	column 'Fiscal Quarter'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: fiscal_quarter_no
+
+	column month_index
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: month_index
+
+	partition Date = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "dim_date"]}[Data]
+				in
+					Data
+

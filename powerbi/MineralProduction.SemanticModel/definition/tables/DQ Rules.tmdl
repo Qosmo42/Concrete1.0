@@ -1,0 +1,73 @@
+/// The data-quality rules and what each one found in the build the model was loaded from (dw.v_model_dq_rules). One row per rule.
+table 'DQ Rules'
+
+	column Rule
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rule_id
+
+	column Name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: name
+
+	/// reject (the row is excluded and kept in dq.rejects), flag (the row is kept and flagged) or canonicalize.
+	column Action
+		dataType: string
+		summarizeBy: none
+		sourceColumn: action
+
+	/// What one checked row means for this rule.
+	column 'A Row Is'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: checked_at
+
+	column Definition
+		dataType: string
+		summarizeBy: none
+		sourceColumn: description
+
+	column 'Rows Checked'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: rows_checked
+
+	column 'Rows Failed'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: rows_failed
+
+	column 'Share Failed'
+		dataType: double
+		formatString: 0.000%
+		summarizeBy: none
+		sourceColumn: share_failed
+
+	column Detail
+		dataType: string
+		summarizeBy: none
+		sourceColumn: detail
+
+	column 'Build Run'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: run_id
+
+	/// Rows that failed a data-quality rule, across the rules in the current filter context.
+	measure 'Rule Failures' = SUM ( 'DQ Rules'[Rows Failed] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	partition 'DQ Rules' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "v_model_dq_rules"]}[Data]
+				in
+					Data
+

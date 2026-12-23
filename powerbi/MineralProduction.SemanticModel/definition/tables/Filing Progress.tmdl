@@ -1,0 +1,42 @@
+/// Filed lease reports per month in PUF counties against the median of the previous 12 months (dw.v_model_filing_progress). Late filings show as a ratio below 1 in the newest months.
+table 'Filing Progress'
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column 'Filed Reports'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: reported
+
+	column 'Median of Prior 12 Months'
+		dataType: double
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: median_prior_12
+
+	column 'Filing Ratio'
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: filing_ratio
+
+	/// Filed reports in the month as a share of the median of the previous 12 months, PUF counties together.
+	measure 'Filing Ratio (Month)' = IF ( HASONEVALUE ( 'Date'[Month Start] ), MAX ( 'Filing Progress'[Filing Ratio] ) )
+		formatString: 0.0%
+		displayFolder: 5 Data Quality
+
+	partition 'Filing Progress' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "v_model_filing_progress"]}[Data]
+				in
+					Data
+

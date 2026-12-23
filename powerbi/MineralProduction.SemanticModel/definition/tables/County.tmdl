@@ -1,0 +1,61 @@
+/// Texas counties (dw.dim_county). The nineteen counties University Lands lists as holding PUF lands are marked Is PUF County, with the PUF acreage from its map. The model's production covers those nineteen only.
+table County
+
+	column county_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: county_key
+
+	/// RRC county number.
+	column 'County Number'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: county_no
+
+	column County
+		dataType: string
+		summarizeBy: none
+		sourceColumn: county_name
+
+	/// Five-digit county FIPS code (48 = Texas).
+	column FIPS
+		dataType: string
+		dataCategory: County
+		summarizeBy: none
+		sourceColumn: county_fips
+
+	/// RRC oil and gas district label (7C, 8, 8A ...).
+	column 'RRC District'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: district_code
+
+	column 'Is PUF County'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: is_puf_county
+
+	/// PUF acreage in the county, from the University Lands county map.
+	column 'PUF Acres'
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: puf_acres
+
+	column Scope
+		dataType: string
+		summarizeBy: none
+		sourceColumn: scope_label
+
+	partition County = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "dim_county"]}[Data]
+				in
+					Data
+

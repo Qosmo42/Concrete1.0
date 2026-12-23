@@ -1,0 +1,54 @@
+/// Reporting completeness by county and month (dw.v_model_completeness), PUF counties only. Grain: one row per county per month. Related to Date and County only, so operator and lease filters do not apply to it.
+table Completeness
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column county_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: county_key
+
+	column series_expected
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: series_expected
+
+	column series_reported
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: series_reported
+
+	column series_unfiled
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: series_unfiled
+
+	column series_gap
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: series_gap
+
+	partition Completeness = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "v_model_completeness"]}[Data]
+				in
+					Data
+

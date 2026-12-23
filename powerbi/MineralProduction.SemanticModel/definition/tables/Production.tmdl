@@ -1,0 +1,363 @@
+/// Monthly production (dw.v_model_production). Grain: one row per lease per county per product per month, PUF counties only. Volumes are as reported to the Railroad Commission; the county split of a multi-county lease is RRC's estimate. Use the measures, not the Volume column: Volume mixes barrels and MCF.
+table Production
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column lease_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: lease_key
+
+	column county_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: county_key
+
+	column product_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column operator_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: operator_key
+
+	/// BBL or MCF depending on the product. Hidden: summing it across products is meaningless.
+	column Volume
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: volume
+
+	/// FALSE on the few rows where RRC shows volume although the production report is marked not filed.
+	column 'Report Filed'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: report_filed
+
+	/// TRUE when data-quality rule DQ07 flagged the volume as more than 10 times the median of the series' previous 12 filed non-zero reports. The volume is kept.
+	column 'Spike Flag'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: spike_flag
+
+	/// Oil produced, in barrels.
+	measure 'Oil (BBL)' = CALCULATE ( SUM ( Production[Volume] ), KEEPFILTERS ( Product[Product Code] = "OIL" ) )
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Condensate produced from gas wells, in barrels.
+	measure 'Condensate (BBL)' = CALCULATE ( SUM ( Production[Volume] ), KEEPFILTERS ( Product[Product Code] = "COND" ) )
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Gas produced from gas wells, in MCF (thousand cubic feet).
+	measure 'Gas Well Gas (MCF)' = CALCULATE ( SUM ( Production[Volume] ), KEEPFILTERS ( Product[Product Code] = "GAS" ) )
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Gas produced with oil from oil leases (casinghead gas), in MCF.
+	measure 'Casinghead Gas (MCF)' = CALCULATE ( SUM ( Production[Volume] ), KEEPFILTERS ( Product[Product Code] = "CSGD" ) )
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Oil plus condensate, in barrels.
+	measure 'Liquids (BBL)' = [Oil (BBL)] + [Condensate (BBL)]
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Gas well gas plus casinghead gas, in MCF.
+	measure 'Gas (MCF)' = [Gas Well Gas (MCF)] + [Casinghead Gas (MCF)]
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// Barrels of oil equivalent: liquids in barrels plus gas at 6 MCF = 1 BOE.
+	measure BOE = [Liquids (BBL)] + DIVIDE ( [Gas (MCF)], 6 )
+		formatString: #,0
+		displayFolder: 1 Volumes
+
+	/// BOE, blank for months after the latest complete month. For trend charts: the newest months are still filling in as late reports arrive and would otherwise read as a production drop.
+	measure 'BOE (Complete Months)' =
+			IF ( MAX ( 'Date'[Month Start] ) <= [Latest Complete Month], [BOE] )
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// BOE in the month before the one in context.
+	measure 'BOE Prior Month' = CALCULATE ( [BOE], DATEADD ( 'Date'[Date], -1, MONTH ) )
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// Month-over-month change in BOE. Blank when either month has no production.
+	measure 'BOE MoM %' =
+			VAR _now = [BOE]
+			VAR _before = [BOE Prior Month]
+			RETURN IF ( NOT ISBLANK ( _now ) && NOT ISBLANK ( _before ), DIVIDE ( _now - _before, _before ) )
+		formatString: 0.0%
+		displayFolder: 2 Trend
+
+	/// BOE in the same period one year earlier.
+	measure 'BOE Prior Year' = CALCULATE ( [BOE], SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// Year-over-year change in BOE for the period in context.
+	measure 'BOE YoY %' =
+			VAR _now = [BOE]
+			VAR _before = [BOE Prior Year]
+			RETURN IF ( NOT ISBLANK ( _now ) && NOT ISBLANK ( _before ), DIVIDE ( _now - _before, _before ) )
+		formatString: 0.0%
+		displayFolder: 2 Trend
+
+	/// BOE over the 12 months ending with the month in context (or with the newest data month, if the context runs past it).
+	measure 'BOE Rolling 12M' =
+			VAR _anchor = MIN ( MAX ( 'Date'[Month Start] ), [Latest Data Month] )
+			RETURN
+				CALCULATE (
+					[BOE],
+					REMOVEFILTERS ( 'Date' ),
+					'Date'[Date] >= EDATE ( _anchor, -11 ),
+					'Date'[Date] <= EOMONTH ( _anchor, 0 )
+				)
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// BOE over the 12 months ending with the latest complete month (see Data Currency). Ignores date filters.
+	measure 'BOE Last 12 Months' =
+			VAR _end = [Latest Complete Month]
+			RETURN
+				CALCULATE (
+					[BOE],
+					REMOVEFILTERS ( 'Date' ),
+					'Date'[Date] >= EDATE ( _end, -11 ),
+					'Date'[Date] <= EOMONTH ( _end, 0 )
+				)
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// BOE over the 12 months before the last 12 months.
+	measure 'BOE Prior 12 Months' =
+			VAR _end = EDATE ( [Latest Complete Month], -12 )
+			RETURN
+				CALCULATE (
+					[BOE],
+					REMOVEFILTERS ( 'Date' ),
+					'Date'[Date] >= EDATE ( _end, -11 ),
+					'Date'[Date] <= EOMONTH ( _end, 0 )
+				)
+		formatString: #,0
+		displayFolder: 2 Trend
+
+	/// Change from the prior 12 months to the last 12 months, in BOE.
+	measure 'BOE Last 12M vs Prior %' = DIVIDE ( [BOE Last 12 Months] - [BOE Prior 12 Months], [BOE Prior 12 Months] )
+		formatString: 0.0%
+		displayFolder: 2 Trend
+
+	/// The operator's share of all BOE in the current filter context (other operators included).
+	measure 'Operator Share of BOE' = DIVIDE ( [BOE], CALCULATE ( [BOE], REMOVEFILTERS ( Operator ) ) )
+		formatString: 0.0%
+		displayFolder: 3 Operators
+
+	/// Rank of the operator by BOE among all operators, 1 = largest, in the current filter context.
+	measure 'Operator Rank' =
+			IF (
+				HASONEVALUE ( Operator[operator_key] ) && NOT ISBLANK ( [BOE] ),
+				RANKX ( ALL ( Operator ), [BOE], , DESC, DENSE )
+			)
+		formatString: 0
+		displayFolder: 3 Operators
+
+	/// Share of BOE produced by the five largest operators in the current filter context.
+	measure 'Top 5 Operator Share' =
+			VAR _all = CALCULATE ( [BOE], REMOVEFILTERS ( Operator ) )
+			VAR _top = CALCULATE ( [BOE], TOPN ( 5, ALL ( Operator ), [BOE], DESC ) )
+			RETURN DIVIDE ( _top, _all )
+		formatString: 0.0%
+		displayFolder: 3 Operators
+
+	/// Herfindahl-Hirschman index of operator concentration: the sum of squared BOE shares times 10,000. 10,000 = one operator; under 1,500 is commonly read as unconcentrated.
+	measure 'Operator HHI' =
+			VAR _all = CALCULATE ( [BOE], REMOVEFILTERS ( Operator ) )
+			RETURN
+				IF (
+					_all > 0,
+					SUMX ( ALL ( Operator ), VAR _s = DIVIDE ( [BOE], _all ) RETURN _s * _s ) * 10000
+				)
+		formatString: #,0
+		displayFolder: 3 Operators
+
+	/// The operator's share of BOE over the last 12 complete months.
+	measure 'Operator Share (Last 12M)' = DIVIDE ( [BOE Last 12 Months], CALCULATE ( [BOE Last 12 Months], REMOVEFILTERS ( Operator ) ) )
+		formatString: 0.0%
+		displayFolder: 3 Operators
+
+	/// Share of BOE over the last 12 complete months produced by the five largest operators over that period.
+	measure 'Top 5 Operator Share (Last 12M)' =
+			VAR _all = CALCULATE ( [BOE Last 12 Months], REMOVEFILTERS ( Operator ) )
+			VAR _top = CALCULATE ( [BOE Last 12 Months], TOPN ( 5, ALL ( Operator ), [BOE Last 12 Months], DESC ) )
+			RETURN DIVIDE ( _top, _all )
+		formatString: 0.0%
+		displayFolder: 3 Operators
+
+	/// The operator in context, for page headers: its name and RRC number, or a prompt to drill through when no single operator is selected.
+	measure 'Selected Operator' =
+			IF (
+				HASONEVALUE ( Operator[operator_key] ),
+				SELECTEDVALUE ( Operator[Operator] ) & "   (RRC operator " & SELECTEDVALUE ( Operator[Operator Number] ) & ")",
+				"All operators. Right-click an operator on the overview and choose Drill through."
+			)
+		displayFolder: 3 Operators
+
+	/// Operators with any production in the current filter context.
+	measure 'Active Operators' = CALCULATE ( DISTINCTCOUNT ( Production[operator_key] ), Production[Volume] > 0 )
+		formatString: #,0
+		displayFolder: 3 Operators
+
+	/// Leases and gas wells with any production in the current filter context.
+	measure 'Active Leases' = CALCULATE ( DISTINCTCOUNT ( Production[lease_key] ), Production[Volume] > 0 )
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// Average monthly BOE over the three months ending with the month in context, capped at the latest complete month.
+	measure 'BOE 3M Avg' =
+			VAR _anchor = MIN ( MAX ( 'Date'[Month Start] ), [Latest Complete Month] )
+			RETURN
+				DIVIDE (
+					CALCULATE (
+						[BOE],
+						REMOVEFILTERS ( 'Date' ),
+						'Date'[Date] >= EDATE ( _anchor, -2 ),
+						'Date'[Date] <= EOMONTH ( _anchor, 0 )
+					),
+					3
+				)
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// The same three-month average, twelve months earlier.
+	measure 'BOE 3M Avg Year Earlier' =
+			VAR _anchor = EDATE ( MIN ( MAX ( 'Date'[Month Start] ), [Latest Complete Month] ), -12 )
+			RETURN
+				DIVIDE (
+					CALCULATE (
+						[BOE],
+						REMOVEFILTERS ( 'Date' ),
+						'Date'[Date] >= EDATE ( _anchor, -2 ),
+						'Date'[Date] <= EOMONTH ( _anchor, 0 )
+					),
+					3
+				)
+		formatString: #,0
+		displayFolder: 4 Leases
+
+	/// Decline: the three-month average BOE against the same average a year earlier, minus 1 (negative = declining). Only scored when the year-earlier average is at least 300 BOE a month, about 10 BOE a day; below that a percentage is noise. Same definition as dw.lease_decline.
+	measure 'Decline %' =
+			VAR _now = [BOE 3M Avg]
+			VAR _before = [BOE 3M Avg Year Earlier]
+			RETURN IF ( _before >= 300, DIVIDE ( _now - _before, _before ) )
+		formatString: 0.0%
+		displayFolder: 4 Leases
+
+	/// Lease-county months expected to report: months between a series' first and last report (DQ06).
+	measure 'Expected Lease-Months' = SUM ( Completeness[series_expected] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Expected lease-county months with a filed production report.
+	measure 'Reported Lease-Months' = SUM ( Completeness[series_reported] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Expected lease-county months whose production report is marked not filed.
+	measure 'Unfiled Lease-Months' = SUM ( Completeness[series_unfiled] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Expected lease-county months with no source row at all.
+	measure 'Gap Lease-Months' = SUM ( Completeness[series_gap] )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Share of expected lease-county months that have a filed report. Depends on date and county filters only.
+	measure 'Reporting Completeness %' = DIVIDE ( [Reported Lease-Months], [Expected Lease-Months] )
+		formatString: 0.0%
+		displayFolder: 5 Data Quality
+
+	/// Filed lease reports in the newest production month as a share of the median monthly count over the previous 12 months. Below 100% means late reports are still arriving. Respects county filters.
+	measure 'Filing Progress (Newest Month)' =
+			VAR _m = [Latest Data Month]
+			VAR _now = CALCULATE ( [Reported Lease-Months], REMOVEFILTERS ( 'Date' ), 'Date'[Date] = _m )
+			VAR _prior =
+				CALCULATETABLE (
+					VALUES ( 'Date'[Month Start] ),
+					REMOVEFILTERS ( 'Date' ),
+					'Date'[Month Start] >= EDATE ( _m, -12 ),
+					'Date'[Month Start] <= EDATE ( _m, -1 )
+				)
+			VAR _typical =
+				MEDIANX (
+					_prior,
+					VAR _ms = 'Date'[Month Start]
+					RETURN CALCULATE ( [Reported Lease-Months], REMOVEFILTERS ( 'Date' ), 'Date'[Date] = _ms )
+				)
+			RETURN DIVIDE ( _now, _typical )
+		formatString: 0.0%
+		displayFolder: 5 Data Quality
+
+	/// Production rows flagged by DQ07 as implausible spikes (volumes kept).
+	measure 'Spike-Flagged Rows' = CALCULATE ( COUNTROWS ( Production ), Production[Spike Flag] = TRUE () )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Rows that carry volume although RRC marks the production report as not filed.
+	measure 'Unfiled Rows With Volume' = CALCULATE ( COUNTROWS ( Production ), Production[Report Filed] = FALSE () )
+		formatString: #,0
+		displayFolder: 5 Data Quality
+
+	/// Proxy, not royalty revenue: liquids times the reference oil price plus gas times the reference gas price, both chosen with the price parameters. Ignores royalty rates, the share of each lease that is PUF land, NGLs, price differentials and taxes.
+	measure 'Gross Value Proxy ($)' = [Liquids (BBL)] * [Oil Price Value] + [Gas (MCF)] * [Gas Price Value]
+		formatString: \$#,0
+		displayFolder: 6 Value Proxy
+
+	/// Newest production month in the RRC data.
+	measure 'Latest Data Month' = MAX ( 'Data Currency'[Newest Production Month] )
+		formatString: mmm yyyy
+		displayFolder: 7 Data Currency
+
+	/// Newest month whose filed lease reports reach 99% of the median of the previous 12 months. "Last 12 months" and decline measures stop here so late filings do not read as a drop.
+	measure 'Latest Complete Month' = MAX ( 'Data Currency'[Latest Complete Month] )
+		formatString: mmm yyyy
+		displayFolder: 7 Data Currency
+
+	/// One-line statement of data currency for page footers.
+	measure 'Data Through' =
+			"Data through " & FORMAT ( [Latest Data Month], "mmm yyyy" )
+				& ", complete through " & FORMAT ( [Latest Complete Month], "mmm yyyy" )
+				& ". Railroad Commission of Texas extract of " & FORMAT ( MAX ( 'Data Currency'[RRC Extract Date] ), "d mmm yyyy" ) & "."
+		displayFolder: 7 Data Currency
+
+	partition Production = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(#"SQL Server", #"SQL Database"),
+					Data = Source{[Schema = "dw", Item = "v_model_production"]}[Data]
+				in
+					Data
+
