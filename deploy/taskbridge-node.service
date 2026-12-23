@@ -1,0 +1,22 @@
+# Example system unit for a TaskBridge node whose harnesses run as root.
+# Not for the claude target: Claude Code refuses bypassPermissions as root. Serve it from a second node
+# owned by a non-root user (taskbridge-node.user.service, docs/deployment.md).
+[Unit]
+Description=TaskBridge node (outbound connection to the gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=root
+# Pinned checkout: git -C <clone> worktree add --detach /root/.local/share/taskbridge/app <sha>
+ExecStart=/root/.local/share/taskbridge/app/bin/taskbridge node --config /root/.config/taskbridge/node.json
+# TASKBRIDGE_NODE_TOKEN (node) and TASKBRIDGE_MCP_TOKEN (harness chains), mode 0600
+EnvironmentFile=/root/.config/taskbridge/tokens.env
+Restart=always
+RestartSec=5
+# Harness CLIs live in user paths; keep them reachable.
+Environment=PATH=/root/.local/bin:/root/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+# Default KillMode stops running harnesses with the node; the gateway then marks their tasks node_lost.
+
+[Install]
+WantedBy=multi-user.target

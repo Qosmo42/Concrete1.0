@@ -1,0 +1,22 @@
+# TaskBridge gateway. Copy next to the source tree in ./src (git archive of the deployed commit)
+# and tokens.env (mode 0600). Set TASKBRIDGE_BIND to the LAN/VPN address the nodes and the tunnel reach.
+name: taskbridge
+services:
+  gateway:
+    build: ./src
+    image: local/taskbridge-gateway
+    container_name: taskbridge-gateway
+    restart: unless-stopped
+    labels:
+      autoheal: 'true'
+      com.centurylinklabs.watchtower.enable: 'false'  # local build, nothing to pull
+    environment:
+      TASKBRIDGE_HTTP_LOG: '1'  # access + JSON-RPC method lines (no bodies, no tokens)
+    env_file: tokens.env  # TASKBRIDGE_MCP_TOKEN, TASKBRIDGE_NODE_TOKEN(S), optional TASKBRIDGE_TELEGRAM_*, TASKBRIDGE_CAPS
+    ports:
+      - "${TASKBRIDGE_BIND:-127.0.0.1}:8013:8787"
+    volumes:
+      - taskbridge-data:/data
+
+volumes:
+  taskbridge-data:

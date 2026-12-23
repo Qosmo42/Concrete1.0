@@ -1,0 +1,12 @@
+# /etc/taskbridge.nft, included from /etc/nftables.conf on the gateway host. Port 8013 only from the
+# tunnel connector and the node hosts. Placeholders (RFC 5737): replace 192.0.2.x with your addresses and
+# eth1 with the interface they arrive on. Re-runnable with `nft -f` (never restart nftables: Docker's rules would go).
+table inet taskbridge {}
+delete table inet taskbridge
+table inet taskbridge {
+  chain ingress {
+    type filter hook prerouting priority -110; policy accept;
+    ip daddr 192.0.2.30 tcp dport 8013 iifname != "eth1" counter drop
+    ip daddr 192.0.2.30 tcp dport 8013 ip saddr != { 192.0.2.14, 192.0.2.21, 192.0.2.15 } counter drop
+  }
+}
