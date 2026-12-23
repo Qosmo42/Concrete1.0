@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_USER: perf
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-perf}
+      POSTGRES_DB: postgres
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./db:/benchmark-db:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U perf -d benchmark_a"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  influxdb:
+    image: influxdb:2.7
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: perf
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_PASSWORD:-perf-local-password}
+      DOCKER_INFLUXDB_INIT_ORG: perf
+      DOCKER_INFLUXDB_INIT_BUCKET: jmeter
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:-tp-local-token-change-me}
+    ports: ["127.0.0.1:8086:8086"]
+    volumes: [influx_data:/var/lib/influxdb2]
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+  grafana:
+    image: grafana/grafana:11.4.0
+    depends_on: [prometheus,influxdb]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-tp-grafana-local}
+      INFLUX_TOKEN: ${INFLUX_TOKEN:-tp-local-token-change-me}
+    ports: ["127.0.0.1:3001:3000"]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+volumes:
+  pg_data:
+  influx_data:
+  prometheus_data:
+  grafana_data:

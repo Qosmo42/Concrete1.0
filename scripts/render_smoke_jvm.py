@@ -1,0 +1,22 @@
+from pathlib import Path
+import csv,json,html
+ROOT=Path(__file__).resolve().parents[1]/'results/smoke'
+T=ROOT/'tables'
+data=list(csv.reader((T/'T3_jvm.csv').open(encoding='utf-8-sig')))
+summary=''.join('<tr>'+''.join('<th>'+html.escape(i)+'</th>' for i in data[0])+'</tr>' if n==0 else '<tr>'+''.join('<td>'+html.escape(i)+'</td>' for i in row)+'</tr>' for n,row in enumerate(data))
+series={}
+for v in ['A','C','D']:
+ path=ROOT/f'{v}-read-heavy-2/jvm.csv'
+ rows=list(csv.DictReader(path.open()))
+ start=int(rows[0]['timestamp_ms'])
+ series[v]=[{**r,'t':(int(r['timestamp_ms'])-start)/1000} for r in rows]
+doc='''<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Mesures JVM collectées</title><style>
+body{margin:0;background:#f4f6fa;color:#24334b;font:15px Arial,sans-serif}main{max-width:1280px;margin:0 auto;padding:28px 36px}h1{font-size:28px;margin:0 0 8px}p{margin:6px 0 15px;color:#526177}section{background:#fff;border:1px solid #dbe1e9;border-radius:9px;padding:19px;margin:18px 0}h2{margin:0 0 16px;font-size:18px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:13px 9px;border-bottom:1px solid #e6eaf0}th{background:#edf1f6;color:#35445a}tr:last-child td{border-bottom:0}.charts{display:grid;grid-template-columns:1fr 1fr;gap:16px}.chart{border:1px solid #e2e7ee;border-radius:8px;padding:14px}.chart h3{font-size:15px;margin:0 0 12px}canvas{width:100%;height:210px}.legend{display:flex;gap:20px;align-items:center;margin:16px 0 0}.swatch{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:7px}small{color:#526177}</style></head>
+<body><main><h1>Ressources JVM : validation des variantes REST</h1><p>Relevés réels /actuator/prometheus • essais JMeter courts • 2 threads</p>
+<section><h2>Mesures moyennes et pics — quatre scénarios</h2><table>'''+summary+'''</table><p><small>CPU : occupation du processus Java. Heap : mémoire utilisée en MiB. GC : durée des pauses par seconde. Les valeurs absentes ne sont pas remplacées par zéro.</small></p></section>
+<section><h2>Séries temporelles READ-heavy</h2><div class="charts"><div class="chart"><h3>CPU processus (%)</h3><canvas id="cpu"></canvas></div><div class="chart"><h3>Heap utilisé (MiB)</h3><canvas id="heap"></canvas></div><div class="chart"><h3>Threads JVM actifs</h3><canvas id="threads"></canvas></div><div class="chart"><h3>Connexions Hikari actives</h3><canvas id="pool"></canvas></div></div><div class="legend"><span><i class="swatch" style="background:#2563eb"></i>A — Jersey</span><span><i class="swatch" style="background:#08916e"></i>C — Spring MVC</span><span><i class="swatch" style="background:#bd6219"></i>D — Spring Data REST</span></div><p><small>Temps écoulé depuis le premier relevé JVM ; la série inclut le démarrage de JMeter et le ramp-up. Rapport local basé sur les CSV, distinct du dashboard Grafana importable.</small></p></section></main>
+<script>const series='''+json.dumps(series)+''';const colors={A:"#2563eb",C:"#08916e",D:"#bd6219"};
+function draw(id,key,scale,round){const c=document.getElementById(id),r=c.getBoundingClientRect();c.width=r.width*2;c.height=r.height*2;const g=c.getContext("2d");g.scale(2,2);const W=r.width,H=r.height,p={left:48,top:10,right:14,bottom:30};const data=Object.values(series).flat();let max=Math.max(...data.filter(x=>x[key]!=="").map(x=>Number(x[key])*scale),1);max=Math.ceil(max/round)*round;const xmax=Math.ceil(Math.max(...data.map(x=>x.t)));const xx=t=>p.left+t/xmax*(W-p.left-p.right);const yy=y=>H-p.bottom-y/max*(H-p.top-p.bottom);g.font="12px Arial";g.strokeStyle="#dbe2ea";g.fillStyle="#617189";g.lineWidth=1;for(let j=0;j<=4;j++){let y=max*j/4;g.beginPath();g.moveTo(p.left,yy(y));g.lineTo(W-p.right,yy(y));g.stroke();g.textAlign="right";g.fillText(Number(y.toFixed(1)),p.left-7,yy(y)+4)}for(let j=0;j<=xmax;j+=2){g.textAlign="center";g.fillText(j+"s",xx(j),H-10)}
+for(let v of ["A","C","D"]){g.strokeStyle=colors[v];g.fillStyle=colors[v];g.lineWidth=2;let open=false;g.beginPath();for(let x of series[v]){if(x[key]===""){open=false;continue}const a=xx(x.t),b=yy(Number(x[key])*scale);if(open)g.lineTo(a,b);else g.moveTo(a,b);open=true}g.stroke();for(let x of series[v])if(x[key]!==""){g.beginPath();g.arc(xx(x.t),yy(Number(x[key])*scale),2.5,0,Math.PI*2);g.fill()}}
+}draw("cpu","cpu_fraction",100,10);draw("heap","heap_bytes",1/1048576,50);draw("threads","threads",1,10);draw("pool","hikari_active",1,1);</script></body></html>'''
+(ROOT/'rapport-jvm.html').write_text(doc,encoding='utf-8')

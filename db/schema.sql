@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS category (
+  id BIGSERIAL PRIMARY KEY,
+  code VARCHAR(32) UNIQUE NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  description VARCHAR(6000) NOT NULL DEFAULT '',
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS item (
+  id BIGSERIAL PRIMARY KEY,
+  sku VARCHAR(64) UNIQUE NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  price NUMERIC(10,2) NOT NULL CHECK (price >= 0),
+  stock INT NOT NULL CHECK (stock >= 0),
+  description VARCHAR(6000) NOT NULL DEFAULT '',
+  category_id BIGINT NOT NULL REFERENCES category(id),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_item_category ON item(category_id);
+CREATE INDEX IF NOT EXISTS idx_item_updated_at ON item(updated_at);
