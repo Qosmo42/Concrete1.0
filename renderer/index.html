@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Umoni — Agente Virtual</title>
+  <style>
+    /* ========================================================
+       Estilos do Agente Virtual Umoni
+       ======================================================== */
+    :root {
+      --particle-color: rgba(255, 255, 255, 0.6);
+      --mouth-color: rgba(100, 200, 255, 0.8);
+      --listening-color: rgba(255, 107, 107, 0.5);
+      --speaking-color: rgba(78, 205, 196, 0.5);
+      --idle-color: rgba(255, 255, 255, 0.2);
+      --bg-sidebar: rgba(20, 20, 25, 0.8);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: default;
+    }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+      width: 300px;
+      height: 400px;
+    }
+
+    canvas#particleCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+    }
+
+    /* ========================================================
+       Botão invisível de ativação de áudio
+       Cobre toda a área da janela; clique nele para falar
+       ======================================================== */
+    button#voice-btn {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      z-index: 100;
+      pointer-events: auto;
+      border: none;
+      background: transparent;
+      outline: none;
+    }
+
+    /* ========================================================
+       Indicador visual do estado (boca / ondas)
+       ======================================================== */
+    #state-indicator {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      width: 34px;
+      height: 6px;
+      background: var(--idle-color);
+      border-radius: 3px;
+      pointer-events: none;
+      z-index: 50;
+      transition: background 0.15s ease, height 0.15s ease;
+    }
+
+    #state-indicator.listening {
+      background: var(--listening-color);
+      height: 9px;
+    }
+    #state-indicator.speaking {
+      background: var(--speaking-color);
+      height: 9px;
+    }
+
+    /* ========================================================
+       Texto de status (pequeno, canto superior esquerdo)
+       ======================================================== */
+    #status-text {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      color: rgba(255, 255, 255, 0.7);
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    #status-listening {
+      color: #ff6b6b;
+    }
+
+    #status-speaking {
+      color: #4ecdc4;
+    }
+
+    /* ========================================================
+       Balão de resposta (aparece quando a IA está falando)
+       ======================================================== */
+    #reply-bubble {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 92%;
+      padding: 5px 10px;
+      background: rgba(16, 18, 26, 0.82);
+      backdrop-filter: blur(6px);
+      color: #fff;
+      border-radius: 10px;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 11px;
+      line-height: 1.3;
+      white-space: pre-wrap;
+      text-align: center;
+      pointer-events: none;
+      z-index: 40;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    #reply-bubble.visible {
+      opacity: 1;
+    }
+
+    /* ========================================================
+       Painel de configurações (aparece ao clicar no canto)
+       ======================================================== */
+    #config-panel {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 200px;
+      background: var(--bg-sidebar);
+      backdrop-filter: blur(8px);
+      border-radius: 10px;
+      padding: 12px;
+      color: #fff;
+      font-family: system-ui, sans-serif;
+      font-size: 11px;
+      z-index: 1000;
+      opacity: 0;
+      transform: translateY(-10px) scale(0.95);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+    }
+
+    #config-panel.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    #config-panel h3 {
+      margin: 0 0 8px 0;
+      font-size: 12px;
+      color: #ff6b6b;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    #config-panel label {
+      display: block;
+      margin: 6px 0;
+    }
+
+    #config-panel select,
+    #config-panel input {
+      width: 100%;
+      padding: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 5px;
+      color: #fff;
+      font-size: 11px;
+      margin-top: 2px;
+    }
+
+    #config-panel button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 6px;
+      background: #ff6b6b;
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    #config-panel button:hover {
+      background: #ff8c8c;
+    }
+
+    #config-panel .status-line {
+      margin-top: 6px;
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    /* ========================================================
+       Visual holográfico da interface (ciano neon)
+       ======================================================== */
+    #status-text {
+      color: rgba(170, 238, 255, 0.9);
+      text-shadow: 0 0 8px rgba(60, 200, 255, 0.75);
+      font-weight: 600;
+      letter-spacing: 1.1px;
+      font-size: 10px;
+      pointer-events: none;
+    }
+
+    #state-indicator {
+      background: linear-gradient(90deg, rgba(60, 200, 255, 0.35), rgba(120, 235, 255, 0.9), rgba(60, 200, 255, 0.35));
+      box-shadow: 0 0 10px rgba(60, 200, 255, 0.7);
+      border-radius: 4px;
+    }
+    #state-indicator.listening {
+      background: linear-gradient(90deg, #ff7a7a, #ffd27a, #ff7a7a);
+      box-shadow: 0 0 12px rgba(255, 140, 120, 0.8);
+    }
+    #state-indicator.speaking {
+      background: linear-gradient(90deg, #30d8ff, #b6f6ff, #30d8ff);
+      box-shadow: 0 0 14px rgba(80, 225, 255, 0.95);
+    }
+
+    #reply-bubble {
+      background: rgba(5, 14, 30, 0.88);
+      border: 1px solid rgba(80, 215, 255, 0.4);
+      box-shadow: 0 0 14px rgba(30, 170, 255, 0.3);
+      color: #dff6ff;
+      font-size: 10.5px;
+      line-height: 1.35;
+      padding: 5px 10px;
+      border-radius: 9px;
+      max-height: 48px;
+      overflow: hidden;
+    }
+
+    #reply-bubble .reply-inner {
+      display: block;
+      will-change: transform;
+    }
+
+    #reply-bubble .reply-inner.marquee-up {
+      animation: replyMarqueeUp var(--marquee-dur, 10s) linear 1 forwards;
+    }
+
+    @keyframes replyMarqueeUp {
+      0%, 10% { transform: translateY(0); }
+      90%, 100% { transform: translateY(var(--marquee-shift, 0px)); }
+    }
+
+    /* Botão copiar últimas 3 respostas (à esquerda da engrenagem) */
+    button#copy-btn {
+      position: absolute;
+      top: 7px;
+      right: 38px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(80, 215, 255, 0.35);
+      background: rgba(8, 22, 44, 0.72);
+      color: rgba(160, 235, 255, 0.9);
+      font-size: 12px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 300;
+      pointer-events: auto;
+      box-shadow: 0 0 10px rgba(40, 180, 255, 0.35);
+      transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease;
+      text-shadow: 0 0 6px rgba(80, 220, 255, 0.9);
+    }
+    button#copy-btn:hover {
+      background: rgba(20, 60, 110, 0.9);
+      color: #ffffff;
+      transform: scale(1.08);
+    }
+
+    /* Botão mute do microfone (à esquerda do botão copiar) */
+    button#mute-btn {
+      position: absolute;
+      top: 7px;
+      right: 67px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(80, 215, 255, 0.35);
+      background: rgba(8, 22, 44, 0.72);
+      color: rgba(160, 235, 255, 0.9);
+      font-size: 12px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 300;
+      pointer-events: auto;
+      box-shadow: 0 0 10px rgba(40, 180, 255, 0.35);
+      transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      text-shadow: 0 0 6px rgba(80, 220, 255, 0.9);
+    }
+    button#mute-btn:hover {
+      background: rgba(20, 60, 110, 0.9);
+      color: #ffffff;
+      transform: scale(1.08);
+    }
+    button#mute-btn.muted {
+      border-color: rgba(255, 95, 95, 0.75);
+      background: rgba(95, 16, 24, 0.85);
+      color: #ff9a9a;
+      box-shadow: 0 0 12px rgba(255, 70, 70, 0.55);
+      text-shadow: 0 0 6px rgba(255, 90, 90, 0.9);
+    }
+
+    /* Menu suspenso para escolher qual resposta copiar */
+    #copy-menu {
+      position: absolute;
+      top: 35px;
+      right: 10px;
+      width: 235px;
+      background: rgba(6, 16, 36, 0.96);
+      border: 1px solid rgba(80, 215, 255, 0.45);
+      border-radius: 9px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(40, 180, 255, 0.25);
+      padding: 5px;
+      z-index: 350;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+    }
+    #copy-menu.open { display: flex; }
+    #copy-menu .copy-menu-title {
+      font-size: 9px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: rgba(140, 220, 255, 0.72);
+      padding: 2px 5px 1px;
+    }
+    #copy-menu button.copy-item {
+      width: 100%;
+      text-align: left;
+      background: rgba(14, 36, 68, 0.75);
+      border: 1px solid rgba(80, 215, 255, 0.22);
+      border-radius: 6px;
+      color: #dff6ff;
+      font-size: 10.5px;
+      line-height: 1.3;
+      padding: 5px 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    #copy-menu button.copy-item:hover {
+      background: rgba(24, 68, 122, 0.92);
+      border-color: rgba(110, 230, 255, 0.75);
+      color: #ffffff;
+    }
+
+    /* Engrenagem de configuração, acima do botão invisível de voz */
+    button#config-btn {
+      position: absolute;
+      top: 7px;
+      right: 9px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(80, 215, 255, 0.35);
+      background: rgba(8, 22, 44, 0.72);
+      color: rgba(160, 235, 255, 0.9);
+      font-size: 13px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 300;
+      pointer-events: auto;
+      box-shadow: 0 0 10px rgba(40, 180, 255, 0.35);
+      transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease;
+      text-shadow: 0 0 6px rgba(80, 220, 255, 0.9);
+    }
+    button#config-btn:hover {
+      background: rgba(20, 60, 110, 0.9);
+      color: #ffffff;
+      transform: rotate(35deg);
+    }
+
+    #config-panel { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- Canvas principal com partículas formando o rosto -->
+  <canvas id="particleCanvas"></canvas>
+
+  <!-- Indicador de estado (boca) -->
+  <div id="state-indicator"></div>
+
+  <!-- Texto de status -->
+  <div id="status-text">Umoni — Pronto</div>
+
+  <!-- Balão de resposta da IA -->
+  <div id="reply-bubble"></div>
+
+  <!-- Botão invisível de ativação de áudio -->
+  <button id="voice-btn" aria-label="Clique para falar com o Umoni"></button>
+
+  <!-- Botão mute do microfone (à esquerda do botão copiar) -->
+  <button id="mute-btn" title="Silenciar microfone" aria-label="Silenciar microfone">&#127908;</button>
+
+  <!-- Botão de copiar respostas (à esquerda das configurações) -->
+  <button id="copy-btn" title="Copiar resposta" aria-label="Copiar resposta">&#128203;</button>
+  <div id="copy-menu" role="menu" aria-label="Escolher resposta para copiar"></div>
+
+  <!-- Botão de configuração (abre o painel à esquerda do agente) -->
+  <button id="config-btn" title="Configurar provedor de IA" aria-label="Configurações">&#9881;</button>
+
+  <script src="face.js"></script>
+  <script>
+    // ========================================================
+    // Configurações globais
+    // ========================================================
+    const W = 300;
+    const H = 400;
+
+    const canvas = document.getElementById('particleCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = W;
+    canvas.height = H;
+
+    const stateIndicator = document.getElementById('state-indicator');
+    const statusText = document.getElementById('status-text');
+    const replyBubble = document.getElementById('reply-bubble');
+    const voiceBtn = document.getElementById('voice-btn');
+    const configBtn = document.getElementById('config-btn');
+
+    // Estado
+    let currentFace = 'idle';
+    let mouthOpen = false;
+    let isListening = false;
+
+    // ========================================================
+    // Carregar configurações salvas do main process
+    // ========================================================
+    let userConfig = { llmProvider: 'freellmapi', apiKey: '' };
+
+    async function loadConfig() {
+      try {
+        if (typeof window.umoni?.getConfig === 'function') {
+          const result = await window.umoni.getConfig();
+          if (result.status === 'ok' && result.config) userConfig = result.config;
+        }
+      } catch (e) {
+        console.warn('Erro ao carregar config:', e);
+      }
+    }
+    loadConfig();
+
+    // ========================================================
+    // Rosto humano em malha de linhas (renderer/face.js)
+    // A boca abre/fecha conforme a fala; pisca e respira em repouso.
+    // ========================================================
+    const face = window.UmoniFace.create(canvas, W, H);
+
+    // ========================================================
+    // Gerenciamento de estado
+    // ========================================================
+    function getAgentName() {
+      const n = String(userConfig?.agentName || '').trim();
+      return n || 'Umoni';
+    }
+
+    function setStatus(text, state = 'idle') {
+      statusText.textContent = `${getAgentName()} — ${text}`;
+      stateIndicator.className = state;
+      currentFace = state;
+    }
+
+    const muteBtn = document.getElementById('mute-btn');
+    const copyBtn = document.getElementById('copy-btn');
+    const copyMenu = document.getElementById('copy-menu');
+    const recentReplies = [];
+    let isMicMuted = false;
+
+    let replyTimer = null;
+    function showReply(text, durationMs = 4500) {
+      replyBubble.innerHTML = '';
+      const inner = document.createElement('span');
+      inner.className = 'reply-inner';
+      inner.textContent = text;
+      replyBubble.appendChild(inner);
+      replyBubble.classList.add('visible');
+
+      // Se a resposta for longa, aplica marquee lento de baixo para cima
+      let finalDuration = durationMs;
+      requestAnimationFrame(() => {
+        const overflow = inner.scrollHeight - (replyBubble.clientHeight - 10);
+        if (overflow > 4) {
+          const scrollSec = Math.max(5.5, overflow / 16 + 2.2);
+          inner.style.setProperty('--marquee-shift', `-${overflow}px`);
+          inner.style.setProperty('--marquee-dur', `${scrollSec.toFixed(1)}s`);
+          inner.classList.add('marquee-up');
+          finalDuration = Math.max(durationMs, Math.ceil((scrollSec + 1.2) * 1000));
+          if (replyTimer) clearTimeout(replyTimer);
+          replyTimer = setTimeout(() => {
+            replyBubble.classList.remove('visible');
+          }, finalDuration);
+        }
+      });
+
+      if (replyTimer) clearTimeout(replyTimer);
+      replyTimer = setTimeout(() => {
+        replyBubble.classList.remove('visible');
+      }, finalDuration);
+    }
+
+    function closeCopyMenu() {
+      copyMenu.classList.remove('open');
+    }
+
+    async function copyReplyText(text, label) {
+      closeCopyMenu();
+      try {
+        const res = await window.umoni.copyText(text);
+        if (!res || res.status !== 'ok') throw new Error(res?.message || 'Erro ao copiar');
+        showReply(label || 'Resposta copiada!', 2600);
+      } catch (err) {
+        console.error('Erro ao copiar:', err);
+        showReply('Não consegui copiar para a área de transferência.', 3000);
+      }
+    }
+
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (copyMenu.classList.contains('open')) {
+        closeCopyMenu();
+        return;
+      }
+      if (!recentReplies.length) {
+        showReply('Ainda não há respostas para copiar.', 2600);
+        return;
+      }
+      // Se houver só 1 resposta, copia direto sem precisar abrir menu
+      if (recentReplies.length === 1) {
+        copyReplyText(recentReplies[0], 'Última resposta copiada!');
+        return;
+      }
+
+      // Monta menu com as últimas 3 respostas (mais recente primeiro)
+      copyMenu.innerHTML = '<div class="copy-menu-title">Copiar qual resposta?</div>';
+      const ordered = [...recentReplies].reverse();
+      ordered.forEach((replyText, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-item';
+        const tag = idx === 0 ? 'Última: ' : `#${idx + 1}: `;
+        btn.textContent = tag + replyText;
+        btn.title = replyText;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          copyReplyText(replyText, idx === 0 ? 'Última resposta copiada!' : `Resposta #${idx + 1} copiada!`);
+        });
+        copyMenu.appendChild(btn);
+      });
+
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = 'copy-item';
+      allBtn.textContent = `Copiar todas (${recentReplies.length})`;
+      allBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const allText = recentReplies.map((r, i) => `${i + 1}. ${r}`).join('\n\n');
+        copyReplyText(allText, `Últimas ${recentReplies.length} respostas copiadas!`);
+      });
+      copyMenu.appendChild(allBtn);
+
+      copyMenu.classList.add('open');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (copyMenu.classList.contains('open') && !copyMenu.contains(e.target) && e.target !== copyBtn) {
+        closeCopyMenu();
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCopyMenu();
+    });
+
+    // ========================================================
+    // Síntese de voz (TTS) — Google pt-BR / Neural BR + Web Audio FX
+    // ========================================================
+    let activeTtsCtx = null;
+    let activeTtsRaf = null;
+
+    function stopActiveTts() {
+      if (activeTtsRaf) {
+        cancelAnimationFrame(activeTtsRaf);
+        activeTtsRaf = null;
+      }
+      if (activeTtsCtx) {
+        activeTtsCtx.close().catch(() => {});
+        activeTtsCtx = null;
+      }
+      if (window.UmoniFace && window.UmoniFace.setAudioEnergy) {
+        window.UmoniFace.setAudioEnergy(0);
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    }
+
+    async function playAudioBase64(base64, robotVoice, onPlayStart) {
+      stopActiveTts();
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      activeTtsCtx = audioCtx;
+      const audioBuf = await audioCtx.decodeAudioData(bytes.buffer);
+
+      return new Promise((resolve) => {
+        const src = audioCtx.createBufferSource();
+        src.buffer = audioBuf;
+
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        const freqData = new Uint8Array(analyser.frequencyBinCount);
+
+        if (robotVoice) {
+          // Efeito futurista sutil: micro-delay metálico (14ms) + brilho vocal
+          const dry = audioCtx.createGain();
+          dry.gain.value = 0.85;
+
+          const delay = audioCtx.createDelay();
+          delay.delayTime.value = 0.014;
+          const feedback = audioCtx.createGain();
+          feedback.gain.value = 0.34;
+          const wet = audioCtx.createGain();
+          wet.gain.value = 0.30;
+
+          const highShelf = audioCtx.createBiquadFilter();
+          highShelf.type = 'highshelf';
+          highShelf.frequency.value = 2600;
+          highShelf.gain.value = 4.5;
+
+          src.connect(dry);
+          dry.connect(highShelf);
+
+          src.connect(delay);
+          delay.connect(feedback);
+          feedback.connect(delay);
+          delay.connect(wet);
+          wet.connect(highShelf);
+
+          highShelf.connect(analyser);
+        } else {
+          src.connect(analyser);
+        }
+
+        analyser.connect(audioCtx.destination);
+
+        const pumpEnergy = () => {
+          if (activeTtsCtx !== audioCtx) return;
+          analyser.getByteFrequencyData(freqData);
+          let sum = 0;
+          for (let i = 2; i < 40; i++) sum += freqData[i];
+          const avg = sum / (38 * 255);
+          if (window.UmoniFace && window.UmoniFace.setAudioEnergy) {
+            window.UmoniFace.setAudioEnergy(Math.min(1, avg * 2.4));
+          }
+          activeTtsRaf = requestAnimationFrame(pumpEnergy);
+        };
+
+        src.onended = () => {
+          if (activeTtsRaf) {
+            cancelAnimationFrame(activeTtsRaf);
+            activeTtsRaf = null;
+          }
+          if (window.UmoniFace && window.UmoniFace.setAudioEnergy) {
+            window.UmoniFace.setAudioEnergy(0);
+          }
+          if (activeTtsCtx === audioCtx) {
+            audioCtx.close().catch(() => {});
+            activeTtsCtx = null;
+          }
+          resolve();
+        };
+
+        if (typeof onPlayStart === 'function') onPlayStart();
+        pumpEnergy();
+        src.start(0);
+      });
+    }
+
+    const MALE_VOICE_IDS = new Set([
+      'local-miro',
+      'local-faber',
+      'neural-antonio',
+      'neural-fabio',
+      'neural-donato',
+      'neural-julio',
+      'neural-valerio',
+      'system-male'
+    ]);
+
+    let currentGender = 'female';
+
+    function getGenderForVoice(voiceId) {
+      return MALE_VOICE_IDS.has(voiceId) ? 'male' : 'female';
+    }
+
+    function applyGender(gender) {
+      currentGender = gender === 'male' ? 'male' : 'female';
+      if (face && typeof face.setGender === 'function') {
+        face.setGender(currentGender);
+      }
+    }
+
+    function pickSystemVoice(gender) {
+      if (!('speechSynthesis' in window)) return null;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const ptVoices = voices.filter((v) => /pt[-_]?br/i.test(v.lang) || /^pt/i.test(v.lang));
+      const pool = ptVoices.length ? ptVoices : voices;
+      const preferred = gender === 'male'
+        ? [/daniel|antonio|fabio|donato|julio|valerio|male/i]
+        : [/google.*portugu/i, /francisca|thalita|maria|leticia|brenda|giovanna|female/i];
+      for (const rx of preferred) {
+        const match = pool.find((v) => rx.test(v.name));
+        if (match) return match;
+      }
+      return pool[0] || null;
+    }
+
+    let isSpeakingNow = false;
+    let isProcessingNow = false;
+
+    async function speak(text) {
+      stopActiveTts();
+      isSpeakingNow = true;
+      // Enquanto o TTS sintetiza e decodifica o áudio -> Processando (olhos verdes)
+      setStatus('Processando…', 'idle');
+      face.setThinking(false);
+      face.setSpeaking(false);
+      face.setProcessing(true);
+
+      const enterSpeakingState = () => {
+        face.setProcessing(false);
+        showReply(text, Math.max(4500, text.length * 75));
+        setStatus('Falando…', 'speaking');
+        face.setSpeaking(true);
+      };
+
+      // 1. Tenta síntese de voz configurada (Piper local offline ou Neural BR)
+      try {
+        const res = await window.umoni.synthesizeSpeech(text);
+        if (res && res.status === 'ok' && res.audioBase64) {
+          await playAudioBase64(res.audioBase64, res.robotVoice !== false, enterSpeakingState);
+          isSpeakingNow = false;
+          face.setProcessing(false);
+          face.setSpeaking(false);
+          if (!isRecording) setStatus('Pronto', 'idle');
+          return;
+        }
+      } catch (e) {
+        console.warn('Erro no TTS remoto, usando fallback do sistema:', e);
+      }
+
+      // 2. Fallback: Web Speech API offline
+      if (!('speechSynthesis' in window)) {
+        isSpeakingNow = false;
+        face.setProcessing(false);
+        face.setSpeaking(false);
+        if (!isRecording) setStatus('Pronto', 'idle');
+        return;
+      }
+
+      return new Promise((resolve) => {
+        const utter = new SpeechSynthesisUtterance(text);
+        const voice = pickSystemVoice(currentGender);
+        if (voice) utter.voice = voice;
+        utter.lang = 'pt-BR';
+        utter.rate = 1.05;
+        utter.pitch = currentGender === 'male' ? 0.90 : 1.12;
+        utter.volume = 0.92;
+
+        utter.onstart = () => {
+          enterSpeakingState();
+        };
+        utter.onend = () => {
+          isSpeakingNow = false;
+          face.setProcessing(false);
+          face.setSpeaking(false);
+          if (!isRecording) setStatus('Pronto', 'idle');
+          resolve();
+        };
+        utter.onerror = () => {
+          isSpeakingNow = false;
+          face.setProcessing(false);
+          face.setSpeaking(false);
+          if (!isRecording) setStatus('Pronto', 'idle');
+          resolve();
+        };
+
+        window.speechSynthesis.speak(utter);
+      });
+    }
+
+    // ========================================================
+    // Configuração — janela separada, aberta à esquerda do agente
+    // ========================================================
+    configBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.umoni.openConfig();
+    });
+
+    // ========================================================
+    // Reconhecimento de voz (STT) — VAD (silêncio automático) + Wake Word
+    // ========================================================
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let micStream = null;
+    let isRecording = false;
+    let autoStopTimer = null;
+    let vadCtx = null;
+    let vadTimer = null;
+
+    function playWakeChime() {
+      try {
+        const c = new (window.AudioContext || window.webkitAudioContext)();
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.3, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.11, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(now);
+        osc.stop(now + 0.23);
+        setTimeout(() => c.close().catch(() => {}), 320);
+      } catch {}
+    }
+
+    function stopVadMonitor() {
+      if (vadTimer) { clearInterval(vadTimer); vadTimer = null; }
+      if (vadCtx) { vadCtx.close().catch(() => {}); vadCtx = null; }
+    }
+
+    function startVadMonitor(stream) {
+      stopVadMonitor();
+      try {
+        vadCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = vadCtx.createMediaStreamSource(stream);
+        const analyser = vadCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+
+        const startedAt = Date.now();
+        let heardSpeech = false;
+        let lastSpeechAt = startedAt;
+
+        vadTimer = setInterval(() => {
+          if (!isRecording) { stopVadMonitor(); return; }
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = Date.now();
+
+          if (rms > 0.010) {
+            heardSpeech = true;
+            lastSpeechAt = now;
+          } else if (heardSpeech && (now - lastSpeechAt) >= 1600) {
+            // 1,6s de silêncio após a fala -> processa automaticamente
+            stopRecording();
+          } else if (!heardSpeech && (now - startedAt) >= 6500) {
+            // Nenhuma fala detectada em 6,5s -> encerra escuta
+            stopRecording();
+          }
+        }, 100);
+      } catch (e) {
+        console.warn('VAD indisponível:', e);
+      }
+    }
+
+    async function startRecording() {
+      if (isMicMuted) {
+        showReply('Microfone silenciado. Clique no botão de microfone para reativar.', 2600);
+        return;
+      }
+      if (isRecording) return;
+      pauseWakeCapture();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus('Microfone indisponível', 'idle');
+        showReply('Não encontrei um microfone neste computador.');
+        return;
+      }
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: 'default',
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+      } catch {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+          console.error('Erro ao abrir microfone:', e);
+          setStatus('Microfone bloqueado', 'idle');
+          showReply('Não consegui acessar o microfone. Verifique a permissão de microfone do Windows.');
+          return;
+        }
+      }
+
+      stopActiveTts();
+      isSpeakingNow = false;
+      face.setSpeaking(false);
+
+      audioChunks = [];
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm';
+
+      mediaRecorder = new MediaRecorder(micStream, { mimeType });
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = finishRecording;
+
+      mediaRecorder.start();
+      isRecording = true;
+      setStatus('Ouvindo…', 'listening');
+      showReply('Estou ouvindo… (pode falar)');
+
+      // Detecta silêncio automático após a fala (não precisa clicar para parar)
+      startVadMonitor(micStream);
+
+      // Limite de segurança para não gravar sem parar
+      autoStopTimer = setTimeout(() => stopRecording(), 20000);
+    }
+
+    function stopRecording() {
+      if (!isRecording || !mediaRecorder) return;
+      stopVadMonitor();
+      if (autoStopTimer) {
+        clearTimeout(autoStopTimer);
+        autoStopTimer = null;
+      }
+      isRecording = false;
+      setStatus('Transcrevendo…', 'idle');
+      face.setThinking(true);
+      try {
+        mediaRecorder.stop();
+      } catch (e) {
+        console.error('Erro ao parar gravação:', e);
+        releaseMic();
+      }
+    }
+
+    // ---------- Escuta passiva por Wake Word ("Hey <Nome>" / "Ok <Nome>") ----------
+    function escapeRegex(s) {
+      return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function normalizeText(s) {
+      return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function buildWakeRegex() {
+      const raw = normalizeText(getAgentName()).trim().toLowerCase();
+      const namePattern = raw === 'umoni'
+        ? '(?:umoni|humoni|umone|umony|moni|mony|money|mone|amoni|imoni|muni)'
+        : escapeRegex(raw);
+      return new RegExp(`(?:^|[\\s,!.?])(?:(?:hey|ei|oi|ok|okay|ola|e\\s+ai)\\s+)?(?:o\\s+|a\\s+)?${namePattern}\\b[\\s,!.?:;-]*`, 'i');
+    }
+    let wakeStream = null;
+    let wakeCtx = null;
+    let wakeTimer = null;
+    let wakeRecorder = null;
+    let wakeChunks = [];
+    let wakeCapturing = false;
+    let wakeBusy = false;
+
+    function pauseWakeCapture() {
+      if (wakeRecorder && wakeRecorder.state === 'recording') {
+        try { wakeRecorder.stop(); } catch {}
+      }
+      wakeCapturing = false;
+      wakeChunks = [];
+    }
+
+    function stopWakeListener() {
+      pauseWakeCapture();
+      if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+      if (wakeCtx) { wakeCtx.close().catch(() => {}); wakeCtx = null; }
+      if (wakeStream) {
+        wakeStream.getTracks().forEach((t) => t.stop());
+        wakeStream = null;
+      }
+    }
+
+    async function startWakeListener() {
+      if (isMicMuted || userConfig.wakeWordEnabled === false) {
+        stopWakeListener();
+        return;
+      }
+      if (wakeStream) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+      try {
+        wakeStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+        wakeCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (wakeCtx.state === 'suspended') {
+          await wakeCtx.resume().catch(() => {});
+        }
+        const trackLabel = wakeStream.getAudioTracks()[0]?.label || 'desconhecido';
+        console.log(`[WakeWord] Escuta ativa | mic="${trackLabel}" | AudioContext=${wakeCtx.state}`);
+        const src = wakeCtx.createMediaStreamSource(wakeStream);
+        const analyser = wakeCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+
+        let speechStartAt = 0;
+        let lastVoiceAt = 0;
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : 'audio/webm';
+
+        wakeTimer = setInterval(() => {
+          if (userConfig.wakeWordEnabled === false || isRecording || isSpeakingNow || isProcessingNow || wakeBusy) {
+            if (wakeCapturing) pauseWakeCapture();
+            return;
+          }
+          if (wakeCtx && wakeCtx.state === 'suspended') {
+            wakeCtx.resume().catch(() => {});
+            return;
+          }
+
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = Date.now();
+
+          if (!wakeCapturing) {
+            if (rms > 0.011) {
+              wakeCapturing = true;
+              speechStartAt = now;
+              lastVoiceAt = now;
+              wakeChunks = [];
+              try {
+                wakeRecorder = new MediaRecorder(wakeStream, { mimeType });
+                wakeRecorder.ondataavailable = (e) => {
+                  if (e.data && e.data.size > 0) wakeChunks.push(e.data);
+                };
+                wakeRecorder.onstop = async () => {
+                  const chunks = wakeChunks;
+                  wakeChunks = [];
+                  if (!chunks.length || isRecording || isSpeakingNow || isProcessingNow) return;
+                  const blob = new Blob(chunks, { type: mimeType });
+                  if (blob.size < 1200) return;
+
+                  wakeBusy = true;
+                  try {
+                    const wav = await blobToWav16k(blob);
+                    // Sempre usa Whisper local gratuito para detectar Wake Word
+                    const res = await window.umoni.transcribeAudio(wav, 'audio/wav', true);
+                    const heard = (res && res.status === 'ok' && res.text) ? res.text.trim() : '';
+                    if (heard) console.log('[WakeWord] Ouviu:', heard);
+                    const wakeRx = buildWakeRegex();
+                    const heardNorm = normalizeText(heard);
+                    const m = heardNorm.match(wakeRx);
+                    if (heard && m) {
+                      console.log('[WakeWord] Ativado por:', heard);
+                      playWakeChime();
+                      // Remove o trecho do wake word (inclusive se houver acentos) mantendo o comando falado depois
+                      const cutIdx = (m.index || 0) + m[0].length;
+                      const remainder = heard.slice(cutIdx).trim();
+                      if (remainder.length >= 3) {
+                        statusText.textContent = `Você disse: "${remainder}"`;
+                        await handleVoiceResult(remainder);
+                      } else {
+                        startRecording();
+                      }
+                    }
+                  } catch (e) {
+                    console.warn('[WakeWord] Erro:', e);
+                  } finally {
+                    wakeBusy = false;
+                  }
+                };
+                wakeRecorder.start();
+              } catch {
+                wakeCapturing = false;
+              }
+            }
+          } else {
+            if (rms > 0.009) {
+              lastVoiceAt = now;
+            }
+            const silenceMs = now - lastVoiceAt;
+            const totalMs = now - speechStartAt;
+            if (silenceMs >= 750 || totalMs >= 4500) {
+              wakeCapturing = false;
+              if (wakeRecorder && wakeRecorder.state === 'recording') {
+                try { wakeRecorder.stop(); } catch {}
+              }
+            }
+          }
+        }, 120);
+      } catch (e) {
+        console.warn('[WakeWord] Não foi possível iniciar escuta passiva:', e);
+      }
+    }
+
+    function releaseMic() {
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
+      }
+      mediaRecorder = null;
+    }
+
+    async function blobToWav16k(blob) {
+      const arrayBuf = await blob.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      try {
+        const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        const targetRate = 16000;
+        const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+        const offline = new OfflineAudioContext(1, length, targetRate);
+        const src = offline.createBufferSource();
+        src.buffer = decoded;
+        src.connect(offline.destination);
+        src.start(0);
+        const rendered = await offline.startRendering();
+        const samples = rendered.getChannelData(0);
+
+        const wav = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(wav);
+        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, targetRate, true);
+        view.setUint32(28, targetRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          offset += 2;
+        }
+        return new Uint8Array(wav);
+      } finally {
+        await audioCtx.close().catch(() => {});
+      }
+    }
+
+    async function finishRecording() {
+      const chunks = audioChunks;
+      audioChunks = [];
+      const type = chunks[0]?.type || 'audio/webm';
+      releaseMic();
+
+      const blob = new Blob(chunks, { type });
+      if (!chunks.length || blob.size < 1200) {
+        setStatus('Pronto', 'idle');
+        showReply('Não captei áudio. Segure o microfone perto e tente de novo.');
+        return;
+      }
+
+      try {
+        let buffer;
+        let sendType = type;
+        try {
+          buffer = await blobToWav16k(blob);
+          sendType = 'audio/wav';
+        } catch {
+          buffer = new Uint8Array(await blob.arrayBuffer());
+        }
+        const result = await window.umoni.transcribeAudio(buffer, sendType);
+
+        if (result.status === 'ok' && result.text) {
+          statusText.textContent = `Você disse: "${result.text}"`;
+          await handleVoiceResult(result.text);
+        } else {
+          face.setThinking(false);
+          const msg = result.message || '';
+          const isApiErr = /HTTP\s+\d+|chave|crédito|credits|quota|billing|URL/i.test(msg);
+          setStatus(isApiErr ? 'Erro na API' : 'Não entendi', 'idle');
+          showReply(msg ? `Falha na transcrição: ${msg}` : 'Não entendi o que foi dito.', isApiErr ? 9000 : 4500);
+        }
+      } catch (e) {
+        face.setThinking(false);
+        console.error('Erro na transcrição:', e);
+        setStatus('Erro', 'idle');
+        showReply('Não consegui transcrever o áudio.');
+      }
+    }
+
+    function toggleRecording() {
+      if (isRecording) stopRecording();
+      else startRecording();
+    }
+
+    muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      isMicMuted = !isMicMuted;
+      muteBtn.classList.toggle('muted', isMicMuted);
+      if (isMicMuted) {
+        muteBtn.innerHTML = '&#128263;';
+        muteBtn.title = 'Reativar microfone';
+        muteBtn.setAttribute('aria-label', 'Reativar microfone');
+        stopWakeListener();
+        if (isRecording) {
+          stopVadMonitor();
+          if (autoStopTimer) { clearTimeout(autoStopTimer); autoStopTimer = null; }
+          isRecording = false;
+          if (mediaRecorder) {
+            mediaRecorder.onstop = null;
+            try { mediaRecorder.stop(); } catch {}
+          }
+          releaseMic();
+        }
+        setStatus('Microfone mudo', 'idle');
+        showReply('Microfone silenciado.', 2400);
+      } else {
+        muteBtn.innerHTML = '&#127908;';
+        muteBtn.title = 'Silenciar microfone';
+        muteBtn.setAttribute('aria-label', 'Silenciar microfone');
+        setStatus('Pronto', 'idle');
+        showReply('Microfone ativado.', 2400);
+        startWakeListener();
+      }
+    });
+
+    // Eventos da UI: clique alterna gravar/parar
+    voiceBtn.addEventListener('click', toggleRecording);
+
+    // Teclado: espaço alterna gravar/parar
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleRecording();
+      }
+    });
+
+    // ========================================================
+    // Fluxo: voz → LLM → voz
+    // ========================================================
+    async function handleVoiceResult(transcript) {
+      if (!transcript) return;
+
+      isProcessingNow = true;
+      setStatus('Pensando…', 'idle');
+      face.setThinking(true);
+
+      try {
+        // Enviar ao main process LLM
+        const result = await window.umoni.sendLLMMessage(transcript);
+        face.setThinking(false);
+
+        if (result.status === 'ok') {
+          if (result.reply) {
+            recentReplies.push(result.reply);
+            if (recentReplies.length > 3) recentReplies.shift();
+          }
+          await speak(result.reply);
+        } else {
+          throw new Error(result.message || 'Erro desconhecido');
+        }
+      } catch (e) {
+        face.setThinking(false);
+        console.error('Erro no fluxo de voz:', e);
+        setStatus('Erro', 'idle');
+        showReply('Desculpe, não consegui processar.');
+      } finally {
+        isProcessingNow = false;
+      }
+    }
+
+    // ========================================================
+    // Escutar eventos do IPC main
+    // ========================================================
+    if (typeof window.umoni?.on === 'function') {
+      window.umoni.on('umoni:listen:result', (_event, transcript) => {
+        isListening = false;
+        handleVoiceResult(transcript);
+      });
+
+      window.umoni.on('umoni:error', (_event, msg) => {
+        console.error('Umoni error:', msg);
+        setStatus('Erro', 'idle');
+      });
+
+      window.umoni.on('umoni:show-reply', (_event, text) => {
+        showReply(text);
+      });
+
+      window.umoni.on('umoni:config:saved', (_event, config) => {
+        const prevGender = currentGender;
+        userConfig = { ...userConfig, ...(config || {}) };
+        if (userConfig.wakeWordEnabled === false) stopWakeListener();
+        else startWakeListener();
+        const nextGender = getGenderForVoice(userConfig.ttsVoice);
+        applyGender(nextGender);
+        const name = getAgentName();
+        setStatus('Pronto', 'idle');
+        if (nextGender !== prevGender) {
+          speak(nextGender === 'male'
+            ? `Olá! Agora sou o ${name}, pronto para ajudar.`
+            : `Olá! Agora sou a ${name}, pronta para ajudar.`);
+        } else {
+          showReply('Configuração salva.');
+        }
+      });
+    }
+
+    // Carregar configuração inicial (sem fala de apresentação — apenas texto de carregamento)
+    (async () => {
+      try {
+        const res = await window.umoni.getConfig();
+        if (res && res.status === 'ok' && res.config) {
+          userConfig = { ...userConfig, ...res.config };
+        }
+      } catch {}
+      applyGender(getGenderForVoice(userConfig.ttsVoice));
+
+      const modelLabel = (userConfig.modelName || '').trim() || (userConfig.llmProvider || 'llamafile');
+      setStatus('Carregando…', 'idle');
+      showReply(`Carregando modelo: ${modelLabel}…`, 4000);
+      setTimeout(() => {
+        if (!isRecording && !isProcessingNow && !isSpeakingNow) {
+          setStatus('Pronto', 'idle');
+        }
+      }, 2500);
+      startWakeListener();
+    })();
+  </script>
+</body>
+</html>
