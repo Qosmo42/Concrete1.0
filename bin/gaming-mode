@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+"""Reversible per-user Gaming Mode controller for Bazzite/GNOME."""
+import argparse, fcntl, json, os, pathlib, subprocess, sys, uuid
+
+BASE = pathlib.Path.home() / '.local/bin/.gaming-mode-state'
+STATE = BASE / 'state.json'
+BOOT = pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+CPU_WEIGHT = 200
+
+def proc_start(pid):
+    try:
+        return pathlib.Path(f'/proc/{pid}/stat').read_text().split(') ',1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+def state_update(change=None):
+    BASE.mkdir(parents=True, exist_ok=True)
+    with open(BASE / 'lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = json.loads(STATE.read_text())
+        except (OSError, ValueError):
+            data = {'boot': BOOT, 'manual': False, 'leases': {}}
+        if data.get('boot') != BOOT:
+            data = {'boot': BOOT, 'manual': False, 'leases': {}}
+        data['leases'] = {k:v for k,v in data.get('leases',{}).items()
+                          if v.get('pid') and v.get('start') and
+                          proc_start(v['pid']) == v['start']}
+        if change:
+            change(data)
+        tmp = STATE.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, STATE)
+    return data
+
+def active(d): return bool(d['manual'] or d['leases'])
+
+def session(args):
+    command = args.command
+    if command and command[0] == '--': command = command[1:]
+    if not command:
+        print('gaming-mode-session: missing game command', file=sys.stderr); return 2
+    name = args.name or pathlib.Path(command[0]).name
+    token = uuid.uuid4().hex
+    pid = os.getpid()
+    state_update(lambda d: d['leases'].__setitem__(token, {'name':name,'pid':pid,'start':proc_start(pid)}))
+    env = os.environ.copy()
+    env['GAMING_MODE_ACTIVE'] = '1'
+    env['GAMING_MODE_GAME'] = name
+    bus_ok = subprocess.run(['systemctl','--user','show-environment'], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode == 0
+    if bus_ok:
+        command = ['systemd-run','--user','--scope','--quiet','--property=CPUWeight='+str(CPU_WEIGHT),'--'] + command
+    try:
+        child = subprocess.Popen(command, env=env)
+        rc = child.wait()
+    finally:
+        state_update(lambda d: d['leases'].pop(token, None))
+    return rc if rc >= 0 else 128 - rc
+
+def main():
+    p=argparse.ArgumentParser(description='Reversible Bazzite Gaming Mode')
+    sub=p.add_subparsers(dest='action',required=True)
+    sub.add_parser('on'); sub.add_parser('off'); sub.add_parser('toggle'); sub.add_parser('status')
+    s=sub.add_parser('session'); s.add_argument('--name'); s.add_argument('command',nargs=argparse.REMAINDER)
+    a=p.parse_args()
+    if a.action=='session': return session(a)
+    if a.action=='on': d=state_update(lambda x:x.update(manual=True))
+    elif a.action=='off': d=state_update(lambda x:x.update(manual=False))
+    elif a.action=='toggle':
+        def flip(x): x.update(manual=not x['manual'])
+        d=state_update(flip)
+    else: d=state_update()
+    names=', '.join(sorted({v['name'] for v in d['leases'].values()})) or 'None'
+    print(f"Gaming Mode: {'ON' if active(d) else 'OFF'}")
+    print(f"Manual override: {'ON' if d['manual'] else 'OFF'}")
+    print(f"Detected game session(s): {names}")
+    print(f"Managed games receive CPUWeight={CPU_WEIGHT} in a user scope when systemd-run is available.")
+    return 0
+if __name__=='__main__': sys.exit(main())

@@ -1,0 +1,19 @@
+#!/usr/bin/python3
+import subprocess
+from pathlib import Path
+BIN=str(Path(__file__).resolve().with_name('gaming-mode'))
+def status():
+    p=subprocess.run([BIN,'status'],capture_output=True,text=True)
+    return p.stdout
+while True:
+    text=status()
+    p=subprocess.run(['zenity','--list','--title=Gaming Mode','--text='+text,
+        '--column=Action','Refresh status','Turn ON','Turn OFF','Restore desktop settings','Configuration'],capture_output=True,text=True)
+    if p.returncode or not p.stdout: break
+    choice=p.stdout.strip()
+    if choice in ('Turn ON','Turn OFF'):
+        subprocess.run([BIN,'on' if choice=='Turn ON' else 'off'])
+    elif choice=='Restore desktop settings':
+        subprocess.run([BIN,'off'])
+    elif choice=='Configuration':
+        subprocess.run(['xdg-open',str(Path(BIN).with_name('gaming-mode-applications.json'))])
