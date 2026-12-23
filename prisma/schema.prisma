@@ -1,0 +1,213 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  BUYER
+  VENDOR
+  ADMIN
+}
+
+enum VendorStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  RESERVED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+// ==========================================
+// 1. USERS
+// ==========================================
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         Role     @default(BUYER)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  vendors  Vendor[]
+  orders   Order[]
+  reviews  Review[]
+  wishlist Wishlist[]
+
+  @@map("users")
+}
+
+// ==========================================
+// 2. VENDORS
+// ==========================================
+
+model Vendor {
+  id          String       @id @default(uuid()) @db.Uuid
+  ownerId     String       @map("owner_id") @db.Uuid
+  slug        String       @unique
+  name        String
+  description String       @default("")
+  status      VendorStatus @default(PENDING)
+
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@map("vendors")
+}
+
+// ==========================================
+// 3. CATEGORIES
+// ==========================================
+
+model Category {
+  id       String  @id @default(uuid()) @db.Uuid
+  parentId String? @map("parent_id") @db.Uuid
+  slug     String
+  name     String
+  path     String  @unique
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@unique([parentId, slug])
+  @@map("categories")
+}
+
+// ==========================================
+// 4. PRODUCTS
+// ==========================================
+
+model Product {
+  id          String        @id @default(uuid()) @db.Uuid
+  vendorId    String        @map("vendor_id") @db.Uuid
+  categoryId  String        @map("category_id") @db.Uuid
+  title       String
+  description String
+  priceCents  Int           @map("price_cents")
+  stock       Int           @default(0)
+  status      ProductStatus @default(DRAFT)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  vendor     Vendor         @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  category   Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images     ProductImage[]
+  orderItems OrderItem[]
+  reviews    Review[]
+  wishlist   Wishlist[]
+
+  @@index([status, priceCents, id])
+  @@map("products")
+}
+
+// ==========================================
+// 5. PRODUCT IMAGES
+// ==========================================
+
+model ProductImage {
+  id        String  @id @default(uuid()) @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  url       String
+  alt       String  @default("")
+  position  Int     @default(0)
+  publicId  String? @unique @map("public_id")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, position])
+  @@map("product_images")
+}
+
+// ==========================================
+// 6. ORDERS
+// ==========================================
+
+model Order {
+  id         String      @id @default(uuid()) @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  status     OrderStatus @default(RESERVED)
+  totalCents Int         @map("total_cents")
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+
+  @@index([userId, createdAt(sort: Desc), id])
+  @@map("orders")
+}
+
+// ==========================================
+// 7. ORDER ITEMS
+// ==========================================
+
+model OrderItem {
+  id             String @id @default(uuid()) @db.Uuid
+  orderId        String @map("order_id") @db.Uuid
+  productId      String @map("product_id") @db.Uuid
+  quantity       Int
+  unitPriceCents Int    @map("unit_price_cents")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@map("order_items")
+}
+
+// ==========================================
+// 8. REVIEWS
+// ==========================================
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId])
+  @@index([productId, createdAt(sort: Desc), id])
+  @@map("reviews")
+}
+
+// ==========================================
+// 9. WISHLIST
+// ==========================================
+
+model Wishlist {
+  userId    String   @map("user_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@map("wishlist")
+}
