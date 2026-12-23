@@ -1,0 +1,53 @@
+{
+  "name": "bakaraoke",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "dev": "convex dev --local-cloud-port 9121 --local-site-port 9122 --start \"pnpm --filter @bakaraoke/web dev\"",
+    "songs:shortlist": "node scripts/shortlist.mjs",
+    "songs:profiles": "node scripts/profiles.mjs",
+    "songs:listen": "node scripts/listen.mjs",
+    "songs:lyrics": "node scripts/choruses.mjs",
+    "songs:pipeline": "pnpm songs:lyrics && pnpm songs:render && pnpm songs:import && pnpm songs:build",
+    "songs:render": "tmp/voicevox/.venv/bin/python workers/audio/library.py",
+    "songs:import": "node scripts/catalogue.mjs import",
+    "songs:build": "node scripts/catalogue.mjs start",
+    "songs:pause": "node scripts/catalogue.mjs pause",
+    "songs:status": "node scripts/catalogue.mjs status",
+    "storage:poc": "node scripts/storage-poc.mjs",
+    "demo:setup": "bash workers/audio/setup-voice.sh && node scripts/install-demo.mjs",
+    "typecheck": "tsc --noEmit -p apps/backend/convex && tsc --noEmit -p apps/queue/convex && pnpm --filter @bakaraoke/web check",
+    "lint": "pnpm typecheck && eslint apps --max-warnings 0",
+    "build": "pnpm typecheck && pnpm --filter @bakaraoke/web build",
+    "preview": "pnpm --filter @bakaraoke/web preview",
+    "queue:local": "pnpm --filter @bakaraoke/queue local",
+    "worker:lyrics": "node scripts/queue-worker.mjs lyrics",
+    "worker:audio": "node scripts/queue-worker.mjs audio",
+    "release:local": "node scripts/release.mjs local",
+    "release:build": "node scripts/release.mjs build",
+    "deploy": "node scripts/release.mjs deploy",
+    "deploy:production": "node scripts/deploy.mjs",
+    "test": "node --test scripts/*.test.mjs && pnpm --filter @bakaraoke/queue test && uv run --directory workers/audio python -m unittest -v && pnpm --filter @bakaraoke/backend exec vitest run",
+    "postinstall": "node utils.js"
+  },
+  "dependencies": {
+    "@convex-dev/static-hosting": "^0.2.2",
+    "@daytonaio/sdk": "0.234.0",
+    "convex": "catalog:"
+  },
+  "devDependencies": {
+    "@convex-dev/eslint-plugin": "^6.0.1",
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "prettier-plugin-svelte": "^3.4.0",
+    "svelte": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.74.0",
+    "vite": "catalog:"
+  }
+}

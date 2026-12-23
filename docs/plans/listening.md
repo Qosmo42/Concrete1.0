@@ -1,0 +1,7 @@
+# Private static listening and requests
+
+The offline shortlist has 100 untimed drafts, not 100 arrangements. Keep it offline. Build a separate private listening directory with three MP3s per available translation of each eligible arrangement, selectable profiles and voices, matching timed captions and the separate writing drafts. Check rank, title, artist and current review. Accept only verified rows or local pilots awaiting review. Never substitute another melody, change approval, expose stems or deploy the private directory. Missing music stays text only. Stage all output before serving on loopback.
+
+Accept requests by title, artist, an optional translation profile, one of the three voices and an optional joke. Use the existing local Convex backend, not an upload service. A random browser key isolates the recent request list. Coalesce matching open requests transactionally. An internal operator queue handles review and status transitions; untrusted submissions never launch work or publish files. A request is not permission to use a song. New music requires permitted inputs and the existing arrangement and listening process. No public deployment, account changes or arbitrary uploads.
+
+Verify queue isolation, duplicates, invalid input, ordering and transitions with convex-test. Verify the local client over HTTP, including reload, playback, unavailable music and queue failure. The additive table needs no backfill. Stop serving the directory to roll back; keep existing requests. The regular studio and 48-mix batch stay separate.
