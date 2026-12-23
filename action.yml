@@ -1,0 +1,28 @@
+name: "promptfmt — Prompt Formatter & XML Tag Linter"
+description: "Normalize LLM prompt formatting and detect unclosed XML prompt tags (<rules>, <context>, <examples>) in CI."
+author: "farryq"
+branding:
+  icon: "align-left"
+  color: "green"
+
+inputs:
+  files:
+    description: "Space-separated prompt file paths to check"
+    required: true
+  write:
+    description: "Rewrite files in place instead of --check (true/false)"
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Format/check prompt files
+      shell: bash
+      run: |
+        read -r -a FILE_ARGS <<< "${{ inputs.files }}"
+        if [ "${{ inputs.write }}" = "true" ]; then
+          npx -y @farryq/promptfmt "${FILE_ARGS[@]}" --write
+        else
+          npx -y @farryq/promptfmt "${FILE_ARGS[@]}" --check
+        fi
