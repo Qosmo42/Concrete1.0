@@ -1,0 +1,72 @@
+import path from 'node:path';
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z
+    .string()
+    .trim()
+    .min(1, 'DATABASE_URL is required')
+    .refine(
+      (val) => val.startsWith('postgres://') || val.startsWith('postgresql://'),
+      'DATABASE_URL must be a valid postgres:// or postgresql:// connection string',
+    ),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .default('info'),
+  WEB_ORIGIN: z
+    .string()
+    .trim()
+    .url('WEB_ORIGIN must be a valid URL')
+    .default('http://localhost:5173'),
+  SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
+  SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
+  RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().min(1).max(10000).default(10),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(2),
+  WORKER_SHUTDOWN_SECONDS: z.coerce.number().int().min(1).max(300).default(30),
+  ENABLE_SYSTEM_TEST_JOBS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
+  STORAGE_DIR: z
+    .string()
+    .trim()
+    .min(1)
+    .default('./.storage')
+    .transform((val) => path.resolve(val)),
+  MAX_UPLOAD_BYTES: z.coerce.number().int().min(1).max(524_288_000).default(52_428_800),
+  MAX_UPLOAD_LINES_HARD: z.coerce.number().int().min(1).max(5_000_000).default(400_000),
+  PREVIEW_MAX_BYTES: z.coerce.number().int().min(128).max(10_485_760).default(1_048_576),
+  MAX_IMPORT_ROWS: z.coerce.number().int().min(1).max(2_000_000).default(200_000),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function parseEnv(rawEnv: Record<string, string | undefined>): Env {
+  const result = envSchema.safeParse(rawEnv);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => {
+        const key = issue.path.join('.') || 'env';
+        return `  - ${key}: ${issue.message}`;
+      })
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+  return result.data;
+}
+
+export function loadEnv(): Env {
+  try {
+    return parseEnv(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid environment configuration';
+    console.error(message);
+    process.exit(1);
+  }
+}

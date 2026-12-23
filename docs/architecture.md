@@ -1,0 +1,78 @@
+# Reconly Architecture
+
+## Request and Job Flow
+
+1. **Authenticated API request:** The client sends a request with the `reconly_sid` session cookie (and `X-CSRF-Token` + matching `Origin` on mutating routes). Middleware validates the session, resolves organization membership and RBAC role, and opens a `withTenant` transaction (`SET LOCAL app.org_id`).
+2. **Idempotent transactional enqueue:** For `POST` routes using `idempotent(routeTemplate)`, the middleware hashes the canonicalized JSON body and checks `idempotency_keys` inside the same `withTenant` transaction. On a new key, the handler inserts a `jobs` row (`status = 'queued'`), enqueues the work into `pgboss` using the **same** transaction client, records `job.enqueued` in `audit_events`, and stores the `2xx`/`4xx` response in `idempotency_keys` on commit.
+3. **Worker execution and tenant re-entry:** The separate worker process (`apps/api/src/worker.ts`) connects as `reconly_app`, verifies `pgboss` migrations exist, and polls `pgboss` for queued work. For each job, it re-enters `withTenant` using the payload's `orgId` and `userId`, marks `jobs.status = 'running'`, runs the idempotent handler with rate-limited progress updates, and records `succeeded` (with `result`) or `failed` (with sanitized `error_code` and `error_summary` — never stack traces).
+4. **Status polling:** The client polls `GET /api/v1/orgs/:orgId/jobs/:jobId` (permission-checked with `data.view` and RLS-scoped by `app.org_id`) to observe `queued`, `running`, `succeeded`, or `failed` state.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API
+  participant DB as PostgreSQL (RLS + pgboss)
+  participant Worker
+
+  Client->>API: POST /orgs/:orgId/... (Idempotency-Key)
+  API->>DB: BEGIN + SET LOCAL app.org_id
+  API->>DB: Check idempotency_keys
+  API->>DB: INSERT jobs (queued) + pgboss.send + audit_events
+  API->>DB: INSERT idempotency_keys + COMMIT
+  API-->>Client: 202 Accepted (jobId)
+
+  Worker->>DB: Claim job from pgboss
+  Worker->>DB: BEGIN + SET LOCAL app.org_id + UPDATE jobs (running)
+  Worker->>DB: Rate-limited progress updates
+  Worker->>DB: UPDATE jobs (succeeded/failed) + COMMIT
+
+  Client->>API: GET /orgs/:orgId/jobs/:jobId
+  API->>DB: SELECT jobs (RLS app.org_id)
+  API-->>Client: 200 OK (status, progress, result/error)
+```
+
+## Upload & Preview Flow
+
+`POST /api/v1/orgs/:orgId/imports` verifies the session, CSRF token, `imports.upload_commit` permission, and `sourceId` ownership before writing any file bytes. It streams the multipart CSV to `STORAGE_DIR/tmp` while computing SHA-256, byte size, line count, and 4 KiB header sniffing, promotes the file to a random UUID key (`0600`), and inserts into `import_batches` inside a `withTenant` transaction with `ON CONFLICT (org_id, source_id, file_sha256) DO NOTHING`. For new batches, the same transaction enqueues an `imports.preview` job (`{ orgId, userId, batchId }`). The worker reads up to `PREVIEW_MAX_BYTES`, detects encoding/delimiter/types, and updates the batch to `previewed`. Duplicates return `200` with `Idempotent-Replayed: true` (`jobId: null`) and delete the redundant file.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API
+  participant Store as LocalFileStore (0600)
+  participant DB as PostgreSQL (RLS + pgboss)
+  participant Worker
+
+  Client->>API: POST /orgs/:orgId/imports (sourceId + file)
+  API->>DB: Verify sourceId in orgId
+  API->>Store: Stream to tmp + SHA-256 + 4 KiB sniff
+  API->>Store: Promote to imports/orgId/uuid
+  API->>DB: BEGIN + INSERT import_batches ON CONFLICT DO NOTHING
+  alt New batch
+    API->>DB: INSERT audit_events + enqueue imports.preview + COMMIT
+    API-->>Client: 201 Created (duplicate: false, jobId)
+    Worker->>DB: Claim imports.preview + SET LOCAL app.org_id
+    Worker->>Store: Read up to PREVIEW_MAX_BYTES
+    Worker->>DB: UPDATE import_batches (previewed) + audit_events + COMMIT
+    Client->>API: GET /orgs/:orgId/imports/:id/mapping
+    API-->>Client: Suggested / saved profile + dry-run check
+    Client->>API: PUT /orgs/:orgId/imports/:id/mapping (If-Match)
+    API->>DB: Save mapping_profiles (if new) + UPDATE import_batches (mapped)
+    API-->>Client: 200 OK (batch + mappingCheck)
+    Client->>API: POST /orgs/:orgId/imports/:id/validate
+    API->>DB: Enqueue imports.validate + COMMIT
+    API-->>Client: 202 Accepted (jobId)
+    Worker->>DB: Claim imports.validate + SET LOCAL app.org_id
+    Worker->>Store: Stream full CSV through normalizeRow
+    Worker->>DB: UPDATE import_batches (validated) + audit_events + COMMIT
+    Client->>API: POST /orgs/:orgId/imports/:id/commit (If-Match)
+    API->>DB: Enqueue imports.commit + COMMIT
+    API-->>Client: 202 Accepted (jobId)
+    Worker->>DB: BEGIN + stream chunks -> raw_records + transactions
+    Worker->>DB: UPDATE import_batches (committed) + audit_events + COMMIT
+  else Duplicate checksum
+    API->>Store: Delete redundant file
+    API-->>Client: 200 OK (duplicate: true, jobId: null, Idempotent-Replayed: true)
+  end
+```
+

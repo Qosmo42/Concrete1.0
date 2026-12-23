@@ -1,0 +1,73 @@
+# Reconly Matching Rules
+
+This document specifies the deterministic reconciliation engine (`@reconly/engine`) and the immutable version-1 rule set (`@reconly/shared`).
+
+## Rule Set Schema (`version: 1`)
+
+Rule sets are immutable JSON documents validated by `ruleSetSchema` and hashed canonically via `hashRuleSet(ruleSet)` (SHA-256 of canonical JSON):
+
+| Field | Type / Constraint | Default (`DEFAULT_RULE_SET`) | Meaning |
+| :--- | :--- | :--- | :--- |
+| `version` | `1` | `1` | Schema version |
+| `exactReference.fields` | Non-empty unique subset of `["reference", "reference_alt"]` | `["reference", "reference_alt"]` | Ordered reference fields for Stage 1 |
+| `amountDate.windowDays` | Integer `0..30` | `3` | Date window for Stage 2 |
+| `amountDate.sameDirection` | Boolean | `true` | Require matching direction in Stage 2 |
+| `feeAware.toleranceMinor` | Non-negative minor-unit integer string | `"0"` | Allowed tolerance in minor units for fee/tax matching |
+| `feeAware.groupBySettlementId` | Boolean | `true` | Enable many-to-one settlement grouping in Stage 3 |
+| `delay.expectedDays` | Integer `0..30` (`<= maxDays`) | `3` | Expected settlement window |
+| `delay.maxDays` | Integer `0..60` | `7` | Threshold beyond which unmatched items become `MISSING_IN_BANK` |
+| `candidates.maxPerRecord` | Integer `1..10` | `3` | Maximum candidate suggestions per record |
+| `candidates.minScore` | Integer basis points `0..10000` (`6000` = `0.60`) | `6000` | Minimum candidate score |
+| `approval.reviewerRequiredAboveMinor` | Non-negative minor-unit integer string | `"5000000"` | Threshold requiring reviewer approval |
+
+## Stage 1: Exact Reference (`stage1.exact_reference`)
+
+1. **Eligibility:** `settlement` rows (`kind === 'settlement'`) and rows with `null` or empty references never participate in Stage 1.
+2. **Hash Join & Passes:** Inputs are sorted deterministically by `(occurredAt, id)`. Stage 1 runs in order of `ruleSet.exactReference.fields` (`reference` first, then `reference_alt`), joining gateway-side and bank-side records on exact `(currency, direction, normalizedReference)` without re-case-folding.
+3. **Direction Rule:** Gateway and bank records must share the same `direction` (`credit` with `credit`, `debit` with `debit`, so a gateway refund pairs with a bank debit).
+4. **1-to-1 Classification:**
+   - `observedMinor === expectedMinor` -> `MATCHED` (`diffMinor = 0n`, `confidenceClass = 'high'`).
+   - Otherwise, if the gateway record has `grossMinor` and `feeMinor`/`taxMinor` such that `observedMinor` matches `gross - fee - tax`, `gross - fee`, or `gross - tax` within `toleranceMinor` -> `FEE_OR_TAX_DIFFERENCE` (the explaining components are recorded in `evidence.components`).
+   - Otherwise -> `AMOUNT_MISMATCH` with `expectedMinor = gateway.grossMinor ?? gateway.amountMinor`, `observedMinor = bank.amountMinor`, and signed `diffMinor = observedMinor - expectedMinor`.
+5. **Claiming & Ambiguity:**
+   - `MATCHED`, `FEE_OR_TAX_DIFFERENCE`, and `AMOUNT_MISMATCH` claim their participating records (mismatch groups still claim because the exact reference proves the relationship).
+   - If more than one candidate exists on either side of a key, Stage 1 emits one `AMBIGUOUS` group with all involved records as role `"candidate"`, claims nothing, and withholds all involved IDs (`ambiguousIds`) from all later passes and stages.
+
+## Stage 2: Amount & Date Window (`stage2.amount_date_window`)
+
+1. **Eligibility & Exclusions:**
+   - Pool consists of all records NOT in Stage 1 `claimedIds` and NOT in Stage 1 `ambiguousIds`.
+   - Gateway side: `payment`, `refund`, and `chargeback` rows only (`settlement` rows are excluded and handled by Stage 3).
+   - Bank side: all bank rows.
+   - Records with a non-null `reference` that went unclaimed in Stage 1 remain eligible in Stage 2.
+2. **Bucketing & Symmetric Date Window:**
+   - Bucket by `(currency, direction, amountMinor)` when `amountDate.sameDirection` is `true`, or `(currency, amountMinor)` when `false`.
+   - Within each bucket, a gateway record and bank record are candidates when `|days(gateway.valueDate) - days(bank.valueDate)| <= amountDate.windowDays`. Day differences use pure integer civil-calendar arithmetic (`civilDateToDays`), symmetric around the gateway date (a bank date may be before or after the gateway date).
+3. **Connected-Component Rule (No Greedy Pairing):**
+   - Stage 2 computes connected components of the bipartite candidate graph per bucket using interval-based union-find in `O(n log n)` time without materializing quadratic pairs:
+     - **1 gateway + 1 bank:** `MATCHED` (`stage: 2`, `ruleId: "stage2.amount_date_window"`, `diffMinor: 0n`, `confidenceClass: "medium"`). Evidence includes `bucketKey`, `gatewayValueDate`, `bankValueDate`, `dayDifference`, and `windowDays`. Both records are claimed.
+     - **>= 2 on either side (with >= 1 on the other):** One `AMBIGUOUS` group with all component members as role `"candidate"`. Nothing is claimed, and all member IDs are added to `ambiguousIds` (withheld from later stages).
+     - **One-sided components:** Stay unclaimed.
+   - **Worked example:** Suppose `windowDays = 3` and `g1` (`2026-03-10`), `g2` (`2026-03-12`), `b1` (`2026-03-11`), and `g3` (`2026-03-16`) all share `(INR, credit, 25000)`. `b1` is within 3 days of both `g1` and `g2`, forming one connected component `{g1, g2, b1}` -> emitted as `AMBIGUOUS` (no greedy closest-date pick). `g3` is 5 days from `b1` (`> 3`), so `g3` is a separate one-sided component and stays `unclaimed`.
+
+## Stage 3: Fee-Aware Matching (`stage3.settlement_batch`, `stage3.fee_aware_single`)
+
+Pool consists of records NOT claimed by Stages 1 and 2 and NOT in `ambiguousIds`. Gateway side considers `payment` rows (`direction === 'credit'`) only; refunds and chargebacks never enter Stage 3. Bank side considers `credit` rows only. For each gateway payment, `expected_net = gross - fee - tax` is computed from components (`BigInt`), never read from `netMinor`; if `netMinor` differs from `expected_net`, the flag `net_mismatch` is added to evidence.
+
+### Step A: Settlement-ID Batches (`feeAware.groupBySettlementId === true`)
+1. Group unclaimed gateway payments by `(currency, settlementId)`. Any gateway `settlement` row with the same `(currency, settlementId)` joins the group with role `"gateway"`.
+2. Link unclaimed bank credits whose `reference` or `referenceAlt` equals `settlementId` in the same `currency`.
+3. Evaluate 1-group-to-1-bank-credit components:
+   - `expectedMinor = sum(expected_net)`, `observedMinor = bank.amountMinor`, `diffMinor = observedMinor - expectedMinor`.
+   - Within `toleranceMinor`: `MATCHED` (`stage: 3`, `ruleId: "stage3.settlement_batch"`).
+   - Otherwise, if `observedMinor` equals `sum(gross) - sum(fee)`, `sum(gross) - sum(tax)`, or `sum(gross)` within `toleranceMinor`: `FEE_OR_TAX_DIFFERENCE` with explaining components in evidence.
+   - Otherwise: `AMOUNT_MISMATCH`.
+   - If a gateway `settlement` row is present and its `netMinor` differs from `sum(expected_net)`, `settlement_row_mismatch` is flagged in evidence without changing the outcome.
+4. Multiple bank credits linked to one `settlementId`, or one bank credit linked to multiple `settlementId`s, emit one `AMBIGUOUS` group withheld from Step B and later stages. Payment groups with no linked bank credit remain unclaimed for Step B.
+
+- **Worked batch example:** Two gateway payments of gross `1,000.00`, fee `25.00`, tax `5.00` (computed `expected_net = 970.00` each) share `SET-100`. A bank credit of `1,940.00` with `reference = SET-100` matches the batch (`expectedMinor = 194000`, `observedMinor = 194000`, `diffMinor = 0`, `MATCHED` at `stage3.settlement_batch`). If the bank credit were `1,990.00` (short by tax only), it is classified `FEE_OR_TAX_DIFFERENCE` with `components: ["tax"]`.
+
+### Step B: Single Payments by Net Amount (`stage3.fee_aware_single`)
+1. Remaining unclaimed gateway payments whose `expected_net !== gross` (zero-fee/tax payments are skipped because Stage 2 covers them) are matched against remaining unclaimed bank credits by `(currency, expected_net)` within `toleranceMinor` and symmetric date window `delay.maxDays`.
+2. Reuses Stage 2's connected-component logic: 1-to-1 gives `MATCHED` (`stage: 3`, `ruleId: "stage3.fee_aware_single"`), `>= 2` on a side gives `AMBIGUOUS` (withheld in `ambiguousIds`), and one-sided components stay unclaimed.
+

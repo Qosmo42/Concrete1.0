@@ -1,0 +1,86 @@
+# Reconly Security Architecture (Phase 1)
+
+## Authentication Flow
+
+1. Client submits `POST /api/v1/auth/login` with `{ email, password }` and a matching `Origin` (or `Referer`) header.
+2. Email is trimmed and normalized to lower-case.
+3. Account lockout check: if 5 or more `login_failure` events exist in `auth_events` for `sha256(email)` within the last 15 minutes, the API logs a `lockout` event and returns `429` (`too_many_attempts`) with a `Retry-After` header before checking any password.
+4. Password verification uses **Argon2id** (`memoryCost = 19456` KiB, `timeCost = 2`, `parallelism = 1`). When the user does not exist or is inactive, the API still runs `argon2.verify` against a dummy Argon2id hash so response timing does not leak account existence. Unknown users, inactive users, and wrong passwords all return an identical `401` (`invalid_credentials`) response.
+5. On success, any previously presented `reconly_sid` cookie session is revoked (preventing session fixation), a new 32-byte random token is generated, and only its hex SHA-256 hash is stored in `sessions`.
+
+## Session & Cookie Settings
+
+- Cookie name: `reconly_sid`
+- Flags: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `NODE_ENV=production`
+- Idle expiry: `SESSION_IDLE_MINUTES` (default `30` minutes, sliding `last_seen_at` updated at most once every 60 seconds)
+- Absolute expiry: `SESSION_ABSOLUTE_HOURS` (default `12` hours)
+- `POST /api/v1/auth/logout` revokes the session row in PostgreSQL and clears the cookie.
+
+## CSRF Protection
+
+- Every session stores a random `csrf_token`, returned by `POST /api/v1/auth/login` and `GET /api/v1/me`.
+- All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require:
+  1. `Origin` (or `Referer` origin fallback) matching `WEB_ORIGIN`.
+  2. `X-CSRF-Token` header matching the session's `csrf_token`, compared with `crypto.timingSafeEqual`.
+- `POST /api/v1/auth/login` is exempt from `X-CSRF-Token` (no session exists yet) but enforces the `Origin` check.
+
+## Rate Limiting & Lockout
+
+- Login IP limit: `10` requests per `15` minutes per IP on `/api/v1/auth/login`.
+- General API IP limit: `300` requests per `1` minute per IP on `/api/v1/*`.
+- Account lockout: `5` failed logins per `email_hash` within `15` minutes triggers `429` (`too_many_attempts`).
+- Proxy handling is configurable via `TRUST_PROXY` (default `false`).
+
+## Permission Matrix
+
+Defined in [`packages/shared/src/permissions.ts`](../packages/shared/src/permissions.ts) and enforced server-side by `requirePermission(action)`:
+
+| Action | `admin` | `analyst` | `reviewer` | `auditor` |
+| --- | :---: | :---: | :---: | :---: |
+| `imports.upload_commit` | Yes | Yes | — | — |
+| `mappings.edit` | Yes | Yes | — | — |
+| `recon.run` | Yes | Yes | — | — |
+| `rules.manage` | Yes | — | — | — |
+| `data.view` | Yes | Yes | Yes | Yes |
+| `exceptions.work` | Yes | Yes | — | — |
+| `exceptions.decide` | — | — | Yes | — |
+| `ai.use` | Yes | Yes | Yes | — |
+| `exports.create` | Yes | Yes | Yes | Yes |
+| `audit.view` | Yes | — | — | Yes |
+| `users.manage` | Yes | — | — | — |
+
+## Organization Scoping Rule (`404`, not `403`)
+
+All tenant routes live under `/api/v1/orgs/:orgId/*`. `requireOrgMembership` validates that `:orgId` is a UUID and queries `memberships` inside `withUser` (enforcing PostgreSQL RLS). If the user is not a member—or `:orgId` is invalid—the API responds with `404` (`not_found`), never `403`, so organization existence is never leaked.
+
+## Logging Redaction
+
+Pino is configured to redact `req.headers.cookie`, `req.headers.authorization`, `req.body`, `res.headers["set-cookie"]`, `set-cookie`, and any `password`, `token`, `csrfToken`, or `csrf_token` fields. Failed-login audit rows in `auth_events` store `email_hash` (SHA-256) rather than plaintext emails.
+
+## Background Worker, Idempotency & Error Sanitization (Phase 2)
+
+- **Worker least privilege:** The worker (`apps/api/src/worker.ts`) connects as `reconly_app` (same non-superuser, `NOBYPASSRLS` role as the API). Queue schemas and queues are created only by owner-run migrations (`005_pgboss_queue.sql`); the worker refuses to start if `pgboss.version` is missing.
+- **Tenant re-entry:** Every job payload carries `orgId` and `userId`, and handlers re-enter PostgreSQL RLS via `withTenant`. Handlers validate tenant boundaries and never trust unverified cross-tenant IDs.
+- **Error sanitization:** Job failures store only a machine `error_code` and a single-line, <=500-character `error_summary`. Stack traces are never written to `jobs.error_summary` or returned by `GET /jobs/:jobId`.
+- **Idempotency-Key:** `POST` routes using `idempotent()` or `withIdempotency()` scope keys by `(org_id, user_id, route, key)`, hash canonicalized JSON bodies (or `sourceId:file_sha256` on uploads) with SHA-256, reject payload mismatches with `422 idempotency_key_reuse`, and never persist `5xx` responses. Keys are retained for 24 hours with privileged cleanup planned in a later phase.
+- **Queue payload rule:** Because `pgboss` tables are not covered by PostgreSQL RLS, job payloads carry identifiers only (`orgId`, `userId`, `batchId`), never raw file contents or financial rows.
+
+## CSV Upload Controls (Phase 2)
+
+- **Streaming & limits:** Multipart uploads stream via `busboy` to `STORAGE_DIR/tmp` with incremental SHA-256, `MAX_UPLOAD_BYTES` (`413`), and `MAX_UPLOAD_LINES_HARD` (`422`). Temp files are deleted on any validation error, size/line overflow, or client abort.
+- **Content sniffing:** First 4 KiB is checked for NUL bytes and binary magic signatures (PDF, ZIP/XLSX, PNG, JPEG, GZIP), returning `415 unsupported_file_type` while tolerating UTF-8 BOMs.
+- **Private storage & path safety:** Files are stored with mode `0600` under `0700` directories using random UUID keys (`imports/<orgId>/<uuid>`). Original filenames are sanitized for display metadata only and `storage_key` is never returned in API responses.
+- **Composite tenant FK:** `import_batches` references `data_sources(id, org_id)` via a composite foreign key so a batch can never reference another organization's source.
+- **Upload rate limit:** `POST /api/v1/orgs/:orgId/imports` enforces a per-`(userId, IP)` limit of 20 uploads per hour.
+- **Preview data containment & parser limits:** CSV preview samples are bounded to `PREVIEW_MAX_BYTES` (1 MiB), 50 rows, 200 columns, 200 chars per cell, and 512 KiB JSON. Preview data is stored only in `import_batches.preview` (RLS-protected), returned only to `data.view` callers, and never written to `pgboss` payloads, `jobs.result`, `jobs.error_summary`, `audit_events`, or logs. Parser errors are sanitized to a code and optional record number.
+- **Mapping profiles & normalization safety:** `mapping_profiles` is append-only (`SELECT`, `INSERT` only) with forced RLS and a composite FK to `data_sources(id, org_id)`. Profiles contain only column names and normalization options (never cell values), and dry-run `RowIssue` messages never echo raw cell contents.
+- **Validation sample containment:** `validation_report.samples` contains truncated file cells (at most 100 chars per cell, 100 samples overall). It is stored solely in `import_batches.validation_report` (RLS-protected), returned only to `data.view` roles, and never written to `pgboss`, `jobs.result`, `jobs.error_summary`, `audit_events`, or logs.
+- **Immutable raw & transaction storage:** `raw_records` and `transactions` are append-only (`SELECT`, `INSERT` only for `reconly_app`), protected by forced RLS and composite `(source_id, org_id)` / `(batch_id, org_id, source_id)` foreign keys. `raw_records.payload` is never returned by import endpoints, and commit job outputs contain counts only.
+
+## Not Yet Implemented
+
+- Multi-factor authentication (MFA)
+- Self-service password reset / email verification
+- User invitation and role management endpoints
+- Active session listing / remote revocation UI
+
