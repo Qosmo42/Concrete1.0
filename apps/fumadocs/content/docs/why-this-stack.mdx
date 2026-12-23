@@ -1,0 +1,184 @@
+---
+title: 为什么选择这套技术栈
+description: 从业务约束、Electron 嵌入、SSO、首屏性能与团队工程效率出发，说明 Oneport GTM 的技术选型与被放弃的方案。
+---
+
+## 1. 先看约束，而不是先看框架
+
+Oneport GTM 不是通用官网，也不是纯内容站点。它是一个登录后使用的运营工作台，页面会承载商品监控、雷达异常、AI 任务、定时任务、ERP 等数据密集能力，并且要复用到 Electron 客户端中。
+
+| 约束 | 具体事实 | 对架构的影响 |
+| --- | --- | --- |
+| 产品形态 | 登录后的内部工作台，页面以表格、筛选、抽屉、图表、状态卡片为主 | 不需要 SSR/SEO；需要路由级代码拆分、可预测的数据获取和大量交互状态 |
+| 认证方式 | 没有本地账号、密码、注册、找回密码；复用 Oneport Access Token 身份 | 不生成 Better Auth 登录页和认证表；认证必须自定义并服务端校验 |
+| Electron 嵌入 | 部分 GTM 页面会像 onework 的 ERP/BI 页面一样，通过 `iframe` 嵌入 Electron 应用 | 需要 `/desktop/handoff`、URL `#fragment` 凭证交接、首帧擦除、过期通知 |
+| 域名与部署 | 主站使用独立域名，不是 `admin.oneportai.com` 的子路径 | 前端静态部署 + 独立 API；需要自己实现 handoff 与 origin 白名单 |
+| 团队工程 | 多个应用和共享包；大量代码由人和 AI agent 共同编写 | monorepo、统一 lint/format、git hooks、agent skills 与工程文档 |
+| 当前阶段 | 先建立稳定基线和认证/嵌入入口，再迭代业务模块 | 首版不引入无关的支付、桌面壳、PWA、MCP 配置与业务 demo |
+
+## 2. 最终选型一览
+
+| 层 | 选型 | 一句话理由 |
+| --- | --- | --- |
+| 仓库与包管理 | pnpm + Turborepo | 共享类型、UI、数据库包；安装快、workspace 协议严格、任务编排清晰 |
+| 运行时 | Node.js | 对 Hono、Amazon 相关 SDK、AI SDK、数据库驱动与 Electron 生态兼容性最好 |
+| 主站前端 | React 19 + TanStack Router SPA + Vite | 登录后数据工作台不需要 SSR；类型化路由和 search params 适合复杂筛选 |
+| 数据获取 | TanStack Query + oRPC 客户端 | 服务端状态缓存、失效、重试与端到端类型安全 |
+| 国际化 | Paraglide JS + inlang | Vite 原生编译类型安全消息函数，无运行时 Provider；当前采用偏好策略，不引入 URL 语言前缀 |
+| UI | Tailwind CSS v4 + shadcn/ui（Base UI） | 组件代码归项目所有，视觉可控，共享在 `packages/ui` |
+| 错误边界 | react-error-boundary | 通用错误边界原语，配合应用壳层、路由与内容区形成多层兜底 |
+| 后端框架 | Hono + Node.js | 轻量、Web 标准、中间件模型简单，适合独立 API 服务 |
+| API 层 | oRPC + Zod + OpenAPI | 同时获得端到端类型与 OpenAPI 契约，方便 Electron、worker、AI 与非 TS 调用方 |
+| 数据库 | PostgreSQL | 关系数据、JSONB 原始报文、监控快照与时间序列查询都适合 |
+| ORM | Drizzle ORM + Drizzle Kit | SQL-first、类型安全、生成 SQL 可预测，便于优化复杂查询 |
+| 认证 | 不启用 BTS auth；复用 Oneport Access Token | 产品只需要 SSO；不应引入本地密码体系 |
+| 文档 | Fumadocs（静态 TanStack Start SPA 模板） | 与主站同一技术生态；MDX、本地 Orama 搜索、静态预渲染、AI 友好的 `llms.txt` |
+| Lint / Format | Ultracite + Biome | 面向 AI agent 的统一严格规则；单二进制、快；与 Fumadocs 模板最一致 |
+| Git hooks | Lefthook | 单一 YAML 配置、pre-commit 只处理 staged 文件，实测与 Ultracite 集成简单 |
+| 可观测性 | evlog + Sentry SDK（自托管 GlitchTip） | evlog 记录结构化请求日志；Sentry SDK 兼容 GlitchTip，提供前后端错误捕获与性能 tracing |
+| Agent skills | 仅 universal skills | 写入 `.agents/skills`，同时覆盖 OpenCode、Codex、Cursor 等 17 个 agent |
+
+## 3. 关键决策与替代方案
+
+### 3.1 主站为什么是 TanStack Router SPA，而不是 TanStack Start 或 Next.js
+
+这是本项目最重要的决策之一。
+
+**选择 SPA 的原因：**
+
+1. **SSR 解决不了嵌入场景的首屏认证问题。**  
+   按 onework 现有机制，Electron 内嵌页面通过 `/desktop/handoff#accessToken=...&workspaceId=...&accountId=...&targetPath=...` 交接凭证。URL 的 `#fragment` 不会发送到服务器，所以 SSR 服务端看不到 Access Token，无法在首个 HTML 响应里查询用户数据。它最多只能返回未登录的壳；浏览器仍需下载并执行 JS、读取 fragment、验真、请求数据，SSR 的核心优势在这个路径上消失。
+
+2. **Start 不会减少交互所需 JS。**  
+   TanStack Start 仍会向浏览器下发客户端 bundle 并执行 hydration。GTM 是重交互工作台，筛选、表格、抽屉、图表、AI 任务状态都需要客户端 JS；在嵌入场景下，Start 反而增加 SSR 与 hydration 成本，首屏可交互时间未必更快。
+
+3. **不需要为登录后页面做 SEO。**  
+   主站是登录后的内部工具，搜索引擎索引没有业务价值。公开文档和未来可能的官网/营销页由 Fumadocs 或独立站点承担，不需要把整个主站变成 SSR 应用。
+
+4. **部署与故障面更小。**  
+   SPA 产物是静态文件，可走 CDN/Nginx 并长期缓存带 hash 的资源；API 服务独立扩缩容。没有 SSR 服务后，嵌入页面的 HTML 壳不依赖 Node 渲染进程，Electron 里的 iframe 加载路径更短。
+
+5. **“SPA 首屏会加载整个应用”只在没有拆包时成立。**  
+   TanStack Router 配置了 `autoCodeSplitting: true`；Electron 工作区 Tab 使用 keep-alive 容器，切换 Tab 不会重新加载 iframe。配合路由级 chunk、重组件懒加载、并行请求和静态资源缓存，首次打开只加载壳、当前路由与首屏数据。
+
+**需要正视的代价：**
+
+- 初始 `apps/web` 基线在没有任何业务页面时，主 JS 已经约 790 KB（gzip 254 KB，含 Paraglide 与 Sentry SDK），并触发 Vite 的大 chunk 警告。**后续必须持续做路由拆包和 bundle 预算**，否则 SPA 会变慢。
+- 如果未来需要公开的 SEO 页面、分享预览页或强服务端渲染，应该新增独立 SSR/静态站点，而不是把整个 GTM 主站改成 TanStack Start。
+- 使用 React Query 时首屏通常是“HTML 壳 → JS → 鉴权/首屏数据”，因此需要骨架屏、并行请求和明确的 loading 状态，避免串行瀑布流。
+
+**什么情况下重新考虑 TanStack Start：**
+
+- 出现大量公开页面，必须 SSR/预渲染且需要服务端 loader 首屏带数据；
+- 认证改为服务端可读的 HttpOnly Cookie 会话，并且团队愿意维护 SSR 运行时；
+- 需要流式 SSR 或 server function 是核心架构，而不是附属能力。
+
+> 文档站 `apps/fumadocs` 确实使用了 TanStack Start 模板，但它是 `tanstack-start-spa` 静态 SPA + 预渲染模式，只服务于文档站，与主站架构无关。
+
+### 3.2 为什么后端是 Hono + oRPC，而不是 Express / Fastify / NestJS + tRPC
+
+- **Hono**：API 简洁、基于 Web 标准 Request/Response，中间件类型清晰；Node.js 下通过 `@hono/node-server` 运行，后续迁移到其他运行时成本低。相比 NestJS，不需要装饰器、模块系统和较重的抽象；相比 Express，类型与中间件体验更现代。
+- **oRPC**：同时提供 `RPCHandler`（`/rpc`，给本仓库的 TanStack Query 客户端）与 `OpenAPIHandler`（`/api-reference`，给外部系统、Electron、AI worker 或其他语言调用方）。这是选择它而不是 tRPC 的主要原因：**全仓都是 TypeScript 时 tRPC 更短，但 GTM 未来一定不只有一种客户端**。
+- **Zod**：oRPC 与 OpenAPI 共用输入/输出 schema，避免再手写一份接口文档或校验层。
+- **业务边界**：路由与契约集中在 `packages/api`；Hono 服务在 `apps/server` 只做装配、CORS、日志与传输层适配；数据库访问通过 `packages/db` 注入到 oRPC context。
+
+### 3.3 为什么是 PostgreSQL + Drizzle ORM
+
+- 商品、店铺、监控规则、异常记录、AI 任务、负责人、组织上下文之间是典型的关系数据；PostgreSQL 的约束、事务、索引和 JSONB 能同时覆盖结构化查询与原始报文存储。
+- 监控快照、销量/BuyBox/BSR 变化天然具有时间维度，PostgreSQL 便于后续做组合索引、分区和聚合查询。
+- Drizzle 是 SQL-first 的 TypeScript ORM：schema 即类型，生成 SQL 可预测，复杂查询和性能调优不需要和 ORM 黑盒对抗；Drizzle Kit 负责迁移、push、studio。
+- 现阶段没有选择 Prisma / MySQL / MongoDB：Prisma 的 schema DSL 与生成流程更重；MySQL 的 JSONB/索引能力不如 PostgreSQL 顺手；MongoDB 对强关系与多租户约束不占优势。
+
+当前使用 `dbSetup: "none"` 手动配置 `DATABASE_URL`，因为开发环境尚未安装 Docker，且正式数据库托管方式还未确定。确定目标后再补本地 compose 或云数据库集成。
+
+### 3.4 为什么 BTS 认证选择 `none`：只接 SSO
+
+产品明确不需要本地登录体系：没有密码、注册、找回密码、邮箱验证，也不需要 Polar 支付。Better Auth / Clerk 在脚手架层面会生成登录页、认证路由和/或认证数据表，这与实际身份体系不匹配。
+
+因此：
+
+- **不安装 Better Auth / Clerk / Polar**，也不生成 `packages/auth` 和认证表；
+- **计划中的认证边界**：
+  - 独立 Web 访问：走统一 SSO 登录，由 GTM 后端完成回调并建立自己的会话/上下文；
+  - Electron 嵌入：由宿主传入 Oneport Access Token，GTM 提供 `/desktop/handoff` 接收 fragment；
+  - 后端统一校验 Oneport Access Token，并解析 `accountId` / `workspaceId` / 角色等上下文；
+  - 遵循 onework 的安全约束：token 不进日志与埋点、不放长期存储、首帧擦除 fragment；401 先向身份服务验真，不因一次业务 401 或网络错误直接清会话。
+
+> 当前脚手架尚未实现上述认证代码。正式接入前需要确认 Oneport Identity 的 base URL、环境配置与 handoff 字段契约。相关安全与过期同步逻辑应与 onework 的 `useWebAdminIframeUrl`、`reportUnauthorized` 行为保持一致。
+
+### 3.5 为什么是 pnpm + Turborepo，而不是 Nx / Vite+
+
+- pnpm 的 workspace 协议、严格依赖解析与 catalog 能避免幽灵依赖和版本漂移；`pnpm-lock.yaml` 保证可复现安装。注意 BTS 3.49.7 生成的 pnpm workspace 使用了 catalog 与 `allowBuilds`，要求 **pnpm >= 10.26.0**，因此本机已升级到 `12.30.1`。
+- Turborepo 只做任务编排与缓存，配置简单；字段、脚本、team 现有仓库（onework）的使用习惯一致。
+- 不选 Nx：能力更重，当前规模用不到项目图/生成器体系。
+- 不选 Vite+：它同时提供 task runner、lint、format、git hooks，会与 Ultracite + Lefthook 重叠，也属于互斥的 task runner。
+
+### 3.6 为什么是 Ultracite + Biome + Lefthook
+
+- **Ultracite** 是面向 AI coding agent 的零配置严格 lint/format 预设，安装后会写入 `AGENTS.md` 规则、`biome.jsonc` 继承配置（`ultracite/biome/core`、`react`、`tanstack`）以及 `pnpm check` / `pnpm fix`。它直接约束人和 agent 写出的代码。
+- **为什么用 Biome 引擎**：BTS 的模板代码、Fumadocs 生成器与 Lefthook 集成默认都围绕 Biome；实测 Oxlint 版本对生成的 shadcn UI 代码产生更多规则冲突（如 `func-style`），首轮需要处理的诊断明显更多。Biome 版本先作为统一基线，未来如遇性能瓶颈再评估 Oxlint。
+- **为什么是 Lefthook**：单文件 YAML、单个二进制、pre-commit 只对 staged 文件执行 `pnpm exec ultracite fix`，自动把修复重新 stage；相比 Husky + lint-staged 减少 Node 依赖和两套配置。
+- **落地时必须统一配置**：生成器给的 Fumadocs 应用自带嵌套 `biome.json`，会和根 Biome 配置冲突。本项目删除了 `apps/fumadocs/biome.json`，统一到根 `biome.jsonc`，并排除 `.agents/`、生成的路由树、构建产物与 `skills-lock.json`。`pnpm check` 当前全部通过。
+
+### 3.7 为什么文档站选择 Fumadocs
+
+- 文档和主站同属 React / TanStack / Tailwind 生态，团队不需要为文档再维护一套框架认知。
+- Fumadocs 提供 MDX、侧边栏导航、本地 Orama 搜索、代码高亮、静态预渲染、`llms.txt` / `llms-full.txt` 与 Markdown 路由，既适合人读也适合 AI agent 读取。
+- 使用 `tanstack-start-spa` 模板生成独立的 `apps/fumadocs`，构建为静态站点，不引入常驻 SSR 服务；没有选择 Starlight 是为了避免在一个仓库里混用 Astro 与 React/TanStack 两套应用体系。
+- 该模板不包含文档内 AI Chat；如未来需要，可单独升级或增加搜索/问答服务，不影响主站。
+
+### 3.8 为什么国际化选择 Paraglide，而不是 i18next
+
+- Paraglide 是编译器优先方案：消息在构建时编译为类型安全的 ESM 函数，消息 key 和参数有自动补全，Vite 可以 tree-shaking 未使用消息，不需要 React Provider 或运行时字典。
+- 它原生支持 React + Vite，且 TanStack Router 官方仓库有 Paraglide 集成测试，和当前栈匹配。
+- 当前产品是登录后的内部工作台，不需要本地化 URL；因此采用 `localStorage → cookie → preferredLanguage → baseLocale` 语言策略，不启用 URL 前缀，避免影响 Electron iframe 的 `/desktop/handoff#...` 路径和 targetPath。
+- 代价是新增/修改翻译需要重新构建，且 `setLocale()` 默认触发整页刷新；当前阶段可接受，后续工作台需要配合 URL 筛选状态和未保存草稿处理。
+- 没有选择 i18next / Lingui：i18next 需要运行时字典与 Provider；Lingui 的宏/编译目录工作流对本项目的收益不如 Paraglide 的直接函数调用和 TS 类型安全。
+
+### 3.9 为什么可观测性采用 evlog + GlitchTip，而不是 Axiom
+
+- evlog 直接提供 Hono 中间件，自动记录结构化请求日志；开发环境写 `.evlog/logs`，生产环境可通过 drain 接到 OTLP、Datadog 等后端。
+- 错误追踪和 tracing 使用 **Sentry 官方 SDK**，但 DSN 指向自托管的 **GlitchTip**，而不是 Sentry SaaS。GlitchTip 兼容 Sentry API，因此应用侧代码保持标准 SDK，未来迁移成本低；参考 onework 项目已验证的 GlitchTip 接入方式。
+- 当前策略是 fail-open：没有配置 DSN 时不初始化 SDK，不影响应用；默认 tracing 采样率为 `0.01`；GlitchTip 不支持 Sessions，所以关闭 `BrowserSession` integration；数据采集默认关闭 Cookie、HTTP body/header、URL query、DB 数据和栈帧局部变量，并对 breadcrumb URL 去除 `#fragment`，避免 handoff Token 泄漏。
+- BTS 中 **evlog 与 Axiom 互斥**（Axiom 已包含 evlog）；Axiom 需要额外账号与 Alchemy 部署体系，而团队已有自托管 GlitchTip，先复用现有平台更合理。生产 Source Map 上传仍需在 CI 中补 `sentry-cli` / `glitchtip-cli` 流水线。
+
+### 3.10 为什么采用 feature-first 目录结构
+
+- 产品后续会同时存在产品监控池、经营洞察、AI 任务、OP 浏览器、定时任务、应用市场、ERP 等多个业务域，按页面类型或技术层拆分（如 `components/`、`hooks/`、`services/` 混放）会让跨模块修改成本快速上升。
+- 采用 `apps/web/src/features/<feature>/` 后，每个业务域的组件、hooks、API 调用、schema 和纯逻辑聚合在一起，删除或重构某个功能时影响面清晰。
+- 路由继续使用 TanStack Router 文件路由作为薄层，只负责 URL、`validateSearch`、`loader` / `beforeLoad` 和渲染 feature 页面；业务实现留在 feature 内。
+- 跨 feature 共享的 `AppShell`、错误边界、i18n、observability 留在 `components/`、`observability/` 等公共目录；UI 原语继续放在 `packages/ui`，避免 feature 之间直接引用内部实现。
+- 仓库提供 `features/_template` 作为占位骨架，新功能复制模板即可。
+
+### 3.11 为什么 Agent 只安装 universal skills，不装 MCP
+
+- `skills` 的 `universal` 目标会把技能写入 `.agents/skills`，覆盖 17 个 agent（包括 OpenCode、Codex、Cursor、Gemini CLI、Copilot 等），不需要为每个 agent 维护重复目录。
+- 当前安装了 10 个与栈匹配的技能：`analyze-logs`、`build-audit-logs`、`hono`、`review-logging-patterns`、`shadcn`、`turborepo`、`ultracite`、`vercel-composition-patterns`、`vercel-react-best-practices`、`web-design-guidelines`。
+- **MCP 被明确移除**：避免在仓库里生成 `.mcp.json`、`opencode.jsonc`、`.codex/config.toml` 等项目级配置。团队后续如果确实需要 MCP，可以按个人环境或单独提案再加回，不影响已有 skills。
+
+### 3.12 明确没有选择的 addon
+
+| 未选择 | 原因 |
+| --- | --- |
+| `better-auth`、`clerk`、`polar` | 没有本地账号与支付需求；只接 Oneport SSO |
+| `pwa` | 登录后的嵌入工作台不需要离线壳；Service Worker 缓存会增加认证与更新复杂度 |
+| `tauri`、`electrobun` | 已有 Oneport Electron 宿主，不再生成第二套桌面壳 |
+| `starlight` | 文档站已选 Fumadocs，不同时维护两套文档框架 |
+| `nx`、`vite-plus` | 与 Turborepo 互斥；Vite+ 的 lint/hooks 与 Ultracite + Lefthook 重叠 |
+| `biome`、`oxlint` 单独安装 | Ultracite 已统一封装 lint/format，单独加会重复或冲突 |
+| `husky` | 已选 Lefthook，不叠加两套 git hooks |
+| `axiom` | 与 evlog 互斥，且需要外部账号与 Alchemy |
+| `mcp` | 当前明确不需要项目级 MCP 配置 |
+| `opentui`、`wxt` | 终端 UI 与浏览器扩展不是 GTM Web 平台的形态 |
+| `todo`、`ai` 示例 | 演示代码与真实业务无关，会污染基线 |
+
+## 4. 代价与演进路线
+
+1. **必须控制 SPA 体积**：用路由级拆包、按需加载图表/表格/编辑器、并行化首屏请求，并在真实 Electron iframe 中测冷启动，而不是只在浏览器里测。
+2. **认证需要自己实现与测试**：包括 token 校验、handoff 首帧擦除、上下文切换 iframe 重新挂载、401 单飞验真、过期通知与存储清理；上线前应有集成/E2E 证据。
+3. **数据库连接与迁移流程待补全**：先配置真实 `DATABASE_URL`；后续业务 schema 进入 `packages/db/src/schema`，通过 Drizzle Kit 生成迁移。
+4. **长任务需要独立 worker**：AI 任务、定时任务、OP 浏览器等不应阻塞 Web 请求，后续应引入队列与 worker（例如 Redis + BullMQ 或等价方案），而不是塞进 Hono 请求生命周期。
+5. **部署与 CI/CD 尚未生成**：当前 `webDeploy` / `serverDeploy` 为 `none`；确定目标云、域名、镜像/静态托管方式后再补 Dockerfile、compose 或平台配置。
+6. **文档站可继续接公开托管**：`apps/fumadocs` 构建产物在 `.output/public`，可部署到任意静态托管；需要 AI Chat 或动态能力时再评估是否升级模板。
+7. **可观测性还需要生产配置**：GlitchTip DSN、Release、Source Map 上传流水线、evlog 生产 drain 与告警规则尚未接入 CI；接入前 SDK fail-open，不会阻塞应用运行。
+8. **国际化需要维护翻译与整页刷新体验**：`zh-CN` / `en` 消息文件需要保持 key 与占位符同步；后续若有未保存的工作台状态，需要处理语言切换时的草稿保存或提示。

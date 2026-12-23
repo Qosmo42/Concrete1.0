@@ -1,0 +1,73 @@
+---
+title: Oneport GTM 工程文档
+description: Oneport GTM 的架构决策、技术栈说明与开发入口。
+---
+
+Oneport GTM 是面向亚马逊运营团队的数据密集 GTM 平台。它会以独立域名部署，同时部分页面会作为 iframe 嵌入 Oneport Electron 客户端。项目不使用本地账号密码，而是复用 Oneport Access Token 身份体系。
+
+这套文档说明当前脚手架**选了什么、为什么这样选、每个组件负责什么**，以及后续接入 SSO、嵌入路由和业务模块时的边界。
+
+<Cards>
+  <Card
+    title="为什么选择这套技术栈"
+    description="从产品形态、Electron 嵌入、SSO 与首屏性能出发，说明关键取舍与被放弃的方案。"
+    href="/docs/why-this-stack"
+  />
+  <Card
+    title="技术栈详解"
+    description="逐项说明每个选型的职责、所在目录、常用命令与维护约定。"
+    href="/docs/tech-stack"
+  />
+</Cards>
+
+## 核心约束
+
+| 约束 | 对技术选型的影响 |
+| --- | --- |
+| 数据密集的内部运营工作台 | 不依赖 SEO；需要强路由状态、按路由拆包、大量表格与筛选交互 |
+| 没有本地账号体系 | 不生成注册、密码、找回密码、邮箱验证等能力；只接 Oneport Access Token |
+| 部分页面嵌入 Electron | 需要 `iframe` 友好的页面、`/desktop/handoff` 凭证交接、无第三方 Cookie 依赖 |
+| 独立域名部署 | 前端可作为静态资源部署，后端 API 独立演进；文档站独立构建 |
+| 多模块、多端共享 | 使用 monorepo 共享类型、UI、数据库 schema 与 API 契约 |
+| AI 辅助开发比例高 | 需要统一的 Ultracite 规则、`AGENTS.md` 与项目级 agent skills |
+
+## 当前基线
+
+- **包管理**：pnpm `12.30.1`
+- **运行时**：Node.js（本机开发使用 v26.12.1）
+- **前端**：React 19 + TanStack Router SPA + Vite + Tailwind CSS v4 + shadcn/ui + Paraglide i18n
+- **后端**：Hono + oRPC + Zod，运行在 Node.js
+- **数据层**：PostgreSQL + Drizzle ORM / Drizzle Kit
+- **文档**：Fumadocs（TanStack Start SPA 模式，静态预渲染）
+- **质量工具**：Ultracite（Biome）+ Lefthook + TypeScript 严格模式
+- **可观测性**：evlog 结构化请求日志 + Sentry SDK（自托管 GlitchTip）
+- **前端结构**：Feature-first，预留 `apps/web/src/features/_template`（参见技术栈文档）
+- **Agent**：`.agents/skills` 中安装 10 个与当前栈匹配的 skills
+
+## 项目入口
+
+| 路径 | 作用 |
+| --- | --- |
+| `apps/web` | 主站，React + TanStack Router SPA |
+| `apps/server` | Hono 服务，提供 `/rpc` 与 `/api-reference` |
+| `apps/fumadocs` | 工程文档站，端口 `4000`，文档源文件在 `content/docs` |
+| `packages/api` | oRPC 路由与共享 API 契约 |
+| `packages/db` | Drizzle schema、数据库连接与迁移 |
+| `packages/ui` | 跨应用共享的 shadcn/ui 组件与样式 |
+| `packages/config` | 共享 TypeScript 配置 |
+
+## 常用命令
+
+```bash
+pnpm dev              # 同时启动 web、server、fumadocs
+pnpm dev:web          # 只启动主站（http://localhost:3001）
+pnpm dev:server       # 只启动 API 服务（http://localhost:3000）
+pnpm --filter fumadocs dev   # 只启动文档站（http://localhost:4000/docs）
+
+pnpm check            # Ultracite / Biome 检查
+pnpm fix              # 自动修复 lint 与格式问题
+pnpm check-types      # 全部 workspace 类型检查
+pnpm build            # 构建全部应用与包
+```
+
+> 当前脚手架只包含平台基线与工具链，**Oneport Access Token 校验与 `/desktop/handoff` 嵌入认证骨架尚未实现**。接入方式与约束见[为什么选择这套技术栈](/docs/why-this-stack)与[技术栈详解](/docs/tech-stack)。

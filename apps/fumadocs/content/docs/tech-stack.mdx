@@ -1,0 +1,319 @@
+---
+title: 技术栈详解
+description: 逐项说明 Oneport GTM 当前技术栈的职责、所在位置、常用命令与替代方案。
+---
+
+本文按“一个请求如何穿过系统”的顺序解释每个组件。版本号来自当前仓库的 `package.json` / `pnpm-workspace.yaml`，属于当前基线，不是永久承诺。
+
+## 1. 总览
+
+```text
+浏览器 / Electron iframe
+        │
+        ▼
+apps/web  ── React 19 + TanStack Router + TanStack Query + Paraglide + Tailwind/shadcn
+        │  oRPC 客户端（/rpc）或未来 REST/OpenAPI；Sentry SDK → GlitchTip
+        ▼
+apps/server ── Hono 5 + @hono/node-server + evlog + Sentry SDK（GlitchTip）+ oRPC 服务端
+        │  context 注入
+        ▼
+packages/api ── oRPC procedures + Zod schemas
+        │
+        ▼
+packages/db  ── Drizzle ORM + PostgreSQL
+
+apps/fumadocs ── Fumadocs 文档站（独立静态应用）
+工具层        ── pnpm + Turborepo + Ultracite/Biome + Lefthook + TypeScript + Varlock
+```
+
+| 组件 | 版本基线 | 所在位置 | 核心职责 |
+| --- | --- | --- | --- |
+| pnpm | 12.30.1 | 根目录 | 包管理与 workspace 依赖协议 |
+| Node.js | 本机 v26.12.1（生产按 LTS 选择） | 运行时 | 执行 Hono 服务与工具链 |
+| Turborepo | ^2.11.15 | `turbo.json` | monorepo 任务编排与缓存 |
+| TypeScript | ^7.1.2 | `tsconfig.json`、`packages/config` | 全仓严格类型检查（Go 原生编译器） |
+| React | ^19.3.1 | `apps/web`、`packages/ui` | 前端 UI 运行时 |
+| TanStack Router | ^1.171.0 | `apps/web` | 类型化路由、search params、代码拆分 |
+| TanStack Query | ^5.108.7 | `apps/web` | 服务端状态缓存、失效与重试 |
+| Paraglide JS / inlang CLI | ^3.5.1 / ^3.9.1 | `apps/web/project.inlang`、`apps/web/messages`、`apps/web/src/paraglide`（生成） | 编译期国际化、类型安全消息、格式化与语言切换 |
+| Vite | ^8.4.4 | `apps/web`、`apps/fumadocs` | 开发服务器与生产构建 |
+| Tailwind CSS | ^4.3.5 | `packages/ui`、各应用样式 | 原子化样式与设计 token |
+| shadcn/ui（Base UI） | 随 `packages/ui` 维护 | `packages/ui` | 共享 UI 原语，代码归项目所有 |
+| react-error-boundary | ^6.1.7 | `apps/web` | 多层错误边界与恢复 UI |
+| Hono | ^5.0.3 | `apps/server` | HTTP 路由、中间件、传输层 |
+| oRPC | ^1.17.3 | `packages/api`、`apps/server`、`apps/web` | 端到端 API 契约与 OpenAPI |
+| Zod | ^4.6.7 | `packages/api`、`apps/server`、`apps/web` | 请求/响应与环境校验 |
+| PostgreSQL | 外部服务 | 数据库 | 关系数据、JSONB、监控快照 |
+| Drizzle ORM / Kit | 1.0.0-rc.6 | `packages/db` | schema、类型、查询与迁移 |
+| Varlock | 1.26.0 | 各应用 `.env.schema` | 环境变量 schema 与类型生成 |
+| evlog | ^2.40.1 | `apps/server` | 结构化请求日志 |
+| Sentry SDK（GlitchTip） | ^11.29.0 | `apps/web/src/observability`、`apps/server/src/observability` | 错误追踪、handled error 上报与性能 tracing |
+| Fumadocs | 17.0.2 / MDX 16.1.5 | `apps/fumadocs` | MDX 文档、搜索与静态预渲染 |
+| Ultracite / Biome | 8.3.2 / 2.6.9 | 根 `biome.jsonc` | Lint 与格式化 |
+| Lefthook | 2.3.3 | `lefthook.yml` | Git pre-commit 自动修复 |
+| Agent skills | 10 个技能 | `.agents/skills` | 给 AI agent 的项目级操作规范 |
+
+## 2. 仓库、包管理与运行时
+
+### pnpm 12.30.1
+
+- **职责**：安装依赖、workspace 链接（`workspace:*`）、统一版本 catalog、`allowBuilds` 白名单。
+- **为什么选**：pnpm 的依赖解析严格，不会像扁平化 `node_modules` 那样让包偷偷引用未声明的依赖；对 monorepo 的包隔离更可靠；`pnpm-lock.yaml` 保证跨机器安装可复现。
+- **版本要求**：当前 BTS 生成的 workspace 需要 pnpm `>= 10.26.0`（catalog 与 `allowBuilds` 策略）。本机从 10.11.0 升级到 12.30.1。
+- **注意**：新增带生命周期脚本的依赖时，pnpm 12 会要求审批；只有明确需要的包才加入 `pnpm-workspace.yaml` 的 `allowBuilds`，不要批量放行。
+
+### Node.js
+
+- **职责**：运行 Hono 服务、构建脚本与工具链；当前没有使用 Bun 作为服务端运行时。
+- **为什么选**：Node 对数据库驱动、Amazon 相关 SDK、AI SDK、浏览器自动化与企业部署环境兼容性最好；Bun 仅在包管理侧作为可选项存在，不绑定运行时。
+- **约定**：生产环境应固定 Node LTS 版本；本机 v26.12.1 用于开发验证。
+
+### Turborepo
+
+- **职责**：统一调度 `dev`、`build`、`check-types`、`db:*` 等任务，按依赖图并行并缓存。
+- **为什么选**：配置只有根 `turbo.json`，足够当前规模；与团队已有仓库习惯一致。Nx 的项目图/代码生成能力更重；Vite+ 与现有 lint/hooks 重叠。
+- **文件**：`turbo.json`、根 `package.json` 的 scripts。
+- **注意**：任务间有构建产物依赖时会共享输出目录；不要在另一个长任务（如 `pnpm build` 或 `pnpm dev`）运行时并发执行 `pnpm check-types`，否则会触发 Vite 的构建锁。
+
+### TypeScript 与共享配置
+
+- **职责**：全仓严格类型检查，共享 `packages/config` 里的基础 tsconfig。
+- **为什么选**：端到端类型安全是本项目选择 TanStack Router + oRPC + Drizzle 的共同前提；把基础配置放共享包避免每个应用各写一套。
+- **命令**：`pnpm check-types`（通过 Turbo 覆盖全部应用与包）。
+
+## 3. 主站前端（`apps/web`）
+
+### React 19
+
+- **职责**：主站 UI 运行时。
+- **为什么选**：TanStack Router / Query / oRPC 的 React 集成最成熟；团队与 onework 桌面端同样使用 React 19；共享 `packages/ui` 可以直接复用。
+- **注意**：当前项目没有引入 React Server Components 或 SSR 运行时，全部是客户端渲染。
+
+### 目录结构（Feature-first）
+
+- **路由薄层**：`apps/web/src/routes` 只负责 URL 匹配、`validateSearch`、`loader` / `beforeLoad` 和渲染 feature 页面。
+- **业务功能**：后续新增业务放 `apps/web/src/features/<feature>/`，内部按需组织 `components/`、`hooks/`、`api/`、`lib/`、`schemas/`；通过 feature 的 `index.ts` 暴露最小公共 API，避免互相直接引用内部文件。
+- **跨功能共享**：应用壳层、错误边界、主题、语言切换等放 `apps/web/src/components`；通用 shadcn/ui 原语放 `packages/ui`；真正跨领域的基础设施放 `apps/web/src/observability`、`apps/web/src/utils`、`apps/web/src/env.ts` 等。
+- **占位骨架**：已提供 `apps/web/src/features/README.md` 和 `apps/web/src/features/_template/`（`api/`、`components/`、`hooks/`、`lib/`、`schemas/`、`index.ts`）；新增业务模块时复制模板并重命名即可。
+
+### TanStack Router（SPA）
+
+- **职责**：文件式路由（`src/routes`）、类型安全导航、路由上下文、代码拆分。
+- **配置**：`vite.config.ts` 中 `tanstackRouter({ target: "react", autoCodeSplitting: true })`。
+- **为什么选**：相比 React Router，TanStack Router 对 search params、loader、预加载与类型安全路由的原生支持更强，适合监控池这类大量依赖筛选条件的工作台；相比 Next.js/TanStack Start，它是纯 SPA，不需要 SSR 服务、Cookie/SSR 认证协调和额外部署组件。
+- **关键约束**：
+  - `routeTree.gen.ts` 由插件生成，不提交；
+  - 新页面默认自动拆包，但**重组件（图表、虚拟表格、富文本、JSON viewer）仍应显式懒加载**；
+  - 复杂筛选条件尽量放在 URL search params，便于分享、返回与恢复状态。
+
+### TanStack Query
+
+- **职责**：服务端数据缓存、请求去重、失效、重试、乐观更新与 Devtools。
+- **配置**：`apps/web/src/utils/orpc.ts` 中创建 `QueryClient`，查询错误通过 sonner toast 提示。
+- **为什么选**：工作台大量页面依赖远端数据，手写 `useEffect + fetch` 很难处理并发、缓存和失效；Query 与 oRPC 的 `createTanstackQueryUtils` 直接集成。
+- **约定**：服务端状态交给 Query；纯客户端 UI 状态（侧边栏展开、未提交筛选草稿等）使用局部 state 或后续引入轻量 store，不要把所有状态都塞进 Query。
+
+### Vite
+
+- **职责**：开发服务器、HMR、生产构建。
+- **为什么选**：与 TanStack Router 的官方插件配合成熟、启动快、生态广；`apps/fumadocs` 同样使用 Vite。
+- **注意**：当前 `apps/web` 基线产物主 JS 约 790 KB（gzip 254 KB，已包含 Paraglide 与 Sentry SDK），Vite 会给出 500 KB chunk 警告。后续增加页面时应同时检查产物大小，不要用提高 `chunkSizeWarningLimit` 掩盖问题。
+
+### Tailwind CSS v4 与 shadcn/ui
+
+- **职责**：样式系统与共享 UI 原语（Button、Card、Input、Dropdown、Label 等）。
+- **位置**：`packages/ui` 存放共享组件、`components.json`、全局样式与工具函数；`apps/web/components.json` 负责应用级组件配置。
+- **为什么选**：截图中的 Oneport GTM 有较强的定制视觉（卡片、状态色、密集信息布局），shadcn/ui 组件代码归项目所有，便于按设计稿调整；相比直接套 Ant Design，不受组件库默认样式与升级路径约束，样式体积也可控。
+- **约定**：
+  - 共享组件放 `packages/ui`，通过 `@oneport-gtm/ui/components/<name>` 导入；
+  - 应用专用组合块放 `apps/web/src/components`；
+  - 新增原语用 `pnpm dlx shadcn@latest add <component> -c packages/ui`，避免手工复制多份；
+  - 当前 `packages/ui` 内的部分生成组件（如 InputGroup、Label）包含面向可访问性的少量 `biome-ignore` 注释，修改时保留其语义与键盘行为。
+
+### oRPC 客户端
+
+- **职责**：在浏览器中调用 API，并根据服务端路由自动推导输入/输出类型。
+- **位置**：`apps/web/src/utils/orpc.ts`、`packages/api`。
+- **约定**：RPC 端点为 `${VITE_SERVER_URL}/rpc`；如果后续需要给外部系统或非 TS 客户端调用，使用同一套程序生成的 OpenAPI 端点，而不是复制业务逻辑。
+
+### Paraglide（国际化）
+
+- **职责**：把翻译源文件编译为类型安全的 ESM 消息函数，提供语言区域检测、消息格式化和语言切换。
+- **位置**：`apps/web/project.inlang/settings.json`、`paraglide.config.ts`、`apps/web/messages/zh-CN.json`、`apps/web/messages/en.json`；`apps/web/src/paraglide/` 为生成目录，不提交。
+- **策略**：当前工作台以用户偏好为准：`localStorage → cookie → preferredLanguage → baseLocale`，不启用 URL 语言前缀，避免影响 Electron iframe 的 handoff 路径。
+- **命令**：`pnpm --filter web i18n:compile`（编译消息与类型声明）、`pnpm --filter web check:i18n`（检查缺失翻译和占位符）。
+- **约定**：使用静态 `m.*` 调用，不使用动态 `m[key]`；UI 文案由 Paraglide 管理，业务数据（货币、站点、时区）仍按业务设置格式化；`setLocale()` 采用默认整页刷新，不使用 `reload: false`。
+
+### Varlock（环境变量）
+
+- **职责**：用 `.env.schema` 声明每个应用需要哪些环境变量及其类型，生成 `src/env.ts` 中的类型安全访问器。
+- **位置**：`apps/web/.env.schema`、`apps/server/.env.schema`、`packages/db/.env.schema`。
+- **命令**：`pnpm env:generate`；`pnpm install` 的 `postinstall` 也会自动生成。
+- **约定**：schema 提交进仓库；真实 `.env` 不提交；修改 schema 后重新运行 `env:generate`。不要把 `process.env` 直接散落在业务代码里。
+
+## 4. 后端与 API（`apps/server`、`packages/api`）
+
+### Hono
+
+- **职责**：API 服务的 HTTP 框架：CORS、日志中间件、健康检查、RPC 与 OpenAPI 分发。
+- **为什么选**：轻量、Web 标准、类型友好；核心逻辑不依赖特定云厂商；在 Node 上通过 `@hono/node-server` 启动。
+- **位置**：`apps/server/src/index.ts`、`apps/server/src/context.ts`。
+- **现状**：`GET /` 返回健康文本；`/rpc` 交给 oRPC RPC Handler；`/api-reference` 交给 oRPC OpenAPI Handler。
+
+### oRPC 与 Zod
+
+- **职责**：定义 API 契约与处理函数；通过 context 注入数据库等服务；同时暴露 RPC 与 OpenAPI。
+- **位置**：`packages/api/src/index.ts` 定义基础 procedure；`packages/api/src/routers` 定义业务路由；服务端 `apps/server/src/index.ts` 注册 handler。
+- **为什么选**：
+  - 输入/输出 schema 与 TypeScript 类型来自同一份定义；
+  - 客户端通过 `RouterClient` 获得端到端类型；
+  - 外部消费者通过 OpenAPI 文档调用，不需要知道内部 TypeScript 类型；
+  - 比 tRPC 多一条 OpenAPI 出口，适合未来的 Electron、worker 与非 TS 系统。
+- **约定**：业务逻辑应放在 `packages/api` 或独立 service 中，`apps/server` 只做传输适配；新增路由时同时考虑鉴权上下文与租户隔离。
+
+### evlog
+
+- **职责**：结构化请求日志（wide events），记录请求上下文、耗时、错误等。
+- **配置**：`apps/server/src/index.ts` 中 `initLogger({ env: { service: "oneport-gtm-server" } })`，并以 `app.use(evlog(...))` 接入；非生产环境通过 `createFsDrain()` 写入 `.evlog/logs`。
+- **为什么选**：Hono 中间件一行接入；本地可离线分析日志；生产可通过 drain 接 OTLP/Datadog/Sentry 等，不锁定供应商。
+- **注意**：日志中不得写入 Access Token、完整请求凭证、商品敏感数据或用户隐私；生产环境的 drain 目标确定后再配置。
+
+### GlitchTip（Sentry SDK）
+
+- **职责**：复用 Sentry 官方 SDK 接入自托管 GlitchTip，提供前端与服务端错误捕获、handled error boundary 上报和性能 tracing。
+- **位置**：
+  - `apps/web/src/instrument.ts` / `apps/web/src/observability/sentry.ts`
+  - `apps/server/src/instrument.ts` / `apps/server/src/observability/sentry.ts`
+- **环境变量**：
+  - Web：`VITE_SENTRY_DSN`、`VITE_SENTRY_RELEASE`、`VITE_SENTRY_TRACES_SAMPLE_RATE`
+  - Server：`SENTRY_DSN`、`SENTRY_RELEASE`、`SENTRY_TRACES_SAMPLE_RATE`
+  - `DSN` 为空时不初始化 SDK，保持 fail-open；默认采样率为 `0.01`，可按环境调整。
+- **约定**：
+  - GlitchTip 不支持 Sessions，Web 端过滤 `BrowserSession` integration；
+  - `dataCollection` 关闭 Cookie、HTTP body/header、URL query、DB 数据和堆栈变量采集，并对 breadcrumb URL 去除 `#fragment`，避免 handoff/Token 泄漏；
+  - 错误边界统一通过 `captureHandledError()` 上报，服务端 oRPC `onError` 与 Hono `onError` 通过 `captureServerError()` 上报；
+  - 生产环境 Source Map 上传流水线需在 CI 中通过 `sentry-cli` / `glitchtip-cli` 配置后启用，参考 onework 的 GlitchTip 符号上传方案。
+
+### 鉴权（待实现，不在当前脚手架中）
+
+当前 `apps/server` 没有鉴权中间件，也没有 `packages/auth`。这是有意为之，不是遗漏：
+
+- 产品只需要 Oneport SSO；
+- 后续接入时应实现：
+  1. 独立 Web 的 SSO 回调与会话建立；
+  2. Electron 嵌入页的 `/desktop/handoff` 路由（读取并立刻擦除 `#accessToken`）；
+  3. 服务端验证 Oneport Access Token 并解析 `accountId` / `workspaceId`；
+  4. 统一的 401 验真与上下文切换逻辑。
+- 具体契约与安全约束见[为什么选择这套技术栈](/docs/why-this-stack)。
+
+## 5. 数据层（`packages/db`）
+
+### PostgreSQL
+
+- **职责**：业务主数据库。
+- **为什么选**：关系约束、事务、复杂查询、JSONB、时间维度聚合都成熟；适合商品、店铺、监控规则、快照、任务等混合数据；后续数据量扩大时便于分区、索引和只读副本。
+- **当前配置**：`DATABASE_URL` 在 `apps/server/.env` 中配置（脚手架默认值为本地示例）；数据库本身尚未纳入仓库（未生成 Docker compose）。
+
+### Drizzle ORM 与 Drizzle Kit
+
+- **职责**：定义表 schema 与关系、生成类型、执行查询；Drizzle Kit 负责迁移生成、push、migrate 与 studio。
+- **位置**：
+  - `packages/db/src/schema/index.ts`：业务表 schema（当前为空，待添加）
+  - `packages/db/src/relations.ts`：表关系
+  - `packages/db/src/index.ts`：`createDb(env)` 创建 Drizzle 实例
+  - `packages/db/drizzle.config.ts`：迁移配置
+  - `packages/db/src/migrations`：迁移文件目录
+- **为什么选**：SQL-first、生成 SQL 可读可控、类型推导直接；比 Prisma 更贴近 PostgreSQL 能力，也更容易做性能调优与复杂查询。
+- **命令**：
+
+```bash
+pnpm db:generate   # 根据 schema 生成迁移
+pnpm db:migrate    # 执行迁移（部署/受控环境）
+pnpm db:push       # 开发期直接同步 schema（慎用于生产）
+pnpm db:studio     # 打开 Drizzle Studio
+```
+
+- **约定**：数据库客户端由应用入口创建并通过 context 注入；不要让业务路由直接读取 `process.env.DATABASE_URL`；新增 schema 后同步更新 relations 并生成迁移。
+
+## 6. 文档站（`apps/fumadocs`）
+
+- **职责**：承载工程文档、架构决策与开发指南，独立于主站构建和部署。
+- **技术**：Fumadocs UI/Core/MDX + TanStack Start SPA 模板 + Vite + Orama 本地搜索。
+- **模板**：`tanstack-start-spa`，构建时预渲染路由；不引入常驻 SSR 服务。
+- **位置**：内容在 `apps/fumadocs/content/docs`，路由在 `apps/fumadocs/src/routes`，布局配置在 `src/lib/layout.shared.tsx`。
+- **命令**：
+
+```bash
+pnpm --filter fumadocs dev      # http://localhost:4000/docs
+pnpm --filter fumadocs build    # 输出 apps/fumadocs/.output/public
+pnpm --filter fumadocs preview  # 本地预览构建产物
+pnpm --filter fumadocs lint     # 使用根 Ultracite 检查 docs 目录
+```
+
+- **约定**：
+  - 新文档放 `content/docs/*.mdx`，并更新 `content/docs/meta.json` 的页面顺序；
+  - 文档站与主站共用根 Ultracite/Biome 配置，不再保留嵌套 `biome.json`；
+  - 当前模板不包含文档内 AI Chat；需要时另行评估。
+
+## 7. 质量、协作与自动化
+
+### Ultracite + Biome
+
+- **职责**：全仓 lint 与格式化（TS/TSX/JSON/CSS 等），以及 `AGENTS.md` 中的代码规范。
+- **位置**：根 `biome.jsonc`、`AGENTS.md`、`package.json` 的 `check` / `fix`。
+- **为什么选**：对 AI 生成的代码有明确、严格的统一约束；Biome 单二进制、速度足够；与 BTS 生成模板、Fumadocs、Lefthook 最协调。
+- **忽略范围**：`.agents/`、`.claude/`、`.codex/`、`routeTree.gen.ts`、`dist/`、`.output/`、`.source/`、`.turbo/`、`.evlog/`、`skills-lock.json` 等生成或第三方文件。
+- **命令**：`pnpm check`、`pnpm fix`。
+
+### Lefthook
+
+- **职责**：Git pre-commit hook；对 staged 的源码/JSON/CSS/Markdown 文件执行 `pnpm exec ultracite fix {staged_files}`，并把自动修复结果重新加入暂存区。
+- **位置**：`lefthook.yml`；hook 脚本由 Lefthook 在 `pnpm install` 时同步到 `.git/hooks/pre-commit`。
+- **注意**：`git commit --no-verify` 应仅用于紧急情况；如 hook 报错，优先运行 `pnpm check` 定位并修复，而不是跳过。
+
+### Agent skills
+
+- **职责**：把框架与工具的最佳实践作为可复用技能提供给 AI coding agent。
+- **位置**：`.agents/skills/`（10 个技能）与根 `skills-lock.json`（版本锁定）。
+- **当前技能**：
+  - 日志：`analyze-logs`、`build-audit-logs`、`review-logging-patterns`
+  - 后端：`hono`
+  - 前端：`shadcn`、`vercel-composition-patterns`、`vercel-react-best-practices`、`web-design-guidelines`
+  - 工程：`turborepo`、`ultracite`
+- **行为约定**：这些技能是给 agent 的操作指南，不应手工修改生成内容；如需增加/更新，优先通过 `skills` CLI 并更新 `skills-lock.json`。当前不配置 MCP。
+
+## 8. 端口、脚本与环境
+
+| 项目 | 值 |
+| --- | --- |
+| Web 开发端口 | `3001`（`apps/web/vite.config.ts`） |
+| API 开发端口 | `3000`（`apps/server/src/index.ts`） |
+| 文档站端口 | `4000`（`apps/fumadocs/package.json`） |
+| RPC 入口 | `${VITE_SERVER_URL}/rpc` |
+| OpenAPI 入口 | `${VITE_SERVER_URL}/api-reference` |
+| Web 环境变量 | `apps/web/.env`：`VITE_SERVER_URL`；可选 `VITE_SENTRY_DSN`、`VITE_SENTRY_RELEASE`、`VITE_SENTRY_TRACES_SAMPLE_RATE` |
+| Server 环境变量 | `apps/server/.env`：`CORS_ORIGIN`、`DATABASE_URL`；可选 `SENTRY_DSN`、`SENTRY_RELEASE`、`SENTRY_TRACES_SAMPLE_RATE` |
+| DB 环境变量 | `DATABASE_URL`（由 `packages/db` 与 Drizzle Kit 使用） |
+
+常用脚本：
+
+| 命令 | 作用 |
+| --- | --- |
+| `pnpm dev` | 启动全部开发任务 |
+| `pnpm dev:web` / `pnpm dev:server` | 只启动主站 / API |
+| `pnpm build` | 构建全部应用与包 |
+| `pnpm check` / `pnpm fix` | Ultracite 检查 / 自动修复 |
+| `pnpm check-types` | 全仓类型检查（包含文档站） |
+| `pnpm db:generate` / `db:migrate` / `db:push` / `db:studio` | 数据库迁移与开发工具 |
+| `pnpm env:generate` | 根据 `.env.schema` 重新生成环境类型 |
+
+## 9. 当前尚未包含的能力
+
+以下内容明确不在本次脚手架内，避免误以为已可用：
+
+- Oneport Access Token 校验、SSO 回调、`/desktop/handoff` 嵌入路由与鉴权上下文；
+- GTM 业务页面、API 路由与数据库 schema；
+- AI 任务、定时任务、OP 浏览器所需的队列/worker 基础设施；
+- 部署文件（Dockerfile、compose、CI/CD、域名与 HTTPS 配置）；
+- 生产可观测性配置：GlitchTip DSN、Source Map 上传流水线、evlog 生产 drain、告警与 OTLP 等；
+- 测试框架与 E2E 用例（需要时单独引入 Vitest / Playwright）。
