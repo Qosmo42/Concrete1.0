@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: Micro-API Lab tools (web page to Markdown, PDF to text, email validation)
+  description: >-
+    Pay-per-use tools for custom GPTs. Each operation runs an Apify actor by dealerstealer and returns
+    the results in the same request. Authentication - API Key, Auth type Bearer, value = your Apify API token.
+  version: 0.1.0
+servers:
+  - url: https://api.apify.com
+paths:
+  /v2/acts/dealerstealer~html-to-markdown/run-sync-get-dataset-items:
+    post:
+      operationId: webPageToMarkdown
+      summary: Fetch web pages and return clean Markdown, title and language.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [urls]
+              properties:
+                urls: {type: array, items: {type: string}, description: Page URLs to read (max ~20 per call).}
+                mode: {type: string, enum: [article, full], default: article}
+                outputFormat: {type: string, enum: [markdown], default: markdown}
+                chunkSize: {type: integer, description: "0 = whole page, otherwise characters per chunk"}
+      responses:
+        "201":
+          description: One item per page
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, additionalProperties: true}}
+  /v2/acts/dealerstealer~pdf-to-text-extractor/run-sync-get-dataset-items:
+    post:
+      operationId: pdfToText
+      summary: Download PDFs by URL and extract their text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pdfUrls]
+              properties:
+                pdfUrls: {type: array, items: {type: string}, description: Public PDF URLs.}
+                pageRange: {type: string, description: "Optional, e.g. 1-5"}
+      responses:
+        "201":
+          description: One item per PDF
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, additionalProperties: true}}
+  /v2/acts/dealerstealer~email-validator-mx-check/run-sync-get-dataset-items:
+    post:
+      operationId: validateEmails
+      summary: Validate email addresses (syntax, MX, disposable, typo suggestion, verdict).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emails]
+              properties:
+                emails: {type: array, items: {type: string}}
+      responses:
+        "201":
+          description: One item per email
+          content:
+            application/json:
+              schema: {type: array, items: {type: object, additionalProperties: true}}
+components:
+  securitySchemes:
+    apifyToken: {type: http, scheme: bearer}
+security:
+  - apifyToken: []
