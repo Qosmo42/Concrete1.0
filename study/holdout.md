@@ -1,0 +1,2 @@
+# Follow-up after inspecting seeds 0–59
+Freeze before executing seeds 1000–1099 per domain. Compare archive with direct swaps, original archive, random and hill_unseen, 64 trials each. New search starts at zero and chooses uniformly from current Pareto design representatives. Prefer unseen add-one moves until a parent has produced an infeasible add, then allow exchanges alongside additions. Fall back to an unseen uniform restart when a parent's moves are exhausted. Same metrics and intervals. No claim about general creativity. No edits to the pilot data.
