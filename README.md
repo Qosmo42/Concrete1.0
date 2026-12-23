@@ -1,0 +1,228 @@
+# CS2 Democlip
+
+> **This project has moved.** CS2 Democlip is now part of [Postplant](https://github.com/TimHyatt707/Postplant), together with the CS2 2D Replay Viewer: review demos on a 2D map and turn the moments you find into in-game video clips. This repository is archived, and Democlip 0.10.0 is its last release. Get new versions from [Postplant's releases](https://github.com/TimHyatt707/Postplant/releases).
+
+Turn CS2 demos into highlight clips. A companion app to the CS2 2D Replay Viewer: it watches the
+same demo folders, finds the highlights in each new demo (multi-kills, clutches, special kills) and
+records them as real in-game video from the player's own view, with sound, through CS2 and
+[HLAE](https://github.com/advancedfx/advancedfx). Windows only, because HLAE is.
+
+There's a **Windows app** (`desktop/`) with its own window and tray icon that watches your folders
+in the background, and the same page runs from source in your browser. Clips are made for the
+linked account (the one last logged in to Steam on this PC), and optionally for other players.
+
+## Run it
+
+Needs CS2, Steam, and Node 22.18+ with pnpm. HLAE and ffmpeg are installed by Democlip itself
+(see [HLAE](#hlae)).
+
+```sh
+pnpm install
+pnpm start        # http://127.0.0.1:8740 (or double-click start.cmd)
+pnpm typecheck
+```
+
+The page only answers this PC. Closing the browser tab doesn't stop it; close its console window.
+
+- **Clips**: everything recorded, by match and player; filter by kind or to your own clips, show
+  a clip in its folder or delete it.
+- **Demos**: the demos in your folders with map and status. **Highlights…** opens a demo's
+  highlights for one player (you first; pick anyone else or **All players**) with a timeline:
+  rounds along the top, and the chosen round with every kill and death on it. Click a kill or
+  death to clip it, drag a clip to move it or its edges to trim it (or type the times), then
+  **Record selected**. **Recording settings** there changes resolution, encoding, size, music,
+  hiding CS2 or what's on screen for that job only: changed settings are highlighted, the rest
+  faded, and **Reset to saved settings** goes back. **Auto-clip** records the best ones as the
+  watcher would.
+  **Open another demo…** works for a demo anywhere.
+- **Settings**: highlights, recording, what shows on screen, clips folder, match bot. Changes save
+  on their own; **Reset to defaults** (click twice) puts everything back except the match bot link.
+- **Watch** (top right): clip new demos as they show up. **Stop** ends the run after the current
+  clip.
+
+Plan or record one demo from the command line:
+
+```sh
+pnpm plan path\to\match.dem [--all-kills] [--lowlights] [--others] [--player <steamid64>] [--max N] [--round N] [--out plan.json]
+pnpm record path\to\match.dem [same options]
+pnpm watch [--backlog N]      # watch the folders without the page
+pnpm con "<command>"          # send a console command to a running CS2 (debugging)
+```
+
+## Windows app
+
+Each release has two downloads:
+
+- **`CS2 Democlip_<version>_x64-setup.exe`**: installs for your user (no admin), with a Start menu
+  entry and an uninstaller.
+- **`CS2 Democlip_<version>_x64-portable.zip`**: unzip anywhere and run `CS2 Democlip.exe`.
+  Settings, watch state, cache, HLAE and ffmpeg stay in that folder (`data\`, `tools\`);
+  `portable.txt` is what makes it portable.
+
+Both need WebView2, which Windows 10 and 11 already have. The app is a
+[Tauri 2](https://v2.tauri.app) shell around the same page and ships its own Node, so nothing else
+needs installing besides CS2. Closing the window keeps it in the tray, watching; **Quit** in the
+tray menu stops it. To make the close button quit instead, untick **Settings → App → Closing the
+window keeps Democlip running in the tray**.
+
+Build it yourself (needs Rust, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+and Node 22.18+; `node.exe` is copied from the Node doing the build):
+
+```sh
+cd desktop
+pnpm install
+pnpm build        # bundle/nsis (installer) and bundle/portable (zip) in desktop/src-tauri/target/release
+```
+
+The installed app keeps its settings, watch state and parse cache in
+`%APPDATA%\com.cs2tools.democlip` (with the service's `service.log`), HLAE and ffmpeg in
+`%LOCALAPPDATA%\com.cs2tools.democlip\tools`, and its clips in
+`Videos\CS2 Democlip` unless you pick another folder. Run from source, all of that stays in the
+project folder. If the clipper is already running from source, the app shows that one instead of
+starting its own. Settings from CS2 Autoclip (this app's name before 0.5.0) are carried over.
+
+**Updates**: the app checks GitHub for a new release once a day and shows a banner when one is
+out; **Update now** (or **Settings → App**) downloads it, checks its SHA-256, closes Democlip,
+installs it and starts it again. The installed app runs the new installer quietly; the portable
+one replaces its exe and `service` folder and keeps `data` and `tools`. Run from source, update
+with `git pull`.
+
+## HLAE
+
+[HLAE](https://github.com/advancedfx/advancedfx) records CS2 frame by frame and ffmpeg encodes
+what it records. On first start Democlip downloads the latest HLAE release and an ffmpeg build
+([BtbN's](https://github.com/BtbN/FFmpeg-Builds), GPL, so it has x264/x265; a 200 MB download of
+which only `ffmpeg.exe` is kept), checks each against the SHA-256 that GitHub publishes for it, and
+puts ffmpeg in `HLAE\ffmpeg\bin`, where HLAE looks for it.
+
+It then checks for a new HLAE once a day (CS2 updates often need one) and installs it between jobs,
+never while CS2 is open. The new copy is unpacked next to the old one and swapped in when complete;
+the ffmpeg already set up is kept. **Settings → HLAE** shows the version, has **Check for updates**
+and an install/update button, and **Keep HLAE installed and up to date** (on by default) turns the
+automatic part off.
+
+An HLAE you already have in `%USERPROFILE%\Tools\HLAE`, or in a folder set in Settings, is used
+instead (and kept up to date the same way). An `ffmpeg.ini` in its `ffmpeg` folder works too.
+
+## Match bot: clip your matchmaking demos automatically
+
+The CS2 2D Replay Viewer's match bot downloads every new Premier and competitive demo. Point
+**Settings → Match bot** at it (the viewer's built-in bot at `http://127.0.0.1:8731`, or one on a
+server) with its `BOT_TOKEN`, and **Test** it. While Watch is on, matches the bot downloads after
+Watch was turned on are fetched into `bot-demos` next to the settings and clipped like any other
+demo. Older matches: **Fetch** (newest 5, 10, 25 or all) downloads them into the same folder,
+where they show up under **Demos** to clip by hand. Fetched demos stay there; tick **Delete fetched
+demos once they're clipped** to save space (the bot keeps its own copy).
+
+The viewer's built-in bot already saves to `Documents\CS2 Match Demos`, so watching that folder
+works too, without a token.
+
+## Highlights
+
+Per round, for the linked account (every player with **Clip other players** / `--others`):
+
+| Kind | What counts |
+| --- | --- |
+| Multi-kill | `minMultiKill`+ kills in a round (default 3) |
+| Clutch | last alive against `minClutch`+ enemies (default 2), round won |
+| Special | wallbang, through smoke, noscope, while blind, knife, zeus |
+| Kill | every kill (off by default) |
+| Lowlight | team kill, suicide or fall, bomb, died blind, knifed, tased (off by default) |
+
+Smaller moments inside a multi-kill or clutch become tags of that clip. Moments further apart than
+the stitch gap are recorded as separate parts and joined into one clip.
+
+## Recording
+
+- **Resolution**: your own in-game resolution and aspect ratio (4:3 stretched and so on), or a
+  fixed size for recording. Frame rate 30, 60 or 120.
+- **Codec and encoder**: H.264 plays everywhere; H.265 gives smaller files at the same quality.
+  CPU (x264/x265) or an AMD, NVIDIA or Intel GPU's encoder; only the ones that work on this PC are
+  offered. **Size control**: constant quality (CRF, one quality scale for all encoders; size
+  follows the action), a target bitrate (predictable size per minute) or a **file size limit**: each
+  clip gets the video bitrate that fits its length into the size (5–500 MB) with the chosen audio
+  bitrate, and a clip that still comes out over it is re-encoded to fit. Audio bitrate 96–320 kbps.
+- **Hide CS2 while recording**: CS2 starts in a borderless window that's kept off-screen and can't
+  take focus, and it's muted in the Windows volume mixer (HLAE records the game's own mix, so clips
+  keep their sound). The window and the mixer are put back before CS2 quits.
+- **Music kit audio**: on by default (round start and end music, MVP anthems, as in the match);
+  off mutes it (`snd_musicvolume 0` while recording, set back afterwards). **Round-winning kills:
+  keep the music and let it play out** makes a clip with the kill that wins the round run on to the
+  next round's start, music on, so the MVP anthem is heard, even with music kit audio off.
+- **File size estimate**: per minute and for a typical clip. Exact for a target bitrate; for CRF
+  it's scaled from your own clips recorded with the same encoder (each clip's size and settings are
+  kept in `clips.json`), or a rough guess from typical CS2 footage until there are some. HLAE
+  records at a constant frame rate, so stitched clips are covered the same way.
+- **On screen in clips**: HUD, radar, kill feed, crosshair, weapon, teammate names, target name,
+  x-ray outlines, FPS/ping and the demo playback bar, each on or off, with presets *As in game*,
+  *Kill feed only* and *Clean*. The kill feed can keep kills up for the whole clip and show only
+  the clipped player's kills, outlined as theirs.
+- **Clips folder**: anywhere, with a subfolder per match or all clips in one folder with the date
+  and map in their names. Each folder's `clips.json` lists its clips.
+- **Advanced**: your own ffmpeg video options instead of codec, encoder and quality (no double
+  quotes: write `{QUOTE}`; the output file is added), and extra CS2 launch options.
+
+## Watch folders
+
+Every few minutes it looks for new `.dem` files in each watched folder and its `replays`
+subfolder, as the viewer does. Without folders it watches CS2's own folder (found through Steam's registry entry and library
+list, in whichever library CS2 is installed), where demos downloaded
+in the game end up.
+
+- Demos already there when watching starts are skipped (use Auto-clip or Highlights… for those).
+- It never starts CS2 while you're playing: it waits until CS2 closes.
+- A demo changed in the last minute is left until it has finished downloading or copying.
+- A demo that fails is retried up to 3 times. Progress is kept in `watch-state.json`.
+- **Max clips per match** keeps only the best N clips of each demo.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/parse.ts` | Reads a demo with [demoparser2](https://github.com/LaihoE/demoparser): rounds, kills, players, positions. Results are cached in `cache/`. |
+| `src/highlights.ts`, `src/plan.ts` | Finds the highlights per round and turns them into clips: start and end ticks, parts to stitch, names and tags. |
+| `src/record.ts` | Starts or reuses CS2 through HLAE, plays the demo over the remote console, records each part and joins them with ffmpeg. |
+| `src/encode.ts` | ffmpeg options for each codec and encoder, and which encoders work on this PC. |
+| `src/hlae.ts` | Installs and updates HLAE and ffmpeg from their GitHub releases, checking each download's SHA-256. |
+| `src/hide.ts` | Hiding CS2 while it records: off-screen window, no focus, muted in the Windows mixer. |
+| `src/update.ts` | Updates Democlip itself from its GitHub releases (installer or portable zip). |
+| `src/netcon.ts`, `src/console.ts` | CS2's remote console (`-netconport`). |
+| `src/engine.ts` | The watcher and job queue: folders, watch state, clip library. |
+| `src/bot.ts` | Fetching demos from the match bot. |
+| `src/server.ts`, `ui/` | The local service on 127.0.0.1:8740 and the page (plain JS, no build step). |
+| `src/config.ts` | Settings (`config.json`), defaults and where data lives. |
+| `desktop/` | The Windows app: Tauri config, icons, splash page and the Rust side that runs the bundled service. `scripts/prepare-service.mjs` stages Node and the service for it; `scripts/make-portable.mjs` packs the portable zip. |
+
+## How it works
+
+1. demoparser2 reads the demo's game events (rounds, kills, deaths, bomb) and player state, and
+   the highlight finder scores each round for the linked account (or every player).
+2. Each highlight becomes a clip: a few seconds before the first moment to a few after the last,
+   split into parts where moments are further apart than the stitch gap.
+3. CS2 starts through HLAE with `-insecure` (VAC off for that session only) and a remote console
+   port. The recorder plays the demo, jumps to each part, follows the player and has HLAE record
+   it frame by frame, so clips are smooth whatever the PC's speed.
+4. ffmpeg adds the sound and joins the parts into one MP4.
+
+What shows on screen is set with console settings, changed only through the console and set back
+the same way before CS2 quits. CS2 saves its settings on quit and Steam Cloud syncs some of them
+(the crosshair), so editing the files afterwards would be undone by the cloud. If a recording is
+cut off, the values still to set back are kept in `cs2-settings-to-restore.json` and set back at
+the start of the next recording. CS2's video settings are put back after it quits.
+
+## Updating after a CS2 patch
+
+- **Demo won't parse**: update `@laihoe/demoparser2` (`pnpm update @laihoe/demoparser2`).
+- **Recording fails or HLAE won't start CS2**: a new HLAE usually follows within a few days, and
+  Democlip installs it on its own (or **Settings → HLAE → Check for updates**).
+
+## Credits
+
+Parsing by [demoparser2](https://github.com/LaihoE/demoparser) (MIT). Recording by
+[HLAE](https://github.com/advancedfx/advancedfx) and [FFmpeg](https://ffmpeg.org) (builds by
+[BtbN](https://github.com/BtbN/FFmpeg-Builds)), downloaded from their own releases, not bundled.
+Not affiliated with Valve. This is a free, non-commercial tool.
+
+## License
+
+[MIT](LICENSE).
