@@ -1,0 +1,108 @@
+[
+  {
+    "id": "doc-links",
+    "name": "文档死链巡检",
+    "body": "我想做一个开源项目的文档巡检工具。发布前扫描 Markdown 和 HTML 文件，找出失效链接，并告诉作者去哪一页修。\n\n我担心两个容易漏掉的情况。目录改名后，持续集成任务可能一个链接也没找到，却显示检查通过。如果网站临时限流，我希望把它列入稍后重试的队列，避免误报死链。",
+    "focus": "链接扫描能复用什么？怎么区分真正失效、漏扫和网站限流？",
+    "plan": {
+      "goal": "先复用现成扫描器，再验证任务空跑和临时限流这两种情况。",
+      "terms": ["broken links", "Markdown link checker", "empty scan", "HTTP 429", "Retry-After"],
+      "tracks": [
+        {"topic": "提取并检查文档链接", "anchor": "发布前扫描 Markdown 和 HTML 文件，找出失效链接", "zh": "Markdown HTML 文档死链检测", "en": "broken link checker Markdown HTML"},
+        {"topic": "识别空跑的检查任务", "anchor": "持续集成任务可能一个链接也没找到，却显示检查通过", "zh": "持续集成 链接检查 空结果 失败", "en": "GitHub Actions link checker fail on empty results"},
+        {"topic": "区分限流和死链", "anchor": "如果网站临时限流，我希望把它列入稍后重试的队列", "zh": "网站限流 429 重试等待时间", "en": "HTTP 429 Retry-After header"}
+      ]
+    },
+    "findings": [
+      {
+        "kind": "已有先例",
+        "headline": "lychee 已能扫描 Markdown 和 HTML 里的失效链接",
+        "overlap": "lychee 能从网页和多种文档中找出失效链接。可以直接拿它做第一轮扫描，省去自己编写链接解析器的工作。",
+        "gap": "作者还需要知道该改哪一页。同一失效地址被多处引用时，要核对报告能否列全引用位置。",
+        "action": "用两篇 Markdown 和一页 HTML 指向同一条失效链接，检查报告能否定位全部三处引用。",
+        "project_quote": "发布前扫描 Markdown 和 HTML 文件，找出失效链接",
+        "quote": "Finds broken hyperlinks and mail addresses in websites and Markdown, HTML, and other file formats!",
+        "url": "https://github.com/lycheeverse/lychee",
+        "title": "lycheeverse/lychee · README",
+        "channel": "开源", "date": ""
+      },
+      {
+        "kind": "可直接借用",
+        "headline": "用 failIfEmpty 让零链接的检查任务报错",
+        "overlap": "lychee 的 GitHub Action 提供 failIfEmpty 选项。开启后，扫描结果里没有任何链接时，流水线会失败。",
+        "gap": "它只能发现完全空跑。若扫描漏掉一个子目录，其他目录仍有链接，这项检查仍可能通过。",
+        "action": "开启 failIfEmpty，分别测试空目录和漏扫一个子目录的情况。记录每个目录实际扫描到的文件数。",
+        "project_quote": "持续集成任务可能一个链接也没找到，却显示检查通过",
+        "quote": "Fail entire pipeline if no links were found",
+        "url": "https://github.com/lycheeverse/lychee-action",
+        "title": "lycheeverse/lychee-action · failIfEmpty",
+        "channel": "工具", "date": ""
+      },
+      {
+        "kind": "值得验证",
+        "headline": "把 HTTP 429 单列为限流，等候复查",
+        "overlap": "MDN 说明服务器可能在 429 响应里提供 Retry-After。巡检工具可以据此安排下一次请求，减少把临时限流计成死链的情况。",
+        "gap": "这个响应头是可选的。缺少等待时间时仍需约定重试间隔和次数上限。",
+        "action": "模拟首次返回 429、第二次返回 200 的页面，分别测试带和不带 Retry-After 的响应，核对最终报告。",
+        "project_quote": "如果网站临时限流，我希望把它列入稍后重试的队列",
+        "quote": "A Retry-After header may be included to this response to indicate how long a client should wait before making the request again.",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429",
+        "title": "MDN · 429 Too Many Requests",
+        "channel": "综合", "date": ""
+      }
+    ]
+  },
+  {
+    "id": "podcast-transcript",
+    "name": "播客逐字稿",
+    "body": "我想做一款给双人播客编辑使用的逐字稿工具。它要把夹杂英文产品名的中文访谈转成文字，给主持人和嘉宾的发言分别加上标签。\n\n编辑校对时，点击任意一个词就能跳回原音频的对应位置。两个人同时说话的片段最容易标错，希望这些地方能优先交给编辑复核。",
+    "focus": "语音识别、发言人标注和点击回听有哪些现成组件？怎样测出需要人工介入的片段？",
+    "plan": {
+      "goal": "分别试用转写、词级时间戳和说话人分离组件，用一段有插话的录音验证它们能否配合。",
+      "terms": ["multilingual speech recognition", "word-level timestamps", "speaker diarization", "overlapping speech"],
+      "tracks": [
+        {"topic": "中英混合转写", "anchor": "把夹杂英文产品名的中文访谈转成文字", "zh": "中文播客 英文术语 语音转写", "en": "Chinese English code switching speech recognition"},
+        {"topic": "词级回听", "anchor": "点击任意一个词就能跳回原音频的对应位置", "zh": "语音识别 词级时间戳 音频定位", "en": "speech transcription word-level timestamps"},
+        {"topic": "区分双人发言", "anchor": "给主持人和嘉宾的发言分别加上标签", "zh": "播客 插话 说话人分离", "en": "speaker diarization overlapping speech"}
+      ]
+    },
+    "findings": [
+      {
+        "kind": "已有先例",
+        "headline": "先用 Whisper 试转一段中英混合访谈",
+        "overlap": "Whisper 支持多语种语音识别，可以先用它生成访谈初稿。",
+        "gap": "支持多种语言仍可能听错夹在中文里的英文产品名。编辑关心的是这些专有名词需要手改多少处。",
+        "action": "选一段包含十个英文产品名的中文录音，逐个对照人工稿，统计识别正确的名称数量。",
+        "project_quote": "把夹杂英文产品名的中文访谈转成文字",
+        "quote": "can perform multilingual speech recognition, speech translation, and language identification.",
+        "url": "https://github.com/openai/whisper",
+        "title": "openai/whisper · README",
+        "channel": "开源", "date": ""
+      },
+      {
+        "kind": "可直接借用",
+        "headline": "用 faster-whisper 的词级时间戳做点击回听",
+        "overlap": "在转写时开启 word_timestamps，便能读取每个词的起止时间。编辑器可以把词和播放器的跳转位置关联起来。",
+        "gap": "模型的分词边界可能和编辑器显示的中文词组不同，改稿后也需要保留原始时间映射。",
+        "action": "在访谈开头、中间和结尾各点三个词，核对回放位置。再合并一个词组，检查是否仍能跳到开头。",
+        "project_quote": "点击任意一个词就能跳回原音频的对应位置",
+        "quote": "segments, _ = model.transcribe(\"audio.mp3\", word_timestamps=True)",
+        "url": "https://github.com/SYSTRAN/faster-whisper",
+        "title": "SYSTRAN/faster-whisper · Word-level timestamps",
+        "channel": "开源", "date": ""
+      },
+      {
+        "kind": "值得验证",
+        "headline": "让编辑优先复核主持人和嘉宾同时发言的片段",
+        "overlap": "pyannote.audio 提供说话人分离能力。可以将各人的发言区间与逐字稿的时间戳对齐，为每段话分配说话人标签。",
+        "gap": "说话人编号需要编辑对应到具体人名。两个人同时说话时，同一个词的时间范围可能落入两段发言。",
+        "action": "请编辑先标出一段录音中的插话区间，再检查系统漏掉了哪些重叠发言、哪些词被分给了错误的人。",
+        "project_quote": "给主持人和嘉宾的发言分别加上标签",
+        "quote": "pyannote.audio is an open-source toolkit written in Python for speaker diarization.",
+        "url": "https://github.com/pyannote/pyannote-audio",
+        "title": "pyannote/pyannote-audio · Speaker diarization",
+        "channel": "开源", "date": ""
+      }
+    ]
+  }
+]

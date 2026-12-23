@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>轮迹 · WheelTrace | 项目查重与技术动态追踪</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/style.css">
+  <script defer src="/web/ui.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar wrap">
+      <button class="brand" id="home" title="回到工作台"><i class="logo"></i>轮迹<span>WheelTrace</span></button>
+      <nav>
+        <button id="discover" aria-haspopup="dialog" aria-controls="discoveries"><i data-icon="globe"></i>发现</button>
+        <button id="history"><i data-icon="folder"></i>我的项目<span id="unread" hidden></span></button>
+        <button id="settings"><i data-icon="settings"></i>模型设置<i id="statusDot"></i></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="compose">
+      <section class="intro">
+        <canvas id="drawing" aria-hidden="true"></canvas>
+        <h1>你在重复<span>造轮子</span>吗？</h1>
+        <p>查找已有实现，看看哪些工具能直接复用。<br>开启<strong>每日追踪</strong>，发现与你的项目相关的新论文、开源库或模型更新时，轮迹会提醒你。</p>
+      </section>
+      <section class="editor" aria-label="项目材料">
+        <div class="tools">
+          <button id="pickFiles"><i data-icon="file"></i>导入文件</button>
+          <button id="pickFolder"><i data-icon="folder"></i>项目目录</button>
+          <button id="repo"><i data-icon="branch"></i>GitHub</button>
+          <button id="clear" class="right" title="清空当前输入">清空</button>
+          <input type="file" id="files" multiple hidden>
+          <input type="file" id="folder" webkitdirectory multiple hidden>
+        </div>
+        <p id="outcome" role="status" hidden></p>
+        <div id="drafthead" hidden>
+          <input id="projectName" placeholder="项目名（可选）" maxlength="96" aria-label="项目名">
+          <input id="focus" placeholder="想重点验证什么？（可选）" maxlength="420" aria-label="本轮关注点">
+        </div>
+        <textarea id="body" maxlength="32000" aria-label="项目描述或代码片段" placeholder="粘贴你的项目想法、README 或关键代码…&#10;例如，每次提交文档时自动检查失效链接，区分网站限流和真正的死链。"></textarea>
+        <div class="actions">
+          <label class="width"><i data-icon="globe"></i><select id="width" aria-label="检索范围">
+            <option value="4">轻量 · 4 组搜索</option>
+            <option value="8" selected>标准 · 8 组搜索</option>
+            <option value="12">深入 · 12 组搜索</option>
+            <option value="custom">自定义范围</option>
+          </select></label>
+          <span id="counter" class="quiet">0 / 32,000</span>
+          <button id="run" class="btn primary right"><i data-icon="search"></i>开始查重</button>
+        </div>
+        <div id="tuning" hidden>
+          <div class="row">
+            <label>搜索组数 <input id="groups" type="number" value="24" min="4" max="64" required></label>
+            <label>精读上限 <input id="depth" type="number" value="20" min="1" max="60" required></label>
+            <button id="maximum" type="button">使用上限</button>
+          </div>
+          <p class="hint" id="estimate" aria-live="polite"></p>
+        </div>
+      </section>
+      <div class="under">
+        <span id="privacy"><i data-icon="shield"></i>开始后将提交框内材料给模型，检索词用于联网搜索。</span>
+        <label id="digestLabel" hidden><input type="checkbox" id="local"> 补查本地资料</label>
+      </div>
+      <div id="trial"><span>试用样例</span><div id="examples"></div><span class="quiet">免密钥</span></div>
+    </div>
+    <section id="running" class="panel" hidden aria-live="polite">
+      <div class="row"><h2 id="step"></h2><button id="stop" class="btn right">停止检查</button></div>
+      <progress value="0" max="100"></progress>
+      <div id="live"></div>
+    </section>
+    <section id="report"></section>
+  </main>
+  <dialog id="model">
+    <form method="dialog" class="row"><h2>模型设置</h2><button class="x right" title="关闭">×</button></form>
+    <label for="key">DeepSeek API Key · 联网搜索与官方模型</label>
+    <input id="key" type="password" autocomplete="off" placeholder="填入密钥，留空沿用当前配置">
+    <p id="keyInfo" class="quiet"></p>
+    <div class="row presets">
+      <h4>分步选择模型</h4>
+      <button id="balanced" class="right">默认搭配</button>
+      <button id="allPro">全用强模型</button>
+    </div>
+    <div id="models"></div>
+    <datalist id="suggestions">
+      <option value="deepseek-v4-pro"></option>
+      <option value="deepseek-flash"></option>
+    </datalist>
+    <div id="external" hidden>
+      <label for="base">OpenAI 兼容接口 · 支持 Chat Completions 与 JSON 输出</label>
+      <input id="base" type="url" placeholder="https://你的服务商/v1" autocomplete="off" maxlength="512">
+      <label for="customKey">自定义接口的独立密钥</label>
+      <input id="customKey" type="password" autocomplete="off" placeholder="更换地址时请重新填写">
+    </div>
+    <p class="hint" id="budget"></p>
+    <p class="hint">设置用于本次服务的手动检查和每日追踪，密钥仅存内存。搜索及补读使用 DeepSeek，调用按各服务商计费。<a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/" target="_blank" rel="noreferrer">查看单价 ↗</a></p>
+    <div class="row save-options"><button id="forget" hidden>清除临时设置和密钥</button><button id="save" class="btn primary right">保存设置</button></div>
+  </dialog>
+  <dialog id="github">
+    <form method="dialog" class="row"><h2>导入公开仓库</h2><button class="x right" title="关闭">×</button></form>
+    <label for="link">GitHub 仓库地址</label>
+    <input id="link" placeholder="https://github.com/owner/repo" autocomplete="off">
+    <p class="hint">从默认分支选取 README、依赖清单、关键源码和测试，最多 16 份。导入后可在本地检查摘录，再开始联网分析。</p>
+    <button class="btn primary" id="getRepo">导入到输入框</button>
+  </dialog>
+  <dialog id="drawer">
+    <form method="dialog" class="row"><h2>我的项目</h2><button class="x right" title="关闭">×</button></form>
+    <p class="hint">在联网报告里点「开启每日追踪」。本机服务运行且密钥可用时，轮迹每 24 小时根据已保存的项目材料复查一次。发现新的相关证据后，这里会显示未读条数。</p>
+    <div id="archives"></div>
+  </dialog>
+  <dialog id="discoveries" aria-labelledby="discoveryTitle">
+    <form method="dialog" class="row">
+      <h2 id="discoveryTitle">发现</h2>
+      <span id="discoveryCount" class="quiet" role="status"></span>
+      <button class="x right" aria-label="关闭发现">×</button>
+    </form>
+    <div class="row discovery-filters">
+      <input id="discoveryQuery" type="search" maxlength="300" placeholder="搜索标题、网址或摘要" aria-label="搜索标题、网址或摘要" autofocus>
+      <label><input type="checkbox" id="discoveryVerified"> 只看已核验引文</label>
+    </div>
+    <div id="discoveryResults" tabindex="0" role="region" aria-label="本机发现记录"></div>
+    <div class="row" id="discoveryPages" hidden>
+      <button id="discoveryPrev">上一页</button>
+      <span id="discoveryPage" class="quiet"></span>
+      <button id="discoveryNext">下一页</button>
+    </div>
+  </dialog>
+  <div id="feedback" role="alert" hidden></div>
+</body>
+</html>
