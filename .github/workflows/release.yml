@@ -1,0 +1,115 @@
+name: Release Cinnabar
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v3.2.2)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target aarch64-apple-darwin
+          - platform: macos-latest
+            args: --target x86_64-apple-darwin
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and release with Tauri
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: "Cinnabar ${{ inputs.tag || github.ref_name }} — Bug Fixes & New Features"
+          releaseBody: |
+            See the assets below to install **Cinnabar Studio** for your platform.
+
+            ### First-Launch Security Warning? How to Open
+            Cinnabar is free, open-source, and currently **unsigned** while keeping releases free for writers.
+
+            - **Windows (SmartScreen):** Click **More info** → **Run anyway**.
+            - **macOS (Gatekeeper / unidentified developer):** Run:
+              ```bash
+              xattr -cr /Applications/Cinnabar.app
+              ```
+            - **Linux (`.AppImage`):** Run:
+              ```bash
+              chmod +x Cinnabar_*.AppImage && ./Cinnabar_*.AppImage
+              ```
+
+            ### Uninstalling
+            Your writing vaults (plain Markdown + YAML frontmatter) are **never** stored inside the install folder, so updating or uninstalling never deletes your novels.
+
+            Created by **Istiak Ahamed** — https://istiakahamed.com
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: true
+          args: ${{ matrix.args }}
+
+      - name: Package & upload Windows Portable ZIP
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          $stage = Join-Path $env:RUNNER_TEMP "cinnabar-portable"
+          New-Item -ItemType Directory -Path "$stage\redist" -Force | Out-Null
+          Copy-Item "src-tauri\target\release\cinnabar.exe" "$stage\cinnabar.exe"
+          Copy-Item "examples\sunken-ink-starter" "$stage\sunken-ink-starter" -Recurse
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$stage\redist\MicrosoftEdgeWebview2Setup.exe" -UseBasicParsing
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile "$stage\redist\vc_redist.x64.exe" -UseBasicParsing
+          Set-Content -Path "$stage\INSTALL_DEPENDENCIES.bat" -Value "@echo off`r`n`"%~dp0redist\vc_redist.x64.exe`" /install /passive /norestart`r`n`"%~dp0redist\MicrosoftEdgeWebview2Setup.exe`" /silent /install`r`necho Done! Launch cinnabar.exe.`r`npause`r`n"
+          Set-Content -Path "$stage\README.txt" -Value "Cinnabar Studio $tag Portable (Windows x64)`r`nCreated by Istiak Ahamed - https://istiakahamed.com`r`nLaunch cinnabar.exe directly. Run INSTALL_DEPENDENCIES.bat if WebView2 or VC++ x64 is missing.`r`n"
+          $zip = "Cinnabar-Studio-$ver-portable-win-x64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          gh release upload $tag $zip --clobber
