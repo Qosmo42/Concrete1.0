@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fapi · API 调试工作台 — UI 交互设计原型</title>
+<style>
+/* ================= 设计令牌 ================= */
+:root{
+  color-scheme: dark;
+  /* 中性层（约 85% 像素）：蓝黑画布上的亮度层级 */
+  --bg:#0b0d10;
+  --surface:#10141a;
+  --surface-2:#151a21;
+  --surface-3:#1b212b;
+  --fg:#e8edf2;
+  --fg-2:#a2adba;
+  --fg-3:#7a8592;
+  --border:rgba(255,255,255,.07);
+  --border-2:rgba(255,255,255,.13);
+  /* 品牌强调（每屏至多 2 处可见使用） */
+  --accent:#3fd0a4;
+  --accent-ink:#052a20;
+  /* HTTP 方法语义色 */
+  --get:#5aa9ff; --post:#46d47e; --put:#ffb454; --patch:#b58cff; --delete:#ff6f6f;
+  --success:var(--post); --warn:var(--put); --danger:var(--delete);
+  --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --font-mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,"Liberation Mono",monospace;
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+  --t-fast:140ms; --t-med:220ms;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font:400 13px/1.55 var(--font-ui);
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+::selection{background:rgba(63,208,164,.28)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent); outline-offset:2px; border-radius:4px;
+}
+input,select,textarea{font:inherit;color:var(--fg)}
+svg{display:block}
+.mono{font-family:var(--font-mono)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.kbd{
+  font:500 12px/1 var(--font-mono); color:var(--fg-3);
+  border:1px solid var(--border-2); border-bottom-width:2px; border-radius:4px;
+  padding:2px 5px; background:var(--surface-2);
+}
+/* ================= 应用骨架 ================= */
+.app{
+  display:grid; height:100vh;
+  grid-template-columns:74px 272px 1fr;
+  grid-template-rows:52px 1fr;
+  grid-template-areas:"rail top top" "rail side main";
+}
+/* —— 图标导航栏 —— */
+.rail{
+  grid-area:rail; display:flex; flex-direction:column; align-items:center;
+  padding:10px 0 12px; gap:4px;
+  background:var(--bg); border-right:1px solid var(--border);
+}
+.logo{width:32px;height:32px;margin-bottom:14px;color:var(--accent)}
+.rail-btn{
+  width:42px;height:42px;border-radius:10px;display:grid;place-items:center;
+  color:var(--fg-3); position:relative; transition:color var(--t-fast),background var(--t-fast);
+}
+.rail-btn:hover{color:var(--fg-2);background:var(--surface-2)}
+.rail-btn[aria-current="true"]{color:var(--fg);background:var(--surface-3)}
+.rail-btn[aria-current="true"]::before{
+  content:""; position:absolute; left:-16px; top:11px; width:2px; height:20px;
+  border-radius:2px; background:var(--fg);
+}
+.rail-spacer{flex:1}
+/* —— 顶栏 —— */
+.topbar{
+  grid-area:top; display:flex; align-items:center; gap:10px; padding:0 16px;
+  border-bottom:1px solid var(--border); background:var(--bg);
+}
+.topbar .crumb{color:var(--fg-3);font-size:12px}
+.crumb b{color:var(--fg-2);font-weight:550}
+/* 下拉 */
+.dd{position:relative}
+.dd-btn{
+  display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 10px;
+  border-radius:8px; background:var(--surface-2); border:1px solid var(--border);
+  font-weight:550; font-size:12.5px; transition:border-color var(--t-fast),background var(--t-fast);
+}
+.dd-btn:hover{border-color:var(--border-2)}
+.dd-btn .dot{width:6px;height:6px;border-radius:50%;background:var(--fg-3)}
+.dd-menu{
+  position:absolute; z-index:60; top:calc(100% + 6px); left:0; min-width:220px;
+  background:var(--surface-2); border:1px solid var(--border-2); border-radius:var(--r-md);
+  box-shadow:0 12px 32px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.04);
+  padding:5px; display:none;
+}
+.dd.open .dd-menu{display:block; animation:pop var(--t-fast) ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.dd-item{
+  display:flex; width:100%; align-items:center; gap:9px; text-align:left;
+  padding:8px 10px; border-radius:7px; font-size:12.5px;
+}
+.dd-item:hover{background:var(--surface-3)}
+.dd-item .meta{margin-left:auto;color:var(--fg-3);font-size:12px}
+.dd-item[aria-selected="true"]{background:var(--surface-3)}
+.dd-item[aria-selected="true"]::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent)}
+/* Mock 总开关 */
+.mock-ctl{display:flex;align-items:center;gap:8px;margin-left:auto}
+.mock-ctl .lbl{font-size:12px;color:var(--fg-2)}
+.switch{
+  width:38px;height:24px;border-radius:999px;background:var(--surface-3);
+  border:1px solid var(--border-2); position:relative; transition:background var(--t-med);
+}
+.switch::after{
+  content:""; position:absolute; top:4px; left:3px; width:18px; height:18px; border-radius:50%;
+  background:var(--fg-2); transition:transform var(--t-med) ease, background var(--t-med);
+}
+.switch[aria-pressed="true"]{background:var(--accent);border-color:transparent}
+.switch[aria-pressed="true"]::after{transform:translateX(14px);background:var(--accent-ink)}
+.vbadge{
+  font:600 12px/1 var(--font-mono); letter-spacing:.04em; color:var(--fg-2);
+  border:1px solid var(--border-2); border-radius:6px; padding:5px 8px; background:var(--surface-2);
+}
+/* —— 侧栏 —— */
+.sidebar{
+  grid-area:side; border-right:1px solid var(--border); background:var(--surface);
+  display:flex; flex-direction:column; min-height:0;
+}
+.side-head{padding:12px 12px 8px}
+.search{position:relative}
+.search input{
+  width:100%; height:32px; border-radius:8px; border:1px solid var(--border);
+  background:var(--surface-2); padding:0 44px 0 30px; font-size:12.5px;
+}
+.search input::placeholder{color:var(--fg-3)}
+.search input:focus{border-color:var(--border-2);outline:none}
+.search .sic{position:absolute;left:9px;top:8px;color:var(--fg-3)}
+.search .kbd{position:absolute;right:7px;top:7px}
+.chips{display:flex;gap:5px;margin-top:9px;flex-wrap:wrap}
+.chip{
+  font:600 12px/1 var(--font-mono); letter-spacing:.07em;
+  padding:6px 8px; border-radius:5px; color:var(--fg-3);
+  border:1px solid var(--border); background:transparent;
+  transition:color var(--t-fast),border-color var(--t-fast),background var(--t-fast);
+}
+.chip:hover{color:var(--fg-2)}
+.chip[aria-pressed="true"]{color:var(--fg);background:var(--surface-3);border-color:var(--border-2)}
+.chip.c-get[aria-pressed="true"]{color:var(--get);border-color:color-mix(in srgb,var(--get) 35%,transparent)}
+.chip.c-post[aria-pressed="true"]{color:var(--post);border-color:color-mix(in srgb,var(--post) 35%,transparent)}
+.chip.c-put[aria-pressed="true"]{color:var(--put);border-color:color-mix(in srgb,var(--put) 35%,transparent)}
+.chip.c-delete[aria-pressed="true"]{color:var(--delete);border-color:color-mix(in srgb,var(--delete) 35%,transparent)}
+.side-body{flex:1;overflow:auto;padding:2px 8px 16px;min-height:0}
+/* 端点树 */
+.tag-group{margin-top:6px}
+.tag-head{
+  display:flex; width:100%; align-items:center; gap:6px; padding:7px 6px;
+  color:var(--fg-2); font-size:12px; font-weight:600; letter-spacing:.05em; border-radius:6px;
+}
+.tag-head:hover{color:var(--fg)}
+.tag-head .chev{transition:transform var(--t-fast);color:var(--fg-3)}
+.tag-head[aria-expanded="false"] .chev{transform:rotate(-90deg)}
+.tag-head .cnt{margin-left:auto;color:var(--fg-3);font:500 12px var(--font-mono)}
+.ep-row{
+  display:flex; width:100%; align-items:center; gap:8px; padding:6px 8px 6px 10px;
+  border-radius:7px; text-align:left; transition:background var(--t-fast);
+}
+.ep-row:hover{background:var(--surface-2)}
+.ep-row[aria-selected="true"]{background:var(--surface-3)}
+.ep-row .path{
+  font:450 12px/1.3 var(--font-mono); color:var(--fg-2);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;
+}
+.ep-row[aria-selected="true"] .path{color:var(--fg)}
+.ep-row .dep{
+  font-size:12px; color:var(--warn); border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);
+  padding:2px 6px; border-radius:4px; flex:none;
+}
+.m{
+  flex:none; font:600 12px/1 var(--font-mono); letter-spacing:.07em;
+  padding:3px 7px; border-radius:4px; min-width:40px; text-align:center;
+}
+.m-get{color:var(--get);background:color-mix(in srgb,var(--get) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--get) 24%,transparent)}
+.m-post{color:var(--post);background:color-mix(in srgb,var(--post) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--post) 24%,transparent)}
+.m-put{color:var(--put);background:color-mix(in srgb,var(--put) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--put) 24%,transparent)}
+.m-patch{color:var(--patch);background:color-mix(in srgb,var(--patch) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--patch) 24%,transparent)}
+.m-delete{color:var(--delete);background:color-mix(in srgb,var(--delete) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--delete) 24%,transparent)}
+/* 侧栏空态 */
+.side-empty{padding:36px 18px;text-align:center;display:none}
+.side-empty .t{font-weight:600;color:var(--fg);margin:10px 0 4px}
+.side-empty .d{color:var(--fg-2);font-size:12px;margin-bottom:14px}
+.side-empty .d b{color:var(--fg)}
+/* 版本时间线（侧栏） */
+.tl{padding:4px 4px 16px}
+.tl-item{
+  position:relative; width:100%; text-align:left; padding:11px 12px 12px 26px; border-radius:10px;
+}
+.tl-item:hover{background:var(--surface-2)}
+.tl-item[aria-selected="true"]{background:var(--surface-3)}
+.tl-item::before{ /* 轴线 */
+  content:""; position:absolute; left:15px; top:0; bottom:0; width:1px; background:var(--border-2);
+}
+.tl-item:first-child::before{top:14px}
+.tl-item:last-child::before{bottom:auto;height:14px}
+.tl-item::after{ /* 节点 */
+  content:""; position:absolute; left:12px; top:16px; width:7px; height:7px; border-radius:50%;
+  background:var(--surface); border:2px solid var(--fg-3);
+}
+.tl-item[aria-selected="true"]::after{border-color:var(--accent)}
+.tl-v{display:flex;align-items:baseline;gap:8px}
+.tl-v b{font:600 13px var(--font-mono)}
+.tl-v .cur{font-size:12px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);padding:1.5px 6px;border-radius:4px;letter-spacing:.04em}
+.tl-meta{color:var(--fg-3);font-size:12px;margin-top:2px}
+.tl-sum{margin-top:6px;display:flex;gap:5px;flex-wrap:wrap}
+.sum-chip{font:500 12px var(--font-mono);padding:2px 6px;border-radius:4px;border:1px solid var(--border)}
+.sum-add{color:var(--post)} .sum-del{color:var(--delete)} .sum-mod{color:var(--put)}
+/* —— 主区 —— */
+.main{grid-area:main;overflow:auto;min-height:0;background:var(--bg)}
+.view{display:none;padding:20px 24px 32px;max-width:1160px}
+.view.on{display:block;animation:fadein var(--t-med) ease-out}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.view-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.view-head h1{font-size:15px;font-weight:600;margin:0;letter-spacing:-.01em}
+.sync-line{display:flex;align-items:center;gap:8px;color:var(--fg-3);font-size:12px;margin:2px 0 18px}
+.sync-line .hash{font-family:var(--font-mono)}
+.sync-line .sep{color:var(--border-2)}
+.icon-btn{
+  width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--fg-3);
+  transition:color var(--t-fast),background var(--t-fast);
+}
+.icon-btn:hover{color:var(--fg);background:var(--surface-2)}
+/* 端点详情头部 */
+.ep-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ep-head .path{font:500 16px/1.3 var(--font-mono);letter-spacing:-.01em}
+.dep-badge{
+  display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);
+  background:color-mix(in srgb,var(--warn) 8%,transparent);
+  padding:3px 8px;border-radius:6px;
+}
+.ep-desc{color:var(--fg-2);max-width:72ch;margin:10px 0 20px}
+/* 选项卡 */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tab{
+  padding:8px 13px;font-size:12.5px;font-weight:550;color:var(--fg-3);
+  border-bottom:2px solid transparent;margin-bottom:-1px;border-radius:6px 6px 0 0;
+  transition:color var(--t-fast);
+}
+.tab:hover{color:var(--fg-2)}
+.tab[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.tabpanel[hidden]{display:none}
+/* 参数表 */
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{
+  text-align:left;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg-3);padding:8px 10px;border-bottom:1px solid var(--border);
+}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .name{font-family:var(--font-mono);color:var(--fg)}
+.tbl .type{font-family:var(--font-mono);color:var(--get);font-size:12px}
+.tbl .req{color:var(--warn);font-size:12px}
+.tbl .opt{color:var(--fg-3);font-size:12px}
+.in-badge{
+  font:500 12px var(--font-mono);color:var(--fg-3);border:1px solid var(--border);
+  padding:1.5px 5px;border-radius:4px;margin-left:6px;vertical-align:1px;
+}
+/* Schema 树 */
+.tree{font-family:var(--font-mono);font-size:12px}
+.tr-row{
+  display:flex;align-items:baseline;gap:8px;padding:4.5px 8px;border-radius:5px;
+}
+.tr-row:hover{background:var(--surface-2)}
+.tr-row .indent{flex:none}
+.tr-row .caret{flex:none;color:var(--fg-3);transition:transform var(--t-fast)}
+.tr-row.closed .caret{transform:rotate(-90deg)}
+.tr-row .nm{color:var(--fg)}
+.tr-row .ty{color:var(--get);font-size:12px}
+.tr-row .fmt{color:var(--fg-3);font-size:12px}
+.tr-row .rq{color:var(--warn);font-size:12px;letter-spacing:.04em}
+.tr-row .ds{color:var(--fg-3);font-family:var(--font-ui);font-size:12px;margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36%}
+.tr-kids.closed{display:none}
+/* 代码块 */
+.code{
+  background:var(--surface); border:1px solid var(--border); border-radius:var(--r-md);
+  padding:13px 15px; font:400 12px/1.65 var(--font-mono); overflow:auto; white-space:pre;
+}
+.code .j-key{color:var(--fg-2)}
+.code .j-str{color:#7cc0ff}
+.code .j-num{color:#cfa9ff}
+.code .j-boo{color:var(--put)}
+.code .j-pun{color:var(--fg-3)}
+.code .j-cm{color:var(--fg-3);font-style:italic}
+/* 按钮 */
+.btn{
+  display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 15px;
+  border-radius:9px;font-size:12.5px;font-weight:600;
+  transition:filter var(--t-fast),background var(--t-fast),border-color var(--t-fast),transform 80ms;
+}
+.btn:active{transform:translateY(1px)}
+.btn[disabled]{opacity:.55;cursor:default}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-ghost{background:var(--surface-2);border:1px solid var(--border);color:var(--fg-2);font-weight:550}
+.btn-ghost:hover{color:var(--fg);border-color:var(--border-2)}
+.btn-danger{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 35%,transparent)}
+.btn-danger:hover{filter:brightness(1.15)}
+.btn .spin{animation:rot 800ms linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+/* 卡片 / 面板 */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
+.panel-pad{padding:16px}
+.sec-label{
+  font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg-3);margin:0 0 10px;
+}
+/* 提示条 */
+.banner{
+  display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:var(--r-md);
+  font-size:12.5px;margin-bottom:16px;
+}
+.banner .bd{color:var(--fg-2)}
+.banner.warn{background:color-mix(in srgb,var(--warn) 7%,transparent);border:1px solid color-mix(in srgb,var(--warn) 26%,transparent)}
+.banner.info{background:color-mix(in srgb,var(--get) 7%,transparent);border:1px solid color-mix(in srgb,var(--get) 22%,transparent)}
+.banner .bt{font-weight:600;margin-bottom:1px}
+.banner.warn .bt{color:var(--warn)}
+.banner.info .bt{color:var(--get)}
+.banner .btn{margin-left:auto;flex:none;height:28px;padding:0 11px}
+/* 表单 */
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12px;font-weight:550;color:var(--fg-2);margin-bottom:6px}
+.inp,.sel,textarea.inp{
+  width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;
+  padding:8px 11px;font-size:12.5px;
+}
+.inp.mono{font-family:var(--font-mono);font-size:12px}
+.sel{appearance:none;padding-right:30px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%237a8592' stroke-width='2.4'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center;
+}
+.sel option{background:var(--surface-2)}
+/* 滑杆 */
+.slider{display:flex;align-items:center;gap:12px}
+.slider input[type=range]{flex:1;accent-color:var(--accent);height:4px}
+.slider output{font:500 12px var(--font-mono);color:var(--fg-2);min-width:56px;text-align:right}
+/* 请求栏（Postman 式） */
+.req-bar{display:flex;gap:8px;align-items:center}
+.req-bar .sel.method{width:96px;font-weight:600;font-family:var(--font-mono);font-size:12px}
+.req-bar .url{
+  flex:1;font-family:var(--font-mono);font-size:12.5px;height:36px;
+  background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:0 12px;
+}
+/* KV 编辑器 */
+.kv{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.kv-row{display:grid;grid-template-columns:1fr 1.4fr 34px;border-bottom:1px solid var(--border)}
+.kv-row:last-child{border-bottom:0}
+.kv-row input{
+  background:transparent;border:0;padding:8px 12px;font-family:var(--font-mono);font-size:12px;
+}
+.kv-row input:first-child{border-right:1px solid var(--border)}
+.kv-row input:focus{outline:none;background:var(--surface-2)}
+.kv-row input::placeholder{color:var(--fg-3)}
+.kv-add{
+  width:100%;display:flex;align-items:center;gap:6px;padding:8px 12px;
+  color:var(--fg-3);font-size:12px;
+}
+.kv-add:hover{color:var(--fg-2);background:var(--surface-2)}
+.kv-del{display:grid;place-items:center;color:var(--fg-3)}
+.kv-del:hover{color:var(--danger)}
+/* 响应查看器 */
+.resp{margin-top:18px;animation:fadein var(--t-med) ease-out}
+.resp-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.status-pill{
+  font:600 12px var(--font-mono);padding:4px 10px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.status-pill.ok{color:var(--success);background:color-mix(in srgb,var(--success) 10%,transparent);border:1px solid color-mix(in srgb,var(--success) 30%,transparent)}
+.status-pill.err{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);border:1px solid color-mix(in srgb,var(--danger) 30%,transparent)}
+.resp-stat{color:var(--fg-3);font-size:12px}
+.resp-stat b{color:var(--fg-2);font-weight:550}
+.mock-src{
+  display:inline-flex;align-items:center;gap:6px;font:500 12px var(--font-mono);color:var(--accent);
+  border:1px dashed color-mix(in srgb,var(--accent) 45%,transparent);
+  padding:3.5px 9px;border-radius:6px;
+}
+/* 历史列表 */
+.hist{display:flex;flex-direction:column;gap:2px}
+.hist-row{
+  width:100%;display:flex;align-items:center;gap:8px;text-align:left;
+  padding:8px 10px;border-radius:8px;transition:background var(--t-fast);
+}
+.hist-row:hover{background:var(--surface-2)}
+.hist-row[aria-selected="true"]{background:var(--surface-3)}
+.hist-row .p{font:450 12px var(--font-mono);color:var(--fg-2);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.hist-row .s{font:600 12px var(--font-mono)}
+.hist-row .s.ok{color:var(--success)} .hist-row .s.err{color:var(--danger)} .hist-row .s.net{color:var(--warn)}
+.hist-row .t{color:var(--fg-3);font-size:12px}
+/* Diff */
+.diff-row{border:1px solid var(--border);border-radius:var(--r-md);margin-bottom:8px;background:var(--surface)}
+.diff-row.add{border-color:color-mix(in srgb,var(--post) 30%,transparent)}
+.diff-row.del{border-color:color-mix(in srgb,var(--delete) 30%,transparent)}
+.diff-row.mod{border-color:color-mix(in srgb,var(--put) 28%,transparent)}
+.diff-head{display:flex;align-items:center;gap:9px;padding:10px 13px}
+.diff-mark{
+  flex:none;width:20px;height:20px;border-radius:6px;display:grid;place-items:center;
+  font:700 13px/1 var(--font-mono);
+}
+.diff-row.add .diff-mark{color:var(--post);background:color-mix(in srgb,var(--post) 12%,transparent)}
+.diff-row.del .diff-mark{color:var(--delete);background:color-mix(in srgb,var(--delete) 12%,transparent)}
+.diff-row.mod .diff-mark{color:var(--put);background:color-mix(in srgb,var(--put) 12%,transparent)}
+.diff-head .p{font:500 12.5px var(--font-mono)}
+.diff-head .sum{color:var(--fg-3);font-size:12px;margin-left:auto;text-align:right}
+.diff-head .exp{color:var(--fg-3);transition:transform var(--t-fast)}
+.diff-row.open .exp{transform:rotate(180deg)}
+.diff-body{display:none;padding:4px 13px 12px}
+.diff-row.open .diff-body{display:block}
+.fdiff{width:100%;border-collapse:collapse;font-size:12px;font-family:var(--font-mono)}
+.fdiff td{padding:6px 8px;border-top:1px solid var(--border);vertical-align:top}
+.fdiff .fp{color:var(--fg-2)}
+.fdiff .old{color:var(--fg-3);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--delete) 55%,transparent)}
+.fdiff .new{color:var(--post)}
+/* 弹窗 */
+.dialog-backdrop{
+  position:fixed;inset:0;background:rgba(4,6,8,.6);backdrop-filter:blur(2px);
+  display:none;place-items:center;z-index:100;
+}
+.dialog-backdrop.open{display:grid;animation:fadein var(--t-fast) ease-out}
+.dialog{
+  width:min(440px,90vw);background:var(--surface-2);border:1px solid var(--border-2);
+  border-radius:var(--r-lg);box-shadow:0 24px 64px rgba(0,0,0,.55);padding:20px 22px;
+}
+.dialog h2{margin:0 0 8px;font-size:14.5px;font-weight:600}
+.dialog .dtx{color:var(--fg-2);font-size:12.5px;margin:0 0 6px}
+.dialog .dtx b{color:var(--fg)}
+.dialog-acts{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+/* Toast */
+.toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:120}
+.toast{
+  display:flex;align-items:center;gap:9px;background:var(--surface-3);
+  border:1px solid var(--border-2);border-radius:10px;padding:10px 14px;font-size:12.5px;
+  box-shadow:0 10px 28px rgba(0,0,0,.45);
+  animation:toastin var(--t-med) ease-out;
+}
+.toast.out{opacity:0;transform:translateY(6px);transition:all 260ms}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.toast .ic{color:var(--accent)}
+.toast.err .ic{color:var(--danger)}
+/* 骨架屏 */
+.skel{position:relative;overflow:hidden;background:var(--surface-2);border-radius:7px}
+.skel::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.055) 50%,transparent 70%);
+  animation:shimmer 1.3s infinite;
+}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.loadcover{display:none}
+.loading .loadcover{display:block}
+.loading .real{display:none}
+/* 角标说明 */
+.demo-note{
+  margin-top:36px;padding-top:14px;border-top:1px solid var(--border);
+  color:var(--fg-3);font-size:12px;display:flex;gap:14px;align-items:center;
+}
+/* 两栏布局（调试页） */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* 窄窗口降级：收起侧栏，保留图标导航 + 主区 */
+@media (max-width:960px){
+  .sidebar{display:none}
+  .app{grid-template-columns:74px 1fr; grid-template-areas:"rail top" "rail main"}
+  .split{grid-template-columns:minmax(0,1fr)}
+  .topbar .crumb{display:none}
+  .ep-head .path{font-size:13px; overflow-wrap:anywhere}
+  .sync-line{flex-wrap:wrap}
+  .req-bar{flex-wrap:wrap}
+  .req-bar .url{min-width:0}
+  .tr-row .ds{display:none}
+}
+/* 滚动条 */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:5px;border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:#2a313c}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- 品牌：三个 API 节点相连的标记 -->
+    <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="5.5" cy="18.5" r="2.4"/><circle cx="18.5" cy="5.5" r="2.4"/><circle cx="16" cy="17" r="3.6"/>
+      <path d="M7.4 16.9 13.4 8.1M17.9 9 16.4 13.5M8 18.3l4.7-.4"/>
+    </symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>
+    </symbol>
+    <symbol id="i-mock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 3h6M10 3v6.2L5.2 17A3 3 0 0 0 7.8 21h8.4a3 3 0 0 0 2.6-4.5L14 9.2V3"/><path d="M7.5 14.5h9"/>
+    </symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m21.5 2.5-10 10M21.5 2.5 15 21.5l-3.5-9-9-3.5z"/>
+    </symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6" cy="5" r="2.3"/><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="9" r="2.3"/>
+      <path d="M6 7.3v9.4M18 11.3c0 3.2-3 4.2-6.5 4.5-2 .2-3.2.7-3.9 1.5"/><path d="m15.8 7-4-1.8"/>
+    </symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.82-2.83l.06-.06a1.7 1.7 0 0 0 .33-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.33-1.88l-.06-.06a2 2 0 1 1 2.82-2.82l.06.06a1.7 1.7 0 0 0 1.87.33h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.33l.06-.06a2 2 0 1 1 2.83 2.82l-.06.06a1.7 1.7 0 0 0-.34 1.88v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m4 12.5 5 5L20 6.5"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1.8 1.8 0 0 0 1.8 1.6h6.4A1.8 1.8 0 0 0 17 20l1-13M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>
+    </symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.3 4.2 2.9 17a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 16.8h.01"/>
+    </symbol>
+    <symbol id="i-empty" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8M8.2 11h5.6"/>
+    </symbol>
+    <symbol id="i-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <path d="M12 3a9 9 0 1 1-9 9"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- 图标导航 -->
+  <nav class="rail" data-od-id="rail" aria-label="主导航">
+    <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+    <button class="rail-btn" data-nav="docs" aria-current="true" title="接口文档">
+      <svg width="19" height="19" aria-hidden="true"><use href="#i-doc"/></svg>
+      <span class="sr-only">接口文档</span>
+    </button>
+    <button class="rail-btn" data-nav="mock" title="Mock 调试">
+      <svg width="19" height="19" aria-hidden="true"><use href="#i-mock"/></svg><span class="sr-only">Mock 调试</span>
+    </button>
+    <button class="rail-btn" data-nav="request" title="真实请求">
+      <svg width="19" height="19" aria-hidden="true"><use href="#i-send"/></svg><span class="sr-only">真实请求</span>
+    </button>
+    <button class="rail-btn" data-nav="versions" title="版本管理">
+      <svg width="19" height="19" aria-hidden="true"><use href="#i-branch"/></svg><span class="sr-only">版本管理</span>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" title="设置（未包含在原型范围）">
+      <svg width="19" height="19" aria-hidden="true"><use href="#i-gear"/></svg><span class="sr-only">设置</span>
+    </button>
+  </nav>
+
+  <!-- 顶栏 -->
+  <header class="topbar" data-od-id="topbar">
+    <div class="dd" id="dd-project">
+      <button class="dd-btn" aria-haspopup="listbox" aria-expanded="false">
+        <span class="dot" style="background:var(--accent)"></span>
+        <span id="proj-label">用户中心</span>
+        <svg width="11" height="11" aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
+      <div class="dd-menu" role="listbox" id="proj-menu"></div>
+    </div>
+    <div class="dd" id="dd-env">
+      <button class="dd-btn" aria-haspopup="listbox" aria-expanded="false">
+        <span id="env-label">dev</span>
+        <svg width="11" height="11" aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
+      <div class="dd-menu" role="listbox" id="env-menu"></div>
+    </div>
+    <span class="crumb">接口元数据同步于 <b id="sync-meta">2 小时前</b></span>
+    <div class="mock-ctl" data-od-id="mock-switch">
+      <span class="lbl" id="mock-lbl">Mock 开</span>
+      <button class="switch" id="mock-switch" aria-pressed="true" aria-label="全局 Mock 开关"></button>
+    </div>
+    <span class="vbadge" id="vbadge" title="当前生成版本，由 fapi gen 迭代">v3</span>
+  </header>
+
+  <!-- 侧栏 -->
+  <aside class="sidebar" id="sidebar" data-od-id="sidebar">
+    <div class="loadcover" style="padding:12px">
+      <div class="skel" style="height:32px;margin-bottom:9px"></div>
+      <div class="skel" style="height:22px;width:70%"></div>
+    </div>
+    <!-- 端点树（文档 / Mock / 真实请求 共用） -->
+    <div class="real" style="display:contents" id="side-tree-wrap">
+      <div class="side-head" id="side-head">
+        <div class="search">
+          <svg class="sic" width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="ep-search" type="search" placeholder="搜索接口" aria-label="搜索接口" autocomplete="off">
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="chips" role="group" aria-label="按方法过滤">
+          <button class="chip c-get" data-mfilter="get" aria-pressed="false">GET</button>
+          <button class="chip c-post" data-mfilter="post" aria-pressed="false">POST</button>
+          <button class="chip c-put" data-mfilter="put" aria-pressed="false">PUT</button>
+          <button class="chip c-delete" data-mfilter="delete" aria-pressed="false">DELETE</button>
+        </div>
+      </div>
+      <div class="side-body" id="side-tree"></div>
+    </div>
+    <div class="side-empty" id="side-empty">
+      <svg width="30" height="30" style="margin:0 auto;color:var(--fg-3)" aria-hidden="true"><use href="#i-empty"/></svg>
+      <div class="t">没有匹配的接口</div>
+      <div class="d" id="side-empty-msg">「keyword」在当前项目中无结果</div>
+      <button class="btn btn-ghost" id="btn-clear-search" style="height:30px;padding:0 12px">清空搜索</button>
+    </div>
+    <!-- 版本时间线（版本管理视图） -->
+    <div class="real" id="side-versions" style="display:none">
+      <div class="side-head"><div class="sec-label" style="margin:2px 0 0">生成版本时间线</div></div>
+      <div class="side-body"><div class="tl" id="tl-list"></div></div>
+    </div>
+  </aside>
+
+  <!-- 主区 -->
+  <main class="main" id="main" data-od-id="main">
+    <div class="loadcover" style="padding:24px">
+      <div class="skel" style="height:24px;width:55%;margin-bottom:12px"></div>
+      <div class="skel" style="height:14px;width:38%;margin-bottom:26px"></div>
+      <div class="skel" style="height:120px;margin-bottom:14px"></div>
+      <div class="skel" style="height:180px"></div>
+    </div>
+    <div class="real">
+
+    <!-- ① 接口文档 -->
+    <section class="view on" id="view-docs" data-od-id="view-docs" aria-label="接口文档">
+      <div class="ep-head" id="doc-head"></div>
+      <div class="sync-line" id="doc-sync"></div>
+      <p class="ep-desc" id="doc-desc"></p>
+      <div class="tabs" role="tablist" aria-label="接口详情" id="doc-tabs">
+        <button class="tab" role="tab" aria-selected="true" data-dtab="params" id="tab-params">请求参数</button>
+        <button class="tab" role="tab" aria-selected="false" data-dtab="body" id="tab-body">请求体</button>
+        <button class="tab" role="tab" aria-selected="false" data-dtab="resp" id="tab-resp">响应结构</button>
+        <button class="tab" role="tab" aria-selected="false" data-dtab="sample" id="tab-sample">Mock 示例</button>
+      </div>
+      <div class="tabpanel" id="dp-params" role="tabpanel" aria-labelledby="tab-params"></div>
+      <div class="tabpanel" id="dp-body" role="tabpanel" aria-labelledby="tab-body" hidden></div>
+      <div class="tabpanel" id="dp-resp" role="tabpanel" aria-labelledby="tab-resp" hidden></div>
+      <div class="tabpanel" id="dp-sample" role="tabpanel" aria-labelledby="tab-sample" hidden></div>
+    </section>
+
+    <!-- ② Mock 调试 -->
+    <section class="view" id="view-mock" data-od-id="view-mock" aria-label="Mock 调试">
+      <div id="mock-banner"></div>
+      <div class="ep-head" id="mock-head" style="margin-bottom:2px"></div>
+      <div class="sync-line" id="mock-sync"></div>
+      <div class="split">
+        <div>
+          <div class="panel panel-pad" style="margin-bottom:16px" data-od-id="mock-config">
+            <div style="display:flex;gap:12px;margin-bottom:14px">
+              <div class="field" style="flex:1;margin:0">
+                <label for="mock-status">响应状态</label>
+                <select class="sel" id="mock-status">
+                  <option value="200">200 · 成功</option>
+                  <option value="400">400 · 参数错误</option>
+                  <option value="500">500 · 服务异常</option>
+                </select>
+              </div>
+              <div class="field" style="flex:1;margin:0">
+                <label for="mock-delay">响应延迟</label>
+                <div class="slider">
+                  <input type="range" id="mock-delay" min="0" max="2000" step="20" value="120" aria-label="响应延迟毫秒">
+                  <output id="mock-delay-out">120 ms</output>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg-3)">
+              <svg width="13" height="13" aria-hidden="true"><use href="#i-zap"/></svg>
+              <span>seed = <span class="mono" id="mock-seed" style="color:var(--fg-2)">—</span></span>
+              <span style="margin-left:auto">稳定模式：同版本返回相同数据</span>
+            </div>
+          </div>
+          <div class="sec-label">请求预览（参数取自文档默认值）</div>
+          <div class="code" id="mock-curl" style="margin-bottom:16px"></div>
+          <button class="btn btn-primary" id="mock-send">
+            <svg width="14" height="14" aria-hidden="true"><use href="#i-zap"/></svg>发送 Mock 请求
+          </button>
+          <div id="mock-resp"></div>
+        </div>
+        <div class="panel panel-pad" data-od-id="mock-body-preview">
+          <div style="display:flex;align-items:center;margin-bottom:10px">
+            <div class="sec-label" style="margin:0">将返回的 Mock 数据</div>
+            <button class="icon-btn" id="mock-copy" style="margin-left:auto" title="复制 JSON">
+              <svg width="14" height="14" aria-hidden="true"><use href="#i-copy"/></svg><span class="sr-only">复制 JSON</span>
+            </button>
+          </div>
+          <div class="code" id="mock-preview" style="max-height:420px"></div>
+          <p style="color:var(--fg-3);font-size:12px;margin:10px 0 0">
+            mock 文件 <span class="mono" id="mock-file-note">—</span> 可手改，gen 会跳过已修改文件。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ③ 真实请求 -->
+    <section class="view" id="view-request" data-od-id="view-request" aria-label="真实请求">
+      <div class="req-bar" data-od-id="request-bar">
+        <select class="sel method" id="req-method" aria-label="请求方法">
+          <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option>
+        </select>
+        <input class="url" id="req-url" aria-label="请求地址" spellcheck="false">
+        <button class="btn btn-primary" id="req-send" style="height:36px">
+          <svg width="14" height="14" aria-hidden="true"><use href="#i-send"/></svg>发送
+        </button>
+      </div>
+      <div style="display:flex;gap:14px;margin-top:14px;font-size:12px;color:var(--fg-3)">
+        <span>经本机代理 <span class="mono">127.0.0.1:7777</span> 转发，无跨域限制</span>
+        <span>目标 <span class="mono" id="req-target">http://dev-gw.example.com</span>（来自环境白名单）</span>
+      </div>
+      <div class="tabs" role="tablist" aria-label="请求编辑" id="req-tabs" style="margin-top:18px">
+        <button class="tab" role="tab" aria-selected="true" data-rtab="params">Params</button>
+        <button class="tab" role="tab" aria-selected="false" data-rtab="headers">Headers</button>
+        <button class="tab" role="tab" aria-selected="false" data-rtab="body">Body</button>
+      </div>
+      <div class="tabpanel" id="rp-params" role="tabpanel"></div>
+      <div class="tabpanel" id="rp-headers" role="tabpanel" hidden></div>
+      <div class="tabpanel" id="rp-body" role="tabpanel" hidden></div>
+      <div id="req-resp"></div>
+    </section>
+
+    <!-- ④ 版本管理 -->
+    <section class="view" id="view-versions" data-od-id="view-versions" aria-label="版本管理">
+      <div class="view-head">
+        <h1 id="diff-title">v2 → v3 变更</h1>
+        <div style="flex:1"></div>
+        <button class="btn btn-danger" id="btn-rollback" style="height:32px">
+          <svg width="13" height="13" aria-hidden="true"><use href="#i-refresh"/></svg>回滚到 v2
+        </button>
+      </div>
+      <div class="sync-line">
+        <span>每次 <span class="mono">fapi gen</span> 生成一个版本，快照存放于 <span class="mono">.fapi/history/</span></span>
+        <span class="sep">｜</span><span>保留最近 10 版</span>
+      </div>
+      <div class="chips" role="group" aria-label="按变更类型过滤" style="margin-bottom:16px">
+        <button class="chip" data-dfilter="all" aria-pressed="true" style="letter-spacing:.02em;font-family:var(--font-ui);font-size:12px">全部 5</button>
+        <button class="chip" data-dfilter="add" aria-pressed="false" style="letter-spacing:.02em;font-family:var(--font-ui);font-size:12px">新增 2</button>
+        <button class="chip" data-dfilter="del" aria-pressed="false" style="letter-spacing:.02em;font-family:var(--font-ui);font-size:12px">移除 1</button>
+        <button class="chip" data-dfilter="mod" aria-pressed="false" style="letter-spacing:.02em;font-family:var(--font-ui);font-size:12px">修改 2</button>
+      </div>
+      <div id="diff-list"></div>
+    </section>
+
+    <div class="demo-note" data-od-id="demo-note">
+      <span>演示数据 · fapi UI 交互设计原型 v0.1</span>
+      <span aria-hidden="true">·</span><span>方法颜色遵循 Swagger 约定</span>
+      <span aria-hidden="true">·</span><span>⌘K 聚焦搜索</span>
+      <span aria-hidden="true">·</span><span>桌面优先，窄窗口自动收起接口树</span>
+    </div>
+    </div>
+  </main>
+</div>
+
+<!-- 回滚确认弹窗 -->
+<div class="dialog-backdrop" id="dlg-backdrop">
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text" data-od-id="rollback-dialog">
+    <h2 id="dlg-title">回滚到 v2？</h2>
+    <p class="dtx" id="dlg-text">将把 <b id="dlg-count">3</b> 个生成文件还原到 v2 快照（src/api/user-center/ 与 mocks/user-center/）。当前 v3 快照仍保留在历史中，可随时再次生成。</p>
+    <p class="dtx" style="color:var(--fg-3)">此操作不回滚接口元数据，UI 仍显示最新文档。</p>
+    <div class="dialog-acts">
+      <button class="btn btn-ghost" id="dlg-cancel">取消</button>
+      <button class="btn btn-danger" id="dlg-confirm">确认回滚</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast 容器 -->
+<div class="toasts" id="toasts" role="status" aria-live="polite" data-od-id="toasts"></div>
+<script>
+'use strict';
+/* ================= 演示数据 ================= */
+function t(n, ty, o) { o = o || {}; return { n: n, t: ty, f: o.f, rq: o.rq, d: o.d, c: o.c }; }
+function tp(n, ty, pin, o) { o = o || {}; const x = t(n, ty, o); x.pin = pin; x.ex = o.ex; return x; }
+
+const USER = { id: 10042, name: '陈晓桐', email: 'x.tchen@example.com', avatar: 'https://cdn.example.com/avatar/10042.png', roles: [{ id: 3, name: '内容编辑', code: 'editor' }], created_at: '2026-11-03T09:12:44+08:00' };
+const USER2 = { id: 10043, name: '周一舟', email: 'y.zhou@example.com', avatar: 'https://cdn.example.com/avatar/10043.png', roles: [], created_at: '2026-11-28T14:05:12+08:00' };
+const ok = (data) => ({ code: 0, message: 'ok', data: data });
+const errR = (code, msg) => ({ code: code, message: msg, data: null });
+
+const ROLE_C = [t('id', 'integer', { rq: 1 }), t('name', 'string', { rq: 1, d: '角色名' }), t('code', 'string', { rq: 1, d: '权限码' })];
+const USER_FIELDS = [
+  t('id', 'integer', { rq: 1, d: '用户 ID' }),
+  t('name', 'string', { rq: 1, d: '用户昵称' }),
+  t('email', 'string', { f: 'email', d: '邮箱（v3 新增）' }),
+  t('avatar', 'string', { f: 'uri', d: '头像地址' }),
+  t('roles', 'array', { c: [t('RoleItem', 'object', { c: ROLE_C })], d: '角色列表' }),
+  t('created_at', 'string', { f: 'date-time', rq: 1, d: '创建时间' })
+];
+const WRAP = (dataTree) => [
+  t('code', 'integer', { rq: 1, d: '0 成功，非 0 为错误码' }),
+  t('message', 'string', { rq: 1, d: '提示信息' }),
+  t('data', 'object', { rq: 1, c: dataTree })
+];
+const PAGE = (itemTree) => [
+  t('code', 'integer', { rq: 1 }), t('message', 'string', { rq: 1 }),
+  t('data', 'object', { rq: 1, c: [
+    t('list', 'array', { c: [t('UserInfo', 'object', { c: itemTree })], d: '当前页数据' }),
+    t('total', 'integer', { rq: 1, d: '总条数' }), t('page', 'integer', { rq: 1 }), t('size', 'integer', { rq: 1 })] })
+];
+const ERR_TREE = [t('code', 'integer', { rq: 1, d: '业务错误码' }), t('message', 'string', { rq: 1, d: '错误描述' }), t('data', 'object', { d: '恒为 null' })];
+
+const CREATE_BODY = [t('name', 'string', { rq: 1, d: '昵称，2-20 个字符' }), t('email', 'string', { f: 'email', rq: 1, d: '登录邮箱' }), t('roles', 'array', { c: [t('', 'string', { d: '权限码' })], d: '可省略，默认普通用户' })];
+const UPDATE_BODY = [t('name', 'string', { d: '要修改的昵称' }), t('avatar', 'string', { f: 'uri', d: '新头像地址' })];
+const ORDER_FIELDS = [t('id', 'integer', { rq: 1 }), t('order_no', 'string', { rq: 1, d: '业务单号' }), t('status', 'string', { f: 'pending | paid | shipped | closed', rq: 1, d: '订单状态' }), t('amount', 'number', { rq: 1, d: '实付金额（元）' }), t('user_name', 'string', { rq: 1 }), t('created_at', 'string', { f: 'date-time', rq: 1 })];
+const ORDER = { id: 88012, order_no: 'SO20261218-0042', status: 'paid', amount: 299, user_name: '陈晓桐', created_at: '2026-12-18T16:41:09+08:00' };
+
+const PROJECTS = {
+  'user-center': {
+    id: 'user-center', label: '用户中心', version: 3, synced: '2 小时前', rbTo: 2, rbFiles: 12,
+    envs: [['dev', 'http://dev-gw.example.com'], ['test', 'http://test-gw.example.com'], ['prod', 'https://api.example.com']],
+    versions: [
+      { v: 3, at: '今天 10:20', hash: 'a1b2c3d4e5f6', add: 2, del: 1, mod: 2, cur: true },
+      { v: 2, at: '昨天 18:05', hash: '9f8e7d6c5a4b', add: 1, del: 0, mod: 1 },
+      { v: 1, at: '12-15 09:41', hash: '5a4b3c2d1e0f', add: 5, del: 0, mod: 0, note: '初始生成 · 5 端点' }
+    ],
+    diffs: { from: 2, to: 3, items: [
+      { k: 'add', m: 'post', p: '/api/users/{id}/avatar', s: '新增端点 · user.ts' },
+      { k: 'add', m: 'get', p: '/api/users/export', s: '新增端点 · user.ts' },
+      { k: 'del', m: 'delete', p: '/api/users/{id}/cache', s: '端点已从文档移除' },
+      { k: 'mod', m: 'get', p: '/api/users/{id}', s: '2 处字段变更', fields: [
+        ['responses.200.data.email', '（无）', 'string · email · 新增字段'],
+        ['params.query.with_roles', '（无）', 'boolean · 新增参数']] },
+      { k: 'mod', m: 'post', p: '/api/auth/token/refresh', s: '标记废弃', fields: [['deprecated', 'false', 'true']] }
+    ] },
+    hist: [
+      { m: 'GET', p: '/api/users/10042', env: 'dev', s: 'ok', t: '86 ms', z: '1.2 KB', when: '刚刚' },
+      { m: 'GET', p: '/api/users', env: 'dev', s: 'ok', t: '142 ms', z: '2.8 KB', when: '昨天 18:22' },
+      { m: 'POST', p: '/api/auth/token/refresh', env: 'dev', s: 'err', t: '2.4 s', z: '214 B', when: '昨天 17:32' }
+    ],
+    endpoints: [
+      { id: 'get-users-by-id', m: 'get', path: '/api/users/{id}', tag: '用户', sum: '获取用户详情',
+        desc: '按用户 ID 返回基础信息与角色列表。id 为平台内全局唯一标识；with_roles 为 true 时额外返回 roles 数组。',
+        params: [tp('id', 'integer', 'path', { rq: 1, d: '用户 ID', ex: '10042' }), tp('with_roles', 'boolean', 'query', { d: '是否附带角色列表（v3 新增）', ex: 'true' })],
+        body: null,
+        ress: [
+          { status: '200', desc: '用户详情', tree: WRAP(USER_FIELDS), sample: ok(USER) },
+          { status: '404', desc: '用户不存在', tree: ERR_TREE, sample: errR(40004, '用户不存在') }] },
+      { id: 'get-users', m: 'get', path: '/api/users', tag: '用户', sum: '用户列表',
+        desc: '分页返回用户。keyword 对昵称与邮箱做前缀匹配。',
+        params: [tp('page', 'integer', 'query', { d: '页码，默认 1', ex: '1' }), tp('size', 'integer', 'query', { d: '每页条数，默认 20，最大 100', ex: '20' }), tp('keyword', 'string', 'query', { d: '昵称 / 邮箱前缀', ex: '陈' })],
+        body: null,
+        ress: [{ status: '200', desc: '分页数据', tree: PAGE(USER_FIELDS), sample: ok({ list: [USER, USER2], total: 128, page: 1, size: 20 }) }] },
+      { id: 'create-user', m: 'post', path: '/api/users', tag: '用户', sum: '创建用户',
+        desc: '创建用户并返回完整资料。邮箱唯一，重复创建返回 400。',
+        params: [],
+        body: { tree: CREATE_BODY },
+        ress: [
+          { status: '200', desc: '创建成功', tree: WRAP(USER_FIELDS), sample: ok(Object.assign({}, USER, { id: 10043, name: '周一舟' })) },
+          { status: '400', desc: '参数校验失败', tree: ERR_TREE, sample: errR(40001, 'email 已被占用') }] },
+      { id: 'update-user', m: 'put', path: '/api/users/{id}', tag: '用户', sum: '更新用户',
+        desc: '局部更新，仅提交需要修改的字段。',
+        params: [tp('id', 'integer', 'path', { rq: 1, d: '用户 ID', ex: '10042' })],
+        body: { tree: UPDATE_BODY },
+        ress: [{ status: '200', desc: '更新成功', tree: WRAP(USER_FIELDS), sample: ok(Object.assign({}, USER, { name: '陈晓彤' })) }] },
+      { id: 'delete-user', m: 'delete', path: '/api/users/{id}', tag: '用户', sum: '删除用户',
+        desc: '软删除，30 天内可通过回收站恢复。',
+        params: [tp('id', 'integer', 'path', { rq: 1, d: '用户 ID', ex: '10042' })],
+        body: null,
+        ress: [{ status: '200', desc: '已删除', tree: WRAP([]), sample: ok(null) }] },
+      { id: 'upload-file', m: 'post', path: '/api/files/upload', tag: '文件', sum: '上传文件',
+        desc: 'multipart/form-data 上传，单文件不超过 5 MB。返回 CDN 直链。',
+        params: [],
+        body: { binary: true, fields: [t('file', 'binary', { rq: 1, d: '图片 / 文档，≤ 5 MB' })] },
+        ress: [{ status: '200', desc: '上传成功', tree: WRAP([t('url', 'string', { f: 'uri', rq: 1, d: 'CDN 地址' }), t('size', 'integer', { rq: 1, d: '字节数' })]), sample: ok({ url: 'https://cdn.example.com/u/2026/12/a1b2c3.png', size: 204800 }) }] },
+      { id: 'refresh-token', m: 'post', path: '/api/auth/token/refresh', tag: '认证', sum: '刷新访问令牌', dep: true,
+        desc: '用刷新令牌换取新的访问令牌。v3 起废弃，将迁移至独立的认证服务。',
+        params: [tp('Authorization', 'string', 'header', { rq: 1, d: 'Bearer {refresh_token}', ex: 'Bearer rt_9f2e…' })],
+        body: null,
+        ress: [{ status: '200', desc: '新令牌', tree: WRAP([t('access_token', 'string', { rq: 1, d: '有效期 2 小时' }), t('expires_in', 'integer', { rq: 1, d: '秒' })]), sample: ok({ access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…', expires_in: 7200 }) }] }
+    ]
+  },
+  trade: {
+    id: 'trade', label: '交易中心', version: 2, synced: '今天 09:12', rbTo: 1, rbFiles: 7,
+    envs: [['dev', 'http://dev-gw.example.com'], ['prod', 'https://api.example.com']],
+    versions: [
+      { v: 2, at: '今天 09:12', hash: 'c3d4e5f6a1b2', add: 2, del: 0, mod: 0, cur: true },
+      { v: 1, at: '12-16 14:30', hash: 'e5f6a1b2c3d4', add: 4, del: 0, mod: 0, note: '初始生成 · 4 端点' }
+    ],
+    diffs: { from: 1, to: 2, items: [
+      { k: 'add', m: 'get', p: '/api/pay/channels', s: '新增端点 · pay.ts' },
+      { k: 'add', m: 'get', p: '/api/orders/{orderId}/settlement-records', s: '新增端点 · order.ts' }
+    ] },
+    hist: [
+      { m: 'GET', p: '/api/orders', env: 'dev', s: 'ok', t: '121 ms', z: '3.4 KB', when: '刚刚' },
+      { m: 'POST', p: '/api/orders/{orderId}/refund', env: 'prod', s: 'net', t: '30 s', z: '—', when: '3 天前' }
+    ],
+    endpoints: [
+      { id: 'get-orders', m: 'get', path: '/api/orders', tag: '订单', sum: '订单列表',
+        desc: '按创建时间倒序分页返回订单，status 过滤为精确匹配。',
+        params: [tp('status', 'string', 'query', { d: '订单状态过滤', ex: 'paid' }), tp('page', 'integer', 'query', { d: '页码，默认 1', ex: '1' }), tp('size', 'integer', 'query', { d: '每页条数，默认 20', ex: '20' })],
+        body: null,
+        ress: [{ status: '200', desc: '分页数据', tree: PAGE(ORDER_FIELDS), sample: ok({ list: [ORDER, Object.assign({}, ORDER, { id: 88013, status: 'pending', amount: 0 })], total: 342, page: 1, size: 20 }) }] },
+      { id: 'get-order-by-id', m: 'get', path: '/api/orders/{orderId}', tag: '订单', sum: '订单详情',
+        desc: '按订单 ID 查询单笔订单。',
+        params: [tp('orderId', 'integer', 'path', { rq: 1, d: '订单 ID', ex: '88012' })],
+        body: null,
+        ress: [{ status: '200', desc: '订单详情', tree: WRAP(ORDER_FIELDS), sample: ok(ORDER) }] },
+      { id: 'create-order', m: 'post', path: '/api/orders', tag: '订单', sum: '创建订单',
+        desc: '锁定库存并创建待支付订单，15 分钟未支付自动关闭。',
+        params: [],
+        body: { tree: [t('sku_id', 'integer', { rq: 1, d: 'SKU 编号' }), t('quantity', 'integer', { rq: 1, d: '数量，1-99' }), t('coupon_code', 'string', { d: '优惠券码，可选' })] },
+        ress: [{ status: '200', desc: '创建成功', tree: WRAP(ORDER_FIELDS), sample: ok(Object.assign({}, ORDER, { id: 88014, status: 'pending', amount: 0 })) }] },
+      { id: 'refund-order', m: 'post', path: '/api/orders/{orderId}/refund', tag: '支付', sum: '订单退款',
+        desc: '整单退款，异步处理，结果通过结算记录查询。',
+        params: [tp('orderId', 'integer', 'path', { rq: 1, d: '订单 ID', ex: '88012' })],
+        body: { tree: [t('reason', 'string', { rq: 1, d: '退款原因，将透传给客服系统' })] },
+        ress: [{ status: '200', desc: '受理成功', tree: WRAP([t('refund_id', 'string', { rq: 1, d: '退款单号' }), t('status', 'string', { rq: 1, d: 'processing | done | rejected' })]), sample: ok({ refund_id: 'RF20261219-000007', status: 'processing' }) }] },
+      { id: 'get-pay-channels', m: 'get', path: '/api/pay/channels', tag: '支付', sum: '支付渠道列表',
+        desc: '返回当前商户可用的支付渠道（v2 新增）。',
+        params: [],
+        body: null,
+        ress: [{ status: '200', desc: '渠道列表', tree: WRAP([t('', 'array', { c: [t('Channel', 'object', { c: [t('code', 'string', { rq: 1, d: 'alipay | wechat | unionpay' }), t('name', 'string', { rq: 1 }), t('enabled', 'boolean', { rq: 1 })] })] })]), sample: ok([{ code: 'alipay', name: '支付宝', enabled: true }, { code: 'wechat', name: '微信支付', enabled: true }]) }] },
+      { id: 'get-settlement-records', m: 'get', path: '/api/orders/{orderId}/settlement-records', tag: '支付', sum: '订单结算记录',
+        desc: '查询订单关联的支付、退款、分账等结算流水。',
+        params: [tp('orderId', 'integer', 'path', { rq: 1, d: '订单 ID', ex: '88012' })],
+        body: null,
+        ress: [{ status: '200', desc: '结算流水', tree: WRAP([t('', 'array', { c: [t('Record', 'object', { c: [t('type', 'string', { rq: 1, d: 'pay | refund | split' }), t('amount', 'number', { rq: 1 }), t('at', 'string', { f: 'date-time', rq: 1 })] })] })]), sample: ok([{ type: 'pay', amount: 299, at: '2026-12-18T16:42:03+08:00' }]) }] }
+    ]
+  }
+};
+
+/* ================= 状态 ================= */
+const state = {
+  proj: 'user-center', env: 'dev', view: 'docs', ep: null,
+  query: '', mfilters: new Set(), mockOn: true,
+  mockStatus: '200', mockDelay: 120, docResp: '200',
+  histSel: -1, diffFilter: 'all'
+};
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const P = () => PROJECTS[state.proj];
+const EP = () => P().endpoints.find(e => e.id === state.ep) || P().endpoints[0];
+const ME = (m) => m.toUpperCase();
+
+/* djb2 → 12 位十六进制，演示「确定性 seed」 */
+function seedHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; } const x = (h >>> 0).toString(16).padStart(8, '0'); return x + 'd0a4' + x.slice(0, 4); }
+const baseURL = () => { const e = P().envs.find(e => e[0] === state.env); return e ? e[1] : P().envs[0][1]; };
+
+/* ================= JSON 高亮 ================= */
+function hlJSON(obj) {
+  const raw = JSON.stringify(obj, null, 2);
+  return esc(raw)
+    .replace(/("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+      (m, str, colon) => {
+        if (str) return colon ? '<span class="j-key">' + str + '</span>' + esc(colon) : '<span class="j-str">' + str + '</span>';
+        if (m === 'true' || m === 'false' || m === 'null') return '<span class="j-boo">' + m + '</span>';
+        return '<span class="j-num">' + m + '</span>';
+      })
+    .replace(/([{}[\],])/g, '<span class="j-pun">$1</span>');
+}
+function sizeOf(obj) { const b = JSON.stringify(obj).length; return b > 1024 ? (b / 1024).toFixed(1) + ' KB' : b + ' B'; }
+
+/* ================= Toast ================= */
+function toast(msg, isErr) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.innerHTML = '<svg class="ic" width="14" height="14" aria-hidden="true"><use href="#' + (isErr ? 'i-alert' : 'i-check') + '"/></svg><span>' + esc(msg) + '</span>';
+  $('#toasts').appendChild(el);
+  const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 280); };
+  el.addEventListener('mouseenter', () => clearTimeout(el._t));
+  el.addEventListener('mouseleave', () => { el._t = setTimeout(kill, 1200); });
+  el._t = setTimeout(kill, 3200);
+}
+
+/* ================= 下拉 ================= */
+function closeAllDD(except) {
+  $$('.dd.open').forEach(d => {
+    if (d !== except) { d.classList.remove('open'); d.querySelector('.dd-btn').setAttribute('aria-expanded', 'false'); }
+  });
+}
+function wireDropdown(rootSel, onPick) {
+  const root = $(rootSel), btn = root.querySelector('.dd-btn');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation(); closeAllDD(root);
+    root.classList.toggle('open');
+    btn.setAttribute('aria-expanded', String(root.classList.contains('open')));
+  });
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllDD(); });
+  root.querySelector('.dd-menu').addEventListener('click', (e) => {
+    const it = e.target.closest('.dd-item'); if (!it) return;
+    closeAllDD(); onPick(it.dataset.v);
+  });
+}
+document.addEventListener('click', () => closeAllDD());
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllDD(); });
+
+/* ================= 顶栏菜单渲染 ================= */
+function renderTopbar() {
+  $('#proj-menu').innerHTML = Object.values(PROJECTS).map(p =>
+    '<button class="dd-item" role="option" data-v="' + p.id + '" aria-selected="' + (p.id === state.proj) + '"><span>' + p.label + '</span><span class="meta">' + p.endpoints.length + ' 端点 · v' + p.version + '</span></button>').join('');
+  $('#env-menu').innerHTML = P().envs.map(e =>
+    '<button class="dd-item" role="option" data-v="' + e[0] + '" aria-selected="' + (e[0] === state.env) + '"><span class="mono">' + e[0] + '</span><span class="meta mono">' + e[1].replace('http://', '').replace('https://', '') + '</span></button>').join('');
+  $('#proj-label').textContent = P().label;
+  $('#env-label').textContent = state.env;
+  $('#sync-meta').textContent = P().synced;
+  $('#vbadge').textContent = 'v' + P().version;
+}
+
+/* ================= 侧栏：端点树 ================= */
+function renderTree() {
+  const q = state.query.trim().toLowerCase();
+  const tags = {};
+  P().endpoints.forEach(e => {
+    if (state.mfilters.size && !state.mfilters.has(e.m)) return;
+    if (q && !(e.path.toLowerCase().includes(q) || e.sum.toLowerCase().includes(q) || e.tag.includes(q))) return;
+    (tags[e.tag] = tags[e.tag] || []).push(e);
+  });
+  const wrap = $('#side-tree-wrap'), empty = $('#side-empty'), body = $('#side-tree');
+  const keys = Object.keys(tags);
+  const show = keys.length && state.view !== 'versions';
+  $('#side-head').style.display = keys.length ? '' : 'none';
+  body.style.display = keys.length ? '' : 'none';
+  empty.style.display = show ? 'none' : (state.view === 'versions' ? 'none' : 'block');
+  wrap.style.display = state.view === 'versions' ? 'none' : '';
+  if (!keys.length) {
+    $('#side-empty-msg').innerHTML = '「<b>' + esc(state.query) + '</b>」在 ' + esc(P().label) + ' 中无结果<br>试试 users、orders、keyword';
+    return;
+  }
+  body.innerHTML = keys.map(tag =>
+    '<div class="tag-group">' +
+    '<button class="tag-head" aria-expanded="true" data-tag="' + esc(tag) + '">' +
+    '<svg class="chev" width="11" height="11" aria-hidden="true"><use href="#i-chev"/></svg>' + esc(tag) +
+    '<span class="cnt">' + tags[tag].length + '</span></button>' +
+    '<div class="tag-kids">' + tags[tag].map(e =>
+      '<button class="ep-row" data-ep="' + e.id + '" aria-selected="' + (e.id === state.ep) + '" title="' + esc(e.path + ' · ' + e.sum) + '">' +
+      '<span class="m m-' + e.m + '">' + ME(e.m) + '</span>' +
+      '<span class="path">' + esc(e.path) + '</span>' +
+      (e.dep ? '<span class="dep">废弃</span>' : '') +
+      '</button>').join('') + '</div></div>').join('');
+}
+$('#side-tree').addEventListener('click', (e) => {
+  const head = e.target.closest('.tag-head');
+  if (head) {
+    const ex = head.getAttribute('aria-expanded') === 'true';
+    head.setAttribute('aria-expanded', String(!ex));
+    head.nextElementSibling.style.display = ex ? 'none' : '';
+    return;
+  }
+  const row = e.target.closest('.ep-row');
+  if (row) selectEndpoint(row.dataset.ep);
+});
+$('#side-empty').addEventListener('click', (e) => {
+  if (e.target.closest('#btn-clear-search')) { $('#ep-search').value = ''; state.query = ''; renderTree(); }
+});
+$('#ep-search').addEventListener('input', (e) => { state.query = e.target.value; renderTree(); });
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#ep-search').focus(); }
+});
+$$('.chip[data-mfilter]').forEach(ch => ch.addEventListener('click', () => {
+  const m = ch.dataset.mfilter, on = ch.getAttribute('aria-pressed') === 'true';
+  ch.setAttribute('aria-pressed', String(!on));
+  if (on) state.mfilters.delete(m); else state.mfilters.add(m);
+  renderTree();
+}));
+
+/* ================= 视图切换 ================= */
+function setView(v) {
+  state.view = v;
+  $$('.rail-btn[data-nav]').forEach(b => b.setAttribute('aria-current', String(b.dataset.nav === v)));
+  $$('.view').forEach(s => s.classList.toggle('on', s.id === 'view-' + v));
+  const isVer = v === 'versions';
+  $('#side-tree-wrap').style.display = isVer ? 'none' : '';
+  $('#side-versions').style.display = isVer ? '' : 'none';
+  if (isVer) { $('#side-empty').style.display = 'none'; renderTimeline(); renderDiff(); }
+  else renderTree();
+}
+$$('.rail-btn[data-nav]').forEach(b => b.addEventListener('click', () => setView(b.dataset.nav)));
+
+/* ================= 端点选择 ================= */
+function selectEndpoint(id) {
+  state.ep = id; state.histSel = -1; state.docResp = '200';
+  renderTree(); renderDocs(); renderMock(); renderRequest();
+  if (state.view === 'versions') setView('docs');
+}
+
+/* ================= 通用片段 ================= */
+const methodBadge = (m) => '<span class="m m-' + m + '">' + ME(m) + '</span>';
+function headRow(ep) {
+  return methodBadge(ep.m) +
+    '<span class="path">' + esc(ep.path) + '</span>' +
+    (ep.dep ? '<span class="dep-badge"><svg width="11" height="11" aria-hidden="true"><use href="#i-alert"/></svg>文档已标记废弃</span>' : '') +
+    '<span style="flex:1"></span>' +
+    '<button class="icon-btn" data-copy="' + esc(ep.path) + '" title="复制路径"><svg width="14" height="14" aria-hidden="true"><use href="#i-copy"/></svg><span class="sr-only">复制路径</span></button>';
+}
+function syncLine() {
+  return '<span class="mono">v' + P().version + '</span> 同步生成<span class="sep" aria-hidden="true">｜</span>doc <span class="hash">' + P().versions[0].hash + '</span><span class="sep" aria-hidden="true">｜</span><span class="mono">' + EP().id + '</span>';
+}
+function treeHTML(nodes, depth) {
+  return nodes.map(n => {
+    const kids = n.c && n.c.length;
+    const row = '<div class="tr-row"' + (kids ? ' data-tn role="button" tabindex="0"' : '') + '>' +
+      '<span class="indent" style="width:' + (depth * 16) + 'px;flex:none;' + (depth ? 'border-left:1px solid var(--border);align-self:stretch;' : '') + '"></span>' +
+      (kids ? '<svg class="caret" width="10" height="10" aria-hidden="true"><use href="#i-chev"/></svg>' : '<span style="width:10px;flex:none"></span>') +
+      (n.n ? '<span class="nm">' + esc(n.n) + '</span>' : '<span class="nm" style="color:var(--fg-3)">[]</span>') +
+      '<span class="ty">' + esc(n.t) + '</span>' +
+      (n.f ? '<span class="fmt">&lt;' + esc(n.f) + '&gt;</span>' : '') +
+      (n.rq ? '<span class="rq">必填</span>' : '') +
+      (n.d ? '<span class="ds">' + esc(n.d) + '</span>' : '') +
+      '</div>';
+    return row + (kids ? '<div class="tr-kids">' + treeHTML(n.c, depth + 1) + '</div>' : '');
+  }).join('');
+}
+function copyText(s) {
+  const done = () => toast('已复制：' + s);
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = s; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('复制失败', true); }
+    ta.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(s).then(done, fallback); } else fallback();
+}
+$('#main').addEventListener('click', (e) => {
+  const tn = e.target.closest('[data-tn]');
+  if (tn) { tn.classList.toggle('closed'); const k = tn.nextElementSibling; if (k) k.classList.toggle('closed'); }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) copyText(cp.dataset.copy);
+});
+$('#main').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-tn') !== null) e.target.click();
+});
+
+/* ================= ① 文档渲染 ================= */
+function renderDocs() {
+  const ep = EP();
+  $('#doc-head').innerHTML = headRow(ep);
+  $('#doc-sync').innerHTML = syncLine();
+  $('#doc-desc').textContent = ep.desc;
+  const hasBody = !!ep.body;
+  $('#tab-body').style.display = hasBody ? '' : 'none';
+  if (!hasBody && $('#tab-body').getAttribute('aria-selected') === 'true') docTab('params');
+  if (!ep.params.length) {
+    $('#dp-params').innerHTML = '<div class="panel panel-pad" style="color:var(--fg-2)">该端点没有 path / query / header 参数。</div>';
+  } else {
+    $('#dp-params').innerHTML = '<table class="tbl"><thead><tr><th>名称</th><th>位置</th><th>类型</th><th>必填</th><th>说明</th></tr></thead><tbody>' +
+      ep.params.map(p => '<tr><td class="name">' + esc(p.n) + '</td>' +
+        '<td><span class="in-badge">' + p.pin + '</span></td>' +
+        '<td class="type">' + esc(p.t) + '</td>' +
+        '<td>' + (p.rq ? '<span class="req">必填</span>' : '<span class="opt">可选</span>') + '</td>' +
+        '<td style="color:var(--fg-2)">' + esc(p.d || '') + '</td></tr>').join('') + '</tbody></table>';
+  }
+  if (!hasBody) { $('#dp-body').innerHTML = ''; }
+  else if (ep.body.binary) {
+    $('#dp-body').innerHTML = '<div class="banner info"><div><div class="bt">multipart/form-data</div><div class="bd">二进制字段在 UI 中通过文件选择器上传；原型中为静态展示。</div></div></div>' +
+      '<table class="tbl"><thead><tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr></thead><tbody>' +
+      ep.body.fields.map(f => '<tr><td class="name">' + esc(f.n) + '</td><td class="type">' + f.t + '</td><td><span class="req">必填</span></td><td style="color:var(--fg-2)">' + esc(f.d || '') + '</td></tr>').join('') + '</tbody></table>';
+  } else {
+    $('#dp-body').innerHTML = '<div class="sec-label">application/json</div><div class="tree panel panel-pad">' + treeHTML(ep.body.tree, 0) + '</div>';
+  }
+  state.docResp = ep.ress.some(r => r.status === state.docResp) ? state.docResp : '200';
+  renderDocResp();
+  $('#dp-sample').innerHTML = '<div class="sec-label">由 mock 引擎按当前版本 seed 生成的示例（演示数据）</div><div class="code">' + hlJSON(ep.ress[0].sample) + '</div>';
+}
+function renderDocResp() {
+  const list = EP().ress;
+  $('#dp-resp').innerHTML =
+    '<div class="chips" style="margin-bottom:12px">' + list.map(r =>
+      '<button class="chip" data-rstatus="' + r.status + '" aria-pressed="' + (r.status === state.docResp) + '" style="font-family:var(--font-mono)">' + r.status + '</button>').join('') + '</div>' +
+    '<div class="tree panel panel-pad">' + treeHTML(list.find(r => r.status === state.docResp).tree, 0) + '</div>';
+}
+function docTab(k) {
+  $$('#doc-tabs .tab').forEach(x => x.setAttribute('aria-selected', String(x.dataset.dtab === k)));
+  ['params', 'body', 'resp', 'sample'].forEach(x => { $('#dp-' + x).hidden = x !== k; });
+}
+$('#doc-tabs').addEventListener('click', (e) => { const tb = e.target.closest('.tab'); if (tb) docTab(tb.dataset.dtab); });
+$('#dp-resp').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-rstatus]'); if (!c) return;
+  state.docResp = c.dataset.rstatus; renderDocResp();
+});
+
+/* ================= 参数 → URL ================= */
+function paramDefaults(ep) {
+  return ep.params.map(p => [p.n, p.ex !== undefined ? p.ex : (p.t === 'integer' ? '1' : p.t === 'boolean' ? 'true' : '')]);
+}
+function buildQuery(ep, kv) {
+  const pathV = {}, qs = [];
+  kv.forEach(pair => {
+    const p = ep.params.find(x => x.n === pair[0]); if (!p) return;
+    if (p.pin === 'path') pathV[p.n] = pair[1];
+    else if (p.pin === 'query') qs.push(encodeURIComponent(p.n) + '=' + encodeURIComponent(pair[1]));
+  });
+  const path = ep.path.replace(/\{(\w+)\}/g, (m, k) => pathV[k] !== undefined && pathV[k] !== '' ? pathV[k] : m);
+  return path + (qs.length ? '?' + qs.join('&') : '');
+}
+
+/* ================= ② Mock 调试 ================= */
+function sampleFor(ep, status) {
+  if (status === '200') return ep.ress[0].sample;
+  if (status === '400') return errR(40001, '参数校验失败：请求参数不符合 schema 约束');
+  return errR(50001, 'mock 注入的服务端异常（用于调试错误分支）');
+}
+function renderMock() {
+  const ep = EP();
+  $('#mock-banner').innerHTML = state.mockOn
+    ? '<div class="banner info"><svg width="15" height="15" style="flex:none;margin-top:1px;color:var(--get)" aria-hidden="true"><use href="#i-zap"/></svg><div><div class="bt">Mock 引擎运行中</div><div class="bd">请求在本机被 fapi 中间件接管，不会到达真实服务；响应头 <span class="mono">x-fapi-mock</span> 标识来源。</div></div></div>'
+    : '<div class="banner warn"><svg width="15" height="15" style="flex:none;margin-top:1px;color:var(--warn)" aria-hidden="true"><use href="#i-alert"/></svg><div><div class="bt">全局 Mock 已关闭</div><div class="bd">dev server 将把请求透传到真实服务；此处发送不会命中 mock 引擎。</div></div><button class="btn btn-ghost" id="mock-on-btn" style="height:28px">开启 Mock</button></div>';
+  $('#mock-head').innerHTML = headRow(ep);
+  $('#mock-sync').innerHTML = syncLine();
+  $('#mock-seed').textContent = seedHash(P().id + '·' + ep.id + '·v' + P().version);
+  $('#mock-file-note').textContent = 'mocks/' + P().id + '/' + ep.id + '.mock.ts';
+  $('#mock-curl').innerHTML = '<span class="j-cm"># 命中 mock · ' + P().id + '@v' + P().version + ' · 延迟 ' + state.mockDelay + ' ms</span>\n' +
+    esc(ME(ep.m) + ' ' + baseURL() + buildQuery(ep, paramDefaults(ep)));
+  $('#mock-preview').innerHTML = hlJSON(sampleFor(ep, state.mockStatus));
+  renderMockResp(null);
+}
+function renderMockResp(pending) {
+  const box = $('#mock-resp');
+  if (pending === 'loading') {
+    box.innerHTML = '<div class="resp"><div class="resp-head"><span class="status-pill" style="color:var(--fg-2);background:var(--surface-2);border-color:var(--border-2)"><svg class="spin" width="12" height="12" aria-hidden="true"><use href="#i-spin"/></svg>发送中…</span></div><div class="code" style="color:var(--fg-3)">等待 mock 引擎返回…</div></div>';
+    return;
+  }
+  if (!pending) { box.innerHTML = ''; return; }
+  const isOK = pending.status === '200';
+  box.innerHTML = '<div class="resp"><div class="resp-head">' +
+    '<span class="status-pill ' + (isOK ? 'ok' : 'err') + '">' + pending.status + ' ' + (isOK ? 'OK' : 'Mock') + '</span>' +
+    '<span class="mock-src">x-fapi-mock: ' + P().id + '@v' + P().version + '</span>' +
+    '<span class="resp-stat">耗时 <b>' + pending.ms + ' ms</b>（含延迟 ' + state.mockDelay + ' ms） · 大小 <b>' + sizeOf(pending.body) + '</b></span>' +
+    '</div><div class="code" style="max-height:340px">' + hlJSON(pending.body) + '</div></div>';
+}
+$('#mock-banner').addEventListener('click', (e) => { if (e.target.closest('#mock-on-btn')) setMock(true); });
+$('#mock-status').addEventListener('change', (e) => {
+  state.mockStatus = e.target.value;
+  $('#mock-preview').innerHTML = hlJSON(sampleFor(EP(), state.mockStatus));
+});
+$('#mock-delay').addEventListener('input', (e) => { state.mockDelay = +e.target.value; $('#mock-delay-out').textContent = state.mockDelay + ' ms'; });
+$('#mock-copy').addEventListener('click', () => copyText(JSON.stringify(sampleFor(EP(), state.mockStatus), null, 2)));
+$('#mock-send').addEventListener('click', () => {
+  if (!state.mockOn) { toast('全局 Mock 已关闭，请求将被透传', true); return; }
+  const btn = $('#mock-send'); btn.disabled = true;
+  renderMockResp('loading');
+  setTimeout(() => {
+    btn.disabled = false;
+    renderMockResp({ status: state.mockStatus, ms: state.mockDelay + 12, body: sampleFor(EP(), state.mockStatus) });
+  }, 650);
+});
+
+/* ================= ③ 真实请求 ================= */
+function bodySample(ep) {
+  if (ep.id === 'create-user') return { name: '周一舟', email: 'y.zhou@example.com', roles: ['editor'] };
+  if (ep.id === 'update-user') return { name: '陈晓彤' };
+  if (ep.id === 'create-order') return { sku_id: 9901, quantity: 1, coupon_code: 'WINTER12' };
+  if (ep.id === 'refund-order') return { reason: '七天无理由退货' };
+  return { note: '该端点在文档中定义了请求体（原型演示）' };
+}
+function kvHTML(rows) {
+  return '<div class="kv">' + rows.map(r =>
+    '<div class="kv-row"><input value="' + esc(r[0]) + '" aria-label="键" spellcheck="false"><input value="' + esc(r[1]) + '" aria-label="值" spellcheck="false">' +
+    '<button class="kv-del" title="删除此行"><svg width="13" height="13" aria-hidden="true"><use href="#i-trash"/></svg><span class="sr-only">删除此行</span></button></div>').join('') +
+    '<button class="kv-add"><svg width="12" height="12" aria-hidden="true"><use href="#i-plus"/></svg>添加一行</button></div>';
+}
+function renderRequest() {
+  const ep = EP();
+  $('#req-method').value = ME(ep.m);
+  $('#req-url').value = baseURL() + buildQuery(ep, paramDefaults(ep));
+  $('#req-target').textContent = baseURL();
+  $('#rp-params').innerHTML = ep.params.length ? kvHTML(paramDefaults(ep)) : '<div class="panel panel-pad" style="color:var(--fg-2)">该端点没有可填参数。</div>';
+  $('#rp-headers').innerHTML = kvHTML([['Authorization', 'Bearer dev-token-****'], ['Content-Type', 'application/json']]);
+  $('#rp-body').innerHTML = ep.body && !ep.body.binary
+    ? '<textarea class="inp mono" rows="9" aria-label="请求体 JSON" spellcheck="false">' + esc(JSON.stringify(bodySample(ep), null, 2)) + '</textarea>'
+    : '<div class="panel panel-pad" style="color:var(--fg-2)">' + (ep.body && ep.body.binary
+      ? 'multipart/form-data：原型中静态展示文件选择入口。 <button class="btn btn-ghost" style="height:28px" disabled>选择文件</button>'
+      : '该端点无请求体。') + '</div>';
+  renderHist();
+  renderReqResp(null);
+}
+function renderHist() {
+  const rows = P().hist.map((h, i) =>
+    '<button class="hist-row" data-hist="' + i + '" aria-selected="' + (i === state.histSel) + '">' +
+    '<span class="m m-' + h.m.toLowerCase() + '">' + h.m + '</span>' +
+    '<span class="p">' + esc(h.p) + '</span>' +
+    '<span class="s ' + h.s + '">' + (h.s === 'ok' ? h.t : h.s === 'err' ? '500' : '超时') + '</span>' +
+    '<span class="t">' + h.when + '</span></button>').join('');
+  if (!$('#hist-panel')) {
+    $('#rp-body').insertAdjacentHTML('afterend',
+      '<div class="panel panel-pad" id="hist-panel" style="margin-top:18px"><div class="sec-label">请求历史（演示数据，点击可回放响应）</div><div class="hist">' + rows + '</div></div>');
+  } else { $('#hist-panel .hist').innerHTML = rows; }
+}
+const FAILED = { title: '500 Service Unavailable', why: 'dev 网关返回服务不可用（演示数据）。可以重试、切换环境，或查看网关日志定位上游实例。', body: { code: 50001, message: 'gateway: service unavailable', data: null } };
+function renderReqResp(pending) {
+  const box = $('#req-resp');
+  if (!pending) { box.innerHTML = ''; return; }
+  if (pending === 'loading') {
+    box.innerHTML = '<div class="resp"><div class="resp-head"><span class="status-pill" style="color:var(--fg-2);background:var(--surface-2);border-color:var(--border-2)"><svg class="spin" width="12" height="12" aria-hidden="true"><use href="#i-spin"/></svg>发送中…</span></div><div class="code" style="color:var(--fg-3)">经本机 127.0.0.1:7777 代理转发到 ' + esc(baseURL()) + ' …</div></div>';
+    return;
+  }
+  if (pending.err) {
+    box.innerHTML = '<div class="resp"><div class="banner warn" style="margin:18px 0 0">' +
+      '<svg width="15" height="15" style="flex:none;margin-top:1px;color:var(--warn)" aria-hidden="true"><use href="#i-alert"/></svg>' +
+      '<div><div class="bt">' + esc(pending.title) + '</div><div class="bd">' + esc(pending.why) + '</div>' +
+      '<div class="bd" style="margin-top:8px;display:flex;gap:8px">' +
+      '<button class="btn btn-ghost" id="req-retry" style="height:28px"><svg width="12" height="12" aria-hidden="true"><use href="#i-refresh"/></svg>重试</button>' +
+      '<button class="btn btn-ghost" id="req-switch-env" style="height:28px">切换到 ' + (P().envs[1] ? P().envs[1][0] : 'dev') + ' 环境</button>' +
+      '</div></div></div>' +
+      '<div class="resp-head" style="margin-top:14px"><span class="status-pill err">' + pending.status + '</span><span class="resp-stat">耗时 <b>' + pending.ms + '</b> · 大小 <b>' + pending.z + '</b></span></div>' +
+      '<div class="code" style="max-height:300px">' + hlJSON(pending.body) + '</div></div>';
+    $('#req-retry').addEventListener('click', () => sendRequest(true));
+    $('#req-switch-env').addEventListener('click', () => {
+      if (P().envs[1]) { switchEnv(P().envs[1][0]); toast('已切换到 ' + state.env + ' 环境'); }
+    });
+    return;
+  }
+  box.innerHTML = '<div class="resp"><div class="resp-head">' +
+    '<span class="status-pill ok">' + pending.status + ' OK</span>' +
+    '<span class="resp-stat">耗时 <b>' + pending.ms + ' ms</b> · 大小 <b>' + pending.z + '</b> · ' + esc(state.env) + ' 环境</span>' +
+    '</div><details style="margin-bottom:10px"><summary style="cursor:pointer;color:var(--fg-3);font-size:12px">响应头（3 项关键头）</summary>' +
+    '<div class="kv" style="margin-top:8px">' +
+    '<div class="kv-row"><input value="content-type" readonly aria-label="响应头名"><input value="application/json; charset=utf-8" readonly aria-label="响应头值"><span></span></div>' +
+    '<div class="kv-row"><input value="x-request-id" readonly aria-label="响应头名"><input value="req-7f3a92c1" readonly aria-label="响应头值"><span></span></div>' +
+    '<div class="kv-row"><input value="x-fapi-mock" readonly aria-label="响应头名"><input value="（未命中 mock，真实透传）" readonly aria-label="响应头值"><span></span></div>' +
+    '</div></details>' +
+    '<div class="code" style="max-height:340px">' + hlJSON(pending.body) + '</div></div>';
+}
+function sendRequest(forceOK) {
+  const btn = $('#req-send'); btn.disabled = true;
+  btn.innerHTML = '<svg class="spin" width="14" height="14" aria-hidden="true"><use href="#i-spin"/></svg>发送中…';
+  renderReqResp('loading');
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="14" height="14" aria-hidden="true"><use href="#i-send"/></svg>发送';
+    const ms = Math.round(60 + Math.random() * 90);
+    renderReqResp({ status: 200, ms: ms, z: sizeOf(EP().ress[0].sample), body: EP().ress[0].sample });
+    if (forceOK) toast('重试成功（演示：dev 网关已恢复）');
+  }, 780);
+}
+$('#req-send').addEventListener('click', () => sendRequest(false));
+$('#req-tabs').addEventListener('click', (e) => {
+  const tb = e.target.closest('.tab'); if (!tb) return;
+  $$('#req-tabs .tab').forEach(x => x.setAttribute('aria-selected', String(x === tb)));
+  ['params', 'headers', 'body'].forEach(k => { $('#rp-' + k).hidden = tb.dataset.rtab !== k; });
+});
+$('#main').addEventListener('click', (e) => {
+  if (e.target.closest('.kv-del')) e.target.closest('.kv-row').remove();
+  const add = e.target.closest('.kv-add');
+  if (add) add.insertAdjacentHTML('beforebegin',
+    '<div class="kv-row"><input placeholder="键" aria-label="键" spellcheck="false"><input placeholder="值" aria-label="值" spellcheck="false">' +
+    '<button class="kv-del" title="删除此行"><svg width="13" height="13" aria-hidden="true"><use href="#i-trash"/></svg><span class="sr-only">删除此行</span></button></div>');
+  const h = e.target.closest('[data-hist]');
+  if (h) { state.histSel = +h.dataset.hist; renderHist(); renderHistResp(+h.dataset.hist); }
+});
+function renderHistResp(i) {
+  const h = P().hist[i]; if (!h) { renderReqResp(null); return; }
+  if (h.s === 'ok') renderReqResp({ status: 200, ms: parseInt(h.t, 10), z: h.z, body: EP().ress[0].sample });
+  else if (h.s === 'err') renderReqResp({ status: 500, ms: h.t, z: h.z, err: true, title: FAILED.title, why: FAILED.why, body: FAILED.body });
+  else renderReqResp({ status: 'TIMEOUT', ms: '30 s', z: '—', err: true, title: '网络错误', why: 'prod 环境连接超时（演示数据）。请确认网络可达，或改用 dev 环境继续调试。', body: { error: 'network timeout after 30000ms' } });
+}
+
+/* ================= ④ 版本管理 ================= */
+function renderTimeline() {
+  $('#tl-list').innerHTML = P().versions.map((v, i) =>
+    '<button class="tl-item" data-vsel="' + i + '" aria-selected="' + (i === 0) + '">' +
+    '<div class="tl-v"><b>v' + v.v + '</b>' + (v.cur ? '<span class="cur">当前</span>' : '') + '</div>' +
+    '<div class="tl-meta">' + v.at + ' · doc <span class="mono">' + v.hash + '</span>' + (v.note ? ' · ' + esc(v.note) : '') + '</div>' +
+    '<div class="tl-sum">' +
+    '<span class="sum-chip sum-add">+' + v.add + '</span>' +
+    (v.del ? '<span class="sum-chip sum-del">-' + v.del + '</span>' : '') +
+    (v.mod ? '<span class="sum-chip sum-mod">~' + v.mod + '</span>' : '') +
+    '</div></button>').join('');
+  const p = P();
+  $('#diff-title').textContent = 'v' + p.diffs.from + ' → v' + p.diffs.to + ' 变更';
+  $('#btn-rollback').innerHTML = '<svg width="13" height="13" aria-hidden="true"><use href="#i-refresh"/></svg>回滚到 v' + p.rbTo;
+}
+$('#tl-list').addEventListener('click', (e) => {
+  const it = e.target.closest('[data-vsel]'); if (!it) return;
+  $$('#tl-list .tl-item').forEach(x => x.setAttribute('aria-selected', String(x === it)));
+  toast('已选中 v' + P().versions[+it.dataset.vsel].v + '（快照可在 CLI 用 fapi diff 查看）');
+});
+function renderDiff() {
+  const d = P().diffs, items = d.items;
+  const cnt = { all: items.length, add: items.filter(i => i.k === 'add').length, del: items.filter(i => i.k === 'del').length, mod: items.filter(i => i.k === 'mod').length };
+  $('#view-versions .chips').innerHTML = [['all', '全部'], ['add', '新增'], ['del', '移除'], ['mod', '修改']].map(c =>
+    '<button class="chip" data-dfilter="' + c[0] + '" aria-pressed="' + (state.diffFilter === c[0]) + '" style="letter-spacing:.02em;font-family:var(--font-ui)">' + c[1] + ' ' + cnt[c[0]] + '</button>').join('');
+  const show = items.filter(i => state.diffFilter === 'all' || i.k === state.diffFilter);
+  $('#diff-list').innerHTML = show.length ? show.map(it =>
+    '<div class="diff-row ' + it.k + '">' +
+    '<button class="diff-head" data-dtoggle' + (it.fields ? '' : ' disabled style="cursor:default"') + '>' +
+    '<span class="diff-mark">' + (it.k === 'add' ? '+' : it.k === 'del' ? '-' : '~') + '</span>' +
+    methodBadge(it.m) + '<span class="p">' + esc(it.p) + '</span>' +
+    '<span class="sum">' + esc(it.s) + '</span>' +
+    (it.fields ? '<svg class="exp" width="12" height="12" aria-hidden="true"><use href="#i-chev"/></svg>' : '') +
+    '</button>' +
+    (it.fields ? '<div class="diff-body"><table class="fdiff"><thead><tr><th style="width:36%">字段路径</th><th>v' + d.from + '</th><th>v' + d.to + '</th></tr></thead><tbody>' +
+      it.fields.map(f => '<tr><td class="fp">' + esc(f[0]) + '</td><td class="old">' + esc(f[1]) + '</td><td class="new">' + esc(f[2]) + '</td></tr>').join('') +
+      '</tbody></table></div>' : '') +
+    '</div>').join('')
+    : '<div class="panel panel-pad" style="color:var(--fg-2)">该类型在此版本对之间没有变更。</div>';
+}
+$('#view-versions').addEventListener('click', (e) => {
+  const ch = e.target.closest('[data-dfilter]');
+  if (ch) { state.diffFilter = ch.dataset.dfilter; renderDiff(); return; }
+  const head = e.target.closest('[data-dtoggle]');
+  if (head && !head.disabled) head.closest('.diff-row').classList.toggle('open');
+});
+
+/* ================= 回滚弹窗 ================= */
+let lastFocus = null;
+$('#btn-rollback').addEventListener('click', () => {
+  $('#dlg-count').textContent = P().rbFiles;
+  lastFocus = document.activeElement;
+  $('#dlg-backdrop').classList.add('open');
+  $('#dlg-cancel').focus();
+});
+function closeDlg() { $('#dlg-backdrop').classList.remove('open'); if (lastFocus) lastFocus.focus(); }
+$('#dlg-cancel').addEventListener('click', closeDlg);
+$('#dlg-backdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeDlg(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#dlg-backdrop').classList.contains('open')) closeDlg(); });
+$('#dlg-confirm').addEventListener('click', () => {
+  closeDlg();
+  toast('已回滚 ' + P().label + ' 产物到 v' + P().rbTo + '（' + P().rbFiles + ' 个文件还原 · 演示）');
+});
+
+/* ================= 全局 Mock 开关 ================= */
+function setMock(on) {
+  state.mockOn = on;
+  $('#mock-switch').setAttribute('aria-pressed', String(on));
+  $('#mock-lbl').textContent = on ? 'Mock 开' : 'Mock 关';
+  if (state.view === 'mock') renderMock();
+}
+$('#mock-switch').addEventListener('click', () => setMock(!state.mockOn));
+
+/* ================= 项目 / 环境切换 ================= */
+function switchProject(pid) {
+  if (pid === state.proj) return;
+  $('#sidebar').classList.add('loading'); $('#main').classList.add('loading');
+  setTimeout(() => {
+    state.proj = pid; state.env = P().envs[0][0]; state.ep = P().endpoints[0].id;
+    state.query = ''; $('#ep-search').value = '';
+    state.mfilters.clear();
+    $$('.chip[data-mfilter]').forEach(c => c.setAttribute('aria-pressed', 'false'));
+    state.diffFilter = 'all'; state.histSel = -1; state.docResp = '200'; state.mockStatus = '200';
+    renderTopbar(); renderTree(); renderDocs(); renderMock(); renderRequest();
+    if (state.view === 'versions') { renderTimeline(); renderDiff(); }
+    $('#sidebar').classList.remove('loading'); $('#main').classList.remove('loading');
+    toast('已切换到 ' + P().label + ' · ' + P().endpoints.length + ' 个端点');
+  }, 720);
+}
+function switchEnv(env) {
+  state.env = env; renderTopbar();
+  $('#req-url').value = baseURL() + buildQuery(EP(), paramDefaults(EP()));
+  $('#req-target').textContent = baseURL();
+  $('#mock-curl').innerHTML = '<span class="j-cm"># 命中 mock · ' + P().id + '@v' + P().version + ' · 延迟 ' + state.mockDelay + ' ms</span>\n' +
+    ME(EP().m) + ' ' + baseURL() + buildQuery(EP(), paramDefaults(EP()));
+}
+wireDropdown('#dd-project', switchProject);
+wireDropdown('#dd-env', (v) => switchEnv(v));
+
+/* ================= 启动 ================= */
+state.ep = P().endpoints[0].id;
+renderTopbar(); renderTree(); renderDocs(); renderMock(); renderRequest();
+</script>
+</body>
+</html>

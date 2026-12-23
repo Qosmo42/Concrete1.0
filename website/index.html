@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fapi — Swagger 文档 → 代码、Mock 与调试工作台</title>
+<meta name="description" content="fapi：面向前端开发的 API 全流程管理工具。一条命令从 Swagger/OpenAPI 生成 Service 与 Mock，Vite dev server 内拦截请求，内置类 Postman 调试工作台与版本管理。">
+<style>
+:root{
+  --bg:#0b0d10; --surface:#10141a; --surface-2:#151a21; --surface-3:#1b212b;
+  --fg:#e8edf2; --fg-2:#a2adba; --fg-3:#7a8592;
+  --border:rgba(255,255,255,.07); --border-2:rgba(255,255,255,.13);
+  --accent:#3fd0a4; --accent-ink:#052a20;
+  --get:#5aa9ff; --post:#46d47e; --put:#ffb454; --patch:#b58cff; --delete:#ff6f6f;
+  --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --font-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.7 var(--font-ui);-webkit-font-smoothing:antialiased}
+::selection{background:rgba(63,208,164,.28)}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+.mono{font-family:var(--font-mono)}
+
+/* ---- 导航 ---- */
+.topnav{position:sticky;top:0;z-index:50;background:rgba(11,13,16,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.topnav .wrap{display:flex;align-items:center;gap:22px;height:60px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:650;font-size:16px;letter-spacing:-.01em}
+.brand svg{color:var(--accent)}
+.topnav .links{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.topnav .links a{color:var(--fg-2);transition:color 140ms}
+.topnav .links a:hover{color:var(--fg)}
+.topnav .ver{font:600 11px/1 var(--font-mono);letter-spacing:.04em;color:var(--fg-2);border:1px solid var(--border-2);border-radius:6px;padding:4px 7px}
+
+/* ---- Hero ---- */
+.hero{padding:88px 0 64px;border-bottom:1px solid var(--border);position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:auto -20% -55% -20%;height:120%;
+  background:radial-gradient(ellipse 60% 45% at 50% 100%, rgba(63,208,164,.09), transparent 70%);pointer-events:none}
+.hero .eyebrow{display:inline-flex;align-items:center;gap:8px;font:600 11px/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:22px}
+.hero .eyebrow::before{content:"";width:22px;height:1px;background:var(--accent)}
+.hero h1{margin:0 0 20px;font-size:clamp(30px,4.6vw,52px);line-height:1.16;font-weight:650;letter-spacing:-.025em;max-width:24em}
+.hero h1 .hl{color:var(--accent)}
+.hero p.lede{margin:0 0 30px;max-width:58ch;color:var(--fg-2);font-size:16.5px}
+.install{display:inline-flex;align-items:center;gap:0;border:1px solid var(--border-2);border-radius:10px;overflow:hidden;background:var(--surface);margin-bottom:30px}
+.install code{font:500 13.5px/1 var(--font-mono);padding:13px 18px;color:var(--fg)}
+.install .prompt{color:var(--accent);user-select:none}
+.install button{border:0;border-inline-start:1px solid var(--border-2);background:var(--surface-2);color:var(--fg-2);font:500 12.5px var(--font-ui);padding:0 14px;cursor:pointer;align-self:stretch;transition:color 140ms,background 140ms}
+.install button:hover{color:var(--fg);background:var(--surface-3)}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 20px;border-radius:10px;font-size:14px;font-weight:600;transition:filter 140ms,transform 80ms,border-color 140ms}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-ghost{border:1px solid var(--border-2);color:var(--fg-2)}
+.btn-ghost:hover{color:var(--fg);border-color:rgba(255,255,255,.2)}
+
+/* ---- 终端演示 ---- */
+.term{margin:56px 0 0;border:1px solid var(--border);border-radius:14px;background:var(--surface);overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.4)}
+.term-bar{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+.term-bar i{width:10px;height:10px;border-radius:50%;background:var(--surface-3);border:1px solid var(--border-2)}
+.term-bar span{margin-left:8px;font:500 11.5px var(--font-mono);color:var(--fg-3)}
+.term-body{padding:18px 20px;font:400 13px/1.9 var(--font-mono);white-space:pre-wrap;color:var(--fg-2)}
+.term-body .c{color:var(--fg-3)}
+.term-body .g{color:var(--accent)}
+.term-body .y{color:var(--put)}
+.term-body .b{color:var(--get)}
+.term-body .w{color:var(--fg)}
+
+/* ---- 分区通用 ---- */
+section{padding:76px 0}
+.sec-label{display:inline-flex;align-items:center;gap:8px;font:600 11px/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--fg-3);margin-bottom:16px}
+.sec-label::before{content:"";width:22px;height:1px;background:var(--accent)}
+h2{margin:0 0 14px;font-size:clamp(22px,3vw,30px);font-weight:650;letter-spacing:-.02em;line-height:1.25}
+.sec-lede{margin:0 0 40px;color:var(--fg-2);max-width:62ch}
+
+/* ---- 工作流三步 ---- */
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:0;list-style:none;margin:0;padding:0}
+.flow li{position:relative;padding:26px 26px 30px;border:1px solid var(--border);background:var(--surface)}
+.flow li + li{border-inline-start:0}
+.flow li:first-child{border-radius:14px 0 0 14px}
+.flow li:last-child{border-radius:0 14px 14px 0}
+.flow .num{font:650 12px var(--font-mono);letter-spacing:.1em;color:var(--accent)}
+.flow h3{margin:14px 0 8px;font-size:16px;font-weight:600}
+.flow h3 code{font:inherit;color:var(--accent)}
+.flow p{margin:0;color:var(--fg-2);font-size:13.5px}
+.flow svg{position:absolute;top:30px;right:22px;color:var(--fg-3)}
+
+/* ---- 代码对照 ---- */
+.compare{display:grid;grid-template-columns:1fr 44px 1fr;align-items:center;gap:0}
+.compare .pane{border:1px solid var(--border);border-radius:14px;background:var(--surface);overflow:hidden}
+.compare .pane header{padding:10px 14px;border-bottom:1px solid var(--border);font:600 11.5px var(--font-mono);letter-spacing:.06em;color:var(--fg-3);background:var(--surface-2)}
+.compare pre{margin:0;padding:16px;font:400 12.5px/1.75 var(--font-mono);overflow:auto;color:var(--fg-2)}
+.compare .arrow{color:var(--accent);display:grid;place-items:center}
+.j-k{color:var(--fg-2)} .j-s{color:#7cc0ff} .j-n{color:#cfa9ff} .j-p{color:var(--fg-3)}
+.ts-kw{color:var(--patch)} .ts-fn{color:var(--get)} .ts-str{color:var(--post)} .ts-type{color:var(--put)}
+@media (max-width:900px){.compare{grid-template-columns:1fr}.compare .arrow{transform:rotate(90deg);padding:8px 0}}
+
+/* ---- 能力网格 ---- */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:24px}
+.card svg{color:var(--accent);margin-bottom:14px}
+.card h3{margin:0 0 8px;font-size:15px;font-weight:600}
+.card p{margin:0;color:var(--fg-2);font-size:13.5px}
+.card p code{font-family:var(--font-mono);font-size:12px;color:var(--fg);background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:1px 5px}
+@media (max-width:900px){.grid{grid-template-columns:1fr 1fr}}
+@media (max-width:620px){.grid{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow li{border-radius:14px!important}.flow li + li{border-inline-start:1px solid var(--border);border-top:0}}
+
+/* ---- 命令表 ---- */
+.cmds{border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.cmds table{width:100%;border-collapse:collapse;font-size:13.5px}
+.cmds th{text-align:start;padding:12px 16px;font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--fg-3);border-bottom:1px solid var(--border);background:var(--surface-2)}
+.cmds td{padding:12px 16px;border-bottom:1px solid var(--border);color:var(--fg-2)}
+.cmds tr:last-child td{border-bottom:0}
+.cmds code{font-family:var(--font-mono);color:var(--fg);font-size:12.5px}
+
+@media (max-width:600px){
+  .topnav .links a{display:none}
+  .topnav .ver{display:none}
+}
+
+/* ---- Footer ---- */
+footer{border-top:1px solid var(--border);padding:34px 0 44px;color:var(--fg-3);font-size:12.5px}
+footer .wrap{display:flex;gap:28px;flex-wrap:wrap;align-items:center}
+footer a{color:var(--fg-2)} footer a:hover{color:var(--fg)}
+footer .brand{font-size:14px}
+footer .copy{margin-inline-start:auto}
+</style>
+</head>
+<body>
+<nav class="topnav" data-od-id="topnav" aria-label="站点导航">
+  <div class="wrap">
+    <a class="brand" href="./index.html">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M9 3.4C7.3 3.4 6.5 4.6 6.5 6.2v3.2c0 1.6-.9 2.7-2.4 3.1v.4c1.5.4 2.4 1.5 2.4 3.1v3.2c0 1.6.8 2.8 2.5 2.8"/>
+        path d="M15 3.4c1.7 0 2.5 1.2 2.5 2.8v3.2c0 1.6.9 2.7 2.4 3.1v.4c-1.5.4-2.4 1.5-2.4 3.1v3.2c0 1.6-.8 2.8-2.5 2.8"/><path d="M10.4 12h3.8m-1.9-1.7 1.9 1.7-1.9 1.7"/>
+      </svg>
+      fapi
+    </a>
+    <span class="ver">v0.1.0</span>
+    <div class="links">
+      <a href="./docs.html">文档</a>
+      <a href="#workflow">工作流</a>
+      <a href="#features">能力</a>
+      <a href="#cli">命令</a>
+      <a href="https://www.npmjs.com/package/fapi-cli" target="_blank" rel="noopener">npm</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" data-od-id="hero">
+  <div class="wrap">
+    <span class="eyebrow">Swagger / OpenAPI → 前端开发管线</span>
+    <h1>接口文档<span class="hl">一条命令</span>，变成代码、Mock 与调试工作台</h1>
+    <p class="lede">fapi 读取你的 Swagger / OpenAPI 文档，生成带类型的 Service 请求代码与确定性 Mock 数据；Vite dev server 内自动拦截接口请求；再送你一个类 Postman 的本地调试工作台——文档、Mock 调试、真实请求、版本 diff 一站搞定。配置随仓库提交，零部署成本。</p>
+    <div class="install">
+      <code><span class="prompt">$ </span>npm i -D fapi-cli</code>
+      <button id="copy-install" aria-label="复制安装命令">复制</button>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" href="./docs.html">
+        快速开始
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+      <a class="btn btn-ghost" href="#workflow">看看它怎么工作</a>
+    </div>
+
+    <div class="term" data-od-id="terminal" aria-label="命令行演示">
+      <div class="term-bar"><i></i><i></i><i></i><span>fapi — zsh</span></div>
+      <div class="term-body"><span class="c"># 1) 初始化配置（指向你的 Swagger 文档）</span>
+<span class="g">$</span> <span class="w">fapi init</span>
+
+<span class="c"># 2) 生成 Service 与 Mock，并创建版本快照</span>
+<span class="g">$</span> <span class="w">fapi gen</span>
+<span class="b">user-center</span>
+  v1 → v2   doc f90293aa   端点 6
+  <span class="g">+</span> GET /api/users/{id}（getUsersById）
+  <span class="g">+</span> POST /api/users（createUser）
+  生成 11 个文件（含首次创建的请求实例 src/api/http.ts）
+
+<span class="c"># 3) Vite dev server 里自动拦截接口请求</span>
+<span class="g">$</span> <span class="w">pnpm dev</span>   <span class="c"># GET /api/users/42 → mock 数据，响应头 x-fapi-mock: user-center@v2</span>
+
+<span class="c"># 4) 打开调试工作台：文档 · Mock 调试 · 真实请求 · 版本 diff</span>
+<span class="g">$</span> <span class="w">fapi ui</span>   <span class="y">→ http://127.0.0.1:7777</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="workflow" data-od-id="workflow">
+    <div class="wrap">
+      <span class="sec-label">工作流</span>
+      <h2>三个命令，接入现有项目</h2>
+      <p class="sec-lede">不改变你的技术栈与目录习惯：配置文件随仓库提交，生成产物进你指定的目录，Mock 与代理只在开发期生效，生产构建零侵入。</p>
+      <ol class="flow">
+        <li>
+          <span class="num">01 / GEN</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+          <h3><code>fapi gen</code> 生成与同步</h3>
+          <p>解析 Swagger 2.0 / OpenAPI 3.0/3.1，按 tag 生成带类型的 service 函数与 Mock 文件；文档变更时增量同步，端点被移除的旧文件自动清理。</p>
+        </li>
+        <li>
+          <span class="num">02 / MOCK</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9 3h6M10 3v6.2L5.2 17A3 3 0 0 0 7.8 21h8.4a3 3 0 0 0 2.6-4.5L14 9.2V3M7.5 14.5h9"/></svg>
+          <h3><code>fApiMock()</code> 拦截</h3>
+          <p>Vite 插件在 dev server 最前置拦截接口请求，同版本返回相同数据（seed 稳定），改 mock 文件热更新即时生效；未命中的路由照常透传。</p>
+        </li>
+        <li>
+          <span class="num">03 / UI</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z"/></svg>
+          <h3><code>fapi ui</code> 调试工作台</h3>
+          <p>本地起一个类 Postman 工作台：浏览接口文档、直接调试 Mock、经代理发真实请求（无跨域限制）、查看版本 diff 与回滚。</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="compare" data-od-id="compare" style="border-block:1px solid var(--border);background:var(--surface)">
+    <div class="wrap">
+      <span class="sec-label">文档即代码</span>
+      <h2>你维护文档，fapi 维护代码</h2>
+      <p class="sec-lede">接口定义写在 Swagger 里，service 函数、TypeScript 类型、Mock 数据全部自动生成并保持同步——手抄字段名、忘记更新类型这类事不再发生。</p>
+      <div class="compare">
+        <div class="pane">
+          <header>openapi.yaml — 后端维护的文档</header>
+          <pre><span class="j-p">paths:</span>
+  /users/{id}:
+    <span class="j-k">get:</span>
+      <span class="j-k">operationId:</span> <span class="j-s">getUsersById</span>
+      <span class="j-k">parameters:</span>
+        - { <span class="j-k">name:</span> <span class="j-s">id</span>, <span class="j-k">in:</span> <span class="j-s">path</span>, <span class="j-k">schema:</span> { <span class="j-k">type:</span> <span class="j-s">integer</span> } }
+      <span class="j-k">responses:</span>
+        <span class="j-s">'200'</span>:
+          <span class="j-k">content:</span>
+            <span class="j-k">application/json:</span>
+              <span class="j-k">schema:</span> { <span class="j-k">$ref:</span> <span class="j-s">'#/UserInfo'</span> }</pre>
+        </div>
+        <div class="arrow" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h15M14 6l6 6-6 6"/></svg>
+        </div>
+        <div class="pane">
+          <header>src/api/user.ts — fapi 生成（勿手改）</header>
+          <pre><span class="ts-kw">import</span> { http } <span class="ts-kw">from</span> <span class="ts-str">'../http'</span>
+<span class="ts-kw">import type</span> { <span class="ts-type">UserInfo</span> } <span class="ts-kw">from</span> <span class="ts-str">'./types'</span>
+
+<span class="ts-kw">export function</span> <span class="ts-fn">getUsersById</span>(params: {
+  id: <span class="ts-type">number</span>
+  with_roles?: <span class="ts-type">boolean</span>
+}): <span class="ts-type">Promise</span>&lt;<span class="ts-type">UserInfo</span>&gt; {
+  <span class="ts-kw">return</span> http.<span class="ts-fn">get</span>&lt;<span class="ts-type">UserInfo</span>&gt;(
+    <span class="ts-str">`/api/users/${params.id}`</span>,
+    { params: { with_roles: params.with_roles } },
+  )
+}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" data-od-id="features">
+    <div class="wrap">
+      <span class="sec-label">能力</span>
+      <h2>覆盖前端接口开发全流程</h2>
+      <p class="sec-lede">从文档解析到版本追溯的每一步都是命令与配置，没有看不见的黑盒。</p>
+      <div class="grid">
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 6 3 12l5 6M16 6l5 6-5 6M13 4l-2 16"/></svg>
+          <h3>带类型的 Service 生成</h3>
+          <p>按 tag 分文件、JSDoc 注释、路径参数插值、<code>Omit</code> 剔除只读字段；axios / fetch 适配器首次生成后归你所有，不再覆盖。</p>
+        </div>
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+          <h3>确定性 Mock</h3>
+          <p><code>seed</code> 稳定模式：同版本同端点返回相同数据，前后端与同事之间看到的是同一份「假数据」；手改过的 mock 文件 gen 自动跳过。</p>
+        </div>
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 17 10 11 14 15 20 7M15 7h5v5"/></svg>
+          <h3>Vite dev 拦截</h3>
+          <p>dev server 内最前置中间件，命中即返回 Mock（响应头 <code>x-fapi-mock</code> 标识），未命中透传业务代理；生产构建零侵入。</p>
+        </div>
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z"/></svg>
+          <h3>类 Postman 工作台</h3>
+          <p>接口文档浏览、Mock 调试、真实请求（本机代理转发，无跨域）、全局认证头与发送前脚本，URL 可直达任意接口。</p>
+        </div>
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="2.3"/><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="9" r="2.3"/><path d="M6 8.3v8.4M18 11.3a6 6 0 0 1-6 4.7h-2"/></svg>
+          <h3>版本管理与 diff</h3>
+          <p>每次 gen 产生版本快照：新增/移除/修改的端点一目了然，字段级 diff 可展开，支持一键回滚产物；文档未变时自动跳过。</p>
+        </div>
+        <div class="card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <h3>多项目 · 多环境</h3>
+          <p>一份配置管理多个后端服务，各自独立子目录与版本空间；环境白名单供工作台代理真实请求，认证凭据本地保存不入库。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cli" data-od-id="cli" style="border-block:1px solid var(--border);background:var(--surface)">
+    <div class="wrap">
+      <span class="sec-label">命令</span>
+      <h2>CLI 一览</h2>
+      <p class="sec-lede">全部能力都有对应命令，支持 <code style="font-family:var(--font-mono);font-size:13px">--json</code> 供脚本消费与 CI 集成。</p>
+      <div class="cmds">
+        <table>
+          <thead><tr><th>命令</th><th>作用</th><th>常用选项</th></tr></thead>
+          <tbody>
+            <tr><td><code>fapi init</code></td><td>交互式生成 fapi.config.ts</td><td>—</td></tr>
+            <tr><td><code>fapi gen</code></td><td>生成 service + mock + 版本快照</td><td><code>--force</code> <code>--dry</code> <code>--only-mock</code></td></tr>
+            <tr><td><code>fapi list</code></td><td>项目、端点数与版本状态</td><td><code>--json</code></td></tr>
+            <tr><td><code>fapi diff</code></td><td>两版本端点级变更</td><td><code>--from</code> <code>--to</code></td></tr>
+            <tr><td><code>fapi rollback</code></td><td>回滚生成产物到快照</td><td><code>--to v2</code></td></tr>
+            <tr><td><code>fapi doctor</code></td><td>配置 / 文档可达性 / 产物体检</td><td>—</td></tr>
+            <tr><td><code>fapi ui</code></td><td>启动本地调试工作台</td><td><code>--port</code> <code>--no-open</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer data-od-id="footer">
+  <div class="wrap">
+    <span class="brand mono">fapi</span>
+    <a href="./docs.html">文档</a>
+    <a href="https://www.npmjs.com/package/fapi-cli" target="_blank" rel="noopener">npm · fapi-cli</a>
+    <span>MIT License</span>
+    <span class="copy">© 2026 fapi contributors · 演示站点</span>
+  </div>
+</footer>
+
+<script>
+// 安装命令复制
+document.getElementById('copy-install').addEventListener('click', function () {
+  var text = 'npm i -D fapi-cli'
+  var done = function () { this.textContent = '已复制'; var b = this; setTimeout(function () { b.textContent = '复制' }, 1600) }.bind(this)
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback)
+  else fallback()
+  function fallback() {
+    var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+    document.body.appendChild(ta); ta.select()
+    try { document.execCommand('copy'); done() } catch (e) { /* 忽略 */ }
+    ta.remove()
+  }
+})
+</script>
+</body>
+</html>

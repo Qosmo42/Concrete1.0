@@ -1,0 +1,188 @@
+openapi: 3.0.3
+info:
+  title: 用户中心 API（示例）
+  version: 1.2.0
+  description: 用于 fapi 端到端验证的示例文档
+paths:
+  /api/users/{id}:
+    get:
+      operationId: getUsersById
+      summary: 获取用户详情
+      description: 按用户 ID 返回基础信息与角色列表
+      tags: [用户]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: with_roles
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: 用户详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/UserInfo' }
+        '404':
+          description: 用户不存在
+    put:
+      operationId: updateUser
+      summary: 更新用户
+      tags: [用户]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: 昵称 }
+                avatar: { type: string, format: uri }
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  data: { $ref: '#/components/schemas/UserInfo' }
+  /api/users:
+    get:
+      operationId: getUsers
+      summary: 用户列表
+      tags: [用户]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 分页数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  data:
+                    type: object
+                    properties:
+                      list:
+                        type: array
+                        items: { $ref: '#/components/schemas/UserInfo' }
+                      total: { type: integer }
+    post:
+      operationId: createUser
+      summary: 创建用户
+      tags: [用户]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 20 }
+                email: { type: string, format: email }
+                roles:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  data: { $ref: '#/components/schemas/UserInfo' }
+        '400':
+          description: 参数错误
+  /api/users/export:
+    get:
+      operationId: exportUsers
+      summary: 导出用户列表
+      tags: [用户]
+      responses:
+        '200':
+          description: 导出结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  data:
+                    type: object
+                    properties:
+                      url: { type: string, format: uri }
+                      total: { type: integer }
+  /api/auth/token/refresh:
+    post:
+      operationId: refreshToken
+      summary: 刷新访问令牌
+      deprecated: true
+      tags: [认证]
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 新令牌
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  data:
+                    type: object
+                    properties:
+                      access_token: { type: string }
+                      expires_in: { type: integer }
+components:
+  schemas:
+    RoleItem:
+      type: object
+      required: [id, name, code]
+      properties:
+        id: { type: integer }
+        name: { type: string, description: 角色名 }
+        code: { type: string, description: 权限码 }
+    UserInfo:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: { type: integer, description: 用户 ID }
+        name: { type: string, description: 用户昵称 }
+        email: { type: string, format: email }
+        avatar: { type: string, format: uri }
+        roles:
+          type: array
+          description: 角色列表
+          items: { $ref: '#/components/schemas/RoleItem' }
+        created_at: { type: string, format: date-time }
