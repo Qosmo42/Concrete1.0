@@ -1,0 +1,102 @@
+# 13 · Health score, renewal timeline and expansion triggers
+# Hypothetical template. Weights and thresholds are starting assumptions; re-fit them
+# against your own churn history (see backtest section) before anyone is paid on them.
+
+health_score:
+  scale: 0-100
+  refresh: daily (usage), weekly (support, relationship), monthly (commercial)
+  owner: CS Ops
+  components:
+    usage:
+      weight: 0.40
+      inputs:
+        seat_utilization: "weekly_active_users / licensed_seats (cap at 1.0)"
+        core_action_trend: "core actions last 30d / avg of prior 60d, per 30d"
+      scoring: "50 pts utilization (>=0.8 = 50, 0.5 = 25, <0.3 = 0, linear between) + 50 pts trend (>=1.0 = 50, 0.8 = 25, <0.6 = 0)"
+    adoption_breadth:
+      weight: 0.15
+      inputs:
+        modules_active: "modules with >=1 weekly active user / modules purchased"
+        teams_active: "distinct departments with weekly active users"
+      scoring: "modules_active x 70 + min(teams_active, 3) x 10"
+    support:
+      weight: 0.15
+      inputs:
+        p1_tickets_90d: "count"
+        csat_90d: "average, 1-5"
+        open_escalations: "count"
+      scoring: "start 100; -25 per P1 in 90d; -30 if any open exec escalation; -20 if CSAT < 4.0; floor 0"
+    relationship:
+      weight: 0.20
+      inputs:
+        champion_present: "named champion still employed in same role (job-change alert)"
+        exec_sponsor_touch_90d: "meeting with economic buyer or exec sponsor in last 90d"
+        engaged_contacts: "contacts with a meeting or reply in last 90d"
+      scoring: "40 champion_present + 30 exec_sponsor_touch_90d + min(engaged_contacts, 3) x 10"
+    commercial:
+      weight: 0.10
+      inputs:
+        invoices_past_due_30: "boolean"
+        contracted_usage_consumed_pace: "consumed / (committed x elapsed_term_fraction)"
+      scoring: "start 100; -50 if past due 30+; -30 if pace < 0.6; floor 0"
+  bands:
+    green: ">= 70"
+    yellow: "50-69"
+    red: "< 50"
+  overrides:
+    - "champion_present = false -> cap at yellow until re-threaded"
+    - "customer-stated intent to churn or RFP for replacement -> red regardless of score"
+  backtest:
+    method: "score every account as of T-180 for renewals in the last 4 quarters; compare churn+contraction rate by band"
+    pass_criteria: "red churn rate >= 3x green churn rate; at least 60% of churned ARR was red or yellow at T-180"
+
+renewal_timeline:
+  - day: T-180
+    owner: CSM
+    actions: ["Health review with AM", "Confirm economic buyer and procurement contact", "Pull usage baseline vs success criteria from the original deal", "Check notice-of-non-renewal clause and auto-renew terms"]
+    exit: "Risk rating set in CRM (Renewal_Risk__c), save plan opened if red"
+  - day: T-150
+    owner: AM
+    actions: ["Exec sponsor touchpoint", "Identify expansion hypotheses (seats, usage, modules, new team)"]
+    exit: "Expansion_Hypothesis__c populated or explicitly none"
+  - day: T-120
+    owner: AM + CSM
+    actions: ["Executive business review with quantified value delivered", "Agree next-term success criteria", "Preview commercial options: flat, expansion, multi-year"]
+    exit: "EBR held with economic buyer; renewal opportunity created at forecast amount"
+  - day: T-90
+    owner: AM
+    actions: ["Send renewal proposal", "Start security and procurement review", "Price increase communicated if applicable"]
+    exit: "Proposal delivered; procurement path mapped with dates"
+  - day: T-60
+    owner: AM + Deal Desk
+    actions: ["Redlines", "Discount approvals per matrix"]
+    exit: "Order form in legal review"
+  - day: T-30
+    owner: AM
+    actions: ["Signature", "Escalate to CRO if unsigned and red"]
+    exit: "Closed won or formal at-risk escalation"
+
+expansion_triggers:
+  seat:
+    rule: "weekly_active_users / licensed_seats >= 0.85 for 3 consecutive weeks"
+    play: "true-up or next seat block; quote before overage friction"
+  usage:
+    rule: "projected_consumption = consumed_to_date / months_elapsed x term_months; trigger at >= 1.0 x commitment before month 9"
+    play: "pre-purchase next tier at committed rate; avoid surprise overage invoice"
+  module:
+    rule: "usage pattern matching module's job-to-be-done OR support tickets requesting the capability"
+    play: "scoped 30-day pilot with success criteria"
+  new_team:
+    rule: "users from a department not in contract >= 5 OR exec sponsor intro to adjacent leader"
+    play: "land-adjacent motion; new opportunity owned by AM, sourced credit to CSM"
+
+save_plays:
+  low_adoption: "30-day re-onboarding sprint; named admin; weekly usage check-ins; success criteria reset"
+  champion_left: "re-thread within 14 days: new owner meeting, value recap, exec sponsor call"
+  budget_cut: "right-size offer (fewer seats or lower tier) to protect logo; multi-year at flat price for budget certainty"
+  competitor_eval: "exec-to-exec call; side-by-side on their success criteria; migration cost estimate"
+  product_gap: "product leader call; dated roadmap commitment in writing only if engineering has signed off"
+
+account_plan_row_csv: |
+  account_id,account_name,arr,renewal_date,days_to_renewal,health_score,band,champion_present,exec_touch_90d,seat_util,usage_pace,expansion_trigger,expansion_hypothesis,expansion_arr_estimate,risk_reason,save_play,owner_csm,owner_am,next_step,next_step_date
+  A-1042,Example Co,84000,2027-06-30,192,52,yellow,false,true,0.74,0.91,none,"add finance team module",18000,"champion left in Oct",champion_left,J.Smith,R.Lee,"exec sponsor meeting",2027-01-08

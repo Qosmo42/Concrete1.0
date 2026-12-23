@@ -1,0 +1,24 @@
+# Template 09 · PQA scoring and routing config
+# Companion to playbooks/09-plg-plus-slg.md. All thresholds are [Assumption] starting points; recalibrate monthly.
+pqa_model:
+  version: "v1.0"
+  window_days: 14
+  exclusions: [agency, edu, personal_domain_unmatched, icp_tier_excluded]
+  components:
+    fit:       {max: 30, map: {A: 30, B: 20, C: 5, Excluded: 0}}
+    breadth:   {max: 25, wau_bands: [{min: 10, pts: 25}, {min: 5, pts: 16}, {min: 2, pts: 8}]}
+    depth:     {max: 20, pts_per_event: 2, events: ["{{depth_event_1}}", "{{depth_event_2}}"]}
+    momentum:  {max: 15, rule: "WAU up 20%+ WoW, or 3+ new active users from zero"}
+    intent:    {max: 10, lookback_days: 7, events: [pricing_viewed, plan_limit_hit, sso_settings_viewed]}
+  thresholds: {pqa: 65, hot_pqa: 80, eligible_tiers: [A, B]}
+  gates: {require_activation: true, exclude_declining_weeks: 3, exclude_open_escalation: true}
+routing:
+  - {when: "hot_pqa AND tier == A AND owned", to: account_owner, sla_business_hours: 4, alert: slack}
+  - {when: "pqa AND tier == A AND NOT owned", to: ae_round_robin, sla_business_hours: 8}
+  - {when: "pqa AND tier == B", to: product_specialist, sla_business_hours: 8}
+  - {when: "pqa AND paying_self_serve", to: account_manager, sla_business_hours: 16}
+  - {when: "otherwise", to: in_product_nudges}
+credit:
+  sales_assisted_contracts: full
+  self_serve_upgrades_in_pqa: "ARR above self_serve_mrr_at_pqa_entry x 12 only"
+holdout: {share: 0.20, assignment: "hash(account_id) at PQA entry", min_duration_days: 90}

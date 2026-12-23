@@ -1,0 +1,196 @@
+# 12 · Account research spec: prompt, output schema, verification rules, eval rubric
+# Hypothetical template. Replace {{variables}} and the example ICP fields with your own.
+# The pipeline that runs this spec (Clay, n8n, a Python job) must:
+#   1. Fetch and store source documents itself; the model never browses.
+#   2. Pass each document with a stable doc_id and its URL.
+#   3. Validate the model output against output_schema; retry once on failure.
+#   4. Run verification_rules on every claim before anything is written to the CRM.
+
+version: 1.3
+owner: RevOps (GTM engineering)
+model_settings:
+  temperature_or_effort: "lowest setting your provider allows for extraction"
+  max_documents_per_account: 12
+  max_input_tokens_per_account: 60000
+  output_format: "provider structured-output / JSON-schema mode; else validate and retry"
+
+system_prompt: |
+  You are a research analyst preparing a B2B account brief for {{seller_company}}, which sells
+  {{product_one_liner}} to {{buyer_persona}}.
+
+  Rules:
+  - Use ONLY the documents provided between <doc> tags. Do not use prior knowledge about the company.
+  - Every claim must include the doc_id it came from and a verbatim quote of 30 words or fewer
+    copied exactly from that document. If you cannot quote it, do not claim it.
+  - If a field has no support in the documents, return null for the value and "not_found" for status.
+    Never guess. A null is a correct answer.
+  - Dates: use the document's own date. If a document is older than {{max_age_days}} days,
+    set stale = true on any claim drawn from it.
+  - Do not infer headcount, revenue or budget from indirect hints. Only report numbers stated in a document.
+  - Do not write outreach copy. Output the JSON object only.
+
+user_prompt_template: |
+  Account: {{account_name}} ({{account_domain}})
+  Research date: {{run_date}}
+  Our ICP hypotheses to test: {{icp_hypotheses}}
+  Competitors we track: {{competitor_list}}
+
+  Documents:
+  {{#each documents}}
+  <doc doc_id="{{doc_id}}" source_type="{{source_type}}" url="{{url}}" published="{{published_date}}">
+  {{text}}
+  </doc>
+  {{/each}}
+
+  Fill the schema. Return one JSON object.
+
+output_schema:
+  $schema: "https://json-schema.org/draft/2020-12/schema"
+  title: AccountResearchBrief
+  type: object
+  additionalProperties: false
+  required: [account_domain, run_date, strategic_priorities, initiatives, tech_stack, hiring_signals, competitor_mentions, risks, icp_fit, open_questions]
+  $defs:
+    evidence:
+      type: object
+      additionalProperties: false
+      required: [doc_id, quote, published, stale]
+      properties:
+        doc_id: {type: string}
+        quote: {type: string, maxLength: 240}
+        published: {type: [string, "null"], description: "YYYY-MM-DD"}
+        stale: {type: boolean}
+    claim:
+      type: object
+      additionalProperties: false
+      required: [statement, confidence, evidence]
+      properties:
+        statement: {type: string, maxLength: 300}
+        confidence: {type: string, enum: [high, medium, low]}
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: {$ref: "#/$defs/evidence"}
+  properties:
+    account_domain: {type: string}
+    run_date: {type: string}
+    strategic_priorities:
+      type: array
+      maxItems: 5
+      items: {$ref: "#/$defs/claim"}
+    initiatives:
+      description: "Named projects, migrations, launches or programs with an owner or date"
+      type: array
+      maxItems: 5
+      items:
+        type: object
+        additionalProperties: false
+        required: [name, owner_title, timing, claim]
+        properties:
+          name: {type: string}
+          owner_title: {type: [string, "null"]}
+          timing: {type: [string, "null"]}
+          claim: {$ref: "#/$defs/claim"}
+    tech_stack:
+      type: array
+      maxItems: 15
+      items:
+        type: object
+        additionalProperties: false
+        required: [tool, category, claim]
+        properties:
+          tool: {type: string}
+          category: {type: string}
+          claim: {$ref: "#/$defs/claim"}
+    hiring_signals:
+      type: array
+      maxItems: 8
+      items:
+        type: object
+        additionalProperties: false
+        required: [role_title, team, keywords, claim]
+        properties:
+          role_title: {type: string}
+          team: {type: [string, "null"]}
+          keywords: {type: array, items: {type: string}, maxItems: 6}
+          claim: {$ref: "#/$defs/claim"}
+    competitor_mentions:
+      type: array
+      maxItems: 5
+      items:
+        type: object
+        additionalProperties: false
+        required: [competitor, context, claim]
+        properties:
+          competitor: {type: string}
+          context: {type: string, enum: [current_customer, evaluating, former_customer, partner, unclear]}
+          claim: {$ref: "#/$defs/claim"}
+    risks:
+      description: "Layoffs, hiring freezes, leadership exits, acquisitions, cost-cutting language"
+      type: array
+      maxItems: 5
+      items: {$ref: "#/$defs/claim"}
+    icp_fit:
+      type: object
+      additionalProperties: false
+      required: [hypotheses]
+      properties:
+        hypotheses:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [hypothesis, status, claim]
+            properties:
+              hypothesis: {type: string}
+              status: {type: string, enum: [supported, contradicted, not_found]}
+              claim: {oneOf: [{$ref: "#/$defs/claim"}, {type: "null"}]}
+    open_questions:
+      description: "What a rep must ask on the first call because documents did not answer it"
+      type: array
+      maxItems: 5
+      items: {type: string, maxLength: 200}
+
+verification_rules:
+  - id: V1_quote_exists
+    check: "Normalized quote (lowercase, collapsed whitespace, straight quotes) is a substring of the stored text for doc_id"
+    on_fail: "drop the claim; increment unsupported_claims"
+  - id: V2_doc_id_valid
+    check: "doc_id exists in the document set passed for this account"
+    on_fail: "drop the claim"
+  - id: V3_entity_match
+    check: "Document is about the target account (domain or legal name appears in doc, not a namesake)"
+    on_fail: "drop all claims from the doc; flag account for human review"
+  - id: V4_numbers_quoted
+    check: "Any digit in statement also appears in the quote"
+    on_fail: "drop the claim"
+  - id: V5_staleness
+    check: "published within max_age_days, else stale = true and confidence capped at low"
+    on_fail: "rewrite stale and confidence"
+  - id: V6_account_gate
+    check: "unsupported_claims / total_claims <= 0.10"
+    on_fail: "do not write to CRM; route to research queue"
+
+crm_mapping:
+  # Salesforce-style custom fields on Account. Long text lives in a related object or note.
+  Research_Brief_JSON__c: "full verified JSON (long text area)"
+  Research_Top_Priority__c: "strategic_priorities[0].statement"
+  Research_Primary_Initiative__c: "initiatives[0].name + timing"
+  Research_Competitor__c: "competitor_mentions[0].competitor where context = current_customer"
+  Research_Risk_Flag__c: "true if risks not empty"
+  Research_Run_Date__c: "run_date"
+  Research_Claim_Count__c: "count of verified claims"
+  Research_Status__c: "Verified | Needs Review | Insufficient Sources"
+
+eval_rubric:
+  golden_set_size: 50            # accounts, hand-labeled by two reps, disagreements resolved by RevOps
+  sample_per_release: 25         # accounts re-scored on every prompt or model change
+  field_level_metrics:
+    precision: "correct claims / claims made (target >= 0.92)"
+    coverage: "fields with a correct non-null value / fields where the golden set has a value (target >= 0.70)"
+    false_null_rate: "fields returned null where golden set has a value"
+    unsupported_rate: "claims dropped by V1 to V4 / claims made (target <= 0.05)"
+    entity_error_rate: "accounts with any V3 failure / accounts (target <= 0.02)"
+  grading_labels: [correct, partially_correct, wrong, unsupported, stale_presented_as_current]
+  ship_gate: "precision and unsupported_rate both meet target on the 25-account sample; no entity errors"
