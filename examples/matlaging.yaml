@@ -1,0 +1,107 @@
+# Matlagingsmodus: Sov1-3 tilluft, Stue avtrekk, alle på full hastighet.
+# Forutsetter at vento_v1 er satt opp og at viftene heter fan.vento_stue,
+# fan.vento_sov2 og fan.vento_sov3. Sov1 følger Stue via paret (inn ved ventilasjon).
+#
+# Rammer:
+#  - Start når Bora-viften trekker > 20 W i 1 min (plugg-effekt, ikke bryter:
+#    bryteren er bare strømforsyning og står alltid på), eller manuelt.
+#  - Stopp 10 min etter < 5 W, etter maks 90 min, eller ved HA-oppstart.
+#  - Forrige hastighet og airflow lagres i en snapshot og settes tilbake.
+#  - CO2/fukt- og utluftingsautomasjonene må sjekke
+#    input_boolean.ventilasjon_matlaging = off, så de ikke overstyrer.
+
+input_boolean:
+  ventilasjon_matlaging:
+    name: Ventilasjon matlaging
+    icon: mdi:stove
+
+script:
+  hjem_ventilasjon_matlaging_start:
+    alias: Hjem - Ventilasjon - Matlaging start
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.ventilasjon_matlaging
+        state: "off"
+      - action: scene.create
+        data:
+          scene_id: ventilasjon_for_matlaging
+          snapshot_entities:
+            - fan.vento_stue
+            - fan.vento_sov2
+            - fan.vento_sov3
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ventilasjon_matlaging
+      - action: fan.turn_on
+        target:
+          entity_id: fan.vento_stue
+        data:
+          percentage: 100
+          preset_mode: ventilation  # Stue ut, Sov1 inn via paret
+      - action: fan.turn_on
+        target:
+          entity_id:
+            - fan.vento_sov2
+            - fan.vento_sov3
+        data:
+          percentage: 100
+          preset_mode: air_supply
+
+  hjem_ventilasjon_matlaging_stopp:
+    alias: Hjem - Ventilasjon - Matlaging stopp
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.ventilasjon_matlaging
+        state: "on"
+      - action: scene.turn_on
+        target:
+          entity_id: scene.ventilasjon_for_matlaging
+        continue_on_error: true
+      # Fallback hvis snapshot mangler (f.eks. etter restart): varmegjenvinning.
+      - if:
+          - condition: template
+            value_template: "{{ states('scene.ventilasjon_for_matlaging') in ['unknown', 'unavailable'] }}"
+        then:
+          - action: fan.set_preset_mode
+            target:
+              entity_id: [fan.vento_stue, fan.vento_sov2, fan.vento_sov3]
+            data:
+              preset_mode: heat_recovery
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ventilasjon_matlaging
+
+automation:
+  - id: kjokken_ventilasjon_matlaging_bora_pa
+    alias: Kjøkken - Ventilasjon matlaging - Bora på
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.ventilator_power
+        above: 20
+        for: { minutes: 1 }
+    actions:
+      - action: script.hjem_ventilasjon_matlaging_start
+
+  - id: kjokken_ventilasjon_matlaging_slutt
+    alias: Kjøkken - Ventilasjon matlaging - Slutt
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.ventilator_power
+        below: 5
+        for: { minutes: 10 }
+      - trigger: state
+        entity_id: input_boolean.ventilasjon_matlaging
+        to: "on"
+        for: { minutes: 90 }
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ventilasjon_matlaging
+        state: "on"
+    actions:
+      - action: script.hjem_ventilasjon_matlaging_stopp
