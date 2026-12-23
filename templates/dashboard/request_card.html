@@ -1,0 +1,109 @@
+<div class="card border-0 shadow-sm p-4 mb-3">
+    <div class="d-flex justify-content-between align-items-start gap-3">
+        <div>
+            <span class="eyebrow">
+                {{ 'Lending' if r.item.owner_id == current_user.id else 'Borrowing' }}
+            </span>
+            <h4 class="mt-2">{{ r.item.name }}</h4>
+        </div>
+
+        <span class="badge rounded-pill text-bg-light">
+            {{ r.status.replace('_', ' ') | title }}
+        </span>
+    </div>
+
+    <p class="text-muted small">
+        {% if r.item.owner_id == current_user.id %}
+            Borrower: {{ r.borrower.full_name }}
+        {% else %}
+            Lender: {{ r.item.owner.full_name }}
+        {% endif %}
+    </p>
+
+    <div class="row g-3 small">
+        <div class="col-md-6">
+            <strong>Borrowing date</strong>
+            <div>{{ r.borrow_date.strftime('%d %b %Y') }}</div>
+        </div>
+
+        <div class="col-md-6">
+            <strong>Return date</strong>
+            <div>{{ r.return_date.strftime('%d %b %Y') }}</div>
+        </div>
+
+        <div class="col-md-6">
+            <strong>Pickup location</strong>
+            <div>{{ r.pickup_location }}</div>
+        </div>
+
+        <div class="col-md-6">
+            <strong>Return location</strong>
+            <div>{{ r.return_location }}</div>
+        </div>
+    </div>
+
+    {% if r.message %}
+        <div class="privacy-note mt-3">
+            {{ r.message }}
+        </div>
+    {% endif %}
+
+    {% if r.is_overdue %}
+        <div class="text-danger small mt-3">
+            <i class="bi bi-clock"></i>
+            Overdue by {{ r.overdue_days }} day(s)
+        </div>
+    {% elif r.status in ('approved', 'return_requested') and today is defined %}
+        {% set days_left = (r.return_date - today).days %}
+        {% if days_left == 0 %}
+            <div class="text-danger small mt-3">
+                <i class="bi bi-clock"></i> Return due today
+            </div>
+        {% elif days_left == 1 %}
+            <div class="text-warning-emphasis small mt-3">
+                <i class="bi bi-calendar-event"></i> Return due tomorrow
+            </div>
+        {% endif %}
+    {% endif %}
+
+    {% set owner = r.item.owner_id == current_user.id %}
+
+    {% set actions = [] %}
+
+    {% if r.status == 'pending' %}
+        {% if owner %}
+            {% set actions = [
+                ('approve', 'Approve', 'primary'),
+                ('reject', 'Reject', 'outline-danger')
+            ] %}
+        {% else %}
+            {% set actions = [
+                ('cancel', 'Cancel request', 'outline-danger')
+            ] %}
+        {% endif %}
+    {% elif r.status == 'approved' and not owner %}
+        {% set actions = [
+            ('request_return', 'Request return confirmation', 'primary')
+        ] %}
+    {% elif r.status == 'return_requested' and owner %}
+        {% set actions = [
+            ('confirm_return', 'Confirm return', 'primary')
+        ] %}
+    {% endif %}
+
+    {% if actions %}
+    <div class="d-flex flex-wrap gap-2 mt-4">
+        {% for endpoint, label, style in actions %}
+        <form method="POST"
+              data-confirm="{{ label }}?"
+              action="{{ url_for('borrowing.' ~ endpoint, request_id=r.id) }}">
+            <input type="hidden" name="csrf_token"
+                   value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-{{ style }}">
+                {{ label }}
+            </button>
+        </form>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>

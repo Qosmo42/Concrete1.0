@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Borrow {{ item.name }} — ShareShelf{% endblock %}
+
+{% block content %}
+<section class="section-space">
+<div class="container" style="max-width: 760px">
+
+    <a href="{{ url_for('items.detail', item_id=item.id) }}">
+        <i class="bi bi-arrow-left"></i> Back to item
+    </a>
+
+    <div class="mt-4 mb-4">
+        <span class="eyebrow">Sharing made simple</span>
+        <h1 class="mt-2">Request to borrow</h1>
+        <p class="text-muted">
+            {{ item.name }} · Maximum {{ item.max_borrow_days }} days
+        </p>
+    </div>
+
+    <form method="POST" class="card border-0 shadow-sm p-4">
+        <input type="hidden" name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label for="borrow-date" class="form-label">
+                    Borrowing date
+                </label>
+                <input type="date" class="form-control"
+                       id="borrow-date" name="borrow_date"
+                       min="{{ today }}"
+                       value="{{ form.get('borrow_date', today) }}"
+                       required>
+            </div>
+
+            <div class="col-md-6">
+                <label for="return-date" class="form-label">
+                    Return date
+                </label>
+                <input type="date" class="form-control"
+                       id="return-date" name="return_date"
+                       value="{{ form.get('return_date', '') }}"
+                       required>
+            </div>
+        </div>
+
+        {% set preferred = item.pickup_location or '' %}
+        {% set default_pickup = preferred if preferred in locations else ('Other' if preferred else '') %}
+        {% set pickup = form.get('pickup_location', default_pickup) %}
+
+        <label for="borrow-pickup" class="form-label mt-4">
+            Pickup location
+        </label>
+
+        <select class="form-select" name="pickup_location"
+                id="borrow-pickup" required>
+            <option value="">Select location</option>
+            {% for location in locations %}
+            <option value="{{ location }}"
+                {{ 'selected' if pickup == location }}>
+                {{ location }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <input class="form-control mt-2"
+               name="custom_pickup" id="custom-pickup"
+               maxlength="120" placeholder="Enter pickup location"
+               value="{{ form.get('custom_pickup', preferred if default_pickup == 'Other' else '') }}">
+
+        <div class="form-check mt-4">
+            <input type="checkbox" class="form-check-input"
+                   name="same_location" id="same-location"
+                   value="1"
+                   {{ 'checked' if not form or form.get('same_location') == '1' }}>
+            <label class="form-check-label" for="same-location">
+                Return at the same location
+            </label>
+        </div>
+
+        <div id="return-location-fields" class="mt-3">
+            <label for="borrow-return" class="form-label">
+                Return location
+            </label>
+
+            <select class="form-select" name="return_location"
+                    id="borrow-return">
+                <option value="">Select location</option>
+                {% for location in locations %}
+                <option value="{{ location }}"
+                    {{ 'selected' if form.get('return_location') == location }}>
+                    {{ location }}
+                </option>
+                {% endfor %}
+            </select>
+
+            <input class="form-control mt-2"
+                   name="custom_return" id="custom-return"
+                   maxlength="120" placeholder="Enter return location"
+                   value="{{ form.get('custom_return', '') }}">
+        </div>
+
+        <label for="borrow-message" class="form-label mt-4">
+            Message to lender (optional)
+        </label>
+
+        <textarea class="form-control" name="message"
+                  id="borrow-message" maxlength="500"
+                  rows="3">{{ form.get('message', '') }}</textarea>
+
+        <p class="small text-muted mt-3">
+            Your request must be approved by the item owner.
+            Borrowing is completely free.
+        </p>
+
+        <button class="btn btn-primary mt-2" type="submit">
+            Send borrowing request
+        </button>
+    </form>
+</div>
+</section>
+{% endblock %}

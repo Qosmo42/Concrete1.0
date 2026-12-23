@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }} — ShareShelf{% endblock %}
+
+{% block content %}
+<section class="section-space">
+<div class="container">
+
+    <a href="{{ url_for('items.browse') }}">
+        <i class="bi bi-arrow-left"></i> Back to marketplace
+    </a>
+
+    <div class="row g-5 mt-3 align-items-start">
+
+        <div class="col-lg-6">
+            <img class="detail-photo"
+                 src="{{ url_for('items.image', item_id=item.id) }}"
+                 alt="{{ item.name }}">
+        </div>
+
+        <div class="col-lg-6">
+            <span class="eyebrow">{{ item.category }}</span>
+            <h1 class="mt-3">{{ item.name }}</h1>
+
+            <span class="item-status {{ 'status-available' if item.is_available else 'status-muted' }}">
+                {{ 'Available' if item.is_available else ('Borrowed' if item.is_borrowed else 'Unavailable') }}
+            </span>
+
+            <h3 class="free-label mt-4">Free to borrow</h3>
+
+            <p class="item-description mt-4">{{ item.description }}</p>
+
+            <dl class="detail-facts">
+                <dt>Condition</dt>
+                <dd>{{ item.condition }}</dd>
+
+                <dt>Maximum duration</dt>
+                <dd>{{ item.max_borrow_days }} days</dd>
+
+                <dt>Shared by</dt>
+                <dd>{{ item.owner.display_name }} · {{ item.owner.department }}</dd>
+
+                <dt>Preferred pickup</dt>
+                <dd>{{ item.pickup_location or 'To be arranged' }}</dd>
+            </dl>
+
+            {% if item.owner_id == current_user.id %}
+                {% if not item.is_borrowed %}
+                <a class="btn btn-primary"
+                   href="{{ url_for('items.edit', item_id=item.id) }}">
+                    Edit listing
+                </a>
+                {% endif %}
+            {% elif item.is_demo != current_user.is_demo and not current_user.is_admin %}
+                <div class="privacy-note">
+                    This is a sample listing for demonstration.
+                </div>
+            {% elif current_user.is_admin %}
+                <div class="privacy-note">
+                    Administrator viewing mode.
+                </div>
+            {% elif item.is_available %}
+                <a class="btn btn-primary"
+                   href="{{ url_for('borrowing.borrow', item_id=item.id) }}">
+                    Request to borrow
+                </a>
+            {% else %}
+                <div class="privacy-note">
+                    This item is currently unavailable.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</section>
+{% endblock %}

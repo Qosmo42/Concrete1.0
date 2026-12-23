@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit listing' if item else 'Share an item' }} — ShareShelf{% endblock %}
+
+{% block content %}
+<section class="section-space">
+<div class="container listing-form-shell">
+
+    <a href="{{ url_for('dashboard.index') }}">
+        <i class="bi bi-arrow-left"></i> My dashboard
+    </a>
+
+    <span class="eyebrow d-block mt-4">Give something another life</span>
+
+    <h1 class="mt-2">
+        {{ 'Edit your listing.' if item else 'Share an item.' }}
+    </h1>
+
+    <p class="text-muted">
+        A small contribution can make someone else's day easier.
+    </p>
+
+    {% set values = request.form %}
+    {% set pickup = values.get('pickup_location', item.pickup_location if item else '') or '' %}
+    {% set custom = pickup == 'Other' or (pickup and pickup not in locations) %}
+
+    <form method="POST" enctype="multipart/form-data"
+          class="form-card mt-4">
+
+        <input type="hidden" name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <div class="mb-4">
+            <label class="form-label" for="name">Item name</label>
+            <input id="name" name="name" class="form-control"
+                   maxlength="120" minlength="2" required
+                   value="{{ values.get('name', item.name if item else '') }}"
+                   placeholder="e.g. Scientific calculator">
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label" for="description">Description</label>
+            <textarea id="description" name="description"
+                      class="form-control" rows="4"
+                      minlength="10" maxlength="2000"
+                      required>{{ values.get('description', item.description if item else '') }}</textarea>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <label class="form-label" for="category">Category</label>
+                <select id="category" name="category" class="form-select" required>
+                    <option value="">Select category</option>
+                    {% for category in categories %}
+                    <option value="{{ category }}"
+                        {% if values.get('category', item.category if item else '') == category %}selected{% endif %}>
+                        {{ category }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label" for="condition">Condition</label>
+                <select id="condition" name="condition" class="form-select" required>
+                    <option value="">Select condition</option>
+                    {% for condition in conditions %}
+                    <option value="{{ condition }}"
+                        {% if values.get('condition', item.condition if item else '') == condition %}selected{% endif %}>
+                        {{ condition }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label" for="days">
+                Maximum borrowing duration (days)
+            </label>
+            <input id="days" name="max_borrow_days"
+                   type="number" min="1" max="90"
+                   class="form-control" required
+                   value="{{ values.get('max_borrow_days', item.max_borrow_days if item else 7) }}">
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label" for="pickup">
+                Preferred pickup location (optional)
+            </label>
+
+            <select id="pickup" name="pickup_location"
+                    class="form-select">
+                <option value="">Decide later</option>
+                {% for location in locations %}
+                <option value="{{ location }}"
+                    {% if pickup == location or (location == 'Other' and custom) %}selected{% endif %}>
+                    {{ location }}
+                </option>
+                {% endfor %}
+            </select>
+
+            <input id="custom-location" name="custom_location"
+                   class="form-control mt-3" maxlength="120"
+                   aria-label="Custom pickup location"
+                   placeholder="Specify a campus location"
+                   value="{{ values.get('custom_location', pickup if custom and pickup != 'Other' else '') }}"
+                   {% if not custom %}hidden{% endif %}>
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label" for="image">Item photo</label>
+
+            {% if item %}
+            <img src="{{ url_for('items.image', item_id=item.id) }}"
+                 class="edit-photo mb-3" alt="Current item photo">
+            {% endif %}
+
+            <input id="image" type="file" name="image"
+                   class="form-control"
+                   accept="image/jpeg,image/png,image/webp"
+                   {% if not item %}required{% endif %}>
+
+            <small class="text-muted">
+                JPG, PNG or WebP. Maximum 5 MB.
+                {% if item %}Leave empty to keep your current photo.{% endif %}
+            </small>
+
+            <img id="image-preview" class="edit-photo mt-3"
+                 alt="Selected image preview" hidden>
+        </div>
+
+        <div class="privacy-note mb-4">
+            <i class="bi bi-heart me-2"></i>
+            All ShareShelf items are free to borrow.
+            Avoid including personal contact details in your listing.
+        </div>
+
+        <button class="btn btn-primary" type="submit">
+            {{ 'Save changes' if item else 'Publish listing' }}
+        </button>
+
+        <a class="btn btn-outline-primary"
+           href="{{ url_for('dashboard.index') }}">Cancel</a>
+
+    </form>
+</div>
+</section>
+{% endblock %}

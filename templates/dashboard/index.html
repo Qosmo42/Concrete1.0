@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}My dashboard — ShareShelf{% endblock %}
+
+{% block content %}
+<section class="section-space dashboard-section">
+<div class="container">
+
+    <div class="dashboard-welcome">
+        <div>
+            <span class="eyebrow">Your little sharing corner</span>
+            <h1 class="mt-3">Hello, {{ current_user.display_name }}.</h1>
+            <p class="text-muted">
+                Good things grow when we share them.
+            </p>
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+                <a href="{{ url_for('items.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-lg me-2"></i> Share an item
+                </a>
+                <a href="{{ url_for('items.browse') }}" class="btn btn-outline-primary">
+                    Explore marketplace
+                </a>
+            </div>
+        </div>
+
+        <img class="dashboard-art"
+             src="{{ url_for('static', filename='images/campus-sharing.svg') }}"
+             alt="" aria-hidden="true">
+    </div>
+
+    <div class="row g-3 mt-3">
+        {% for label, value in stats.items() %}
+        <div class="col-6 col-lg-3">
+            <div class="stat-card">
+                <div class="stat-value">{{ value }}</div>
+                <div class="small text-muted">{{ label }}</div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+
+    {% if overdue %}
+    <div class="alert alert-warning mt-3">
+        {{ overdue }} overdue loan(s) require attention.
+    </div>
+    {% endif %}
+
+    <ul class="nav nav-pills gap-2 mt-5 mb-4" role="tablist">
+        {% for id, label in [
+            ('listings', 'My Listings'),
+            ('requests', 'Requests'),
+            ('loans', 'Active Loans'),
+            ('history', 'History')
+        ] %}
+        <li class="nav-item">
+            <button class="nav-link {{ 'active' if loop.first }}"
+                    data-bs-toggle="pill"
+                    data-bs-target="#{{ id }}"
+                    type="button" role="tab">
+                {{ label }}
+                {% if id == 'requests' and pending_incoming %}
+                <span class="badge text-bg-danger">
+                    {{ pending_incoming | length }}
+                </span>
+                {% endif %}
+            </button>
+        </li>
+        {% endfor %}
+    </ul>
+
+    <div class="tab-content">
+    <div class="tab-pane fade show active" id="listings" role="tabpanel">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-5 mb-4">
+        <div>
+            <span class="eyebrow">Your contributions</span>
+            <h2 class="mt-2 mb-0">My listings</h2>
+        </div>
+
+        <a href="{{ url_for('items.create') }}" class="btn btn-outline-primary">
+            <i class="bi bi-plus-lg"></i> Add listing
+        </a>
+    </div>
+
+    {% if items %}
+    <div class="row g-4">
+        {% for item in items %}
+        <div class="col-sm-6 col-lg-4">
+            <div class="managed-card">
+                {% include "items/card.html" %}
+
+                {% if not item.is_borrowed %}
+                <div class="listing-actions">
+
+                    <a class="btn btn-sm btn-outline-primary"
+                       href="{{ url_for('items.edit', item_id=item.id) }}">
+                        Edit
+                    </a>
+
+                    <form method="POST"
+                          action="{{ url_for('items.reactivate' if item.is_paused else 'items.pause', item_id=item.id) }}">
+                        <input type="hidden" name="csrf_token"
+                               value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-outline-primary">
+                            {{ 'Reactivate' if item.is_paused else 'Pause' }}
+                        </button>
+                    </form>
+
+                    <form method="POST" data-confirm="Remove this listing?"
+                          action="{{ url_for('items.delete', item_id=item.id) }}">
+                        <input type="hidden" name="csrf_token"
+                               value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-outline-danger">
+                            Delete
+                        </button>
+                    </form>
+                </div>
+                {% else %}
+                <p class="small text-muted px-3 pb-3">
+                    Listing changes are locked during an active loan.
+                </p>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% else %}
+    <div class="empty-state">
+        <i class="bi bi-journal-bookmark"></i>
+        <h3 class="mt-3">Your shelf is waiting.</h3>
+        <p class="text-muted">
+            Start by sharing something another student could use.
+        </p>
+        <a class="btn btn-primary"
+           href="{{ url_for('items.create') }}">Create your first listing</a>
+    </div>
+    {% endif %}
+
+
+    </div>
+
+    <div class="tab-pane fade" id="requests" role="tabpanel">
+        <h2 class="mb-4">Incoming requests</h2>
+        {% for r in pending_incoming %}
+            {% include "dashboard/request_card.html" %}
+        {% else %}
+            <p class="text-muted">No pending incoming requests.</p>
+        {% endfor %}
+
+        <h2 class="mt-5 mb-4">Outgoing requests</h2>
+        {% for r in pending_outgoing %}
+            {% include "dashboard/request_card.html" %}
+        {% else %}
+            <p class="text-muted">No pending outgoing requests.</p>
+        {% endfor %}
+    </div>
+
+    <div class="tab-pane fade" id="loans" role="tabpanel">
+        <h2 class="mb-4">Currently borrowing</h2>
+        {% for r in borrowing %}
+            {% include "dashboard/request_card.html" %}
+        {% else %}
+            <p class="text-muted">No active borrowings.</p>
+        {% endfor %}
+
+        <h2 class="mt-5 mb-4">Currently lending</h2>
+        {% for r in lending %}
+            {% include "dashboard/request_card.html" %}
+        {% else %}
+            <p class="text-muted">No active lending.</p>
+        {% endfor %}
+    </div>
+
+    <div class="tab-pane fade" id="history" role="tabpanel">
+        <h2 class="mb-4">Transaction history</h2>
+        {% for r in history %}
+            {% include "dashboard/request_card.html" %}
+        {% else %}
+            <p class="text-muted">No transaction history yet.</p>
+        {% endfor %}
+    </div>
+
+    </div>
+</div>
+</section>
+{% endblock %}
