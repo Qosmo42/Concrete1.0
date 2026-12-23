@@ -1,0 +1,33 @@
+---
+title: Scaling GPU worker pools on GKE with Temporal
+description: Practical patterns for reducing monthly cloud and GPU spend by 28% using asynchronous queues and autoscaled workers.
+image: /images/blog/scaling-gpu-worker-pools-on-gke.jpg
+ads: false
+createdAt: 2026-09-28
+updatedAt: 2026-09-28
+---
+
+GPU instances are unforgiving when traffic is bursty. Leaving nodes warm for peak demand wastes budget; scaling too slowly breaks interactive user flows.
+
+Moving long-running generation workflows onto **Temporal** paired with autoscaled **GKE** GPU node pools cut our monthly cloud and GPU spend by **28%**.
+
+## Separate orchestration from compute
+
+HTTP API servers should never hold open connections waiting on GPU work. Each generation job is modeled as a durable Temporal workflow:
+
+1. Validate input and emit a workflow ID immediately.
+2. Execute lightweight preprocessing on CPU workers.
+3. Dispatch the inference step to a dedicated GPU task queue.
+4. Persist outputs to Cloud Storage and invalidate CDN metadata.
+
+## Right-sizing node pools
+
+Splitting workloads by GPU memory footprint keeps expensive instances focused on heavy jobs while smaller models run on cheaper spot capacity with automatic retries on preemption.
+
+## Guardrails that matter
+
+- Set explicit activity timeouts and idempotency keys on every upload.
+- Scale pools on **queue depth**, not just CPU utilization.
+- Provision everything with Terraform so staging mirrors production scheduling rules.
+
+Durable orchestration turns GPU scaling from a fragile cron job into predictable infrastructure.

@@ -1,0 +1,48 @@
+---
+title: Cutting GenAI latency by 66% with semantic caching
+description: How we dropped p95 multi-modal generation latency from ~14s to 4.8s using gRPC routing, Redis semantic caching, and Cloud CDN.
+image: /images/blog/cutting-genai-latency-with-semantic-caching.jpg
+pinned: true
+new: true
+ads: false
+createdAt: 2026-11-12
+updatedAt: 2026-11-12
+---
+
+When a multi-modal generation pipeline grows past **120K+ weekly assets**, raw model speed stops being your only bottleneck. Most p95 latency actually comes from redundant prompt work, slow gateway hops, and cold starts across downstream providers.
+
+Here is the architecture we used to bring p95 latency from **~14s down to 4.8s**.
+
+## Model routing before inference
+
+Not every request needs your largest model. A lightweight classifier scores incoming prompts for complexity and dispatches them over gRPC to the smallest model tier that satisfies quality constraints.
+
+- Simple edits and variations hit fast distilled endpoints.
+- Complex multi-step scenes route to higher-capacity pipelines.
+- Failed or slow upstreams automatically fall back with strict per-stage budgets.
+
+## Semantic caching with Redis
+
+Exact-match caching rarely helps with natural language prompts, where two users describe the same scene with slightly different wording.
+
+By storing normalized prompt embeddings alongside generated asset references in Redis, we return cached hits whenever cosine similarity crosses a tight threshold:
+
+```ts
+const embedding = await embedPrompt(normalizedPrompt)
+const hit = await findNearestCacheEntry(embedding, {
+  minSimilarity: 0.94,
+  namespace: modelTier,
+})
+
+if (hit) {
+  return { assetUrl: hit.cdnUrl, cache: "semantic-hit" }
+}
+```
+
+## Streaming observability
+
+Every stage — routing, embedding lookup, model execution, and CDN upload — emits OpenTelemetry spans. Watching per-stage p95 traces instead of aggregate averages made it obvious which provider calls were dragging the tail.
+
+## Key takeaway
+
+Before paying for larger GPUs, eliminate duplicate inference, keep internal RPCs lean with gRPC, and treat tail latency as a routing problem.

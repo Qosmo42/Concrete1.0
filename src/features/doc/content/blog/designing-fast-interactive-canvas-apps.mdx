@@ -1,0 +1,25 @@
+---
+title: Designing fast interactive canvas apps with Web Workers
+description: Keeping complex HTML5 Canvas and WebGL design boards at a steady 60 FPS with TypeScript and React.
+image: /images/blog/designing-fast-interactive-canvas-apps.jpg
+ads: false
+createdAt: 2026-05-03
+updatedAt: 2026-05-03
+---
+
+Interactive design editors fall apart the moment layout calculations, image decoding, and React state updates compete on the main thread. Getting complex boards back to a steady **60 FPS** required moving non-rendering work out of the frame loop.
+
+## Keep React out of the render tick
+
+React is great for toolbars, inspectors, and menus. It should not re-render on every pointer move while a user drags a vector layer.
+
+- Store transient pointer and viewport transforms in mutable refs.
+- Flush only committed changes (selection, zoom level, undo checkpoints) to UI state.
+
+## Offload heavy work to Web Workers
+
+Image resizing, hit-testing spatial indexes, and serialization run inside dedicated Web Workers. The main thread only receives ready-to-draw commands and pre-decoded bitmaps.
+
+## Batch GPU state changes
+
+Grouping draw calls by blend mode and texture atlas dramatically reduced frame spikes on large boards with hundreds of assets. Combined with offscreen caching for static layers, zoom and pan stayed smooth even on mid-range laptops.
