@@ -1,0 +1,257 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BriefReady interaction tests</title></head>
+<body style="margin:0"><pre hidden id="results">Running browser checks…</pre><iframe title="Test workspace" style="width:100%;height:100vh;border:0;display:block" src="/"></iframe>
+<script type="module">
+/*FIXTURES*/
+const frame=document.querySelector('iframe'), results=document.querySelector('pre')
+const next=()=>new Promise(resolve=>setTimeout(resolve,45))
+const doc=()=>frame.contentDocument
+const find=(selector)=>doc().querySelector(selector)
+const all=(selector)=>[...doc().querySelectorAll(selector)]
+const text=()=>doc().body.innerText
+let passed=0
+function ok(value,desc){if(!value)throw Error(desc);results.textContent+='\n✓ '+desc;passed++}
+async function click(name,sel='button'){
+ let button=all(sel).find(b=>b.getAttribute('aria-label')===name||b.textContent.trim().replace(/\s/g,'')===name.replace(/\s/g,''))
+ if(!button||button.disabled)throw Error('Missing or disabled '+name)
+ button.click();await next()
+}
+async function write(sel,s){
+ const el=find(sel)
+ if(!el)throw Error('Missing input '+sel)
+ Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,s)
+ el.dispatchEvent(new Event('input',{bubbles:true}));await next()
+}
+async function until(fn){for(let n=0;n<240;n++){if(fn())return;await next()}throw Error('Timed out at '+fn+' '+text().slice(0,250))}
+
+const saved=()=>until(()=>find('.top .actions small')?.textContent==='Saved')
+async function home(){await saved();await click("Projects");await until(()=>find("button.record")&&!find("button.record").disabled)}
+async function openProject(name){const btn=all('button.record').find(e=>e.innerText.includes(name));if(!btn)throw Error('Cannot open '+name);btn.click();await until(()=>find('.tabs'))}
+async function run(){
+ await until(()=>find("button.record"))
+ ok(!find('input[type=password]')&&text().includes('My projects'),'Freelancer dashboard without sign in')
+ if(mode==="home")return
+ if(mode==="test"){await click('Paste reply');await until(()=>find('textarea'));ok(text().includes('Crumb & Co.'),'Dashboard shortcut opens the correct client');await home()}
+ await openProject('Bakery website')
+ if(mode==="project")return
+ for(const tab of ['Review','Brief editor','Checklist','Questions','Reply','Draft check','History']){
+ const control=all('.tabs button').find(el=>el.textContent.startsWith(tab))
+ control.click();await next()
+ await saved()
+ await click('Back to projects')
+ await until(()=>find('button.record')&&!find('button.record').disabled)
+ ok(text().includes('My projects')&&!find('.tabs')&&frame.contentWindow.scrollY===0,'Back to projects from '+tab)
+ await openProject('Bakery website')
+ }
+ ok(all('.pick').length===9,'Nine sample points')
+ let copied=''
+ Object.defineProperty(frame.contentWindow.navigator,'clipboard',{value:{writeText:async s=>{copied=s}},configurable:true})
+ await click('How it works');await click('Got it')
+ await click('Limited review');await click('Close')
+ await click('Rename project');await write('dialog input','Test Bakery');await click('Save name');ok(text().includes('Test Bakery'),'Rename')
+ for(const [n,count] of [['Confirmed',4],['Unclear',3],['Missing',2],['All',9]]){
+ await click(n+' '+count,'.filters button')
+ ok(all('.pick').length===count,'Filter '+n)
+ }
+ await click('Edit Online ordering')
+ ok(find('mark').textContent.includes('might'),'Source highlight')
+ await write('.edit textarea','We need online ordering.')
+ ok(find('.warn')?.textContent.includes('might'),'Certainty warning')
+ await click('Undo')
+ await click('Brief editor');await click('Edit Website pages')
+ await write('.edit textarea','We need 3 pages (Home, Menu and Contact).')
+ ok(!find('.warn'),'Harmless edit')
+ await click('Save edit')
+ await click('Edit Online ordering');await write('.edit textarea','We need online ordering.')
+ await click('Keep as our idea');await click('Save idea')
+ await click('Export');ok(find('dialog textarea').value.includes('Proposed by us · We need online ordering.'),'Export includes idea')
+ await click('Copy brief');ok(copied.includes('Ask the client')&&copied.includes('Confirmed'),'Clipboard labels')
+ await click('Add idea');await write('dialog textarea','A gift card');await click('Save idea')
+ await click('Edit idea');await write('dialog textarea','A gift voucher');await click('Save idea')
+ ok(text().includes('gift voucher'),'Edit idea')
+ await click('Remove');ok(!text().includes('gift voucher'),'Remove idea')
+ 
+ await click('Checklist')
+ await click('','input[type=checkbox]');await click('Copy checklist')
+ ok(copied.includes('[x] Home page'),'Checklist clipboard includes progress')
+ await click('Reset checks');ok(!find('input').checked,'Reset checklist')
+ await click('Source');ok(find('mark').textContent.includes('three'),'Checklist source link')
+ await click('Checklist');await click('Check a draft')
+ await write('textarea','Cash only.');await click('Compare draft')
+ ok(text().includes('No blog')&&text().includes('Cash only'),'Draft omissions and additions')
+ await click('Clear');ok(!find('textarea').value,'Draft cleared')
+ await click('Review scope');
+ await click('Edit Online ordering');await click('Ask');await click('Add to questions')
+ ok(text().includes('Questions for the client'),'Ask to questions')
+ await click('Edit question for Online ordering');await write('dialog textarea','How should customers order?');await click('Add to questions')
+ await click('','input[type=checkbox]');await click('Copy questions');ok(!copied.includes('How should customers order?'),'Question selection')
+ await click('','input[type=checkbox]');
+ await click('Copy questions');ok(copied.includes('How should customers order?'),'Copy selected question for WhatsApp')
+ await click('Paste reply');ok(text().includes('How should customers order?'),'Last copied questions shown with reply');await write('textarea','[19:10, 20/12/2026] Riya: Use WhatsApp for orders.');await click('Analyse reply')
+ ok(text().includes('0 pending')&&text().includes('Updated automatically'),'A matched reply applies without approval')
+ await click('Undo updates');ok(find('textarea').value.includes('Riya: Use WhatsApp'),'Undo restores the pasted answer')
+ await click('Review');ok(all('.detail').some(x=>x.innerText.includes('might need online ordering')),'Undo restores previous requirement')
+ await click('Reply');await click('Analyse reply')
+ await click('Back to review')
+ ok(text().includes('Client reply'),'Evidence preserved')
+ await click('Checklist');ok(text().includes('Use WhatsApp for orders.'),'Approved answer appears on checklist')
+ await click('Reply');await write('textarea','Looks good.');await click('Analyse reply')
+ ok(text().includes('0 pending'),'Vague reply stays out')
+ await write('textarea','We need bookings. No login.');await click('Analyse reply')
+ ok(text().includes('2 pending'),'Two changes queued')
+ await click('Skip');await click('Approve change');await click('Back to review')
+ ok(text().includes('No login.')&&!text().includes('We need bookings.'),'Skip and approve independently')
+ await click('Edit brief');await click('Edit Blog');await write('.edit textarea','Add a blog.');await click('Save edit')
+ await click('Open checklist');ok(!text().includes('Add a blog.'),'Changed promise not exported to tasks')
+ await click('Review');await click('Edit Blog');await click('Undo')
+ 
+ let downloaded=''
+ frame.contentWindow.HTMLAnchorElement.prototype.click=function(){downloaded=this.download}
+ await click('Export');await click('Download .txt');ok(downloaded.endsWith('.txt'),'Text download requested')
+ Object.defineProperty(frame.contentWindow.navigator,'clipboard',{value:{writeText:async()=>{throw Error()}},configurable:true})
+ await click('Export');await click('Copy brief');ok(text().includes('Copy manually'),'Blocked clipboard recovery')
+ await click('Close')
+ 
+ await saved();await click("History");await until(()=>find('.entries button'))
+ ok(text().includes('Analysed reply')&&text().includes('Copied questions'),'Question and reply history')
+ all('.entries button').filter(b=>b.innerText.includes("Analysed reply")).at(-1).click();await next()
+ ok(text().includes('Riya: Use WhatsApp'),'Exact original paste kept in history')
+ await click('Mark complete');await home();await click('Completed 1')
+ ok(all('button.record').length===1,'Completed project filter')
+ await click('New project');await click('Use bakery sample');ok(find('dialog textarea').value.includes('bakery'),'Sample autofill');await click('Cancel')
+ await click('New project');await write('dialog input[list]','FitZone');await write('dialog input[maxlength="70"]','Gym portal')
+ await write('dialog textarea','We might need online payments. Budget is around 40k. Email hi@example.com.')
+ await click('','dialog input[type=checkbox]');ok(find('dialog .notice').textContent.includes('[email]'),'Masked AI preview')
+ await click('Analyse request');await until(()=>find('.tabs'));ok(text().includes('Limited review')&&!text().includes('bakery'),'Isolated new project with local fallback')
+ await click('Reply')
+ await write('textarea','1. We need online payments.\n2. Fixed budget is INR 60000.');await click('Analyse reply')
+ ok(text().includes('0 pending')&&text().includes('Updated automatically'),'Multiple numbered answers apply immediately')
+ await click('Export');const exportText=find('dialog textarea').value
+ ok(exportText.includes('60000')&&exportText.includes('We need online payments.')&&!exportText.includes('40k'),'Export reflects both changes')
+ await click('Close')
+ await click('Checklist');ok(text().includes('60000')&&text().includes('We need online payments.'),'Checklist reflects both answers')
+ all('.tabs button').find(b=>b.innerText.includes('Questions')).click();await next()
+ ok(!text().includes("40k")&&!text().includes('What currency')&&!text().includes('Should we take orders'),'Resolved questions removed')
+ await click('Reply');await write('textarea','I will handle hosting. We might want bookings.');await click('Analyse reply')
+ ok(text().includes('1 pending')&&text().includes('Updated automatically'),'Mixed reply resolves only clear answers')
+ await home()
+ await write('input[type=search]','fitzone');ok(all('button.record').length===1,'Client search')
+ await openProject('Gym portal');await click('Reply 1');ok(text().includes('We might want bookings.'),'Uncertain answers persist for review')
+ await click('Reanalyse saved reply');await until(()=>text().includes('0 updated')||text().includes("0 to review"))
+ ok(text().includes('1 pending')&&text().includes('We might want bookings.'),'Saved reanalysis preserves tentative work')
+ await click('Skip')
+ await click('Back to review');ok(all('.detail').some(x=>x.innerText.includes('60000'))&&!all('.detail').some(x=>x.innerText.includes('40k'))&&all('.detail').some(x=>x.innerText.includes('I will handle hosting.')),'Updated values survive reopening')
+ await click('History');await until(()=>find('.entries button'));ok(!text().includes('Riya')&&!text().includes('Test Bakery'),'Other client history absent')
+ await home();await write('input[type=search]','')
+ let select=find('select');select.value='Crumb & Co.';select.dispatchEvent(new Event('change',{bubbles:true}));await next()
+ ok(all('button.record').length===1&&text().includes('Test Bakery'),'Filter by client')
+ for(const w of [1920,850,390,320]){frame.style.width=w+'px';await next();ok(doc().documentElement.scrollWidth<=doc().documentElement.clientWidth,'Project list fits '+w)}
+ frame.style.width="100%";await openProject('Test Bakery');await click('Reopen project');await saved();await click('Reply');ok(text().includes('How should customers order?'),'Copied questions persist across project switches');await click('Review')
+ ok(!text().includes('60000')&&text().includes('Use WhatsApp'),'Original project unaffected')
+ for(const width of [1920,1440,1280,850,390,320]){
+ frame.style.width=width+"px";await next()
+ if(width>=1280){
+ const w=find('.frame').getBoundingClientRect().width
+ ok(w>width*.91,'Workspace uses '+Math.round(w/width*100)+'% at '+width)
+ ok(parseFloat(frame.contentWindow.getComputedStyle(find('.detail>span')).fontSize)>=16,'Larger requirements at '+width)}
+ const back=find('.backProjects').getBoundingClientRect()
+ ok(back.x>=0&&back.right<=doc().documentElement.clientWidth&&back.height>=39,'Back button fits at '+width)
+ ok(doc().documentElement.scrollWidth<=doc().documentElement.clientWidth,'No page overflow at '+width+'px')
+ }
+ frame.style.width='100%';await home()
+ await click('New project');await write('dialog input[list]','Priya Sharma');await write('dialog input[maxlength="70"]','GlowUp Salon Website')
+ await write('dialog textarea',"Hi, I run a beauty salon called GlowUp. I want a professional website for my business.\n\nWe need four pages (Home, Services, About and Contact).\n\nWe might need online appointment bookings and online payments.\n\nI will provide the logo and photos. We want a modern and attractive design.\n\nOur budget is around 35000.\n\nWe need the website live by 15 March 2027.\n\nWe are also considering adding a customer login system and a photo gallery, but we haven't decided yet.\n\nCan you tell me what else you need from my side?");await click('Analyse request')
+ await until(()=>find('.tabs'))
+ ok(!text().includes('Project detail')&&!text().includes("Online ordering"),'No spurious questions about the greeting or order checkout')
+ await click('Reply');await write('textarea',"1. We need online appointment bookings at launch. The Book Now button should open a form where customers can select a service, date and available time slot. We also need online payments through Razorpay.\n\n2. Customers need an account to manage their appointments. They should sign in using their mobile number and OTP.\n\n3. Our fixed budget is INR 35000. This is the maximum amount we can spend.\n\n4. The website is considered finished when appointment bookings, online payments, customer login and contact forms work correctly on both mobile and desktop.\n\n5. I will provide all website text, logos, service descriptions, pricing and photos by 20 February 2027.\n\n6. I will purchase the domain and hosting. You will handle the website deployment.\n\n7. I like the Lakmé Salon and Naturals Salon websites because of their professional layouts and easy navigation. We need a pink and white colour theme with elegant fonts and high-quality images.");await click('Analyse reply')
+ await until(()=>text().includes('Updated automatically'))
+ ok(text().includes("10 confirmed")&&text().includes("1 unresolved")&&text().includes("0 pending"),'Eight related facts from seven numbered answers')
+ await click('Questions 1');ok(find('.check')?.textContent.includes('photo gallery'),'Only gallery remains unanswered')
+ await click('Reply');await write('textarea','No photo gallery at launch.');await click('Analyse reply')
+ ok(text().includes('0 unresolved')&&text().includes('0 pending'),'Explicit gallery decision clears the final question')
+ await home();await openProject("GlowUp Salon Website");await click('Export')
+ const latest=find('dialog textarea').value
+ ok(['Razorpay','OTP','35000','20 February 2027','15 March 2027','website deployment','No photo gallery'].every(s=>latest.includes(s))&&!latest.includes('Ask the client'),'Reopened export contains the right facts')
+ await click('Close')
+ await home()
+ await click('New project');await write('dialog input[list]','Trail Club');await write('dialog input[maxlength="70"]','Reply matching')
+ await write('dialog textarea','We might need online payments. We might need a photo gallery. We may need a blog. Budget is around 35000.')
+ await click('Analyse request');await until(()=>find('.tabs'))
+ Object.defineProperty(frame.contentWindow.navigator,'clipboard',{value:{writeText:async s=>{copied=s}},configurable:true})
+ await click('Questions 7');await click('','input[type=checkbox]');await click('Copy questions')
+ ok(copied.startsWith('1. Should the website include a photo gallery') && copied.includes('3. What currency'),'Copy subset with new numbers')
+ await home();await openProject('Reply matching');await click('Reply')
+ await write('textarea','Q3: INR 35,000 fixed\n1) No')
+ const mappings=()=>all('.mapping select')
+ const questionAt=i=>mappings()[i].selectedOptions[0].textContent
+ ok(mappings().length===2 && questionAt(0).includes('currency') && questionAt(1).includes('gallery'),'Out of order answers match the copied list after reopening')
+ for(const w of [1440,390,320]){frame.style.width=w+'px';await next();ok(doc().documentElement.scrollWidth<=doc().documentElement.clientWidth,'Answer mapping fits '+w)}
+ frame.style.width='100%';await click('Analyse reply');await saved()
+ ok(text().includes('0 pending') && text().includes('What currency') && text().includes('INR 35,000 fixed'),'Question and answer shown after analysis')
+ await click('Undo updates');ok(mappings().length===2 && questionAt(1).includes('gallery'),'Undo restores editable matches')
+ await click('Analyse reply');await saved()
+ await write('textarea','2. Yes');ok(questionAt(0).includes('blog'),'Closed slots do not shift follow-up numbers')
+ await click('Analyse reply');await saved();await click('Checklist')
+ ok(text().includes('photo gallery at launch? — No') && text().includes('blog.'),'Checklist retains context of short answers')
+ await click('Reply');await write('textarea','No\nI will')
+ ok(mappings().every(s=>!s.value),'No guessing for short unnumbered answers')
+ async function assign(i,part){
+   let field=mappings()[i];field.value=[...field.options].find(o=>o.textContent.includes(part)).value
+   field.dispatchEvent(new Event('change',{bubbles:true}));await next()
+ }
+ await assign(0,'pay online');await assign(1,'domain and hosting')
+ ok(questionAt(0).includes('pay online')&&questionAt(1).includes('domain and hosting'),'Independent manual links for two answers')
+ await click('Analyse reply');await saved()
+ ok(text().includes('0 pending') && text().includes('Updated automatically'),'Explicit links resolve the correct questions')
+ await click('Undo updates');ok(questionAt(0).includes('pay online') && questionAt(1).includes('domain and hosting'),'Undo retains the chosen mappings')
+ await click('Analyse reply');await saved();await home();await openProject('Reply matching');await click('Reply')
+ ok(text().includes('Saved answers (5)'),'Question and answer links persist on reopening')
+ const sentBefore=copied
+ all('.tabs button').find(el=>el.textContent.startsWith('Questions')).click();await next()
+ await click('Copy questions');await saved()
+ ok(copied!==sentBefore && !copied.includes('photo gallery'),'A later round has a different set of questions')
+ await click('Paste reply');ok(find('.reference .pre').textContent===copied,'Latest question set is the default')
+ await click('Load last reply');await until(()=>find('textarea').value==='No\nI will')
+ ok(!text().includes('Riya')&&!text().includes('Razorpay'),'Load last reply stays within the project')
+ ok(find('.reference .pre').textContent===sentBefore,'Restoring a reply uses its original copied questions')
+ await write('textarea','1. Budget is INR 90000.')
+ ok(!mappings()[0].value,'Stale question number requires review')
+ await click('Analyse reply')
+ ok(text().includes('1 pending')&&text().includes('Needs review'),'A stale answer cannot replace a closed question')
+ await click('Skip')
+ await click('History');await until(()=>find('.entries button'))
+ ok(text().includes('Matched answers'),'Matched questions are available in version history')
+
+ await home()
+ await click('New project');await write('dialog input[list]','Rahul');await write('dialog input[maxlength="70"]','Yoga studio')
+ await write('dialog textarea',"Hi, I'm Rahul. I run a yoga studio called FitLife Yoga Studio in Bengaluru.\n\nCurrently, most of our customers contact us through Instagram or phone calls to enquire about classes, timings and fees. It's becoming difficult for us to manage everything manually, so I'm thinking of getting a website developed.\n\nI want something that looks peaceful, professional and attractive. People should be able to see the different yoga classes we offer, our trainers, membership plans and class schedules.\n\nIt would be nice if customers could book classes directly through the website. I'm also thinking about accepting online payments, but I'm not completely sure about that yet.\n\nWe have some photographs of our studio and trainers. I can share those with you. I might need your help writing the website content.\n\nOne more thing, I want to be able to change class timings and membership prices myself without having to contact you every time.\n\nMy budget is somewhere around 40–50k, but we can discuss it depending on the features.\n\nWe're planning to open another branch in April, so ideally, I'd like the website ready before that.\n\nI don't have much technical knowledge about websites, domains or hosting, so I'll need your guidance with those things as well.\n\nCan you let me know what else you need from my side and how much the entire project would cost?")
+ await click('Analyse request');await until(()=>find('.tabs'))
+ all('.tabs button').find(el=>el.textContent.startsWith('Questions')).click();await next()
+ await click('Copy questions');await saved()
+ ok(copied.includes('40k–50k') && copied.split('\n').filter(l=>l.includes('budget')).length===1,'One range question without a duplicate quote request')
+ await click('Paste reply')
+ const answers="1. No, I was just explaining how we currently manage enquiries. We don't need Instagram integration. A contact form and our phone number are sufficient.\n\n2. Customers should select a yoga class, choose an available date and time, enter their name, phone number and email address, and receive a booking confirmation by email. They should also be able to cancel their booking.\n\n3. Yes, we need online payments through Razorpay. Customers should be able to pay for individual classes and monthly memberships.\n\n4. I meant ₹40,000 to ₹50,000 in Indian rupees. ₹40,000 is my preferred budget.\n\n5. My maximum budget is INR 50,000. This is a fixed limit for the complete website development.\n\n6. The website will be considered finished when customers can view classes, book and cancel appointments, make payments and receive confirmation emails. I should also be able to update class schedules, membership prices and trainer details myself. Everything must work properly on mobile and desktop.\n\n7. We need seven pages — Home, About Us, Yoga Classes, Trainers, Membership Plans, Class Schedule and Contact Us."
+ await write('textarea',answers)
+ ok(all('.mapping select').length===6 && all('.mapping select').every(el=>el.value),'Seven numbered responses map to six decisions')
+ await click('Analyse reply');await saved()
+ ok(text().includes('0 pending') && text().includes('4 unresolved') && text().includes('14 checklist tasks'),'All supported answers applied, only four unanswered topics remain')
+ await click('Undo updates')
+ await write('textarea',answers.replace(/^\d+\.\s*/gm,''))
+ await click('Analyse reply');await saved()
+ ok(text().includes('0 pending') && text().includes('4 unresolved'),'Same outcome when the clipboard strips numbering')
+ await click('Questions 4')
+ const unresolved=all('.check').map(el=>el.textContent).join(' ')
+ ok(['date','supply','hosting','websites'].every(t=>unresolved.includes(t)),'Four relevant follow-up questions')
+ await click('Checklist')
+ ok(['Home page','Contact Us page','Razorpay','cancel their booking','update class schedules','preferred budget','maximum budget'].every(t=>text().includes(t)),'Page checklist, provider, cancellations, management and budget retained')
+ await home();await openProject("Yoga studio");await click('Export')
+ const yoga=find('dialog textarea').value
+ ok(yoga.includes('Instagram integration')&&yoga.includes('contact form')&&yoga.includes('INR 50,000')&&!yoga.includes('I was just explaining'),'Saved export preserves decisions without background')
+ await click('Close')
+ frame.style.width='100%';window.scrollTo(0,0);results.textContent='PASS • '+passed+' browser assertions'+results.textContent.slice(results.textContent.indexOf('\n'))
+}
+run().then(()=>fetch('/results',{method:'POST',body:mode==='test'?results.textContent:'PASS '+mode})).catch(e=>fetch('/results',{method:'POST',body:'FAILED '+e.message+' '+e.stack+' '+results.textContent}))
+</script></body></html>
+
+
+
+
