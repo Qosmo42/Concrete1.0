@@ -1,0 +1,60 @@
+name: DataGuard Mumbai
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dataguard-mumbai-dev
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.5'
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - run: python -m pytest backend/tests
+      - run: cfn-lint infra/template.yaml infra/bootstrap.yaml
+      - run: python scripts/package_lambdas.py --test && python -I scripts/zip_journey.py
+      - run: npm ci && npm run build
+        working-directory: frontend
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.5'
+      - run: python -m pip install -r backend/requirements-lambda.txt && python scripts/package_lambdas.py
+      - run: npm ci
+        working-directory: frontend
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+          role-session-name: dataguard-release
+      - name: Validate, publish immutable ZIPs, update stack, build and publish web assets
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          SES_SENDER_EMAIL: ${{ vars.SES_SENDER_EMAIL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: python scripts/release.py

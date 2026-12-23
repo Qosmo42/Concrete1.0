@@ -1,0 +1,619 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: DataGuard AI classroom application in Mumbai
+Parameters:
+  EnvironmentName: {Type: String, Default: dev, AllowedValues: [dev, prod]}
+  ArtifactsBucketName: {Type: String, Description: Regional artifact bucket}
+  CodeVersion: {Type: String, AllowedPattern: '[a-f0-9]{40}'}
+  SenderEmail: {Type: String, AllowedPattern: '[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}'}
+  CreateSenderIdentity: {Type: String, AllowedValues: ['true','false'], Default: 'false'}
+  JwtSecret: {Type: String, NoEcho: true, MinLength: 32, MaxLength: 128}
+  PandasLayerArn:
+    Type: String
+    Default: arn:aws:lambda:ap-south-1:336392948345:layer:AWSSDKPandas-Python312:32
+    AllowedValues: ['arn:aws:lambda:ap-south-1:336392948345:layer:AWSSDKPandas-Python312:32']
+  LargeFileThresholdMB: {Type: Number, Default: 10, AllowedValues: [10]}
+  LogRetentionDays: {Type: Number, Default: 14, AllowedValues: [1,3,5,7,14,30,60,90]}
+Rules:
+  MumbaiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-south-1]
+        AssertDescription: Select Mumbai
+Conditions:
+  NewSender: !Equals [!Ref CreateSenderIdentity, 'true']
+  Dev: !Equals [!Ref EnvironmentName, dev]
+Resources:
+  SesSenderIdentity:
+    Condition: NewSender
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref SenderEmail
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      Tags:
+        - {Key: Project, Value: DataGuardAI}
+        - {Key: Environment, Value: !Ref EnvironmentName}
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Id: Abort
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+          - Id: Temporary
+            Prefix: temporary/
+            Status: Enabled
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration: {NoncurrentDays: 7}
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Sub 'https://${FrontendDistribution.DomainName}'
+              - !If [Dev, 'http://localhost:5173', !Ref 'AWS::NoValue']
+            AllowedHeaders: ['*']
+            AllowedMethods: [GET, HEAD, POST, PUT]
+            ExposedHeaders: [ETag]
+            MaxAge: 300
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt DataBucket.Arn, !Sub '${DataBucket.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      Tags:
+        - {Key: Project, Value: DataGuardAI}
+        - {Key: Environment, Value: !Ref EnvironmentName}
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt FrontendBucket.Arn, !Sub '${FrontendBucket.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+          - Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub '${FrontendBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
+  FrontendOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-oac'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        PriceClass: PriceClass_200
+        DefaultRootObject: index.html
+        Origins:
+          - Id: private
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !Ref FrontendOAC
+            S3OriginConfig: {OriginAccessIdentity: ''}
+        DefaultCacheBehavior:
+          TargetOriginId: private
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          ForwardedValues: {QueryString: false, Cookies: {Forward: none}}
+          MinTTL: 0
+          DefaultTTL: 60
+        CustomErrorResponses:
+          - {ErrorCode: 403, ResponseCode: 200, ResponsePagePath: /index.html, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 404, ResponseCode: 200, ResponsePagePath: /index.html, ErrorCachingMinTTL: 0}
+  MainProcessingDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  MainProcessingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 1800
+      SqsManagedSseEnabled: true
+      RedrivePolicy: {deadLetterTargetArn: !GetAtt MainProcessingDLQ.Arn, maxReceiveCount: 3}
+  MainQueueMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      EventSourceArn: !GetAtt MainProcessingQueue.Arn
+      FunctionName: !GetAtt FileCoordinatorFunction.Arn
+      ScalingConfig: {MaximumConcurrency: 3}
+  ChunkProcessingDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  ChunkProcessingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 3600
+      SqsManagedSseEnabled: true
+      RedrivePolicy: {deadLetterTargetArn: !GetAtt ChunkProcessingDLQ.Arn, maxReceiveCount: 3}
+  ChunkQueueMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      EventSourceArn: !GetAtt ChunkProcessingQueue.Arn
+      FunctionName: !GetAtt DataProcessorFunction.Arn
+      ScalingConfig: {MaximumConcurrency: 3}
+  EmailNotificationDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  EmailNotificationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180
+      SqsManagedSseEnabled: true
+      RedrivePolicy: {deadLetterTargetArn: !GetAtt EmailNotificationDLQ.Arn, maxReceiveCount: 3}
+  EmailQueueMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      EventSourceArn: !GetAtt EmailNotificationQueue.Arn
+      FunctionName: !GetAtt EmailNotifierFunction.Arn
+      ScalingConfig: {MaximumConcurrency: 3}
+  ApiHandlerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api_handler'
+      RetentionInDays: !Ref LogRetentionDays
+  ApiHandlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ApiHandlerAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ApiHandlerLogGroup.Arn
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ['app/auth/users.csv', 'app/metadata/users/*', 'app/datasets/*', 'temporary/limits/*']
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${DataBucket.Arn}/app/auth/users.csv'
+                  - !Sub '${DataBucket.Arn}/app/metadata/users/*'
+                  - !Sub '${DataBucket.Arn}/app/datasets/*'
+                  - !Sub '${DataBucket.Arn}/temporary/limits/*'
+              - Effect: Allow
+                Action: [s3:ListMultipartUploadParts, s3:AbortMultipartUpload]
+                Resource: !Sub '${DataBucket.Arn}/app/datasets/*/*/runs/*/source/*'
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: [!GetAtt MainProcessingQueue.Arn]
+              - Effect: Allow
+                Action: [ses:GetIdentityVerificationAttributes, ses:GetAccount, ses:VerifyEmailIdentity]
+                Resource: '*'
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SenderEmail}'
+                Condition: {StringEquals: {'ses:FromAddress': !Ref SenderEmail}}
+  ApiHandlerFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ApiHandlerLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api_handler'
+      Role: !GetAtt ApiHandlerRole.Arn
+      Architectures: [x86_64]
+      Runtime: python3.12
+      Handler: handler.lambda_handler
+      PackageType: Zip
+      MemorySize: 512
+      Timeout: 30
+      EphemeralStorage: {Size: 512}
+      Layers: [!Ref PandasLayerArn]
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Sub '${CodeVersion}/api_handler.zip'
+      Environment:
+        Variables:
+          AWS_REGION_NAME: ap-south-1
+          DATA_BUCKET: !Ref DataBucket
+          MAIN_QUEUE_URL: !Ref MainProcessingQueue
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
+          JWT_SECRET: !Ref JwtSecret
+          LARGE_FILE_THRESHOLD_MB: !Ref LargeFileThresholdMB
+  FileCoordinatorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-file_coordinator'
+      RetentionInDays: !Ref LogRetentionDays
+  FileCoordinatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FileCoordinatorAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt FileCoordinatorLogGroup.Arn
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ['app/metadata/users/*/datasets.csv', 'app/datasets/*']
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${DataBucket.Arn}/app/metadata/users/*/datasets.csv'
+                  - !Sub '${DataBucket.Arn}/app/datasets/*'
+              - Effect: Allow
+                Action: s3:GetObjectVersion
+                Resource: !Sub '${DataBucket.Arn}/app/datasets/*/*/runs/*/source/*'
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt MainProcessingQueue.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: [!GetAtt ChunkProcessingQueue.Arn, !GetAtt EmailNotificationQueue.Arn]
+  FileCoordinatorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: FileCoordinatorLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-file_coordinator'
+      Role: !GetAtt FileCoordinatorRole.Arn
+      Architectures: [x86_64]
+      Runtime: python3.12
+      Handler: handler.lambda_handler
+      PackageType: Zip
+      MemorySize: 1024
+      Timeout: 300
+      EphemeralStorage: {Size: 1024}
+      Layers: [!Ref PandasLayerArn]
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Sub '${CodeVersion}/file_coordinator.zip'
+      Environment:
+        Variables:
+          AWS_REGION_NAME: ap-south-1
+          DATA_BUCKET: !Ref DataBucket
+          CHUNK_QUEUE_URL: !Ref ChunkProcessingQueue
+          EMAIL_QUEUE_URL: !Ref EmailNotificationQueue
+          LARGE_FILE_THRESHOLD_MB: !Ref LargeFileThresholdMB
+  DataProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-data_processor'
+      RetentionInDays: !Ref LogRetentionDays
+  DataProcessorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DataProcessorAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt DataProcessorLogGroup.Arn
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ['app/metadata/users/*/datasets.csv', 'app/datasets/*']
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${DataBucket.Arn}/app/metadata/users/*/datasets.csv'
+                  - !Sub '${DataBucket.Arn}/app/datasets/*'
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt ChunkProcessingQueue.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: [!GetAtt MainProcessingQueue.Arn, !GetAtt EmailNotificationQueue.Arn]
+  DataProcessorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: DataProcessorLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-data_processor'
+      Role: !GetAtt DataProcessorRole.Arn
+      Architectures: [x86_64]
+      Runtime: python3.12
+      Handler: handler.lambda_handler
+      PackageType: Zip
+      MemorySize: 2048
+      Timeout: 600
+      EphemeralStorage: {Size: 512}
+      Layers: [!Ref PandasLayerArn]
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Sub '${CodeVersion}/data_processor.zip'
+      Environment:
+        Variables:
+          AWS_REGION_NAME: ap-south-1
+          DATA_BUCKET: !Ref DataBucket
+          MAIN_QUEUE_URL: !Ref MainProcessingQueue
+          EMAIL_QUEUE_URL: !Ref EmailNotificationQueue
+          LARGE_FILE_THRESHOLD_MB: !Ref LargeFileThresholdMB
+  EmailNotifierLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-email_notifier'
+      RetentionInDays: !Ref LogRetentionDays
+  EmailNotifierRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: EmailNotifierAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt EmailNotifierLogGroup.Arn
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ['app/datasets/*/*/runs/*/run_manifest.json', 'app/datasets/*/*/runs/*/results/notification_sent.json', 'app/datasets/*/*/history/run_history.csv', 'temporary/limits/*']
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${DataBucket.Arn}/app/datasets/*/*/runs/*/run_manifest.json'
+                  - !Sub '${DataBucket.Arn}/app/datasets/*/*/runs/*/results/notification_sent.json'
+                  - !Sub '${DataBucket.Arn}/app/datasets/*/*/history/run_history.csv'
+                  - !Sub '${DataBucket.Arn}/temporary/limits/*'
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt EmailNotificationQueue.Arn
+              - Effect: Allow
+                Action: [ses:GetIdentityVerificationAttributes, ses:GetAccount]
+                Resource: '*'
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SenderEmail}'
+                Condition: {StringEquals: {'ses:FromAddress': !Ref SenderEmail}}
+  EmailNotifierFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: EmailNotifierLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-email_notifier'
+      Role: !GetAtt EmailNotifierRole.Arn
+      Architectures: [x86_64]
+      Runtime: python3.12
+      Handler: handler.lambda_handler
+      PackageType: Zip
+      MemorySize: 256
+      Timeout: 30
+      EphemeralStorage: {Size: 512}
+      Layers: [!Ref PandasLayerArn]
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Sub '${CodeVersion}/email_notifier.zip'
+      Environment:
+        Variables:
+          AWS_REGION_NAME: ap-south-1
+          DATA_BUCKET: !Ref DataBucket
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      ProtocolType: HTTP
+      Name: !Sub '${AWS::StackName}-api'
+      CorsConfiguration:
+        AllowOrigins:
+          - !Sub 'https://${FrontendDistribution.DomainName}'
+          - !If [Dev, 'http://localhost:5173', !Ref 'AWS::NoValue']
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+  HttpApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationUri: !GetAtt ApiHandlerFunction.Arn
+      IntegrationType: AWS_PROXY
+      PayloadFormatVersion: '2.0'
+  HealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /health
+      Target: !Sub 'integrations/${HttpApiIntegration}'
+  HttpApiRoutes:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: 'ANY /api/v1/{proxy+}'
+      Target: !Sub 'integrations/${HttpApiIntegration}'
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingBurstLimit: 50, ThrottlingRateLimit: 25}
+  ApiGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ApiHandlerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/*'
+  ApiHandlerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref ApiHandlerFunction}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  FileCoordinatorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref FileCoordinatorFunction}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  DataProcessorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref DataProcessorFunction}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  EmailNotifierErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref EmailNotifierFunction}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  MainDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt MainProcessingDLQ.QueueName}
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  ChunkDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt ChunkProcessingDLQ.QueueName}
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  EmailDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt EmailNotificationDLQ.QueueName}
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  Region: {Value: !Ref 'AWS::Region'}
+  DataBucketName: {Value: !Ref DataBucket}
+  FrontendBucketName: {Value: !Ref FrontendBucket}
+  CloudFrontDistributionId: {Value: !Ref FrontendDistribution}
+  CloudFrontUrl: {Value: !Sub 'https://${FrontendDistribution.DomainName}'}
+  ApiBaseUrl: {Value: !GetAtt HttpApi.ApiEndpoint}
+  MainQueueUrl: {Value: !Ref MainProcessingQueue}
+  ChunkQueueUrl: {Value: !Ref ChunkProcessingQueue}
+  EmailQueueUrl: {Value: !Ref EmailNotificationQueue}
+  SesSenderEmail: {Value: !Ref SenderEmail}

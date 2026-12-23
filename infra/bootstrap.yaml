@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: One-time Mumbai artifact bucket and GitHub deployment identities
+Parameters:
+  RepositorySubject:
+    Type: String
+    Description: Exact main branch subject including numeric IDs when required by GitHub
+    AllowedPattern: 'repo:[a-zA-Z0-9._@-]+/[a-zA-Z0-9._@-]+:ref:refs/heads/main'
+  ExistingProviderArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '(|arn:aws:iam::[0-9]{12}:oidc-provider/token[.]actions[.]githubusercontent[.]com)'
+Rules:
+  MumbaiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-south-1]
+        AssertDescription: Select Mumbai
+Conditions:
+  NewProvider: !Equals [!Ref ExistingProviderArn, '']
+Resources:
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'dataguard-ai-artifacts-${AWS::AccountId}-ap-south-1'
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+  ArtifactsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Artifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Artifacts.Arn, !Sub '${Artifacts.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${Artifacts.Arn}/*'
+            Condition: {'Null': {'s3:if-none-match': 'true'}}
+  DeploymentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [NewProvider, !Ref Provider, !Ref ExistingProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref RepositorySubject
+      Policies:
+        - PolicyName: Release
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: '*'
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents, cloudformation:DescribeStackResource, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:DeleteChangeSet, cloudformation:ExecuteChangeSet, cloudformation:GetTemplate, cloudformation:GetTemplateSummary]
+                Resource: !Sub 'arn:aws:cloudformation:ap-south-1:${AWS::AccountId}:stack/dataguard-ai-dev/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt StackRole.Arn
+                Condition: {StringEquals: {'iam:PassedToService': cloudformation.amazonaws.com}}
+              - Effect: Allow
+                Action: lambda:GetLayerVersion
+                Resource: arn:aws:lambda:ap-south-1:336392948345:layer:AWSSDKPandas-Python312:32
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation, s3:GetBucketVersioning, s3:GetBucketPublicAccessBlock]
+                Resource: [!GetAtt Artifacts.Arn, 'arn:aws:s3:::dataguard-ai-dev-frontendbucket-*']
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+                Resource: 'arn:aws:s3:::dataguard-ai-dev-frontendbucket-*/*'
+                Condition: {StringEquals: {'s3:ResourceAccount': !Ref 'AWS::AccountId'}}
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/*'
+  StackRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: DataGuardMumbaiStackRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: {Service: cloudformation.amazonaws.com}
+      Policies:
+        - PolicyName: ManageApplication
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:GetBucketLocation]
+                Resource: [!GetAtt Artifacts.Arn, !Sub '${Artifacts.Arn}/*']
+              - Effect: Allow
+                Action: [s3:CreateBucket, s3:GetBucket*, s3:ListBucket, s3:PutBucket*, s3:GetEncryptionConfiguration, s3:PutEncryptionConfiguration, s3:GetLifecycleConfiguration, s3:PutLifecycleConfiguration, s3:DeleteBucketPolicy]
+                Resource: ['arn:aws:s3:::dataguard-ai-dev-databucket-*', 'arn:aws:s3:::dataguard-ai-dev-frontendbucket-*']
+              - Effect: Allow
+                Action: [iam:CreateRole, iam:DeleteRole, iam:GetRole, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies, iam:PutRolePolicy, iam:DeleteRolePolicy, iam:GetRolePolicy]
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/dataguard-ai-dev-*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/dataguard-ai-dev-*'
+                Condition: {StringEquals: {'iam:PassedToService': lambda.amazonaws.com}}
+              - Effect: Allow
+                Action: lambda:GetLayerVersion
+                Resource: arn:aws:lambda:ap-south-1:336392948345:layer:AWSSDKPandas-Python312:32
+              - Effect: Allow
+                Action: [lambda:CreateFunction, lambda:GetFunction*, lambda:DeleteFunction, lambda:UpdateFunction*, lambda:TagResource, lambda:UntagResource, lambda:ListTags, lambda:AddPermission, lambda:RemovePermission, lambda:GetPolicy, lambda:ListVersionsByFunction]
+                Resource: !Sub 'arn:aws:lambda:ap-south-1:${AWS::AccountId}:function:dataguard-ai-dev-*'
+              - Effect: Allow
+                Action: [lambda:CreateEventSourceMapping, lambda:GetEventSourceMapping, lambda:DeleteEventSourceMapping, lambda:UpdateEventSourceMapping, lambda:ListEventSourceMappings, lambda:TagResource, lambda:ListTags, lambda:UntagResource]
+                Resource: '*'
+                Condition: {StringEquals: {'aws:RequestedRegion': ap-south-1}}
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:DescribeLogGroups, logs:PutRetentionPolicy, logs:DeleteRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource, logs:TagLogGroup, logs:ListTagsLogGroup, cloudwatch:PutMetricAlarm, cloudwatch:DeleteAlarms, cloudwatch:DescribeAlarms, cloudwatch:ListTagsForResource, cloudwatch:TagResource, cloudwatch:UntagResource]
+                Resource: '*'
+                Condition: {StringEquals: {'aws:RequestedRegion': ap-south-1}}
+              - Effect: Allow
+                Action: [sqs:CreateQueue, sqs:DeleteQueue, sqs:GetQueueAttributes, sqs:SetQueueAttributes, sqs:GetQueueUrl, sqs:TagQueue, sqs:UntagQueue, sqs:ListQueueTags]
+                Resource: !Sub 'arn:aws:sqs:ap-south-1:${AWS::AccountId}:dataguard-ai-dev-*'
+              - Effect: Allow
+                Action: [ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:DeleteEmailIdentity, ses:TagResource, ses:UntagResource, ses:ListTagsForResource]
+                Resource: !Sub 'arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/*'
+              - Effect: Allow
+                Action: [apigateway:POST, apigateway:GET, apigateway:PATCH, apigateway:PUT, apigateway:DELETE]
+                Resource: ['arn:aws:apigateway:ap-south-1::/apis','arn:aws:apigateway:ap-south-1::/apis/*','arn:aws:apigateway:ap-south-1::/tags/*']
+              - Effect: Allow
+                Action: [cloudfront:CreateDistribution*, cloudfront:GetDistribution*, cloudfront:UpdateDistribution, cloudfront:DeleteDistribution, cloudfront:CreateOriginAccessControl, cloudfront:GetOriginAccessControl*, cloudfront:UpdateOriginAccessControl, cloudfront:DeleteOriginAccessControl, cloudfront:TagResource, cloudfront:UntagResource, cloudfront:ListTagsForResource]
+                Resource: '*'
+Outputs:
+  DeploymentRoleArn: {Value: !GetAtt DeploymentRole.Arn}
+  ArtifactsBucket: {Value: !Ref Artifacts}
+  StackServiceRole: {Value: !GetAtt StackRole.Arn}
