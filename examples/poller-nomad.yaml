@@ -1,0 +1,22 @@
+# This Mac as the "Client" in the playground's Nomad template, through a real node_exporter:
+#   node_exporter --web.listen-address=127.0.0.1:9100
+endpoint: http://127.0.0.1:8787/update
+token: dev-token
+# Seconds between scrapes.
+interval: 5
+targets:
+  - id: home-client
+    host: 127.0.0.1
+    port: 9100
+    metrics:
+      - calculate: cpu
+      - calculate: ram
+      - calculate: uptime
+      - { calculate: disk, mount: /, name: disk.system }
+      - { calculate: disk, mount: /Volumes/Data, name: disk.data }
+  # en0's traffic. macOS reports no interface speed, so give it in Mbit/s.
+  - id: home-client-cable
+    host: 127.0.0.1
+    port: 9100
+    interface: en0
+    speed: 1000

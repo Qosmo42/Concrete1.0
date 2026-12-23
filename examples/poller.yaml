@@ -1,0 +1,28 @@
+# For the demo: polls `pnpm fake-exporter` (scripts/fake-exporter.mjs) and sends to mariner's update server.
+endpoint: http://127.0.0.1:8787/update
+token: dev-token
+# Seconds between scrapes; a target or one of its metrics may set its own.
+interval: 30
+targets:
+  # `id` is the id of an Object or a Link in the diagram. With no `metrics`, an
+  # Object gets cpu, ram and every disk.
+  - id: web
+    host: 127.0.0.1
+    port: 9100
+    interval: 5
+  # A Link: with `interface`, it gets bw-up and bw-down.
+  - id: wan1
+    host: 127.0.0.1
+    port: 9100
+    interface: eth0
+    interval: 5
+  # Mappings say what to send and under what name.
+  - id: db
+    host: 127.0.0.1
+    port: 9100
+    interval: 5
+    metrics:
+      - calculate: cpu
+      - { calculate: ram, name: memory }
+      - { calculate: disk, mount: /, name: root, interval: 30 }
+      - { metric: node_load1, name: load }
