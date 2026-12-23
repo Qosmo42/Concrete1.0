@@ -1,0 +1,42 @@
+name: "toolschema — Tool JSON Schema Linter"
+description: "Lint MCP, OpenAI, and Anthropic tool JSON Schemas for strict-mode readiness, missing descriptions, and invalid required keys."
+author: "farryq"
+branding:
+  icon: "check-circle"
+  color: "purple"
+
+inputs:
+  file:
+    description: "Path to tool manifest JSON (MCP tools/list or OpenAI/Anthropic array)"
+    required: true
+  strict:
+    description: "Require additionalProperties: false on objects (true/false)"
+    required: false
+    default: "true"
+  fail-on-error:
+    description: "Fail workflow if errors are found (true/false)"
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Optional output path for SARIF 2.1.0 report"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Lint tool schemas
+      shell: bash
+      run: |
+        ARGS=("${{ inputs.file }}")
+        if [ "${{ inputs.strict }}" = "true" ]; then
+          ARGS+=(--strict)
+        fi
+        if [ "${{ inputs.fail-on-error }}" = "true" ]; then
+          ARGS+=(--ci)
+        fi
+        npx -y @farryq/toolschema "${ARGS[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+        if [ -n "${{ inputs.sarif-file }}" ]; then
+          npx -y @farryq/toolschema "${ARGS[@]}" --format sarif --out "${{ inputs.sarif-file }}" || true
+        fi
+        npx -y @farryq/toolschema "${ARGS[@]}"
