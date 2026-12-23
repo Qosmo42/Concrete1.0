@@ -1,0 +1,444 @@
+/* The forest and its selected authentication path share one frame. */
+
+
+.fs-lesson {
+  --wrong:var(--error);
+  --scene:clamp(399px,calc(100svh - 335px),602px);
+  font-variant-numeric:tabular-nums;
+}
+.fs-lesson .hp-title p { min-width:0 }
+.fs-lesson .sg-actions .tl-trigger { font-size:13px }
+@media(max-width:500px){
+  .fs-lesson .sg-actions .tl-trigger { font-size:12px; gap:2px }
+}
+.fs-lesson .hp-title p button { line-height:1.25; padding-block:1px }
+.fs-tools { gap:clamp(16px,2.3vw,32px) }
+.fs-tools .fs-digest { margin-left:auto; min-height:32px; color:var(--accent); gap:3px; font-weight:550 }
+.fs-tools .fs-digest:hover { text-decoration:underline; text-underline-offset:4px }
+.fs-legend { display:inline-flex; align-items:center; gap:7px; font:12px var(--mono) }
+.fs-legend i { width:12px; height:12px; display:inline-block; border-radius:50%; border:1.4px solid var(--accent) }
+.fs-squares i { width:9px; height:9px; background:var(--accent); border-radius:2px }
+.fs-wedge svg { fill:var(--soft); stroke:var(--node-stroke); stroke-linejoin:round }
+.fs-siblings i { background:var(--hatching) }
+.fs-pick-tree { display:inline-flex; align-items:center; gap:3px; color:var(--muted) }
+.fs-pick-tree span { margin-right:5px }
+.fs-pick-tree button {
+  width:30px; height:29px; border-radius:5px; font:14px var(--mono); color:var(--body);
+}
+.fs-pick-tree button:is(:hover,[aria-pressed=true]) { background:var(--wash); color:var(--accent) }
+.fs-pick-tree button[aria-pressed=true] { font-weight:650; box-shadow:inset 0 0 0 1px var(--accent-border) }
+.fs-pick-tree .flipped, .fs-pick-tree .flipped[aria-pressed=true] { color:var(--wrong); background:var(--error-wash) }
+.fs-scene {
+  position:relative; height:var(--scene); margin:9px 0;
+  --route:var(--accent); --progress:clamp(0,calc(var(--flight,1)*1.27),1);
+}
+.fs-svg {
+  position:absolute; inset:0; fill:none; overflow:visible; stroke-linecap:round;
+  stroke-linejoin:round; pointer-events:none;
+}
+.fs-scene .changed, .fs-scene.changed, .fs-forest.edited :is(.fs-pk,.fs-merge,.fs-publish,.fs-compare) {
+  --route:var(--wrong);
+}
+.fs-limbs, .fs-groups, .fs-fork { stroke:var(--wire-strong); stroke-width:1.05 }
+.fs-groups { fill:var(--soft) }
+.fs-fork { fill:var(--paper) }
+.fs-stem, .fs-index-line { stroke:var(--wire); stroke-width:1.15 }
+.fs-head { stroke:var(--muted); stroke-width:1.5 }
+.fs-stream.focus .fs-stem { stroke:var(--route); stroke-width:1.5 }
+.fs-tree:not(.focus,.changed), .fs-stream:not(.focus,.changed) { --route:var(--branch-strong) }
+.fs-route { stroke:var(--route); stroke-width:1.45 }
+.fs-tree:not(.focus,.changed) .fs-route { stroke:var(--branch-muted); stroke-dasharray:3 2 }
+.fs-tree.focus .fs-route, .fs-tree.changed .fs-route { stroke-width:2.1 }
+.fs-tree.focus .fs-index-line, .fs-tree.changed .fs-index-line { stroke:var(--route); stroke-dasharray:2 3; stroke-width:1.45 }
+.fs-tree.focus :is(.fs-limbs,.fs-groups,.fs-fork) { stroke:var(--node-stroke) }
+.fs-tip { stroke:var(--route); fill:var(--paper); stroke-width:1.55 }
+.fs-tree:is(.focus,.changed) .fs-tip, .fs-tip.computed { fill:var(--route) }
+.fs-secret { fill:url(#fs-signed); stroke:var(--accent); stroke-width:1.15 }
+.fs-root { fill:var(--paper); stroke:var(--node-stroke); stroke-width:1.25 }
+.fs-tree:is(.focus,.changed) .fs-root { stroke:var(--route); stroke-width:1.7 }
+.fs-ring { stroke:var(--route); stroke-width:1.1; fill:var(--paper) }
+.fs-no { font:500 13px var(--mono); text-anchor:middle; fill:var(--body) }
+.fs-tree:is(.focus,.changed) .fs-no { font-weight:650; fill:var(--route) }
+.fs-root.found { fill:var(--wash); stroke:var(--route) }
+.fs-tree:is(.focus,.changed) .fs-root.found { fill:var(--route) }
+.fs-tree:is(.focus,.changed) .fs-root.found + text { fill:var(--paper) }
+.fs-flow { stroke:var(--route); stroke-width:1.9 }
+.fs-stream.focus .fs-flow, .fs-tree.focus .fs-flow { stroke-width:2.35 }
+.fs-flow.moving path { stroke-dasharray:1; stroke-dashoffset:calc(1 - var(--progress)) }
+.fs-flow circle {
+  fill:var(--route); stroke:var(--paper); stroke-width:1.1;
+  offset-distance:calc(var(--progress)*100%);
+  opacity:clamp(0,calc(min(var(--progress),1 - var(--progress))*15),1);
+}
+.fs-svg :is(.fs-stream,.fs-tree):not(.focus,.changed) .fs-flow circle { display:none }
+.fs-collect { --progress:clamp(0,calc(var(--flight,1)*1.56),1) }
+.fs-publish { --progress:clamp(0,calc((var(--flight,1) - .65)*4),1) }
+.fs-forest[data-stage="5"] .fs-merge, .fs-forest[data-stage="5"] .fs-pk { color:var(--route) }
+.fs-forest[data-stage="5"] .fs-merge { background:var(--wash) }
+.fs-forest.edited .fs-merge { border-color:var(--wrong); background:var(--error-wash) }
+.fs-forest.edited .fs-pk code { color:var(--wrong) }
+.fs-lane { display:contents }
+.fs-lane > button, .fs-origin, .fs-pk, .fs-onward, .fs-merge, .fs-endpoint, .fs-ruler > *,
+.fs-other, .fs-parent, .fs-other span, .fs-parent span {
+  position:absolute; border-radius:5px; white-space:nowrap;
+}
+.fs-open:hover, .fs-open:focus-visible { background:var(--tint); border-radius:9px }
+.fs-open { cursor:zoom-in }
+.fs-open:focus-visible { outline-offset:-1px }
+.fs-group {
+  transform:translateX(-50%); justify-content:center; height:33px;
+  color:var(--body); font-size:14px;
+}
+.fs-choice { font-weight:510; text-decoration:underline dotted var(--accent-border); text-underline-offset:3px }
+.fs-tip-hit { width:22px; height:22px; transform:translate(-50%,-50%); z-index:1; cursor:pointer }
+.fs-tip-hit:hover { outline:1px solid var(--route); outline-offset:-3px }
+.fs-lane.focus .fs-group, .fs-group[aria-pressed=true], .fs-group:focus-visible { background:var(--wash) }
+.fs-group:hover .fs-choice { text-decoration:underline; text-underline-offset:2px }
+.fs-group[aria-pressed=true] .fs-choice { font-weight:640 }
+.fs-lane:is(.focus,.changed) .fs-choice, .fs-group[aria-pressed=true] { color:var(--route) }
+.fs-lane.changed .fs-group { background:var(--error-wash) }
+.fs-origin, .fs-pk, .fs-endpoint {
+  gap:6px; font-size:13px; color:var(--ink); font-weight:550; min-height:22px; transform:translateX(-50%);
+}
+.fs-origin { bottom:4px; left:50%; gap:8px }
+.fs-origin span, .fs-pk code, .fs-endpoint code { font:12.5px var(--mono); color:var(--muted) }
+.fs-pk { top:0; left:50%; height:24px }
+.fs-onward { top:0; right:0; height:25px; display:inline-flex; align-items:center; gap:5px; color:var(--route); font-size:13px; text-decoration:none; font-weight:550 }
+.fs-onward span { font:19px var(--serif) }
+.fs-merge {
+  width:112px; height:34px; transform:translate(-50%,-50%); gap:6px;
+  font-size:12.5px; color:var(--route); font-weight:550;
+  background:var(--paper); border:1.3px solid var(--route); border-radius:7px;
+}
+.fs-merge:hover { box-shadow:0 0 0 3px var(--wash) }
+.fs-merge i { font:italic 20px/1 var(--serif); padding-top:3px }
+.fs-merge sub { font-size:.68em }
+.fs-scene :is(.fs-pk,.fs-endpoint,.fs-origin) svg { color:var(--route) }
+.fs-scene :is(.fs-pk,.fs-endpoint,.fs-origin,.fs-onward):hover { color:var(--route); text-decoration:underline; text-underline-offset:3px }
+.sideways .fs-pk { left:0; transform:none }
+.sideways .fs-group {
+  transform:translateY(-50%); font-size:13px;
+}
+.sideways .fs-merge { width:42px; height:42px }
+.sideways .fs-no { font-size:12px }
+.sideways :is(.fs-groups,.fs-limbs) { stroke-width:.8 }
+.sideways .fs-route { stroke-width:1.1 }
+.sideways .fs-tree.focus .fs-route { stroke-width:1.5 }
+.fs-headings { font-size:11px; font-weight:520; color:var(--muted) }
+.fs-headings span { position:absolute; top:42px; line-height:15px }
+
+.fs-headings button {
+  position:absolute; top:36px; left:0; gap:2px; min-height:25px; padding:0 3px; color:var(--accent)
+}
+.fs-headings button:hover { text-decoration:underline; text-underline-offset:2px }
+.fs-trace-bit {
+  stroke:var(--route); stroke-dasharray:1 4; stroke-width:1.25; opacity:.65;
+}
+.fs-endpoint.fs-secret-start { color:var(--accent); gap:5px }
+.fs-secret-start strong { font-weight:600; display:inline-flex; align-items:center; gap:4px }
+.fs-secret-start strong::before {
+  content:''; width:12px; height:10px; background:var(--hatching); border:1px solid var(--accent); border-radius:2px;
+}
+.fs-start-edge { stroke:var(--accent); stroke-width:1.45; stroke-dasharray:1 3 }
+.fs-stripe.active { stroke-width:2 }
+.fs-ruler button[aria-current] small { color:var(--route) }
+.fs-proof .fs-hash text { font-weight:510 }
+.fs-proof .fs-hash.current text { font-weight:610 }
+.fs-headings span { transform:translateX(-50%) }
+
+/* Each fork has a real left and right child. Aligned buttons keep
+   the selected bit next to the two nodes it orders. */
+.fs-proof { display:flex; min-height:401px; --route:var(--accent) }
+@media (min-width:761px) {
+  .fs-proof { height:clamp(401px,100svh - 310px - 3 * var(--formula-space),602px) }
+}
+.fs-ruler { flex:0 0 126px; position:relative; color:var(--muted); font-size:12px }
+.fs-ruler > * { left:0 }
+.fs-ruler button.fs-ruler-title { top:0; transform:none; min-height:22px; color:var(--accent); gap:4px }
+.fs-ruler-title:hover { text-decoration:underline; text-underline-offset:3px }
+.fs-ruler-start { bottom:4px }
+.fs-ruler button { transform:translateY(-50%); gap:7px; width:102px; justify-content:flex-start }
+.fs-ruler button b {
+  font:13px/1 var(--mono); color:var(--ink); width:22px; height:21px; display:grid; place-items:center;
+  background:var(--soft); border-radius:4px;
+}
+.fs-ruler button small { font-size:12px }
+.fs-ruler button span { font-family:system-ui,sans-serif; font-size:14px }
+.fs-ruler button[aria-current], .fs-ruler button:hover { color:var(--route); font-weight:630 }
+.fs-ruler button[aria-current] b, .fs-ruler button.flipped b, .fs-ruler button:hover b {
+  background:var(--route); color:var(--paper);
+}
+.fs-path { flex:1; height:100%; min-width:0; position:relative }
+.fs-pending { stroke:var(--wire-strong); stroke-dasharray:3 3; stroke-width:1.4 }
+.fs-supplied { stroke:var(--wire-strong); stroke-width:1.35 }
+.fs-side-flow { stroke:var(--branch-strong); stroke-width:1.6 }
+.fs-parent-flow { stroke-width:2.1 }
+.fs-hash { stroke:var(--node-stroke); fill:var(--paper); stroke-width:1.25 }
+.fs-hash text {
+  font-family:var(--serif); text-anchor:middle; font-style:italic; stroke:none; fill:var(--body);
+}
+.fs-hash text tspan { font-family:var(--mono); font-style:normal }
+.fs-hash.reached { stroke:var(--route); stroke-width:1.6 }
+.fs-hash.reached text { fill:var(--route) }
+.fs-hash.current { fill:var(--route) }
+.fs-hash.current text { fill:var(--paper) }
+.fs-stripe { fill:url(#fors-stripes); stroke:var(--accent); stroke-width:1.25 }
+.fs-parent, .fs-other { transform:translate(-50%,-50%); border-radius:50% }
+.fs-other:hover, .fs-parent:hover { box-shadow:0 0 0 1px var(--route); background:var(--tint) }
+.fs-other span, .fs-parent span {
+  display:inline-flex; align-items:center; gap:2px; top:50%; transform:translateY(-50%);
+  font:12px var(--mono); background:var(--paper); color:var(--muted); padding:3px 2px;
+}
+.fs-other.left span, .fs-parent span.left { right:calc(100% + 1px) }
+.fs-other.right span, .fs-parent span.right { left:calc(100% + 1px) }
+.fs-other[data-active=true] span, .fs-parent span { color:var(--route); font-weight:600 }
+.fs-other:hover span, .fs-parent:hover span { text-decoration:underline; text-underline-offset:2px }
+.fs-endpoint { line-height:1.1 }
+.fs-stage .trace-controls { position:relative }
+.fs-stage .hp-equation { min-height:55px }
+.fs-stage .hp-sequence button { gap:4px }
+/* One selected leaf, with its source bytes still in view. */
+.fs-digest-row {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto auto auto; align-items:center;
+  border-top:1px solid var(--line); gap:6px clamp(12px,2vw,25px); min-height:84px;
+  font-size:13px; padding:6px 0 8px; color:var(--body); white-space:nowrap;
+}
+.fs-bit-source { display:flex; flex-direction:column; gap:4px; align-items:flex-start; color:var(--accent); font-weight:560 }
+.fs-bit-source span,.fs-number { display:inline-flex; align-items:center; gap:6px }
+.fs-bit-source small { font-size:12px; font-weight:420; color:var(--muted) }
+.fs-bit-source:hover > span { text-decoration:underline; text-underline-offset:4px }
+.fs-number b { color:var(--ink); font:570 15px var(--mono) }
+.fs-byte-window { min-width:0; container:digest / inline-size }
+.fs-byte-window .dg-window { margin:auto; max-width:650px }
+.fs-byte-window .dg-window[data-size="2"] { max-width:434px }
+.fs-byte-window .dg-byte-label { padding:1px 0 4px; font-size:12px }
+.fs-byte-window .dg-bits button > span { height:28px }
+.fs-byte-window .dg-bits button small { padding-top:2px }
+.fs-path-preview { width:118px; flex:none }
+.fs-path-preview > svg { max-width:100% }
+.hp-equation .fs-path-preview { margin-block:6px }
+.hp-equation .fs-path-preview:hover { text-decoration:none }
+@media(max-width:800px) {
+  .fs-digest-row { grid-template-columns:auto 1fr auto auto; font-size:12px; gap:3px 10px; padding:4px 0 }
+  .fs-bit-source small { font-size:11px }
+  .fs-byte-window { grid-row:2; grid-column:1 / -1 }
+  .fs-number b { font-size:13px }
+  .fs-bit-source { gap:1px; min-height:30px; justify-content:center }
+  .fs-path-preview { width:104px; padding-block:3px; font-size:12px; gap:2px }
+  .fs-path-preview > svg { height:29px }
+}
+.hp-joined .hp-foot:has(.bc-panel) { position:static }
+@media(max-width:470px) {
+  .fs-digest-row { grid-template-columns:auto 1fr auto }
+  .fs-digest-row > .bc-trigger { grid-row:3; grid-column:1 / -1; justify-self:center }
+}
+@media(max-width:390px) {
+  .fs-digest-row { font-size:11.5px; column-gap:6px }
+  .fs-number,.fs-bit-source span { gap:3px }
+  .fs-number .hp-op { display:none }
+  .fs-path-preview { width:94px; font-size:11.5px }
+  .fs-path-preview > span { gap:3px }
+}
+.fs-hashes { display:inline-flex; gap:inherit; align-items:center }
+.fs-hashes button:first-of-type { color:var(--accent); font-weight:550 }
+.fs-stage .fs-f { font:20px var(--serif); padding:3px 4px 0 }
+.fs-step { font:inherit }
+
+.fs-stage .fs-packet { gap:clamp(7px,1vw,16px) }
+.fs-packet .fs-count { display:none }
+.fs-packet button { gap:4px }
+.fs-plus { font:18px var(--serif); color:var(--muted) }
+.fs-sibling-list { display:flex; flex:1; gap:4px; justify-content:center }
+.fs-sibling-list button {
+  font:12px var(--mono); flex:1; min-width:0; max-width:36px; color:var(--accent);
+  border:1px solid var(--line); border-radius:4px; display:block;
+}
+.fs-sibling-list button:hover { border-color:var(--accent); background:var(--wash) }
+.fs-sibling-list b { font-weight:400 }
+.fs-subtotal { font:13px var(--mono) }
+.fs-final a.hp-action {
+  display:inline-flex; align-items:center; min-height:32px; color:var(--accent); text-decoration:none;
+}
+.fs-final a:hover { background:var(--wash) }
+.fs-key-formula { color:var(--accent); font:14px var(--mono) }
+.fs-key-formula i { font:italic 20px var(--serif) }
+.fs-key-formula sub { font-size:.68em }
+.fs-to-layer { display:flex; align-items:center; gap:inherit }
+@media (max-width:905px) {
+  .fs-stage .fs-packet .hp-value { flex-direction:column; gap:2px; align-items:start }
+  .fs-sibling-list { gap:2px }
+  .fs-sibling-list button { font-size:11px }
+}
+@media (max-width:785px) {
+  .fs-subtotal, .fs-to-layer { display:none }
+}
+@media (max-width:670px) {
+  .fs-stage .fs-packet { flex-wrap:wrap; padding:5px 0; gap:4px }
+  .fs-packet .fs-count { display:block }
+  .fs-packet .fs-path-preview { margin-left:auto }
+  .fs-packet .fs-sibling-list { order:3; flex-basis:100%; gap:3px }
+  .fs-stage .fs-packet .fs-sibling-list button { min-height:29px }
+  .fs-key-formula, .fs-stage .fs-packet .hp-value { font-size:12px }
+  .fs-key-formula i { font-size:16px }
+  .fs-key-formula span { font-size:0 }
+  .fs-key-formula span::after { content:'10 roots'; font-size:12px }
+  .fs-stage .fs-final .hp-sequence { gap:2px }
+  .fs-stage .fs-final .hp-action, .fs-packet .fs-count { font-size:11.5px }
+  .fs-stage .fs-final .hp-action { padding-inline:6px }
+}
+@media (max-width:395px) {
+  .fs-packet .fs-sibling-list { gap:2px }
+  .fs-sibling-list button { font-size:10px }
+  .fs-sibling-list b { display:none }
+  .fs-stage .fs-final .hp-action svg { display:none }
+  .fs-stage .fs-final .hp-action, .fs-key-formula span::after { font-size:11px }
+  .fs-stage .fs-final .hp-action { margin-left:0 }
+}
+.fs-source { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap }
+
+.fs-message {
+  font:13px/1.8 var(--mono); color:var(--body); margin:11px 0; padding:10px 0;
+  border-block:1px solid var(--line); overflow-wrap:anywhere;
+}
+.fs-message > div + div { margin-top:5px }
+.fs-message button {
+  color:var(--accent); padding:2px 1px; border-radius:3px;
+  text-decoration:underline dotted; text-underline-offset:4px; white-space:nowrap;
+}
+.fs-message button:is(:hover,[aria-pressed=true]) { text-decoration:none; background:var(--wash) }
+.fs-message button[aria-pressed=true] { box-shadow:0 0 0 1px var(--accent-border) }
+.fs-hash-output { margin:17px 0 8px; font:13px/1.65 var(--mono); overflow-wrap:anywhere }
+.fs-hash-output span { display:block; margin-bottom:5px; color:var(--muted); font:13px Inter,sans-serif }
+.fs-hash-output code { display:grid; grid-template-columns:minmax(0,1fr); justify-items:start }
+.fs-hash-output samp { font:inherit }
+.fs-hash-output mark { background:var(--wash); color:var(--accent); font-weight:600; padding-block:2px }
+.fs-label { font:inherit }
+.fs-stage .fs-packet > button:first-child svg { display:none }
+@media (max-width:516px) {
+  .fs-message { font-size:12px }
+  .fs-meet { display:none }
+  .fs-hash-output code { font-size:clamp(11px,3.1vw,12px) }
+}
+@media (max-width:376px) {
+  .fs-label { font-size:0 }
+  .fs-label::after { content:attr(data-short); font-size:11px }
+  .fs-message { font-size:11.5px }
+}
+.fs-pieces { display:flex; gap:3px; margin-block:15px; font:13px var(--mono) }
+.fs-pieces button {
+  min-width:0; flex:1; height:36px; color:var(--body); border-radius:4px;
+  border:1px solid var(--line); border-bottom:3px solid var(--accent-border);
+}
+.fs-pieces button:first-child { border-bottom-color:var(--accent) }
+.fs-pieces button:is([aria-pressed=true],:hover) { border-color:var(--accent); background:var(--wash); color:var(--accent) }
+.fs-changes button:nth-child(-n+2) { flex-grow:1.9 }
+
+@media (min-width:761px) and (max-height:800px) {
+  .fs-lesson { --scene:clamp(369px,calc(100svh - 308px),520px) }
+  .fs-stage .hp-equation { min-height:49px }
+}
+@media (max-width:1070px) {
+  .fs-stage .hp-sequence .hp-value { flex-direction:column; gap:2px; align-items:flex-start }
+  .fs-stage .hp-equation { gap:9px }
+}
+@media (max-width:955px) {
+  .fs-lesson .hp-title p { min-height:2.96em; display:block; align-content:center }
+  .fs-pick-tree { gap:1px }
+  .fs-tools { gap:16px }
+  .fs-detail .fs-tools { justify-content:space-between }
+}
+@media (max-width:830px) {
+  .fs-forest:not(.sideways) .fs-choice { font-size:11.5px }
+  .fs-legend { font-size:11.5px }
+  .fs-ruler { flex-basis:99px }
+  .fs-stage .fs-siblings { display:none }
+  .fs-hashes { display:none }
+  .fs-step { font-size:0 }
+  .fs-step::after { content:attr(data-short); font-size:12px }
+}
+@media (max-width:760px) {
+  .fs-lesson { --scene:clamp(410px,calc(100svh - 360px),574px) }
+  .fs-tools { gap:12px }
+  .fs-pick-tree button { width:26px }
+}
+@media (max-width:670px) {
+  .fs-lesson { --scene:clamp(390px,calc(100svh - 416px),584px) }
+  .fs-legend { font:12px Inter,sans-serif; gap:5px }
+  .fs-scene { margin:5px 0 }
+  .fs-proof { min-height:390px }
+  .fs-tools .fs-digest { font-size:12px }
+  .fs-tools { gap:clamp(8px,3vw,18px) }
+  .fs-tools .fs-circles { display:none }
+  .fs-detail .fs-tools { gap:6px }
+  .fs-detail .fs-digest { display:none }
+  .fs-pick-tree button { width:clamp(24px,5.3vw,30px); font-size:13px }
+  .fs-ruler { flex-basis:72px }
+  .fs-ruler button { width:68px; gap:4px }
+  .fs-ruler button small { font-size:11px }
+  .fs-stage .hp-equation { min-height:75px; gap:5px 6px }
+  .fs-stage .hp-sequence { justify-content:space-around }
+  .fs-stage .hp-sequence svg { display:none }
+}
+@media (max-width:500px) {
+  .fs-pick-tree > span { display:none }
+  .fs-pick-tree button { font-size:12px }
+  .fs-ruler { flex-basis:43px }
+  .fs-ruler button { width:40px; gap:1px }
+  .fs-ruler-title svg { display:none }
+  .fs-ruler-title { text-decoration:underline dotted var(--accent-border); text-underline-offset:3px }
+  .fs-ruler button small { display:none }
+  .fs-ruler-title, .fs-ruler-start { font-size:11px }
+  .fs-other span { font-size:10.5px }
+  .fs-stage .fs-pk, .fs-stage .fs-onward, .fs-stage .fs-endpoint { font-size:12px; gap:4px }
+  .fs-stage .fs-pk code, .fs-endpoint code { font-size:11.5px }
+  .fs-stage .fs-step::after { font-size:11px }
+  .fs-pieces { display:grid; grid-template-columns:repeat(7,1fr); gap:4px }
+  .fs-changes { font-size:11px }
+  .fs-detail .fs-back { font-size:12px; gap:2px }
+}
+@media (max-width:408px) {
+  .fs-pick-tree { gap:0 }
+  .fs-pick-tree button { width:clamp(21px,6.3vw,24px) }
+  .fs-stage .fs-legend, .fs-tools .fs-digest { font-size:11px }
+  .fs-source { font-size:12px }
+  .fs-changes button:nth-child(-n+2) { flex-grow:2.35 }
+}
+@media (max-width:359px) {
+  .fs-tools { gap:6px }
+  .fs-detail .fs-back { font-size:11px }
+  .fs-pick-tree button { width:20px }
+  .fs-stage .fs-legend, .fs-tools .fs-digest { font-size:10.5px; gap:3px }
+  .fs-stage .fs-onward { font-size:11px }
+  .fs-stage .fs-pk { font-size:11.5px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .fs-tree, .fs-lane { --wave:clamp(0,calc((var(--flight,1) - var(--lag))*3.65),1) }
+  .fs-forest[data-stage="1"] .fs-pick, .fs-forest[data-stage="3"] .fs-pick { --progress:var(--wave) }
+  .fs-forest[data-stage="2"] .fs-secret { opacity:var(--wave) }
+  .fs-forest[data-stage="1"] .fs-group::after {
+    content:''; position:absolute; inset:auto 6px 0; height:1.5px; background:var(--route);
+    opacity:clamp(0,calc((1 - var(--wave))*8),.72); transform:scaleX(var(--wave)); transform-origin:left;
+  }
+  .fs-forest[data-stage="3"] .fs-tree:not(.focus,.changed) .fs-tip {
+    fill:color-mix(in srgb, var(--route) calc(var(--wave)*100%), var(--paper));
+  }
+  .fs-forest[data-stage="5"] .fs-stream:not(.focus,.changed) .fs-flow circle { display:block; r:2.5px }
+  .fs-proof { animation:fs-zoom .31s cubic-bezier(.24,.67,.24,1) both }
+  .fs-forest { animation:fs-reveal .28s ease-out both }
+  :is(.fs-stage,.hp-stage)[data-moving]:not(.diagram-still) :is(.fs-forest[data-stage="4"] .fs-tree .fs-root.found,.fs-hash.current) {
+    fill:var(--paper); stroke:var(--route);
+  }
+  :is(.fs-stage,.hp-stage)[data-moving]:not(.diagram-still) .fs-forest[data-stage="4"] .fs-tree .fs-root.found + text,
+  :is(.fs-stage,.hp-stage)[data-moving]:not(.diagram-still) .fs-hash.current text { fill:var(--route) }
+  :is(.fs-stage,.hp-stage)[data-moving]:not(.diagram-still) .fs-parent span { visibility:hidden }
+}
+@keyframes fs-zoom { from { transform:scale(.94); opacity:.5 } to { transform:none; opacity:1 } }
+@keyframes fs-reveal { from { opacity:.55 } to { opacity:1 } }
+@media (prefers-reduced-motion:reduce) { .fs-stage { --flight:1 !important } }
+@media (forced-colors:active) {
+  .fs-svg :is(path,circle,rect) { stroke:CanvasText; fill:none }
+  .fs-svg text { fill:CanvasText }
+  .fs-svg .fs-tree.focus :is(.fs-route,.fs-root), .fs-svg .fs-hash.current circle { stroke:Highlight }
+  .fs-svg .fs-stripe { fill:Highlight }
+  .fs-stage button[aria-pressed=true], .fs-ruler button[aria-current] { outline:2px solid Highlight }
+}

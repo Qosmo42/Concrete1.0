@@ -1,0 +1,279 @@
+.proof-board {
+  padding:12px 0;
+  font-variant-numeric:tabular-nums;
+}
+.proof-board :focus-visible { outline-color:var(--accent) }
+.matrix { min-width:0; width:100% }
+.matrix-key, .chain-key, .chain-key li, .proof-progress, .calculation-trigger { display:flex; align-items:center }
+.matrix-key, .chain-key { font:12px var(--mono); color:var(--body) }
+.matrix-key { gap:clamp(18px,3vw,36px); margin-bottom:8px; padding:1px 0 10px; border-bottom:1px solid var(--line) }
+.chain-key { padding:0; list-style:none; gap:clamp(12px,2vw,26px) }
+.chain-key li { gap:7px }
+.matrix-key b { font-weight:550; color:var(--ink) }
+.chain-key i { width:15px; height:8px; border-radius:1.8px; border:1px solid; flex:none }
+.key-signed { color:var(--signature-ink); background:var(--hatching) }
+.key-hashed { color:var(--hashed-ink); background:var(--hashed-fill) }
+.calculation-trigger { gap:5px; white-space:nowrap; padding:7px 0; margin:-7px 0 }
+.proof-progress { margin-left:auto; white-space:nowrap }
+.calculation-trigger svg { color:var(--accent) }
+.calculation-trigger:hover { color:var(--ink); text-decoration:underline; text-underline-offset:3px }
+.proof-status .calculation { font-family:Inter,sans-serif; white-space:normal }
+.chain-map {
+  width:100%; height:clamp(422px, calc(100svh - 360px),660px);
+  display:block; overflow:visible; user-select:none; touch-action:pan-y pinch-zoom; outline-offset:3px;
+}
+.chain-figure .chain-map:focus-visible { outline:1px solid var(--accent) }
+.chain-map:focus:not(:focus-visible) { outline:none }
+.chain-figure { position:relative }
+.tips-ready .matrix-node.computed:not(.at-tip,.altered-chain) .point { fill:var(--chain-finished); stroke:none }
+.tips-ready .skipped .point { fill:var(--soft) }
+.tips-ready .supplied:not(.at-tip,.altered-chain) .point { opacity:.66 }
+.tips-ready .supplied.at-tip .point { stroke-width:2 }
+.tips-ready .map-lines { opacity:.45 }
+.tips-ready .map-lines, .tips-ready .matrix-node .point { transition:opacity .24s, fill .24s, stroke .24s }
+.tip-flow { color:var(--accent); pointer-events:none; text-anchor:middle; font:600 12px Inter,sans-serif }
+.tip-flow text { fill:currentColor }
+.tip-flow .byte-count { fill:var(--muted); font:11.5px var(--mono) }
+.tip-flow path { fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round }
+.tip-flow .tip-count { fill:var(--body); font-variant-numeric:tabular-nums; font-weight:520 }
+.tip-flow .strand > :first-child {
+  stroke:var(--wire); stroke-width:1; opacity:.48;
+  transition:stroke 180ms, opacity 180ms, d .26s ease;
+}
+.tip-flow .available > :first-child { stroke:var(--node-strong); stroke-width:1.15; opacity:.58 }
+.tips-ready .tip-flow .available > :first-child { opacity:.36 }
+.tip-flow .available.traced > :first-child, .tip-flow .available.changed > :first-child { stroke:currentColor; stroke-width:2; opacity:1 }
+.tip-flow .hash-output { color:var(--muted); stroke-width:1.4 }
+.public-target { position:absolute; width:0; height:0 }
+.public-target .calculation-trigger {
+  position:absolute; top:-66px; left:-35px; width:70px; height:86px; padding:0; margin:0;
+  color:var(--muted); font:580 12px/1.2 Inter,sans-serif; border-radius:5px;
+}
+.public-target .calculation-trigger > svg { position:absolute; right:0; top:0 }
+.public-target .key-destination { display:grid; justify-items:center; gap:3px }
+.public-symbol {
+  font:21px/1 var(--serif); width:37px; height:37px; padding-top:9px; background:var(--paper);
+  border:1.5px solid; border-radius:50%; margin:3px 0 5px;
+  box-shadow:0 0 0 2px var(--paper),0 0 0 3.3px currentColor;
+}
+.public-symbol sub { font-size:.67em; vertical-align:-.24em }
+.public-symbol.long { font-size:16px; padding-top:10px; letter-spacing:-.025em }
+.public-symbol.long sub { font-size:.74em }
+.public-target .key-destination code { font:11.5px/1 var(--mono); color:var(--muted) }
+.public-target.hashed .calculation-trigger, .public-target .calculation-trigger:hover { color:var(--accent); text-decoration:none }
+.public-target .calculation-trigger:hover .public-symbol { background:var(--wash) }
+.public-target.hashed .public-symbol {
+  color:var(--paper); background:var(--accent); border-color:var(--accent);
+  box-shadow:0 0 0 2px var(--paper),0 0 0 3.5px var(--accent);
+}
+.public-target.hashed .calculation-trigger:hover .public-symbol { background:var(--accent-hover) }
+.public-target.hashed .key-destination { animation:reveal-key calc(240ms * var(--pace)) ease-out calc(1060ms * var(--pace)) backwards }
+.public-target.hashed .key-destination code { animation:show-tip calc(230ms * var(--pace)) ease-out calc(1060ms * var(--pace)) backwards }
+@media(max-width:430px) {
+  .public-target .calculation-trigger { font-size:11px }
+  .public-target .key-destination code { font-size:10.5px }
+}
+.tip-flow.hashed .hash-output { color:var(--accent); stroke-width:1.9 }
+.tip-flow .strand.changed, .tip-flow.hashed .hash-output.changed { color:var(--fail) }
+.hash-tips {
+  position:absolute; transform:translate(-50%,-50%); gap:4px; width:70px; height:38px;
+  color:var(--paper); background:var(--accent); font:570 13px Inter,sans-serif; border-radius:8px;
+  transition:background 180ms, color 180ms, border-color 180ms;
+}
+.hash-tips > span { display:grid; gap:1px }
+.hash-tips small { font:10px/1.1 var(--mono); white-space:nowrap }
+.hash-tips[data-finish] { color:var(--accent); background:var(--paper); border:1px solid var(--accent-border) }
+.hash-tips.replay-hash { background:var(--paper); color:var(--accent); border:1.5px solid }
+.hash-tips:enabled:hover { color:var(--paper); background:var(--accent-hover); border-color:var(--accent-hover) }
+.tip-strip { display:flex; align-items:center; position:relative; height:34px; width:clamp(122px,18vw,225px) }
+.tip-strip input { appearance:none; cursor:ew-resize; margin:0; position:absolute; inset:0; width:100%; height:100%; opacity:0 }
+.tip-strip input::-webkit-slider-thumb { appearance:none; width:var(--tip-width); height:34px }
+.tip-strip input::-moz-range-thumb { width:var(--tip-width); height:34px; border:none }
+.tip-strip:focus-within { outline:1px solid var(--accent); outline-offset:3px }
+.tip-strip i { flex:1; height:18px; margin-inline:1px; border-radius:1.5px; background:var(--hashed-fill) }
+.tip-strip .chosen { height:29px; background:var(--accent) }
+.key-readout { display:flex; flex-direction:column; gap:6px; padding:15px 0; color:var(--muted); border-top:1px solid var(--line); font:13px var(--mono) }
+.key-readout code { color:var(--ink); overflow-wrap:anywhere }
+.wots .key-readout { margin-top:7px }
+@media(max-width:959px) {
+  .key-readout { flex-direction:row; align-items:center; justify-content:space-between; padding:12px 6px; font-size:12px; border:0 }
+  .wots .key-readout { border-top:1px solid var(--line) }
+}
+@media(max-width:600px) {
+  .key-readout { flex-direction:column; align-items:flex-start; padding:7px 6px; font-size:11.5px }
+  .key-readout:has(.tip-strip) { display:grid; grid-template-columns:1fr 1fr; align-items:center }
+  .key-readout .tip-strip { width:100% }
+  .key-readout code { grid-column:1/-1 }
+}
+.tip-strip i {
+  animation:show-tip calc(380ms * var(--pace)) ease-out calc((220ms + var(--i) * 25ms) * var(--pace)) both;
+}
+.tip-flow .tip-pulse {
+  stroke-width:3.2; stroke-dasharray:.032 1;
+  animation:collect-hashes calc(590ms * var(--pace)) ease-in-out calc(var(--i) * 14ms * var(--pace)) both;
+}
+.tip-flow .key-pulse {
+  stroke:var(--ink); stroke-width:2.8; stroke-dasharray:.1 1;
+  animation:collect-hashes calc(220ms * var(--pace)) ease-in-out calc(960ms * var(--pace)) both;
+}
+.tip-flow .to-tree { animation-delay:calc(1170ms * var(--pace)) }
+.tip-flow .key-pulse + .key-label .byte-count {
+  animation:show-tip calc(230ms * var(--pace)) ease-out calc(1060ms * var(--pace)) both;
+}
+.tip-flow .key-pulse + .key-label {
+  animation:reveal-key calc(240ms * var(--pace)) ease-out calc(1060ms * var(--pace)) both;
+}
+@keyframes reveal-key { from { opacity:.5; color:var(--muted) } }
+@keyframes show-tip { from { opacity:0 } to { opacity:1 } }
+@keyframes collect-hashes { from {stroke-dashoffset:.14; opacity:0} 12%,85% {opacity:1} to {stroke-dashoffset:-1; opacity:0} }
+@media(max-width:430px) {
+  .hash-tips { width:66px; gap:3px; font-size:12px }
+  .tip-flow { font-size:11px }
+  .tip-flow .byte-count { font-size:10.5px }
+}
+.remaining-line, .completed-line { fill:none; stroke-linecap:round }
+.remaining-line { stroke:var(--wire); stroke-width:.95 }
+.completed-line { stroke:var(--node-stroke); stroke-width:1.1 }
+.watching .remaining-line { stroke:var(--node-stroke) }
+.watching .completed-line { stroke:var(--accent); stroke-width:1.6 }
+.advancing .completed-line { transition:transform calc(.74 * var(--round)) ease-in-out }
+.tick { font:11.5px var(--mono); fill:var(--muted); font-variant-numeric:tabular-nums }
+.tick text { text-anchor:middle; dominant-baseline:central; pointer-events:none }
+.tick .row-heading { font-size:.9em; font-weight:500 }
+.emphasized { fill:var(--accent); font-weight:700 }
+.matrix-node:not(.skipped), .index-tick { cursor:pointer }
+.matrix-node .point, .selection-ring { pointer-events:none }
+.chain-map .target { fill:transparent }
+.skipped .point { fill:var(--chain-skipped) }
+.pending .point { fill:var(--paper); stroke:var(--chain-pending); stroke-width:.9 }
+.watching .pending .point { stroke:var(--node-stroke) }
+.computed .point { fill:var(--hashed-fill); stroke:var(--hashed-ink); stroke-width:.9 }
+.computed.at-tip .point { fill:var(--chain-tip); stroke:var(--chain-tip) }
+.watching .computed .point { fill:var(--chain-focus); stroke:var(--branch-strong) }
+.watching .computed[aria-selected=true] .point { fill:var(--accent); stroke:var(--accent) }
+.index-tick:hover { fill:var(--accent); text-decoration:underline }
+.supplied .point { fill:url(#signed-value); stroke:var(--signature-ink); stroke-width:1.15 }
+.watching .supplied .point { stroke:var(--accent); stroke-width:1.5 }
+.selection-ring { stroke:var(--ink); fill:none; stroke-width:1.2 }
+.arriving .point { animation:hash-arrival var(--round) ease-in-out backwards }
+.watching .arriving .selection-ring { animation:follow-value calc(var(--round) * .74) ease-in-out }
+@keyframes follow-value { from { transform:translateX(calc(-1 * var(--travel))) } to { transform:translateX(0) } }
+@keyframes hash-arrival {
+  0%,55% { fill:var(--paper); stroke:var(--chain-pending); stroke-width:.9 }
+  74% { fill:var(--hashed-fill); stroke:var(--hashed-ink) }
+}
+@media(prefers-reduced-motion:reduce) {
+  .tip-pulse, .key-pulse, .fx-key-sweep { display:none }
+}
+@media (min-width: 761px) {
+  .tracing.fxmss .intro, .wots .intro {
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center;
+    margin:clamp(14px,2svh,26px) auto 14px; gap:0 clamp(16px,2.5vw,32px);
+  }
+  .wots .intro { max-width:none; min-height:46px }
+  .tracing .intro .fx-heading { display:contents }
+  .tracing .intro h1, .wots .intro h1 { font-size:clamp(38px,5.6svh,50px); line-height:1; padding-top:4px }
+  .tracing.tracing .intro p, .wots .intro p {
+    grid-column:2; grid-row:1; margin:0; font-size:14px; line-height:1.45; max-width:470px;
+  }
+  .trace-graph .proof-board { padding-block:6px 10px }
+  .matrix-key { margin-bottom:6px; padding-bottom:8px }
+}
+@media (min-width:761px) and (max-height:840px) {
+  .tracing.fxmss .intro, .wots .intro { margin:8px auto 7px }
+  .tracing .intro h1, .wots .intro h1 { font-size:38px }
+  .trace-graph .proof-board { padding-block:4px 7px }
+  .matrix-key { padding-bottom:7px; margin-bottom:4px }
+}
+@media (max-width: 900px) {
+  .matrix-key ul { gap: 14px }
+  .matrix-key { font-size: 12px }
+  .tick { font-size: 11px }
+}
+@media (max-width: 760px) {
+  .chain-map { height: clamp(430px, calc(100svh - 431px), 635px) }
+  .matrix-key { margin-bottom: 4px }
+  .proof-board { padding:10px 6px }
+  .chain-key { font-size:11px; gap:10px }
+  .chain-key li { gap:5px }
+}
+@media (max-width: 600px) {
+  .wots h1 { font-size: clamp(30px, 9.3vw, 41px) }
+  .tick { font-size: 10px }
+  .matrix-key { font-size: 11px }
+  .matrix-key ul { gap: 9px }
+  .matrix-key li { gap: 5px }
+  .chain-key i { width:11px; height:7px }
+  .chain-key { font-size:10.5px }
+  .matrix-key { gap:12px; flex-wrap:wrap; row-gap:8px }
+  .proof-progress { font-size:10px }
+  .calculation-trigger { gap:2px }
+  .wots .matrix { margin-inline:0 }
+  .selection-ring { stroke-width: 1 }
+}
+@media (max-width: 430px) {
+  .matrix-key { gap:7px }
+  .chain-key { justify-content:space-between; column-gap:5px }
+  .matrix-key .chain-key { font-size:10px }
+  .matrix-key li { gap:3px }
+  .proof-progress { font-size:9.7px }
+}
+@media (max-width: 360px) {
+  .matrix-key { font-size: 10px }
+}
+@media (forced-colors: active) {
+  .proof-board { forced-color-adjust:none }
+}
+.reading .point, .summing .point {
+  animation:read-position calc(265ms * var(--pace)) ease-out calc(var(--i) * 46ms * var(--pace)) both;
+}
+.summing .point { animation-name:sum-position }
+@keyframes read-position { 0% { opacity:.4 } 30% { opacity:1; stroke-width:2.3 } }
+@keyframes sum-position { 1%,32% { fill:var(--accent); stroke-width:2 } }
+
+.row-guide { fill:var(--accent); opacity:.068; pointer-events:none }
+.checksum-rule { font:570 11px Inter,sans-serif; fill:var(--accent); pointer-events:none }
+.checksum-rule path { stroke:var(--line); stroke-width:1 }
+.checksum-rule text { letter-spacing:-.02em }
+.chain-map .tick.index-tick.emphasized { fill:var(--accent) }
+.chain-map .matrix-node.skipped { pointer-events:none }
+.chain-map .reading .point, .chain-map .summing .point { animation-duration:calc(410ms * var(--pace)) }
+
+/* Leave room for the caption, current operation and playback. On shorter
+   screens the controls follow the rows without obscuring their last steps. */
+.wots { --outside-grid:313px; --min-grid:381px; --max-grid:660px }
+.wots.tw-lesson { --min-grid:395px; --max-grid:711px }
+.wots .chain-map { height:clamp(var(--min-grid),calc(100svh - var(--outside-grid)),var(--max-grid)) }
+.wots .intro > p { text-wrap:pretty; max-width:553px }
+.wots .intro > p strong { font-weight:595; color:var(--ink) }
+.wots .intro > p code { font-size:.94em }
+@media(min-width:761px) and (max-height:840px) {
+  .wots { --outside-grid:286px }
+  .wots .intro { min-height:43px }
+  .wots .intro h1 { font-size:40px }
+}
+@media(min-width:761px) and (max-width:900px) {
+  .wots .intro { min-height:60px }
+  .wots .intro > p { font-size:13px; line-height:1.4 }
+  .wots .intro h1 { font-size:37px }
+}
+@media(max-width:760px) {
+  .wots { --outside-grid:375px }
+  .wots .intro { margin:14px 0 6px }
+  .wots .intro > p { font-size:14px; line-height:1.45; min-height:2.9em }
+}
+@media(max-width:670px) {
+  .wots { --outside-grid:421px }
+}
+@media(max-width:490px) {
+  .wots { --outside-grid:426px }
+  .wots .intro > p { min-height:4.35em }
+}
+@media(max-width:670px) and (max-height:840px) {
+  .wots { --outside-grid:415px }
+  .wots .intro { margin-block:10px 4px }
+  .wots .proof-board { padding-top:5px }
+}
+
+.chain-row .point { transition:fill .14s, stroke .14s }
+.chain-row .target { pointer-events:all }

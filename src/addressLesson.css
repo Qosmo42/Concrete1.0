@@ -1,0 +1,618 @@
+.ah {
+  --graph:clamp(222px,28svh,300px);
+  --row-head:40px;
+  --ah-space:var(--formula-space);
+  font-variant-numeric:tabular-nums;
+  padding-bottom:36px;
+}
+.ah-heading,.ah-intro,.ah-operation,.ah-toolbar,.ah-address-head,.ah-formula,
+.ah-detail-top,.ah-words,.ah-explain,.ah-branch-key,.ah-origin {
+  display:flex; align-items:center; gap:14px
+}
+.ah-heading,.ah-intro,.ah-toolbar,.ah-branch-key { justify-content:space-between }
+.ah-heading { padding-top:clamp(20px,3svh,34px) }
+.ah h1 { font-size:clamp(40px,4vw,52px); line-height:1; padding-top:5px }
+.ah-examples {
+  display:flex; align-items:stretch; gap:4px; font-size:14px; font-weight:550;
+  letter-spacing:-.015em; color:var(--body)
+}
+.ah-examples button {
+  gap:7px; min-height:42px; padding:0 13px;
+  border-radius:6px; white-space:nowrap; letter-spacing:inherit
+}
+.ah-examples svg { width:27px; height:23px; color:var(--accent) }
+.ah-examples button:is(:hover,:focus-visible) { background:var(--soft); color:var(--accent) }
+.ah-examples button[aria-pressed=true] {
+  color:var(--accent); background:var(--wash); box-shadow:inset 0 -2px var(--active-stroke)
+}
+.ah-segments { display:flex; gap:3px; background:var(--soft); border-radius:7px; padding:3px; font-size:13px; color:var(--body) }
+.ah-segments button { padding:8px 13px; border-radius:5px; font-weight:520; white-space:nowrap }
+.ah-segments button[aria-pressed=true] { background:var(--paper); color:var(--accent); box-shadow:0 1px 3px var(--shadow) }
+.ah-segments button:hover { color:var(--accent) }
+.ah-intro { color:var(--body); font-size:15px; letter-spacing:-.012em; margin:3px 0 13px; line-height:1.45 }
+.ah-route { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted) }
+.ah-route > div { display:flex; align-items:center; gap:8px }
+.ah-route button {
+  min-height:32px; white-space:nowrap; font-weight:490; text-decoration:underline dotted var(--accent-border);
+  text-underline-offset:4px
+}
+.ah-route button[aria-current] { color:var(--accent); font-weight:620; text-decoration:none }
+.ah-route button:hover,.ah-route button:focus-visible { color:var(--accent); text-decoration:underline; text-underline-offset:4px }
+.ah-route-link {
+  display:block; position:relative; background:var(--wire); height:1px;
+  width:clamp(26px,3.4vw,46px); color:var(--node-stroke)
+}
+.ah-route-link::after {
+  content:""; position:absolute; top:-3px; right:0; transform:rotate(45deg);
+  border:solid currentColor; border-width:1px 1px 0 0; width:7px; height:7px
+}
+.ah-route-link[data-arrived=true] { color:var(--accent) }
+.ah-route-link > span { display:block; height:100%; background:var(--accent); position:relative }
+.ah-route-link > span[data-moving=true]::after {
+  content:""; position:absolute; top:-3px; right:-3px; width:7px; height:7px;
+  border-radius:50%; background:var(--accent)
+}
+@media(prefers-reduced-motion:no-preference){
+  .ah-route-link > span { transition:width .2s ease-out }
+}
+@media(max-width:920px){
+  .ah-route { font-size:13px }
+  .ah-route,.ah-route > div { gap:6px }
+}
+@media(max-width:640px){
+  .ah-route { justify-content:space-between; width:100%; font-size:clamp(11.5px,3.45vw,14px) }
+  .ah-route > div:not(:first-child) { flex:auto }
+  .ah-route-link { width:auto; flex:1; min-width:11px }
+  .ah-route-link::after { top:-2px; height:5px; width:5px }
+}
+.ah-open { color:var(--accent); font-size:13px; font-weight:540; gap:5px; min-height:30px; white-space:nowrap }
+.ah-open:hover,.ah-delta:hover strong { text-decoration:underline; text-underline-offset:4px }
+
+/* A shared horizontal axis connects the chain tips to the chosen leaf. */
+.ah-graph { border-top:1px solid var(--line); padding:calc(var(--ah-space) * .7) 0 var(--ah-space) }
+.ah-overview { display:grid; grid-template-columns:60% 12% 28% }
+.ah-overview.ah-tw { grid-template-columns:54% 10% 36% }
+.ah-graph :is(.ah-tree-body,.ah-branch,.ah-matrix,.ah-compress) { position:relative; height:var(--graph) }
+.ah-graph svg[viewBox="0 0 100 100"] {
+  display:block; position:absolute; width:100%; height:100%; overflow:visible; fill:none; stroke:var(--wire);
+  pointer-events:none; stroke-linecap:round; stroke-linejoin:round
+}
+.ah-graph path { vector-effect:non-scaling-stroke }
+.ah-path,.ah-join { stroke:var(--branch-strong); stroke-width:1.4 }
+.ah-edge { stroke:var(--accent); stroke-width:2 }
+.ah-toolbar { min-height:var(--row-head); font-weight:510; font-size:13px; color:var(--body); gap:6px }
+.ah-changer,.ah-steps,.ah-select,.ah-branch-key span { display:flex; align-items:center; gap:6px }
+.ah-changer { margin-left:-6px; gap:3px; font-size:13px; font-weight:520 }
+.ah-changer button { height:28px; width:28px; border-radius:5px }
+.ah-changer button:disabled { color:var(--disabled); cursor:default }
+.ah-changer button:hover:not(:disabled) { color:var(--accent); background:var(--wash) }
+.ah-select { position:relative; cursor:pointer; color:var(--accent); min-height:28px }
+.ah-select select { cursor:pointer; position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px }
+.ah-select:focus-within { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px }
+.ah-steps { color:var(--muted); font-size:12px; gap:5px; font-weight:450 }
+.ah-steps span { margin:0 3px; color:var(--node-strong) }
+.ah-steps code { color:var(--body); font-size:13px; font-weight:600 }
+.ah-matrix { display:grid; align-content:center; padding:0; transform:translateY(2%) }
+.ah-phone-wire,.ah-tree-toggle { display:none }
+.ah-row {
+  display:grid; grid-template-columns:5% repeat(16,minmax(0,1fr)); align-items:center;
+  font:12px var(--mono); color:var(--muted); text-align:center; position:relative
+}
+.ah-axis { position:absolute; width:100%; top:1%; height:10% }
+.ah-row > span:first-child { padding-right:4px }
+.ah-row[data-on=true] > span,.ah-ink { color:var(--accent); font-weight:700 }
+.ah-row button { height:100%; position:relative; border-radius:4px }
+.ah-row button::before {
+  content:""; position:absolute; top:50%; right:0; left:0; height:1px; background:var(--wire); pointer-events:none
+}
+.ah-row button:first-of-type::before { left:50% }
+.ah-row button > span {
+  position:relative; height:52%; max-height:20px; width:70%; max-width:30px; border:1px solid var(--node-stroke);
+  border-radius:4px; background:var(--paper); color:var(--body);
+  display:grid; place-items:center; font-size:11px; font-weight:600;
+  transition:background .14s, color .14s, border-color .14s
+}
+.ah-row button:first-of-type span { background:var(--soft); font-size:10px; width:90% }
+.ah-row button:last-of-type span { border-color:var(--node-strong) }
+.ah-row button:is([data-input=true],[data-tip=true]) span { border-color:var(--accent); background:var(--wash) }
+.ah-row button[data-input=true][data-fixed=false]::after { content:""; position:absolute; background:var(--accent); left:50%; width:100%; height:1.5px; z-index:1; pointer-events:none }
+.ah-row button:is([data-input=true],[aria-pressed=true]) span { z-index:2 }
+.ah-row button:hover span,.ah-row button:focus-visible span { border-color:var(--accent); background:var(--wash); color:var(--accent) }
+.ah-graph .ah-row button[data-past=true]::before { background:var(--active-stroke) }
+.ah-graph .ah-row button[data-past=true] span { border-color:var(--accent-stroke) }
+.ah-graph .ah-row button[data-word=true] span { background:var(--accent); border-color:var(--accent) }
+.ah-chain-direction {
+  display:flex; align-items:center; gap:10px; position:absolute; left:5%; width:95%;
+  bottom:0; height:11%; font:12px var(--mono); color:var(--muted); pointer-events:none
+}
+.ah-chain-direction span:is(:first-child,:last-child) { width:6.25%; text-align:center }
+.ah-chain-direction i { flex:1; height:1px; background:var(--line); position:relative }
+.ah-chain-direction i:last-of-type::after {
+  content:""; width:6px; height:6px; border:solid var(--node-stroke); border-width:1px 1px 0 0;
+  position:absolute; right:0; top:-2.5px; transform:rotate(45deg)
+}
+.ah-later { stroke:var(--branch-strong); stroke-width:1.25 }
+.ah-round[data-later=true] { border-color:var(--branch-strong) }
+.ah-graph[data-node="chain"] .ah-join { stroke:var(--wire-strong); stroke-width:1.15 }
+.ah-compress { margin-top:var(--row-head); z-index:1 }
+.ah-box,.ah-round,.ah-branch div:not(.ah-branch-key) > .ah-peer,.ah-compress > span {
+  position:absolute; transform:translate(-50%,-50%); white-space:nowrap
+}
+.ah-box,.ah-round {
+  font:540 13px var(--mono); border:1px solid var(--node-stroke); background:var(--paper);
+  color:var(--body); transition:background .14s,border-color .14s
+}
+.ah-box { height:34px; min-width:48px; padding:0 8px; border-radius:7px; font-weight:600 }
+.ah-compress .ah-box { left:55%; top:52% }
+.ah-compress > span { left:55%; top:calc(52% + 32px); color:var(--muted); font-size:12px; background:var(--paper); padding:2px 4px }
+.ah-round { width:25px; height:25px; border-radius:50%; font-size:12px }
+.ah-round[data-path=true] { border-color:var(--active-stroke); color:var(--accent); background:var(--wash) }
+.ah-round[data-input=true] { border-color:var(--accent); background:var(--wash); box-shadow:0 0 0 1px var(--accent) }
+.ah-root { outline:1px solid var(--node-stroke); outline-offset:2px }
+.ah-graph :is(.ah-round,.ah-box):is(:hover,:focus-visible) { background:var(--wash); border-color:var(--accent); color:var(--accent); box-shadow:0 0 0 2px var(--accent-border) }
+.ah-graph :is(.ah-box,.ah-round)[aria-pressed=true],.ah-graph .ah-row button[aria-pressed=true] span {
+  background:var(--accent); border-color:var(--accent); color:var(--on-accent); box-shadow:0 0 0 2px var(--paper),0 0 0 3px var(--accent)
+}
+.ah-graph :is(.ah-box,.ah-round)::after { content:""; position:absolute; inset:-1px }
+.ah-tree .ah-toolbar { padding-left:8% }
+.ah-root-title { color:var(--muted); font-size:12px; font-weight:440 }
+/* The main proof stays on one axis. Its signed siblings enter from
+   above or below according to their order in the hash input. */
+.ah-branch .ah-path-map {
+  display:block; overflow:visible; position:absolute; inset:0; fill:none;
+  pointer-events:none; stroke:var(--wire); stroke-width:1; stroke-linecap:round; stroke-linejoin:round
+}
+.ah-ahead { stroke:var(--node-stroke); stroke-width:1.25 }
+.ah-continuation { stroke:var(--active-stroke); stroke-width:1.5 }
+.ah-direction { stroke:var(--node-strong); stroke-width:1.35 }
+.ah-mini-fork { stroke:var(--wire-strong) }
+.ah-mini-fork circle { fill:var(--paper) }
+.ah-forest .ah-toolbar { position:relative }
+.ah-forest:has([data-turn=false]) .ah-toolbar { padding-right:26% }
+.ah-rack-label { position:absolute; transform:translateX(-50%); white-space:nowrap; font-size:12px; color:var(--muted) }
+.ah-fors-id { white-space:nowrap }
+.ah-bits-link { color:var(--accent); display:inline-flex; align-items:center; gap:4px; min-height:28px; white-space:nowrap }
+.ah-bits-link:hover,.ah-digest-heading button:hover { text-decoration:underline; text-underline-offset:4px }
+.ah-digest-map { border-top:1px solid var(--line); padding-top:clamp(15px,2.5svh,27px) }
+.ah-digest-heading { display:flex; align-items:center; justify-content:space-between; gap:6px 12px; flex-wrap:wrap; margin-bottom:20px }
+.ah-digest-heading h2 { font:550 clamp(17px,2vw,22px)/1.25 Inter,sans-serif; letter-spacing:-.03em; margin:0 }
+.ah-digest-heading button { display:flex; align-items:center; gap:4px; color:var(--accent); font-size:13px; min-height:28px }
+.ah-fors-id span { margin:0 4px; color:var(--muted) }
+.ah-branch-key {
+  position:absolute; bottom:0; width:100%; padding-left:5px; font-size:12px; color:var(--muted); pointer-events:none
+}
+.ah-forest .ah-branch-key { width:74% }
+.ah-peer { width:12px; height:12px; border:1px solid var(--branch-strong); border-radius:2px; background:var(--hatching) }
+.ah-peer[data-input=true],button.ah-peer:hover { outline:1px solid var(--accent) }
+button.ah-peer::after { content:""; position:absolute; inset:-5px }
+.ah-graph .ah-branch .ah-hash {
+  width:var(--hash-size); height:var(--hash-size); font-size:clamp(10px,calc(var(--hash-size)*.46),13px)
+}
+.ah-hash sub { font-size:.76em; vertical-align:-.21em; font-weight:500; line-height:0 }
+.ah-hash[data-passed=true]:not([data-input=true]) { border-color:var(--active-stroke); color:var(--accent) }
+.ah-xmss .ah-input-leaf { width:30px; height:30px; font-size:11px }
+.ah-caption,.ah-root-slot {
+  position:absolute; transform:translate(-50%,-50%); font-size:12px; color:var(--muted); white-space:nowrap
+}
+.ah-caption { pointer-events:none }
+.ah-caption.ah-end { color:var(--body); font-weight:570 }
+.ah-root-slot {
+  border:1px solid var(--node-stroke); border-radius:5px; background:var(--paper);
+  width:26px; height:clamp(18px,calc(var(--graph)/10 - 4px),23px); font:12px var(--mono)
+}
+.ah-root-slot::after { content:""; position:absolute; inset:-2px -4px -2px -26px }
+.ah-root-slot[aria-pressed=true]::after { left:-4px }
+.ah-root-name { background:var(--paper); padding:0 2px }
+.ah-root-slot:is([aria-pressed=true],:hover,:focus-visible) { border-color:var(--accent); background:var(--wash); color:var(--accent); font-weight:650 }
+.ah-root-slot[aria-pressed=true] { box-shadow:0 0 0 .5px var(--accent) }
+.ah-root-slot[data-bundle=true] { border-color:var(--active-stroke); color:var(--accent) }
+.ah-forest .ah-branch[data-turn=true] { height:302px }
+.ah-branch[data-turn=true] .ah-branch-key { top:95px; transform:translateY(-50%); bottom:auto; width:calc(100% - 62px); font-size:11px }
+.ah-branch[data-turn=true] .ah-root-slot { height:24px; width:min(8%,34px) }
+.ah-branch[data-turn=true] .ah-root-slot::after { inset:-4px -1px }
+.ah-branch[data-turn=true] .ah-box { padding:0 4px; min-width:34px; font-size:11px }
+.ah-branch[data-turn=true] .ah-box[aria-label] { padding:0 9px; font-size:13px }
+.ah-branch[data-turn=true] .ah-input-leaf { width:25px; height:25px }
+.ah-branch[data-turn=true] .ah-peer { width:11px; height:11px }
+.ah-branch[data-turn=true] .ah-branch-key .ah-peer { width:10px; height:10px }
+.ah-branch[data-turn=true] .ah-branch-key .tl-trigger { min-height:20px }
+
+/* Read the fields as coordinates first. Keep the hexadecimal encoding secondary. */
+.ah-operation { font-size:14px; color:var(--body); border-top:1px solid var(--line); padding-block:var(--ah-space) }
+.ah-operation > p { margin-right:auto }
+.ah-operation p { min-height:30px; align-content:center; line-height:1.55; letter-spacing:-.01em }
+.ah-freeze { white-space:nowrap; margin-left:auto; gap:8px; min-height:30px; font-size:13px; font-weight:510; color:var(--body) }
+.ah-freeze > span { width:30px; height:18px; padding:3px; border-radius:12px; background:var(--node-strong); transition:background .2s }
+.ah-freeze > span::before { content:""; display:block; width:12px; height:12px; border-radius:50%; background:var(--paper); transition:transform .18s }
+.ah-freeze[aria-checked=true] > span { background:var(--accent) }
+.ah-freeze[aria-checked=true] > span::before { transform:translateX(12px) }
+.ah-address { padding:0 0 12px }
+.ah-address-head { flex-wrap:wrap; min-height:30px; gap:10px 24px; color:var(--muted); font-size:13px }
+.ah-address-head > h2 { font-size:16px; font-weight:600; letter-spacing:-.02em; color:var(--ink) }
+.ah-address-head h2 code { font-size:15px; color:var(--accent) }
+.ah-address-head h2 span { margin-left:4px; font-weight:440; font-size:13px; color:var(--muted) }
+.ah-type-name { font-size:12px; gap:7px; min-height:28px; color:var(--accent) }
+.ah-type-name span { color:var(--body); font-weight:550 }
+.ah-type-name:is(:hover,:focus-visible) code { text-decoration:underline; text-underline-offset:3px }
+.ah-delta { margin-left:auto; gap:7px; font-size:12px; color:var(--muted); min-height:30px }
+.ah-delta strong { font-weight:550; color:var(--accent); margin-left:7px }
+.ah-delta code { padding-left:3px; font-size:13px; font-weight:550 }
+.ah-delta svg { color:var(--accent) }
+.ah-fields,.ah-fields > div { display:flex; gap:12px }
+.ah-fields { padding-block:var(--ah-space) }
+.ah-fields > div:first-child { flex:10 1 0 }
+.ah-fields > div:last-child { flex:12 1 0 }
+.ah-fields button {
+  flex-direction:column; flex-basis:0; min-width:63px; color:var(--body); gap:6px;
+  font-size:12px; border-radius:5px; padding:5px 0 7px; transition:background .15s;
+}
+.ah-field-name {
+  position:relative; padding-bottom:9px; width:100%; display:flex; align-items:baseline;
+  justify-content:center; gap:6px; font-size:13px; font-weight:510; line-height:1.25
+}
+.ah-field-name b { color:var(--ink); font:580 13px var(--mono); white-space:nowrap }
+.ah-fields button:is([aria-pressed=true],:hover,:focus-visible) .ah-field-name b { color:var(--accent) }
+.ah-field-name::after {
+  content:""; position:absolute; inset:auto 0 0; height:4px; border:1px solid var(--border);
+  border-top:0; border-radius:0 0 3px 3px
+}
+.ah-fields button:is(:hover,:focus-visible) { background:var(--inset) }
+.ah-fields button[aria-pressed=true] { background:var(--tint) }
+.ah-fields button:is([aria-pressed=true],:hover,:focus-visible) .ah-field-name { color:var(--accent); font-weight:600 }
+.ah-fields button:is([aria-pressed=true],:hover,:focus-visible) .ah-field-name::after { border-color:var(--accent) }
+.ah-byte-row { display:flex; width:100%; justify-content:space-around; padding:0 2px }
+.ah-byte { display:grid; justify-items:center; gap:4px; font:400 13px var(--mono) }
+.ah-byte small { color:var(--muted); font-size:11px }
+.ah-byte code,.ah-byte s { display:grid; place-items:center; border-radius:4px; min-width:24px; min-height:22px; color:var(--muted) }
+.ah-byte s { color:var(--muted); text-decoration:none; font-size:12px }
+.ah-byte[data-changed=true] s { text-decoration:line-through; color:var(--body) }
+.ah-fields button[data-unused=true] code { color:var(--muted); text-decoration:line-through }
+.ah-byte[data-changed=true] code { background:var(--wash); color:var(--accent); font-weight:480; box-shadow:inset 0 -1.5px var(--active-stroke) }
+.ah-byte[data-changed=true] code { animation:ah-replace .2s ease-out }
+@keyframes ah-replace { from { transform:translateY(-3px); opacity:.55 } }
+.ah-fields[data-many=true] .ah-byte[data-changed=true] code { box-shadow:inset 0 -1px var(--accent-border) }
+.ah-explain,.ah-detail-top { font-size:13px; letter-spacing:-.005em; color:var(--body); line-height:1.55; align-items:baseline }
+.ah-explain strong,.ah-detail-top strong { font-weight:540; color:var(--accent); flex-shrink:0 }
+.ah-explain strong { font-family:var(--mono); font-size:13px; font-weight:600 }
+.ah-explain b { color:var(--ink); font-weight:550 }
+.ah-calculation { color:var(--body); font-size:14px; scroll-margin-block:18px }
+.ah-formula { position:relative; flex-wrap:wrap; padding-bottom:calc(var(--ah-space) + 20px); gap:16px 18px }
+.ah-formula[data-linked=false] { padding-bottom:calc(var(--ah-space) + 6px) }
+.ah-expression:has(.ah-output code) { width:100% }
+.ah-tail:has(.ah-output code) { display:contents }
+.ah-symbol { color:var(--muted); margin-right:8px }
+.ah-term button { padding:0 5px }
+.ah-output:has(code) { margin-left:auto }
+.ah-output button:is(:hover,:focus-visible) strong { text-decoration:underline; text-underline-offset:4px }
+.ah-output strong { font-weight:550; font-size:1em }
+.ah-output code { color:var(--muted); font-size:13px; font-weight:400; overflow-wrap:anywhere }
+.ah-output button:hover code { color:var(--accent) }
+.ah-detail { background:var(--inset); border-radius:6px; padding:16px 20px }
+.ah-follow { font-size:13px; color:var(--accent); margin-left:auto; gap:4px; white-space:nowrap }
+.ah-follow:hover { text-decoration:underline; text-underline-offset:3px }
+.ah-trial { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; font-size:13px; margin-top:8px }
+.ah-detail code { color:var(--ink); display:block; line-height:1.7; overflow-wrap:anywhere; font-size:14px }
+.ah-detail > code,.ah-words { margin-top:14px }
+.ah-words { flex-wrap:wrap; gap:7px 14px }
+.ah-hmac { margin-top:9px; font-size:13px; line-height:1.55 }
+.ah-hmac .ah-inner { min-height:1.7em }
+.ah-hmac p,.ah-hmac .ah-inner { margin-bottom:8px }
+.ah-hmac code span,.ah-hmac .ah-inner { color:var(--muted); font-size:13px }
+.ah-origin { justify-content:flex-end; width:100%; padding-left:34px; gap:8px 12px; font-size:13px; color:var(--muted); flex-wrap:wrap }
+.ah-origin span { order:-1; margin-right:auto }
+.ah-origin code { font-size:13px; padding-right:22px }
+
+/* Keep the node, its address and the resulting hash together on short laptops. */
+@media(min-width:761px) and (max-height:800px) {
+  .ah { --graph:clamp(216px,28svh,224px); --row-head:36px; padding-bottom:16px }
+  .ah-heading { padding-top:15px }
+  .ah h1 { font-size:43px }
+  .ah-intro { margin:0 0 7px }
+  .ah-graph { padding:8px 0 12px }
+  .ah-address { padding-bottom:8px }
+  .ah-fields { padding:10px 0 12px }
+}
+@media(max-width:1040px){
+  .ah-examples button { gap:6px; padding:0 10px }
+  .ah-tw .ah-row button:first-of-type span { font-size:9px }
+  .ah-xmss .ah-round { width:21px; height:21px }
+  .ah-box { min-width:40px; padding:0 5px; font-size:12px }
+  .ah-fields,.ah-fields > div { gap:7px }
+  .ah-fields button { min-width:54px }
+  .ah-field-name,.ah-field-name b { font-size:12px; gap:4px }
+  .ah-expression,.ah-output { font-size:14px }
+  .ah-expression { column-gap:5px }
+  .ah-symbol { margin-right:5px }
+  .ah-term button { padding-inline:3px }
+}
+@media(max-width:880px){
+  .ah-heading { flex-wrap:wrap; gap:9px }
+  .ah-examples { width:100%; margin-bottom:5px }
+  .ah-examples button { flex:1; padding-inline:3px }
+  .ah-segments button { padding:8px 10px }
+  .ah-row button:first-of-type span { font-size:9px }
+  .ah-xmss .ah-round { width:19px; height:19px }
+  .ah-xmss .ah-round:first-of-type { width:25px; height:25px }
+  .ah-byte { font-size:12px }
+  .ah-byte code,.ah-byte s { min-width:23px }
+}
+@media(max-width:760px){
+  .ah { --graph:214px; --row-head:32px; --ah-space:16px; padding-bottom:16px }
+  .ah-heading { padding-top:18px }
+  .ah h1 { font-size:36px }
+  .ah-segments { font-size:12px }
+  .ah-intro { font-size:13px; margin:10px 0; gap:6px 14px }
+  .ah-open { font-size:12px }
+  .ah-overview,.ah-overview.ah-tw { grid-template-columns:20% 80%; row-gap:10px }
+  .ah-chain { grid-column:1/-1; padding-right:12px }
+  .ah-chain-direction { font-size:11px; height:12%; bottom:-1%; gap:7px }
+  .ah-chain-direction span:is(:first-child,:last-child) { width:22px }
+  .ah-chain .ah-matrix { height:158px }
+  .ah-tw .ah-chain .ah-matrix { height:174px }
+  /* Only the wire is painted, but its box runs over the entire tree. */
+  .ah-compress::before,.ah-compress::after,.ah-matrix::after,.ah-compress > span { pointer-events:none }
+  .ah-matrix::after {
+    content:""; position:absolute; box-sizing:border-box; left:100%; top:21.875%; height:calc(78.125% + 9px); width:10px;
+    border:1px solid var(--wire); border-left:none; border-radius:0 6px 6px 0
+  }
+  .ah-tw .ah-matrix::after { top:20%; height:calc(80% + 9px) }
+  .ah-compress { margin-top:var(--row-head) }
+  .ah-compress svg { display:none!important }
+  .ah-compress::before {
+    content:""; position:absolute; left:55%; width:calc(445% - 12px); top:calc(-1 * var(--row-head) + 2px);
+    height:calc(52% + var(--row-head) - 2px); border:solid var(--wire); border-width:1px 0 0 1px; border-radius:7px 0 0
+  }
+  .ah-graph .ah-phone-wire { display:block }
+  .ah-graph .ah-wide-wire { display:none }
+  .ah-overview { position:relative }
+  .ah-tree-toggle {
+    display:flex; position:absolute; left:0; top:174px; color:var(--accent);
+    min-height:32px; min-width:32px; font-size:13px; font-weight:520; gap:6px; z-index:2
+  }
+  .ah-tw .ah-tree-toggle { top:190px }
+  .ah-overview[data-open=true] .ah-tree-toggle span { display:none }
+  .ah-overview[data-open=true] .ah-tree-toggle { top:auto; bottom:var(--graph); width:28px; border:1px solid var(--border); border-radius:5px }
+  .ah-overview[data-open=false] :is(.ah-tree,.ah-xmss) { display:none }
+  .ah-overview[data-open=false] .ah-compress { height:66px; margin:0 }
+  .ah-overview[data-open=false] .ah-compress::before { top:2px; height:50% }
+  .ah-overview[data-open=false] .ah-compress::after {
+    content:""; position:absolute; top:52%; left:calc(55% + 20px); height:1px;
+    width:calc(145% - 20px); background:var(--branch-strong)
+  }
+  .ah-overview[data-open=false] .ah-compress > span { left:calc(100% + 32px); top:52%; z-index:1 }
+  .ah-overview[data-open=false] .ah-tree-toggle {
+    position:static; align-self:center; justify-self:start; margin-left:25%; margin-top:3px;
+    border:1px solid var(--accent-border); border-radius:6px; padding:0 10px
+  }
+  .ah-tree .ah-toolbar { padding-left:15% }
+  .ah-row button:first-of-type span,.ah-tw .ah-row button:first-of-type span { font-size:0; width:75%; background:var(--soft); border-color:var(--node-strong) }
+  .ah-row button:first-of-type span::after { content:""; position:absolute; width:3px; height:3px; background:var(--node-strong); border-radius:50% }
+  .ah-graph .ah-row button:first-of-type[aria-pressed=true] span { background:var(--accent); border-color:var(--accent) }
+  .ah-row button:first-of-type[aria-pressed=true] span::after { background:var(--on-accent) }
+  .ah-xmss .ah-round { width:23px; height:23px }
+  .ah-box { height:30px }
+  .ah-fields { flex-direction:column; gap:6px }
+  .ah-fields > div { flex-basis:auto!important }
+  .ah-address-head,.ah-operation { flex-wrap:wrap; gap:6px 10px }
+  .ah-delta { margin-left:0 }
+  .ah-operation { font-size:13px }
+  .ah-operation p { flex:1 1 100% }
+  .ah-operation .ah-freeze { margin-left:0 }
+  .ah-operation button.bc-trigger { margin-left:auto }
+  .ah-freeze { font-size:12px }
+  .ah-byte { font-size:13px; gap:3px }
+  .ah-fields button { gap:4px }
+  .ah-field-name { padding-bottom:7px }
+  .ah-explain,.ah-detail-top { flex-wrap:wrap; gap:5px 10px }
+  .ah-forest .ah-round { width:22px; height:22px }
+  .ah-forest .ah-box { min-width:30px; padding:0 4px; font-size:11px }
+}
+@media(max-width:640px){
+  .ah-intro { flex-wrap:wrap; margin:11px 0 6px; gap:0 10px }
+  .ah-intro p { line-height:1.35 }
+  .ah-intro p > span { display:none }
+  .ah-origin { font-size:12px }
+  .ah-origin span { display:none }
+  .ah-origin code { font-size:13px; padding:0 }
+  .ah-hmac .ah-inner { min-height:3.4em }
+  .ah-graph { padding:10px 0 14px }
+  .ah-forest .ah-toolbar { flex-wrap:wrap }
+  .ah-operation p { line-height:1.45 }
+  /* Wrapped terms stay close enough to read as a single equation. */
+  .ah-formula { row-gap:12px; padding-bottom:26px }
+  .ah-expression button { min-height:31px }
+  .ah-output,.ah-expression { font-size:clamp(13px,3.72vw,14px); gap:12px 3px }
+  .ah-output { padding-left:4px }
+  .ah-symbol { margin-right:3px }
+  .ah-term button { padding:0 2px }
+  .ah-output button { font-size:13px; line-height:1.65 }
+  .ah-detail { padding:12px }
+  .ah-byte-row { padding:0 }
+}
+@media(forced-colors:active){
+  .ah-examples button[aria-pressed=true] { text-decoration:underline 2px; text-underline-offset:4px }
+}
+@media(max-width:590px){
+  .ah-forest .ah-round { width:25px; height:25px; font-size:12px }
+}
+@media(max-width:520px){
+  .ah-examples { gap:2px; font-size:clamp(12px,3.5vw,14px) }
+  .ah-examples button { flex-direction:column; min-height:54px; gap:3px; padding-inline:0 }
+}
+@media(max-width:480px){
+  .ah-byte { font-size:13px }
+  .ah-address { padding-bottom:8px }
+  .ah-fields { padding-block:10px 14px; gap:10px }
+  .ah-address-head { gap:0 8px }
+  .ah-explain { gap:2px 8px }
+  .ah-operation { gap:8px }
+  .ah-intro { font-size:12px }
+  .ah-hmac .ah-inner { min-height:4.9em }
+  .ah-byte code,.ah-byte s { min-width:20px; min-height:23px }
+  .ah-byte small { font-size:10px }
+  .ah-fields button { font-size:11px; min-width:38px }
+  .ah-fields > div { gap:3px }
+  .ah-forest .ah-box { min-width:32px; padding:0 3px; font-size:11px }
+  .ah-forest .ah-toolbar > span { font-size:12px }
+  .ah-delta { font-size:11px; gap:4px; flex-wrap:wrap }
+  .ah-delta strong { margin-left:4px }
+  .ah-delta code { font-size:12px }
+  .ah-xmss .ah-round { width:20px; height:20px }
+  .ah-row { font-size:10px }
+  .ah-row button span { border-radius:3px }
+  .ah-row button > span { height:50% }
+  .ah-type-name { gap:4px; font-size:11px }
+  .ah-words code,.ah-detail code { font-size:13px }
+}
+@media(max-width:370px){
+  .ah-steps { font-size:11px; gap:2px }
+  .ah-output button { font-size:12px }
+  .ah-byte code,.ah-byte s { min-width:17px }
+  .ah-byte { font-size:12px }
+  .ah-forest .ah-round { width:23px; height:23px; font-size:11px }
+  .ah-overview[data-open=false] .ah-compress > span { left:calc(100% + 27px); font-size:11px }
+  .ah-toolbar { font-size:12px }
+}
+@media(forced-colors:active){
+  .ah-byte[data-changed=true] code,.ah button[aria-pressed=true] { outline:2px solid Highlight }
+  .ah-graph path { stroke:CanvasText }
+}
+
+/* The active address field changes annotations, never the graph geometry. */
+.ah-graph svg.ah-track {
+  stroke:var(--accent-stroke); stroke-dasharray:2.5 4; stroke-width:1.25; pointer-events:none
+}
+.ah-axis [data-track=true] {
+  font-weight:600; color:var(--accent); position:relative;
+  display:grid; place-content:center; height:100%; border-radius:4px; background:var(--wash)
+}
+.ah-axis [data-pair=true]::after {
+  content:"→"; position:absolute; top:50%; right:0; transform:translate(50%,-50%); font-size:13px; color:var(--accent);
+}
+.ah-graph[data-cue="Chain"] .ah-row[data-on=true]::before {
+  content:""; position:absolute; inset:3px 0; border-radius:5px; background:var(--tint);
+  border-inline:2px solid var(--active-stroke); pointer-events:none
+}
+.ah-graph[data-cue="Chain"] .ah-row[data-on=true] > span:first-child {
+  font-weight:650; position:relative; font-size:14px; padding-right:0; color:var(--accent)
+}
+.ah-graph[data-cue="Chain"] .ah-row[data-on=true] button::before { background:var(--active-stroke) }
+.ah-graph[data-cue="Chain"] .ah-row[data-on=true] button:not([aria-pressed=true]) span { border-color:var(--accent-stroke) }
+.ah-graph[data-cue="Source"] .ah-row button[data-mark=true]:not([aria-pressed=true]) span {
+  color:var(--accent); box-shadow:0 0 0 2px var(--paper),0 0 0 3px var(--accent-stroke)
+}
+.ah-graph[data-cue="Type"] .ah-steps,.ah-graph[data-cue="Type"] .ah-compress > span,
+.ah-graph[data-cue="Chain"] .ah-steps,.ah-graph[data-cue="Source"] .ah-steps,.ah-coordinate { color:var(--accent) }
+.ah-graph[data-cue="Shape"] .ah-tree-body path { stroke:var(--active-stroke); stroke-width:1.3 }
+.ah-graph[data-cue="Depth"] .ah-tree-body .ah-path { stroke:var(--accent); stroke-width:2 }
+.ah-graph[data-cue="Bundle"] .ah-root-slot,.ah-graph[data-cue="Bundle"] .ah-root { background:var(--wash); border-color:var(--accent) }
+.ah-tree .ah-levels { position:relative; padding-left:0; font:12px var(--mono); color:var(--muted) }
+.ah-levels span:first-child { font:12px Inter, sans-serif }
+.ah-levels span:not(:first-child) { position:absolute; transform:translateX(-50%); text-align:center; min-width:35px; padding:4px 0 }
+.ah-levels span[data-now=true] { background:var(--wash); border-radius:4px; font-weight:600; color:var(--accent) }
+.ah-level-band {
+  position:absolute; top:0; bottom:0; width:35px; transform:translateX(-50%);
+  border-left:1px solid var(--accent-border); border-right:1px solid var(--accent-border);
+  background:var(--tint); border-radius:5px; pointer-events:none
+}
+.ah-graph .ah-round[data-index=true] { border-color:var(--accent-stroke); color:var(--accent) }
+.ah-graph .ah-round[data-level=true] { background:var(--wash); border-color:var(--accent-stroke) }
+.ah-graph :is(.ah-round,.ah-box,.ah-peer)[data-mark=true]:not([aria-pressed=true]) {
+  box-shadow:0 0 0 2px var(--paper),0 0 0 3px var(--accent); border-color:var(--accent); color:var(--accent); font-weight:650
+}
+.ah-graph:is([data-cue="Height"],[data-cue="Index"],[data-cue="Key"]) .ah-round[data-mark=true] {
+  color:var(--on-accent); background:var(--accent); border-color:var(--accent); font-weight:650
+}
+.ah-graph .ah-toolbar b { color:var(--accent); font:600 13px var(--mono) }
+.ah-graph[data-cue="Layer"] .ah-xmss .ah-select,
+.ah-graph[data-cue="Tree"] .ah-xmss .ah-coordinate,
+
+.ah-graph[data-cue="Tree"] .ah-xmss .ah-branch {
+  background:var(--tint); box-shadow:inset 0 0 0 1px var(--accent-border); border-radius:6px
+}
+.ah-graph[data-cue="Tree"] .ah-xmss .ah-branch-key { padding:4px 7px }
+.ah-types { width:min(525px,100% - 24px); max-height:calc(100svh - 42px); overscroll-behavior:contain }
+.ah-types > div { padding:22px 26px }
+.ah-guide-head { display:flex; align-items:center; justify-content:space-between; gap:14px }
+.ah-guide-head h2 { font:520 30px/1.15 var(--serif); letter-spacing:-.035em; margin-top:6px }
+.ah-guide-head button { width:34px; height:34px; border-radius:5px; margin-right:-8px }
+.ah-types h3 { letter-spacing:-.015em; margin-bottom:6px }
+.ah-types section { margin:17px 0; padding-top:13px; border-top:1px solid var(--line) }
+.ah-types section button { width:100%; border-radius:4px; font-size:13px; text-align:left }
+.ah-types section button code { color:var(--accent) }
+.ah-types button:is(:hover,[aria-current]) { background:var(--wash) }
+.ah-types p { color:var(--muted); font-size:13px; line-height:1.6 }
+.ah-types section button,.ah-types section h3 {
+  display:grid; grid-template-columns:36px 55px minmax(144px,1fr) minmax(148px,1.1fr) 18px;
+  align-items:center; column-gap:2px
+}
+.ah-types section button { min-height:33px; padding-block:6px; font-size:12px }
+.ah-types section h3 { font-size:12px; font-weight:500; color:var(--muted) }
+.ah-types section h3 b { color:var(--ink); font-size:13px; font-weight:600 }
+.ah-types section button span:nth-child(-n+2) { font:13px var(--mono) }
+.ah-types section button span:nth-child(2) { color:var(--muted) }
+.ah-types section button code { font-size:12.5px; font-weight:550 }
+.ah-types a { display:inline-flex; align-items:center; gap:5px; color:var(--accent); text-decoration:none; font-size:13px }
+.ah-types a:hover { text-decoration:underline; text-underline-offset:3px }
+@media(min-width:951px),(min-width:601px) and (max-width:760px) {
+  .ah-fields button[data-field="Height"] { min-width:80px }
+  .ah-fields button[data-field="Padding"] { min-width:86px }
+  .ah-fields button:is([data-field="Shape"],[data-field="Depth"]) { min-width:62px }
+}
+@media(max-width:970px) {
+  .ah-levels span:first-child { font-size:11px; transform:translateX(-14px) }
+  .ah-coordinate { font-size:12px }
+  .ah-graph .ah-coordinate b { font-size:12px }
+  .ah-xmss .ah-toolbar { font-size:12px }
+  .ah-graph[data-cue="Tree"] .ah-xmss .ah-select { font-size:11px; gap:1px }
+  .ah-graph .ah-tree-toggle { white-space:nowrap }
+  .ah-graph .ah-axis [data-pair=true]::after { font-size:10px }
+}
+@media(max-width:880px) {
+  .ah-field-name { font-size:12px; gap:3px }
+  .ah-expression { font-size:13px; column-gap:3px }
+  .ah-expression button { padding-inline:1px }
+}
+@media(max-width:760px) {
+  .ah-graph:is([data-cue="Height"],[data-cue="Index"],[data-cue="Shape"],[data-cue="Depth"],[data-cue="Layer"],[data-cue="Key"],[data-cue="Tree"]) .ah-tree-toggle {
+    color:var(--accent); background:var(--wash); border-color:var(--active-stroke)
+  }
+  .ah-graph .ah-steps { font-size:12px }
+  .ah-graph[data-cue="Chain"] .ah-row[data-on=true] > span:first-child { font-size:11px }
+  .ah-field-name { gap:4px }
+  .ah-graph .ah-tree-toggle { white-space:normal }
+}
+@media(min-width:761px) and (max-width:950px),(max-width:600px) {
+  .ah-field-name { flex-direction:column; gap:1px; align-items:center; font-size:12px }
+}
+@media(max-width:525px){
+  .ah-types > div { padding:15px 18px }
+  .ah-types section button,.ah-types section h3 { grid-template-columns:30px 46px 1fr 14px }
+  .ah-types section button { row-gap:2px }
+  .ah-types section button span:nth-child(4) { grid-row:2; grid-column:3; font-size:11px }
+  .ah-types section button svg { grid-column:4; grid-row:1/3 }
+  .ah-types section button span:nth-child(-n+2) { grid-row:1/3; font-size:12px }
+  .ah-types section button code { font-size:12px }
+  .ah-types section { margin-block:10px; padding-top:9px }
+  .ah-types p { font-size:12px }
+  .ah-field-name { font-size:11px }
+  .ah-field-name b { font-size:12px; font-weight:500 }
+  .ah-graph .ah-axis [data-pair=true]::after { display:none }
+  .ah-graph .ah-steps { font-size:11px }
+  .ah-graph .ah-tree-toggle { padding-inline:4px }
+  .ah-expression { font-size:13px }
+  .ah-fields button { min-width:38px }
+  .ah-fields button:nth-child(3) { min-width:43px }
+  .ah-fields .ah-byte { font-size:12px }
+  .ah-type-name { font-size:11px }
+  .ah-address-head { row-gap:1px }
+  .ah-follow { margin-left:0 }
+}
+@media(max-width:375px) {
+  .ah-address-head > h2 { font-size:13px }
+  .ah-address-head h2 code { font-size:13px }
+  .ah-address-head h2 span { font-size:11px }
+  .ah-type-name { gap:3px; font-size:10.5px }
+  .ah-expression { font-size:12px }
+  .ah-graph[data-cue="Tree"] .ah-xmss .ah-toolbar { flex-wrap:wrap }
+}
