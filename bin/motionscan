@@ -1,0 +1,40 @@
+#!/usr/bin/python3
+"""Unprivileged X11 keyboard wedge."""
+import subprocess
+
+def notify(message):
+    subprocess.run(["notify-send", "MotionScan", message], check=False)
+
+def focus():
+    return subprocess.check_output(["xdotool", "getwindowfocus"]).strip()
+
+def main():
+    try:
+        target = focus()
+        result = subprocess.run(
+            ["sudo", "-n", "/usr/sbin/f5m-scan"], capture_output=True
+        )
+        if result.returncode == 2:
+            notify("No barcode detected")
+        elif result.returncode == 3:
+            pass
+        elif result.returncode != 0:
+            notify("Scanner error: " +
+                   result.stderr.decode(errors="replace")[-300:])
+        elif focus() != target:
+            notify("Scan cancelled: active window changed")
+        else:
+            text = result.stdout.decode("utf-8")
+            if not text or not text.isprintable():
+                notify("Unsupported barcode content")
+            else:
+                subprocess.run(["xdotool", "type", "--clearmodifiers",
+                                "--delay", "2", "--", text], check=True)
+                subprocess.Popen([
+                    "paplay", "/usr/share/sounds/freedesktop/stereo/complete.oga"
+                ])
+    except Exception as error:
+        notify(str(error))
+
+if __name__ == "__main__":
+    main()

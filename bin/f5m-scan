@@ -1,0 +1,184 @@
+#!/usr/bin/python3 -I
+"""MotionScan 0.1: fixed-function, privileged scanner helper."""
+import fcntl
+import os
+import select
+import signal
+import sys
+import termios
+import time
+import tty
+
+def checksum(data):
+    a = b = 0
+    for value in data:
+        a = (a + value) & 0xffff
+        b = (b + a) & 0xffff
+    return b.to_bytes(2, "big")
+
+def frame(data):
+    result = bytearray([0x02])
+    for value in data:
+        if value in (0x02, 0x03, 0x10):
+            result.extend([0x10, value + 0x40])
+        else:
+            result.append(value)
+    result.append(0x03)
+    return bytes(result)
+
+def command(seq, payload, flags):
+    body = bytes([seq, 0x42]) + payload + bytes([flags])
+    return frame(body + checksum(body))
+
+class Parser:
+    def __init__(self):
+        self.active = self.escaped = False
+        self.buffer = bytearray()
+
+    def feed(self, data):
+        for value in data:
+            if value == 0x02 and not self.escaped:
+                self.active = True
+                self.buffer.clear()
+                continue
+            if not self.active:
+                continue
+            if self.escaped:
+                if value not in (0x42, 0x43, 0x50):
+                    self.active = self.escaped = False
+                    self.buffer.clear()
+                    continue
+                self.buffer.append(value - 0x40)
+                self.escaped = False
+            elif value == 0x10:
+                self.escaped = True
+            elif value == 0x03:
+                self.active = False
+                yield bytes(self.buffer)
+            else:
+                self.buffer.append(value)
+            if len(self.buffer) > 65542:
+                self.active = self.escaped = False
+                self.buffer.clear()
+
+def valid_long(body):
+    return len(body) >= 5 and checksum(body[:-2]) == body[-2:]
+
+def barcode(body):
+    if not valid_long(body) or body[1] != 0x60:
+        return None
+    payload = body[2:-3]
+    if len(payload) < 2:
+        return None
+    length = int.from_bytes(payload[:2], "big")
+    return payload[2:] if length and len(payload[2:]) == length else None
+
+def receive(serial, parser, seconds, find_code=False):
+    deadline = time.monotonic() + seconds
+    code = None
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([serial], [], [], 0.1)
+        if not ready:
+            continue
+        try:
+            data = os.read(serial, 4096)
+        except BlockingIOError:
+            continue
+        for body in parser.feed(data):
+            if not valid_long(body):
+                continue
+            os.write(serial, frame(bytes([body[0], 0x06, 0x00])))
+            if find_code and code is None:
+                code = barcode(body)
+                if code is not None:
+                    deadline = min(deadline, time.monotonic() + 0.5)
+    return code
+
+def check_hardware():
+    if not os.path.isdir("/sys/bus/acpi/devices/MCO0107:00"):
+        raise RuntimeError("Motion MCO0107 controller not detected; refusing raw I/O")
+    with open("/proc/ioports", encoding="ascii") as ports:
+        mapping = ports.read()
+    for address in ("0068-0068", "006c-006c"):
+        if not any(address + " : MCO0107:00" in line for line in mapping.splitlines()):
+            raise RuntimeError("Unexpected controller I/O map; refusing raw I/O")
+
+def scan():
+    check_hardware()
+    lock = os.open("/run/f5m-scanner.lock",
+                   os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 3, None
+        ec = os.open("/dev/port", os.O_RDWR)
+        try:
+            def status():
+                return os.pread(ec, 1, 0x6c)[0]
+
+            def wait_ready():
+                deadline = time.monotonic() + 1
+                while status() & 0x02:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("Controller busy")
+                    time.sleep(0.001)
+
+            def power(value):
+                wait_ready()
+                os.pwrite(ec, b'\x45', 0x6c)
+                wait_ready()
+                os.pwrite(ec, bytes([value]), 0x68)
+
+            if status() & 0x01:
+                raise RuntimeError("Unexpected controller data")
+            power(0x62)
+            try:
+                time.sleep(1)
+                serial = os.open("/dev/ttyS2",
+                                 os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+                try:
+                    original = termios.tcgetattr(serial)
+                    try:
+                        tty.setraw(serial)
+                        settings = termios.tcgetattr(serial)
+                        settings[4] = settings[5] = termios.B57600
+                        termios.tcsetattr(serial, termios.TCSANOW, settings)
+                        termios.tcflush(serial, termios.TCIOFLUSH)
+                        parser = Parser()
+                        try:
+                            os.write(serial, command(0, b'\x20\x40\x01', 0x68))
+                            code = receive(serial, parser, 12, find_code=True)
+                        finally:
+                            os.write(serial, command(1, b'\x20\x40\x00', 0x61))
+                            receive(serial, parser, 0.5)
+                    finally:
+                        termios.tcsetattr(serial, termios.TCSANOW, original)
+                finally:
+                    os.close(serial)
+            finally:
+                power(0x63)
+        finally:
+            os.close(ec)
+    finally:
+        os.close(lock)
+    return (2, None) if code is None else (0, code)
+
+def main():
+    if len(sys.argv) != 1 or os.geteuid() != 0:
+        print("Run the fixed-function helper as root, without arguments.", file=sys.stderr)
+        return 1
+    def terminate(signum, stack):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, terminate)
+    try:
+        result, code = scan()
+        if code is not None:
+            sys.stdout.buffer.write(code)
+        return result
+    except (Exception, KeyboardInterrupt) as exc:
+        print("MotionScan:", exc or type(exc).__name__, file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
