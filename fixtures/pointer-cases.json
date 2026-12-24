@@ -1,0 +1,211 @@
+[
+  {
+    "description": "parse: splits path into keys",
+    "fn": "parse",
+    "path": "/a/b",
+    "expected": ["a", "b"]
+  },
+  {
+    "description": "parse: empty path returns empty keys",
+    "fn": "parse",
+    "path": "",
+    "expected": []
+  },
+  {
+    "description": "parse: decodes ~1 and ~0 escapes",
+    "fn": "parse",
+    "path": "/a~1b/c~0d",
+    "expected": ["a/b", "c~d"]
+  },
+  {
+    "description": "parse: throws on path missing leading slash",
+    "fn": "parse",
+    "path": "a",
+    "throws": true
+  },
+  {
+    "description": "parse: single segment path",
+    "fn": "parse",
+    "path": "/a",
+    "expected": ["a"]
+  },
+  {
+    "description": "parse: trailing slash produces empty final segment",
+    "fn": "parse",
+    "path": "/a/",
+    "expected": ["a", ""]
+  },
+  {
+    "description": "parse: root-only slash produces one empty segment",
+    "fn": "parse",
+    "path": "/",
+    "expected": [""]
+  },
+  {
+    "description": "parse: consecutive slashes produce empty middle segment",
+    "fn": "parse",
+    "path": "//a",
+    "expected": ["", "a"]
+  },
+  {
+    "description": "parse: decode order handles tilde-then-digit correctly (~01 -> ~1, not /)",
+    "fn": "parse",
+    "path": "/~01",
+    "expected": ["~1"]
+  },
+  {
+    "description": "get: resolves nested path",
+    "fn": "get",
+    "obj": { "a": { "b": 1 } },
+    "path": "/a/b",
+    "expected": 1
+  },
+  {
+    "description": "get: returns missing for missing key",
+    "fn": "get",
+    "obj": { "a": 1 },
+    "path": "/x",
+    "missing": true
+  },
+  {
+    "description": "get: returns missing when traversing through null",
+    "fn": "get",
+    "obj": { "a": null },
+    "path": "/a/b",
+    "missing": true
+  },
+  {
+    "description": "get: resolves array index",
+    "fn": "get",
+    "obj": { "arr": [1, 2, 3] },
+    "path": "/arr/1",
+    "expected": 2
+  },
+  {
+    "description": "get: throws on non-numeric array index",
+    "fn": "get",
+    "obj": { "arr": [1, 2, 3] },
+    "path": "/arr/x",
+    "throws": true
+  },
+  {
+    "description": "get: root path returns whole document",
+    "fn": "get",
+    "obj": { "a": 1 },
+    "path": "",
+    "expected": { "a": 1 }
+  },
+  {
+    "description": "get: resolves stored null (distinct from a missing path)",
+    "fn": "get",
+    "obj": { "a": null },
+    "path": "/a",
+    "expected": null
+  },
+  {
+    "description": "get: resolves falsy boolean value",
+    "fn": "get",
+    "obj": { "a": false },
+    "path": "/a",
+    "expected": false
+  },
+  {
+    "description": "get: resolves zero value",
+    "fn": "get",
+    "obj": { "a": 0 },
+    "path": "/a",
+    "expected": 0
+  },
+  {
+    "description": "get: missing key on empty object",
+    "fn": "get",
+    "obj": {},
+    "path": "/a",
+    "missing": true
+  },
+  {
+    "description": "get: array index beyond length returns missing, does not throw",
+    "fn": "get",
+    "obj": { "arr": [1, 2] },
+    "path": "/arr/5",
+    "missing": true
+  },
+  {
+    "description": "get: index on empty array returns missing",
+    "fn": "get",
+    "obj": { "arr": [] },
+    "path": "/arr/0",
+    "missing": true
+  },
+  {
+    "description": "get: throws on negative array index",
+    "fn": "get",
+    "obj": { "arr": [1, 2, 3] },
+    "path": "/arr/-1",
+    "throws": true
+  },
+  {
+    "description": "get: resolves through array of objects",
+    "fn": "get",
+    "obj": { "list": [{ "name": "a" }, { "name": "b" }] },
+    "path": "/list/1/name",
+    "expected": "b"
+  },
+  {
+    "description": "get: resolves array nested inside object",
+    "fn": "get",
+    "obj": { "a": { "b": [10, 20, 30] } },
+    "path": "/a/b/2",
+    "expected": 30
+  },
+  {
+    "description": "get: array as root document",
+    "fn": "get",
+    "obj": [1, 2, 3],
+    "path": "/1",
+    "expected": 2
+  },
+  {
+    "description": "get: non-empty path on scalar root returns missing",
+    "fn": "get",
+    "obj": 5,
+    "path": "/a",
+    "missing": true
+  },
+  {
+    "description": "compile: joins keys into path",
+    "fn": "compile",
+    "keys": ["a", "b"],
+    "expected": "/a/b"
+  },
+  {
+    "description": "compile: empty keys returns empty string (root)",
+    "fn": "compile",
+    "keys": [],
+    "expected": ""
+  },
+  {
+    "description": "compile: encodes ~ and / in segments",
+    "fn": "compile",
+    "keys": ["a/b", "c~d"],
+    "expected": "/a~1b/c~0d"
+  },
+  {
+    "description": "compile: single segment",
+    "fn": "compile",
+    "keys": ["a"],
+    "expected": "/a"
+  },
+  {
+    "description": "compile: numeric array index keys are stringified",
+    "fn": "compile",
+    "keys": ["arr", 0],
+    "expected": "/arr/0"
+  },
+  {
+    "description": "compile: trailing empty segment round-trips like parse",
+    "fn": "compile",
+    "keys": ["a", ""],
+    "expected": "/a/"
+  }
+]
