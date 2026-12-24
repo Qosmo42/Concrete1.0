@@ -1,0 +1,1199 @@
+"""examples/ の各例が期待どおりの結果になることを確かめる回帰テスト。
+
+    .venv/bin/python -m tests.test_examples
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+from pathlib import Path
+
+from cirproof.driver import DEFAULT_CLANG, verify_file
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "examples"
+CLANG = DEFAULT_CLANG
+
+# (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
+CASES = [
+    # 浮動小数点は、同じプロセスで式が溜まると求解が遅くなるので先に回す。
+    # 浮動小数点が NaN にならないこと。
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide_guarded", "product", "is_nan"], "timeout_ms": 180000},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide", "difference"], "timeout_ms": 180000},
+        1,
+        ["事後条件 `¬ isnan result`"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["difference"], "check_nan": True, "check_all": True, "timeout_ms": 180000},
+        1,
+        ["浮動小数点の減算の結果が NaN になる", "∞"],
+    ),
+    # 例外を投げないと宣言した関数。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["checked_value", "checked_at"]},
+        0,
+        ["証明できた"],
+    ),
+    # try の catch 節は検証が届かないので、証明しきれていないと報告する。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["caught_value"]},
+        1,
+        ["catch 節の中は検証していない", "証明しきれていない"],
+    ),
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["unchecked_value", "unchecked_at"]},
+        1,
+        [
+            "投げないと宣言した関数から例外が出ていく",
+            "`std::optional::value` が例外を投げる条件",
+            "`std::vector::at` が例外を投げる条件",
+        ],
+    ),
+    # 構造体のメンバごとの追跡。
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["fully_initialised", "from_reference"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["partly_initialised", "member_of_local"], "check_all": True},
+        1,
+        ["不定値の読み出し", "ポインタを返している"],
+    ),
+    # ポインタで渡された領域の境界。
+    ("17-buffer/bounds.cpp", "c++17", {"only": ["checked", "fill"]}, 0, ["全正当性"]),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["unchecked", "fill_off_by_one"]},
+        1,
+        ["範囲外アクセス（要素数 契約の `size`）", "a.size = 0"],
+    ),
+    # C の確保関数は null を返しうる。
+    ("18-cmemory/malloc.cpp", "c++17", {"only": ["checked"]}, 0, ["証明できた"]),
+    (
+        "18-cmemory/malloc.cpp",
+        "c++17",
+        {"only": ["unchecked", "leaked_on_error", "mismatched"]},
+        1,
+        [
+            "null ポインタの参照外し",
+            "malloc() の戻り値 = nullptr",
+            "確保した記憶域を解放しないまま",
+            "確保と解放の対応が違う",
+        ],
+    ),
+    # switch 文。
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["with_default", "falls_through"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["without_default"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
+    ("01-integer/add.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/abs.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/max2.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/divide.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/add_short.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("03-array/at.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
+    ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
+    # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
+    ("01-integer/shift.cpp", "c++17", {}, 1, ["負の値の左シフト", "左シフトの桁あふれ"]),
+    ("01-integer/shift.cpp", "c++20", {}, 0, ["証明できた"]),
+    # 中点計算は素朴な実装だけが落ちる。
+    ("01-integer/midpoint.cpp", "c++17", {}, 1, ["midpoint_naive", "符号付き整数の加算"]),
+    # 関数をまたいだ検証。呼び出し側で事前条件を証明する。
+    ("05-contract/pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
+    ("05-contract/pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
+    # ポインタ引数の別名。
+    ("04-pointer/alias.cpp", "c++17", {"only": ["distinct"]}, 0, ["証明できた"]),
+    (
+        "04-pointer/alias.cpp",
+        "c++17",
+        {"only": ["write_then_divide", "compare"]},
+        1,
+        ["0 による除算", "p と q が同じ"],
+    ),
+    # フレーム条件。書き換えないものは変わらない。
+    (
+        "05-contract/frame.cpp",
+        "c++17",
+        {"only": ["use_written", "use_untouched"]},
+        0,
+        ["証明できた"],
+    ),
+    ("05-contract/frame.cpp", "c++17", {"only": ["use_after_clear"]}, 1, ["事後条件 `result ≡ 0`"]),
+    # modifies は仮定するだけでなく、本体が守っているかも確かめる。
+    ("05-contract/frame.cpp", "c++17", {"only": ["write_one"]}, 0, ["証明できた"]),
+    (
+        "05-contract/frame.cpp",
+        "c++17",
+        {"only": ["write_both"]},
+        1,
+        ["`q` は `modifies` に挙がっていないので"],
+    ),
+    # 書き換える範囲を限ったフレーム条件。
+    ("05-contract/frame_range.cpp", "c++17", {"only": ["keeps_tail"]}, 0, ["証明できた"]),
+    (
+        "05-contract/frame_range.cpp",
+        "c++17",
+        {"only": ["forgets_prefix"]},
+        1,
+        ["事後条件 `result ≡ 42`"],
+    ),
+    # 呼び出し先の副作用。
+    (
+        "05-contract/side_effect.cpp",
+        "c++17",
+        {"only": ["after_pure", "after_bump"]},
+        0,
+        ["証明できた"],
+    ),
+    ("05-contract/side_effect.cpp", "c++17", {"only": ["after_unknown"]}, 1, ["事後条件"]),
+    # 外部入力の扱い。
+    (
+        "05-contract/input_validation.cpp",
+        "c++17",
+        {"only": ["apply_checked", "apply_trusted", "pick_masked"]},
+        0,
+        ["信頼の置きどころ", "証明できた"],
+    ),
+    (
+        "05-contract/input_validation.cpp",
+        "c++17",
+        {"only": ["apply_unchecked"]},
+        1,
+        ["呼び出し先の事前条件", "外部関数として扱った呼び出し"],
+    ),
+    ("05-contract/input_validation.cpp", "c++17", {"only": ["pick_raw"], "check_all": True}, 1,
+     ["範囲外アクセス", "read_byte() の戻り値"]),
+    # ループが止まることの証明。
+    ("02-loop/termination.cpp", "c++17", {"only": ["count_up"]}, 0, ["全正当性"]),
+    (
+        "02-loop/termination.cpp",
+        "c++17",
+        {},
+        1,
+        ["測度 `n - i` が反復で減る", "測度 `n` が 0 以上である"],
+    ),
+    # 再帰が有限で終わることの証明。
+    ("11-recursion/factorial.cpp", "c++17", {"only": ["digit_sum"]}, 0, ["全正当性"]),
+    (
+        "11-recursion/factorial.cpp",
+        "c++17",
+        {"only": ["no_progress", "even_only"]},
+        1,
+        ["再帰呼び出しで測度 `n` が減る"],
+    ),
+    # 浮動小数点から整数への変換。
+    ("14-float/to_int.cpp", "c++17", {"only": ["checked", "widen"], "check_all": True}, 0, ["証明できた"]),
+    (
+        "14-float/to_int.cpp",
+        "c++17",
+        {"only": ["unchecked"], "check_all": True},
+        1,
+        ["浮動小数点から整数への変換が範囲外"],
+    ),
+    # 集成体初期化。
+    ("03-array/at.cpp", "c++17", {"only": ["initialised"]}, 0, ["証明できた"]),
+    # ポインタの有効性と寿命。
+    ("04-pointer/lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
+    (
+        "04-pointer/lifetime.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "関数内の `x` を指すポインタを返している",
+            "寿命が尽きた `y` への読み出し",
+            "null ポインタの読み出し",
+        ],
+    ),
+    ("04-pointer/pointer.cpp", "c++17", {"only": ["deref"]}, 1, ["null ポインタの参照外し", "p = nullptr"]),
+    (
+        "04-pointer/pointer.cpp",
+        "c++17",
+        {"only": ["deref_safe", "deref_checked", "add_to"]},
+        0,
+        ["証明できた"],
+    ),
+    # ミューテックスの解放忘れとロック順序。
+    (
+        "06-concurrency/mutex.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "資源の手放し忘れ",
+            "すでに保持している `a` を再び取得している",
+            "保持していない `a` を解放している",
+            "デッドロック: ロックの取得順序に循環がある",
+            "a → b → a",
+        ],
+    ),
+    ("06-concurrency/mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    # 関数をまたいだ無効化と所有権。契約の無い呼び先の本体から効果を読み取る。
+    (
+        "13-invalidation/across_functions.cpp",
+        "c++17",
+        {
+            "only": [
+                "use_after_append",
+                "use_after_grow",
+                "leaked",
+                "mismatched",
+            ],
+            "check_all": True,
+        },
+        1,
+        [
+            "無効になった参照・イテレータの使用",
+            "資源の解放忘れ",
+            "確保と解放の対応が違う",
+        ],
+    ),
+    (
+        "13-invalidation/across_functions.cpp",
+        "c++17",
+        {"only": ["use_after_count", "round_trip"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # イテレータの有効性。値で返るので、入れ物のほうに由来を覚えておく。
+    (
+        "13-invalidation/iterator.cpp",
+        "c++17",
+        {"only": ["grown", "reassigned"], "check_all": True},
+        1,
+        ["無効になった参照・イテレータの使用"],
+    ),
+    (
+        "13-invalidation/iterator.cpp",
+        "c++17",
+        {"only": ["plain", "retaken"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # 局所変数のアドレスが関数より長く残る場所へ渡る経路。
+    (
+        "13-invalidation/escaping.cpp",
+        "c++17",
+        {
+            "only": [
+                "returned",
+                "stashed_in_global",
+                "stashed_in_member",
+                "stashed_through_call",
+            ],
+            "check_all": True,
+        },
+        1,
+        [
+            "寿命が尽きるオブジェクトへのポインタを返している",
+            "関数より長く生きる場所へ局所変数のアドレスを入れている",
+            "呼び出し先はこれを関数より長く生きるところへ入れる",
+        ],
+    ),
+    (
+        "13-invalidation/escaping.cpp",
+        "c++17",
+        {"only": ["local_holder", "kept_static", "keep"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # クラスの中でのロックの追跡と、関数をまたいだ取得順序。
+    (
+        "06-concurrency/class_locks.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "`this.n` は `this.m` が守っているが、ロックを保持しないまま",
+            # 一段はさんでも順序の辺が立つ。backward は right を保持したまま
+            # take_left を呼ぶ。
+            "left → right → left",
+            # 同じクラスの2つのオブジェクトを順に取る形。
+            "Account::guard → Account::guard",
+            "left を取る: backward、forward、take_left、use",
+            # guarded_by は `this` だけでなく引数のオブジェクトにも効く。
+            "`to.balance` は `to.guard` が守っているが",
+            # 同じオブジェクトを2つの引数に渡すと自己デッドロックになる。
+            "すでに保持している `this.guard` を再び取得している",
+        ],
+    ),
+    (
+        "06-concurrency/class_locks.cpp",
+        "c++17",
+        {"only": ["Counter::bump", "touch_right"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # std::unique_lock のタグ付き構築。
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["deferred_then_locked", "locked_at_construction"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["deferred"], "check_all": True},
+        1,
+        ["ロックを持たない共有データへのアクセス"],
+    ),
+    # ロックを保持したまま待つこと。
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["io_outside_lock", "bounded_loop_while_locked"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["sleep_while_locked", "io_while_locked"], "check_all": True},
+        1,
+        ["ロックを保持したまま待つ操作を呼んでいる"],
+    ),
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["loop_while_locked"], "check_all": True},
+        1,
+        ["保持したままのループに停止性の測度が無い"],
+    ),
+    # ロックで守るべき共有データ。
+    (
+        "06-concurrency/data_race.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "`shared_counter` は `m` が守っているが、ロックを保持しないまま読み出し",
+            "ロックを保持しないまま書き込み",
+            "x = -1",
+        ],
+    ),
+    ("06-concurrency/data_race.cpp", "c++17", {"only": ["increment"], "check_all": True}, 0, ["証明できた"]),
+    # 記憶域の確保と解放。
+    (
+        "07-resource/heap.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "確保した記憶域を解放しないまま関数を抜けている",
+            "二重解放のおそれ",
+            "解放済みの `allocate_int() の戻り値` への読み出し",
+        ],
+    ),
+    (
+        "07-resource/heap.cpp",
+        "c++17",
+        {"only": ["balanced", "hand_over"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # ロック以外の資源。
+    (
+        "07-resource/thread_and_file.cpp",
+        "c++17",
+        {"only": ["joined", "closed"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "07-resource/thread_and_file.cpp",
+        "c++17",
+        {"only": ["forgot_join", "forgot_close"], "check_all": True},
+        1,
+        ["スレッドを手放していない", "確保したファイルを解放しないまま"],
+    ),
+    # C++ 標準ライブラリを、契約が付いているものとして扱う。
+    (
+        "08-stdlib/lock_guard.cpp",
+        "c++17",
+        {"only": ["guarded", "guarded_early_return"], "check_all": True},
+        0,
+        ["std::lock_guard", "証明できた"],
+    ),
+    (
+        "08-stdlib/lock_guard.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        ["std::mutex::lock", "ロックを手放していない", "a → b → a"],
+    ),
+    (
+        "08-stdlib/new_delete.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "確保した記憶域を解放しないまま関数を抜けている: new で確保した記憶域",
+            "二重解放のおそれ",
+            "解放済みの `new で確保した記憶域` への読み出し",
+        ],
+    ),
+    ("08-stdlib/new_delete.cpp", "c++17", {"only": ["balanced"], "check_all": True}, 0, ["証明できた"]),
+    # std::optional の状態を変える操作。
+    (
+        "09-optional/construct.cpp",
+        "c++17",
+        {"only": ["from_value", "assigned"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "09-optional/construct.cpp",
+        "c++17",
+        {"only": ["after_reset"], "check_all": True},
+        1,
+        ["`engaged this` を呼び出し前に満たす"],
+    ),
+    # 再帰ミューテックス。
+    (
+        "06-concurrency/recursive.cpp",
+        "c++17",
+        {"only": ["recursive_balanced"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/recursive.cpp",
+        "c++17",
+        {"only": ["recursive_unbalanced", "plain_twice"], "check_all": True},
+        1,
+        ["ロックを手放していない", "ロックの二重取得"],
+    ),
+    # std::optional の有効性。
+    (
+        "09-optional/optional.cpp",
+        "c++17",
+        {"only": ["checked", "checked_with_has_value"], "check_all": True},
+        0,
+        ["std::optional::has_value", "証明できた"],
+    ),
+    (
+        "09-optional/optional.cpp",
+        "c++17",
+        {"only": ["unchecked", "inverted"], "check_all": True},
+        1,
+        ["`engaged this` を呼び出し前に満たす", "o.engaged = 偽"],
+    ),
+    # 連続した列の添字アクセス。
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["checked", "front_if_nonempty"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["front_unchecked"], "check_all": True},
+        1,
+        ["`0 < size this` を呼び出し前に満たす"],
+    ),
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["unchecked", "first_unchecked", "off_by_one"], "check_all": True},
+        1,
+        ["`arg1 < size this` を呼び出し前に満たす", "v.size = 0"],
+    ),
+    # 参照とイテレータの有効性。
+    (
+        "13-invalidation/reference.cpp",
+        "c++17",
+        {"only": ["safe_reference", "taken_again"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "13-invalidation/reference.cpp",
+        "c++17",
+        {"only": ["dangling_reference", "front_then_clear"]},
+        1,
+        ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
+    ),
+    # 未定義動作のパターン集。
+    # 型の不変条件。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::size", "Buffer::capacity", "Buffer::at", "Buffer::push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::shrink_broken"]},
+        1,
+        ["型の不変条件"],
+    ),
+    # 不変条件は引数で渡されたオブジェクトにも課される。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::slack_of"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::wreck"]},
+        1,
+        ["型の不変条件"],
+    ),
+    # 切り離したスレッドへ渡したローカル。
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["joined_local", "detached_static"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["detached_local"], "check_all": True},
+        1,
+        ["スレッドへ渡したローカル"],
+    ),
+    # move したあとの使用。
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_destination"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_after_move", "use_after_move_assign"], "check_all": True},
+        1,
+        ["move したあとのオブジェクト"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["deref_after_move"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    # 量化子。式が溜まると求解が遅くなるので、関数ごとに分けて回す。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_zero"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_with"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    # increment_all は、義務はすべて証明できるが、パスの到達可能性の判定が
+    # 解けたり解けなかったりする。結果が安定しないので回帰には入れない。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_every_other"], "check_all": True, "timeout_ms": 60000},
+        1,
+        ["ループ不変条件（保存）"],
+    ),
+    # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["clamp_and_halve"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["halve_unchecked"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["本体の表明"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["from_trusted_source"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["仮定として使った"],
+    ),
+    # memcpy の領域の重なり。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["shift_left_broken"]},
+        1,
+        ["領域の重なり"],
+    ),
+    # 名前空間・クラス・const 修飾・オーバーロードの指し方。
+    (
+        "22-names/overloads.cpp",
+        "c++17",
+        {},
+        0,
+        ["証明できた"],
+    ),
+    # 入口の値を指す old。
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["increment", "swap_ok", "accumulate"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["swap_broken"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "12-undefined/patterns.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "符号付き整数のオーバーフロー",
+            "0 による除算",
+            "シフト量が範囲外",
+            "不定値の読み出し",
+            "範囲外アクセス",
+            "配列の範囲を越えたポインタの作成",
+            "null ポインタの参照外し",
+            "寿命が尽きるオブジェクトへのポインタを返している",
+            "寿命が尽きたオブジェクトへのアクセス",
+            "解放済みの記憶域へのアクセス",
+            "二重解放",
+            "確保と解放の対応が違う",
+            "値を返さずに関数の終わりに達する",
+        ],
+    ),
+    # 型の不変条件。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::size", "Buffer::capacity", "Buffer::at", "Buffer::push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::shrink_broken"]},
+        1,
+        ["型の不変条件"],
+    ),
+    # 切り離したスレッドへ渡したローカル。
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["joined_local", "detached_static"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["detached_local"], "check_all": True},
+        1,
+        ["スレッドへ渡したローカル"],
+    ),
+    # move したあとの使用。
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_destination"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_after_move", "use_after_move_assign"], "check_all": True},
+        1,
+        ["move したあとのオブジェクト"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["deref_after_move"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    # 量化子。式が溜まると求解が遅くなるので、関数ごとに分けて回す。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_zero"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_with"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    # increment_all は、義務はすべて証明できるが、パスの到達可能性の判定が
+    # 解けたり解けなかったりする。結果が安定しないので回帰には入れない。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_every_other"], "check_all": True, "timeout_ms": 60000},
+        1,
+        ["ループ不変条件（保存）"],
+    ),
+    # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["clamp_and_halve"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["halve_unchecked"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["本体の表明"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["from_trusted_source"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["仮定として使った"],
+    ),
+    # memcpy の領域の重なり。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["shift_left_broken"]},
+        1,
+        ["領域の重なり"],
+    ),
+    # 名前空間・クラス・const 修飾・オーバーロードの指し方。
+    (
+        "22-names/overloads.cpp",
+        "c++17",
+        {},
+        0,
+        ["証明できた"],
+    ),
+    # 入口の値を指す old。
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["increment", "swap_ok", "accumulate"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["swap_broken"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "12-undefined/patterns.cpp",
+        "c++17",
+        {"only": ["unsigned_wraps"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    # 契約なしの未定義動作検査。
+    (
+        "01-integer/undefined_behavior.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        ["不定値の読み出し", "範囲外アクセス", "0 による剰余算", "符号付き整数の乗算"],
+    ),
+    # C++26 では不定値の読み出しはエラー性動作として区別される。
+    (
+        "01-integer/undefined_behavior.cpp",
+        "c++26",
+        {"check_all": True, "only": ["read_uninitialized"]},
+        1,
+        ["エラー性動作"],
+    ),
+    # ヘッダに書いた契約が、定義側と呼び出し側の両方で使われること。
+    (
+        "28-translation-unit/shape.cpp",
+        "c++17",
+        {"check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["scaled"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["bad_bound", "unbounded_area"], "check_all": True},
+        1,
+        ["`shape::clamp_to` の事前条件", "`shape::area` の事前条件"],
+    ),
+    # 契約ファイルを `-s` で渡す道。
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["scaled_up"],
+            "check_all": True,
+        },
+        0,
+        ["証明できた", "信頼の置きどころ"],
+    ),
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["zero_factor"],
+            "check_all": True,
+        },
+        1,
+        ["`shape::scale` の事前条件"],
+    ),
+    # 境界の検査がループの中でも効くこと。off-by-one は反例になる。
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill_off_by_one"]},
+        1,
+        ["範囲外アクセス"],
+    ),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill"]},
+        0,
+        ["全正当性"],
+    ),
+    # 本体から読み取る効果。読み切れていない関数と、枝の片方だけの効果。
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["taken_after", "read_after_always"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["grown"], "check_all": True},
+        1,
+        ["無効になった参照・イテレータの使用"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["divide_after"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["read_after_maybe"], "check_all": True},
+        1,
+        ["`std::optional::operator*` の事前条件"],
+    ),
+    # ループの中で要素数が変わるとき、入る前の要素数を持ち越さないこと。
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_but_one", "grow_then_read"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_all"], "check_all": True},
+        1,
+        ["`std::vector::operator[]` の事前条件"],
+    ),
+    # クラスをヘッダとソースに分けた構成。構築子の契約と、宣言したメンバの並び。
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {"only": ["Stack::Stack", "Stack::push", "push_then_pop"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {"only": ["push_twice_unchecked"], "check_all": True},
+        1,
+        ["`Stack::push` の事前条件"],
+    ),
+    # 単位の取り違え。
+    (
+        "30-units/milliseconds.cpp",
+        "c++17",
+        {"only": ["to_milliseconds", "wait_seconds"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "30-units/milliseconds.cpp",
+        "c++17",
+        {"only": ["to_milliseconds_broken", "wait_seconds_broken"]},
+        1,
+        ["事後条件 `result ≡ seconds * 1000`", "`wait_for` の事前条件"],
+    ),
+    # 固定長リングバッファ。巻き戻しを忘れると領域の外へ書く。
+    (
+        "31-ringbuffer/ring.cpp",
+        "c++17",
+        {"only": ["ring_size", "ring_full", "ring_push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "31-ringbuffer/ring.cpp",
+        "c++17",
+        {"only": ["ring_push_broken"]},
+        1,
+        ["範囲外アクセス"],
+    ),
+    # 二分探索。止まることまで証明する。
+    (
+        "32-search/binary_search.cpp",
+        "c++17",
+        {"only": ["binary_search"]},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "32-search/binary_search.cpp",
+        "c++17",
+        {"only": ["binary_search_stuck"]},
+        1,
+        ["測度 `hi - lo` が反復で減る"],
+    ),
+    # 状態機械。遷移が取りうる状態の囲いを出ない。
+    (
+        "33-state/transition.cpp",
+        "c++17",
+        {"only": ["step"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "33-state/transition.cpp",
+        "c++17",
+        {"only": ["step_broken"]},
+        1,
+        ["事後条件 `0 ≤ result × result ≤ 3`"],
+    ),
+    # 自前の RAII ガード。
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["with_guard", "FileGuard::FileGuard"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["by_hand"], "check_all": True},
+        1,
+        ["資源の解放忘れ"],
+    ),
+    # memcpy の長さが領域に収まること、ヒープの範囲外、終端イテレータの参照外し。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
+    # テンプレート。実体化したものだけが検証できる。実引数を書かない契約は
+    # 実体化したものすべてに、書けばその実体だけに当たる。
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {
+            "only": [
+                "twice<int>",
+                "twice<long>",
+                "Ring<int, 4>::push",
+                "Ring<int, 4>::at",
+                "fill_ring",
+            ],
+            "check_all": True,
+        },
+        0,
+        ["証明できた", "全正当性"],
+    ),
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {"only": ["overfill_ring"], "check_all": True},
+        1,
+        ["`Ring<int, 4>::push` の事前条件"],
+    ),
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {"only": ["twice_unchecked<int>"], "check_all": True},
+        1,
+        ["符号付き整数のオーバーフロー"],
+    ),
+]
+
+
+def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
+    source = EXAMPLES / name
+    spec_path = next(
+        (p for p in (source.with_suffix(".proof"), source.with_suffix(".antt")) if p.exists()),
+        source.with_suffix(".proof"),
+    )
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = verify_file(
+            source,
+            [EXAMPLES / options["spec"]]
+            if options.get("spec")
+            else (spec_path if spec_path.exists() else None),
+            std=std,
+            clang=CLANG,
+            unroll=options.get("unroll", 8),
+            timeout_ms=options.get("timeout_ms", 20000),
+            only=options.get("only"),
+            show_cir=False,
+            show_env=False,
+            check_all=options.get("check_all", False),
+            check_nan=options.get("check_nan", False),
+            extra_args=options.get("extra_args"),
+        )
+    return code, buffer.getvalue()
+
+
+def main() -> int:
+    failures = 0
+    for name, std, options, want_code, want_text in CASES:
+        code, output = run_case(name, std, options)
+        problems = []
+        if code != want_code:
+            problems.append(f"終了コード {code}（期待 {want_code}）")
+        for text in want_text:
+            if text not in output:
+                problems.append(f"出力に {text!r} が無い")
+        label = f"{name} [{std}]" + (" --all" if options.get("check_all") else "")
+        if problems:
+            failures += 1
+            print(f"NG  {label}: " + "、".join(problems))
+            print(output)
+        else:
+            print(f"OK  {label}")
+    print()
+    print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

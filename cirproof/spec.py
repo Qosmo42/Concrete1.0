@@ -1,0 +1,875 @@
+"""関数契約を記述する仕様ファイル (`.proof`) の構文解析。
+
+仕様は C++ ソースとは別のファイルに書く。記法は Rattle と、その契約を書く証明
+支援系 AnTT に寄せてある。節は `requires { ... }` のようにカッコで囲み、式は
+AnTT と同じく関数適用を並置で書く。
+
+    -- 2つの int を足す関数の契約
+    fn add (a : int) (b : int) -> int {
+        requires { intMin ≤ a + b × a + b ≤ intMax }
+        ensures  { result ≡ a + b }
+    }
+
+記号は AnTT の綴りと ASCII の綴りの両方を受け付ける。
+
+    ≡ ==      等しい
+    ≢ !=      等しくない
+    ≤ <=      以下         ≥ >=  以上
+    × ∧ &&    かつ         ∨ ||  または
+    ¬ !       でない       →     ならば
+    λ x. e    関数         let x = e in f
+
+式の中の整数は数学的な整数（桁あふれのない整数）として解釈する。`intMax` の
+ような定数はターゲット環境から供給される（`INT_MAX` と書いてもよい）。ループを
+含む関数では `invariant` でループ不変条件を与えるか、`unroll` で展開回数を指定
+する。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+# --- 式の抽象構文木 --------------------------------------------------------
+
+
+class Expr:
+    pass
+
+
+@dataclass
+class Num(Expr):
+    value: int
+
+
+@dataclass
+class Real(Expr):
+    """小数のリテラル。浮動小数点の比較に使う。"""
+
+    value: float
+
+
+@dataclass
+class Ref(Expr):
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass
+class Unary(Expr):
+    op: str
+    operand: Expr
+
+
+@dataclass
+class Binary(Expr):
+    op: str
+    lhs: Expr
+    rhs: Expr
+
+
+@dataclass
+class Cond(Expr):
+    cond: Expr
+    then: Expr
+    otherwise: Expr
+
+
+@dataclass
+class Lambda(Expr):
+    param: str
+    body: Expr
+
+
+@dataclass
+class Let(Expr):
+    name: str
+    value: Expr
+    body: Expr
+
+
+@dataclass
+class Quant(Expr):
+    """`∀ i. 式` と `∃ i. 式`。有界量化は `0 ≤ i × i < n → …` の形で書く。"""
+
+    kind: str  # "∀" または "∃"
+    var: str
+    body: Expr
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.var}. {self.body}"
+
+
+@dataclass
+class Member(Expr):
+    """`s.count`。構造体のメンバを指す。"""
+
+    base: Expr
+    name: str
+
+    def __str__(self) -> str:
+        return f"{self.base}.{self.name}"
+
+
+@dataclass
+class Index(Expr):
+    """`p[i]`。記憶域の1要素を指す。"""
+
+    base: Expr
+    index: Expr
+
+
+@dataclass
+class Range(Expr):
+    """`p[lo .. hi]`。記憶域の連続した範囲を指す。"""
+
+    base: Expr
+    low: Expr
+    high: Expr
+
+
+@dataclass
+class Call(Expr):
+    name: str
+    args: list[Expr]
+
+
+# --- 仕様 ------------------------------------------------------------------
+
+
+@dataclass
+class Clause:
+    kind: str  # requires / ensures / invariant / assume
+    expr: Expr
+    label: str | None = None
+    source: str = ""
+    line: int = 0
+    result_name: str | None = None  # post(r: ...) の結果名
+    origin: str = "spec-file"  # spec-file / source / stdlib
+    qualifier: str = ""  # 資源の種別（new と new[] の区別など）
+
+
+@dataclass
+class TypeSpec:
+    """型の不変条件。`type Buffer { invariant { … } }` の形で書く。
+
+    公開メンバ関数の入口で仮定し、出口で証明義務にする。private メンバと公開
+    メンバ関数の組は、Rust の `unsafe` が担う「安全な抽象」と同じ構造を持つ。
+    """
+
+    name: str
+    clauses: list[Clause] = field(default_factory=list)
+    line: int = 0
+    # `member data_ : int* at 0` と宣言したメンバの並び。(名前, 型表記, 添字)。
+    # メンバの名前は ClangIR の `cir.get_member` にしか現れないため、その
+    # メンバに触るコードが同じ翻訳単位にないと契約から指せない。ヘッダだけを
+    # 見る翻訳単位でもクラスの契約を使えるよう、並びを書けるようにする。
+    members: list[tuple[str, str, int]] = field(default_factory=list)
+
+    def of_kind(self, kind: str) -> list[Clause]:
+        return [c for c in self.clauses if c.kind == kind]
+
+
+@dataclass
+class FunctionSpec:
+    name: str
+    params: list[tuple[str, str]]  # (型表記, 引数名)
+    return_type: str | None
+    clauses: list[Clause] = field(default_factory=list)
+    unroll: int | None = None
+    line: int = 0
+    # const メンバ関数か。同名の const 版と非 const 版を区別するために使う。
+    is_const: bool = False
+
+    def of_kind(self, kind: str) -> list[Clause]:
+        return [c for c in self.clauses if c.kind == kind]
+
+    def invariants_for(self, loop_index: int) -> list[Clause]:
+        return self._for_loop("invariant", loop_index)
+
+    def decreases_for(self, loop_index: int) -> list[Clause]:
+        return self._for_loop("decreases", loop_index)
+
+    def _for_loop(self, kind: str, loop_index: int) -> list[Clause]:
+        out = []
+        for c in self.clauses:
+            if c.kind != kind:
+                continue
+            if c.label is None or c.label == str(loop_index):
+                out.append(c)
+        return out
+
+    @property
+    def param_names(self) -> list[str]:
+        return [name for _, name in self.params]
+
+
+class SpecError(Exception):
+    pass
+
+
+# --- 字句解析 --------------------------------------------------------------
+
+_TOKEN_RE = re.compile(
+    r"""
+    (?P<ws>\s+)
+  | (?P<comment>--[^\n]*|//[^\n]*|/\*.*?\*/)
+  | (?P<real>\d+\.\d+(?:[eE][-+]?\d+)?)
+  | (?P<number>0[xX][0-9a-fA-F]+|\d+)
+  | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
+  | (?P<op>
+        ::|<<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
+        [≤≥≡≢∧∨¬→×λ∀∃]|
+        [-+*/%<>!?:;,(){}=\[\].\\&]
+    )
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+# AnTT の綴りへ正規化する。検証器は正規化後の綴りだけを見る。
+_NORMALIZE = {
+    "==": "≡",
+    "!=": "≢",
+    "<=": "≤",
+    ">=": "≥",
+    "&&": "×",
+    "∧": "×",
+    "||": "∨",
+    "!": "¬",
+    "->": "→",
+    "\\": "λ",
+    "forall": "∀",
+    "exists": "∃",
+}
+
+
+@dataclass
+class Token:
+    kind: str
+    text: str
+    line: int
+
+
+def tokenize(text: str) -> list[Token]:
+    tokens: list[Token] = []
+    pos = 0
+    line = 1
+    while pos < len(text):
+        m = _TOKEN_RE.match(text, pos)
+        if m is None:
+            raise SpecError(f"{line} 行目: 解釈できない文字 {text[pos]!r}")
+        kind = m.lastgroup
+        value = m.group()
+        if kind in ("ws", "comment"):
+            line += value.count("\n")
+        else:
+            if kind == "op":
+                value = _NORMALIZE.get(value, value)
+            tokens.append(Token(kind, value, line))
+        pos = m.end()
+    tokens.append(Token("eof", "", line))
+    return tokens
+
+
+# --- 構文解析 --------------------------------------------------------------
+
+# 優先順位の低いものから並べる。`→` だけ右結合。
+_BINARY_LEVELS: list[tuple[str, ...]] = [
+    ("→",),
+    ("∨",),
+    ("×",),
+    ("≡", "≢", "≤", "<", "≥", ">"),
+    ("<<", ">>"),
+    ("+", "-"),
+    ("*", "/", "%"),
+]
+
+_CLAUSE_KINDS = (
+    "requires",
+    "ensures",
+    "invariant",
+    "assume",
+    "acquires",
+    "releases",
+    "allocates",
+    "frees",
+    "owns",
+    "decreases",
+    "modifies",
+    "sets",
+    "clears",
+    "returns",
+    "returns_pred",
+    "counts",
+    "derives",
+    "invalidates",
+    "throws",
+    "may_return_null",
+    "blocking",
+)
+
+
+class Parser:
+    def __init__(self, tokens: list[Token]):
+        self.tokens = tokens
+        self.pos = 0
+
+    # 基本操作 -------------------------------------------------------------
+
+    @property
+    def current(self) -> Token:
+        return self.tokens[self.pos]
+
+    def at(self, text: str) -> bool:
+        return self.current.text == text
+
+    def accept(self, text: str) -> bool:
+        if self.at(text):
+            self.pos += 1
+            return True
+        return False
+
+    def expect(self, text: str) -> Token:
+        if not self.at(text):
+            raise SpecError(
+                f"{self.current.line} 行目: {text!r} が必要だが {self.current.text!r} が現れた"
+            )
+        tok = self.current
+        self.pos += 1
+        return tok
+
+    # 仕様全体 -------------------------------------------------------------
+
+    def parse_file(self) -> list[FunctionSpec | TypeSpec]:
+        specs: list[FunctionSpec | TypeSpec] = []
+        while self.current.kind != "eof":
+            if self.at("type"):
+                specs.append(self.parse_type())
+            else:
+                specs.append(self.parse_function())
+        return specs
+
+    def template_suffix(self) -> str:
+        """`<int>` のようなテンプレート実引数を、綴りのまま読む。
+
+        実体化された関数しか ClangIR に現れないので、契約も `Box<int>::twice`
+        のように実引数まで書いて指せるようにする。`Vec<Box<int>>` の `>>` は
+        1 つのトークンになるので、深さを 2 つ閉じたものとして数える。
+        """
+        depth = 0
+        text = ""
+        while True:
+            tok = self.current
+            if tok.kind == "eof":
+                raise SpecError(f"{tok.line} 行目: テンプレート実引数が閉じていない")
+            self.pos += 1
+            # マングル名から戻した綴り（`Ring<int, 4>`）に揃える。報告に出る
+            # 名前を 1 つにしておくため。
+            text += ", " if tok.text == "," else tok.text
+            if tok.text == "<":
+                depth += 1
+            elif tok.text == ">":
+                depth -= 1
+            elif tok.text == ">>":
+                depth -= 2
+            if depth <= 0:
+                break
+        if depth < 0:
+            raise SpecError(f"{self.current.line} 行目: `>` が多い")
+        return text
+
+    def qualified_name(self, what: str) -> str:
+        """`geo::clamp_to` や `Box<int>::twice` のような名前を読む。"""
+        tok = self.current
+        if tok.kind != "ident":
+            raise SpecError(f"{tok.line} 行目: {what}が必要")
+        self.pos += 1
+        parts = [tok.text]
+        if self.at("<"):
+            parts[-1] += self.template_suffix()
+        while self.at("::"):
+            self.pos += 1
+            part = self.current
+            if part.kind != "ident":
+                raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
+            self.pos += 1
+            name = part.text
+            if self.at("<"):
+                name += self.template_suffix()
+            parts.append(name)
+        return "::".join(parts)
+
+    def parse_type(self) -> TypeSpec:
+        line = self.current.line
+        self.expect("type")
+        spec = TypeSpec(name=self.qualified_name("型の名前"), line=line)
+
+        self.expect("{")
+        while not self.at("}"):
+            kind_tok = self.current
+            if kind_tok.kind != "ident" or kind_tok.text not in (
+                "invariant",
+                "guarded_by",
+                "member",
+            ):
+                raise SpecError(
+                    f"{kind_tok.line} 行目: 型には `invariant`、`guarded_by`、"
+                    "`member` が書ける"
+                )
+            self.pos += 1
+            if kind_tok.text == "guarded_by":
+                spec.clauses.extend(self.parse_guarded_by(kind_tok.line))
+                continue
+            if kind_tok.text == "member":
+                spec.members.append(self.parse_member_layout(kind_tok.line))
+                continue
+            self.expect("{")
+            start = self.pos
+            expr = self.parse_expr()
+            source = " ".join(t.text for t in self.tokens[start : self.pos])
+            self.expect("}")
+            self.accept(";")
+            spec.clauses.append(Clause(kind="invariant", expr=expr, source=source))
+        self.expect("}")
+        return spec
+
+    def parse_member_layout(self, line: int) -> tuple[str, str, int]:
+        """`member data_ : int* at 0` を読む。
+
+        メンバの名前と型と並び順を宣言する。クラスをヘッダで宣言し、そのメンバに
+        触るコードが別の翻訳単位にあるとき、呼び出し側では名前が ClangIR に
+        現れない。そこでも契約を使えるようにするための宣言である。
+        """
+        name_tok = self.current
+        if name_tok.kind != "ident":
+            raise SpecError(f"{line} 行目: `member` のあとにメンバの名前が必要")
+        self.pos += 1
+        self.expect(":")
+        words: list[str] = []
+        while (
+            self.current.kind == "ident" and self.current.text != "at"
+        ) or self.current.text in ("*", "&"):
+            words.append(self.current.text)
+            self.pos += 1
+        if not words:
+            raise SpecError(f"{line} 行目: `member` に型が必要")
+        if not (self.current.kind == "ident" and self.current.text == "at"):
+            raise SpecError(
+                f"{self.current.line} 行目: `member 名 : 型 at 添字` の形で書くこと"
+            )
+        self.pos += 1
+        index_tok = self.current
+        if index_tok.kind != "number":
+            raise SpecError(f"{index_tok.line} 行目: `at` のあとに添字が必要")
+        self.pos += 1
+        self.accept(";")
+        return (name_tok.text, " ".join(words), int(index_tok.text, 0))
+
+    def parse_guarded_by(self, line: int) -> list[Clause]:
+        """`guarded_by m { n, tail }` を、メンバごとの条項にほどく。
+
+        Clang の Thread Safety Analysis の `GUARDED_BY` と同じ考えで、
+        「このメンバは、このロックを保持しているあいだだけ触ってよい」と宣言する。
+        メンバへの属性は ClangIR がまだ扱えないため、仕様ファイルに書く。
+        """
+        lock_tok = self.current
+        if lock_tok.kind != "ident":
+            raise SpecError(f"{line} 行目: `guarded_by` のあとにロックのメンバ名が必要")
+        self.pos += 1
+        self.expect("{")
+        clauses: list[Clause] = []
+        while not self.at("}"):
+            member = self.current
+            if member.kind != "ident":
+                raise SpecError(f"{member.line} 行目: 守られるメンバの名前が必要")
+            self.pos += 1
+            clauses.append(
+                Clause(
+                    kind="guarded_by",
+                    expr=Ref(member.text),
+                    qualifier=lock_tok.text,
+                    source=f"{member.text} は {lock_tok.text} が守る",
+                    line=member.line,
+                )
+            )
+            if not self.accept(","):
+                break
+        self.expect("}")
+        self.accept(";")
+        if not clauses:
+            raise SpecError(f"{line} 行目: `guarded_by` に守られるメンバがない")
+        return clauses
+
+    def parse_function(self) -> FunctionSpec:
+        line = self.current.line
+        if not (self.accept("fn") or self.accept("function")):
+            raise SpecError(f"{line} 行目: `fn` で始まる関数仕様が必要")
+
+        # 名前空間やクラスの中の関数は `geo::clamp_to` のように書く。テンプレート
+        # は実体化したものが `add<int>` / `Box<int>::twice` として現れる。実引数を
+        # 書かなければ、実体化したものすべてに当たる。
+        name = self.qualified_name("関数名")
+
+        # 仮引数は `(n : int)` の形で、いくつでも並べられる。
+        params: list[tuple[str, str]] = []
+        while self.at("("):
+            self.expect("(")
+            while not self.at(")"):
+                pname_tok = self.current
+                if pname_tok.kind != "ident":
+                    raise SpecError(f"{pname_tok.line} 行目: 引数名が必要")
+                self.pos += 1
+                self.expect(":")
+                words: list[str] = []
+                # `Ring<int, 4>*` のように、テンプレート実引数のなかにも `,` が
+                # 来る。深さを数えて、引数の切れ目と区別する。
+                depth = 0
+                while not (depth == 0 and (self.at(")") or self.at(","))):
+                    if self.current.kind == "eof":
+                        raise SpecError(f"{self.current.line} 行目: `)` が必要")
+                    text = self.current.text
+                    if text == "<":
+                        depth += 1
+                    elif text == ">":
+                        depth -= 1
+                    elif text == ">>":
+                        depth -= 2
+                    words.append(text)
+                    self.pos += 1
+                if not words:
+                    raise SpecError(f"{self.current.line} 行目: 引数の型が必要")
+                params.append((" ".join(words), pname_tok.text))
+                if not self.accept(","):
+                    break
+            self.expect(")")
+
+        # const メンバ関数は、引数のあとに const と書いて区別する。
+        # 同じ名前の const 版と非 const 版は、これで別の契約を与えられる。
+        is_const = bool(self.accept("const"))
+
+        return_type = None
+        if self.accept("→"):
+            words = []
+            while self.current.kind == "ident" or self.current.text in ("*", "&"):
+                words.append(self.current.text)
+                self.pos += 1
+            return_type = " ".join(words)
+
+        spec = FunctionSpec(
+            name=name, params=params, return_type=return_type, line=line, is_const=is_const
+        )
+
+        self.expect("{")
+        while not self.at("}"):
+            spec_line = self.current.line
+            kind_tok = self.current
+            if kind_tok.kind != "ident":
+                raise SpecError(f"{spec_line} 行目: 節の種別が必要")
+            kind = kind_tok.text
+            self.pos += 1
+
+            if kind == "unroll":
+                num = self.current
+                if num.kind != "number":
+                    raise SpecError(f"{spec_line} 行目: unroll には回数を書く")
+                self.pos += 1
+                spec.unroll = int(num.text, 0)
+                self.accept(";")
+                continue
+
+            if kind not in _CLAUSE_KINDS:
+                raise SpecError(
+                    f"{spec_line} 行目: 未知の節 {kind!r}"
+                    "（" + " / ".join(_CLAUSE_KINDS) + " / unroll のいずれか）"
+                )
+
+            # `invariant 1 { ... }` のようにループ番号を指定できる。
+            label = None
+            if kind in ("invariant", "decreases") and self.current.kind == "number":
+                label = self.current.text
+                self.pos += 1
+                self.accept(":")
+
+            self.expect("{")
+            start = self.pos
+            expr = self.parse_expr()
+            source = " ".join(t.text for t in self.tokens[start : self.pos])
+            self.expect("}")
+            self.accept(";")
+            spec.clauses.append(
+                Clause(kind=kind, expr=expr, label=label, source=source, line=spec_line)
+            )
+
+        self.expect("}")
+        return spec
+
+    # 式 -------------------------------------------------------------------
+
+    def parse_expr(self) -> Expr:
+        # `∀ i. 式` / `∃ i. 式`。ASCII では forall / exists と書ける。
+        for sign in ("∀", "∃"):
+            if self.at(sign) or (self.current.kind == "ident" and self.current.text in
+                                 ("forall", "exists") and _NORMALIZE[self.current.text] == sign):
+                self.pos += 1
+                names: list[str] = []
+                while self.current.kind == "ident":
+                    names.append(self.current.text)
+                    self.pos += 1
+                if not names:
+                    raise SpecError(f"{self.current.line} 行目: {sign} の変数名が必要")
+                self.expect(".")
+                body = self.parse_expr()
+                for vname in reversed(names):
+                    body = Quant(sign, vname, body)
+                return body
+
+        if self.at("λ"):
+            self.pos += 1
+            names: list[str] = []
+            while self.current.kind == "ident":
+                names.append(self.current.text)
+                self.pos += 1
+            if not names:
+                raise SpecError(f"{self.current.line} 行目: λ の引数名が必要")
+            self.expect(".")
+            body = self.parse_expr()
+            for pname in reversed(names):
+                body = Lambda(pname, body)
+            return body
+
+        if self.at("let"):
+            self.pos += 1
+            name_tok = self.current
+            if name_tok.kind != "ident":
+                raise SpecError(f"{name_tok.line} 行目: let の変数名が必要")
+            self.pos += 1
+            # 型注釈は読み飛ばす（`let x : int = e in f`）。
+            if self.accept(":"):
+                while not self.at("="):
+                    self.pos += 1
+            self.expect("=")
+            value = self.parse_expr()
+            if not self.accept("in"):
+                raise SpecError(f"{self.current.line} 行目: let には `in` が必要")
+            return Let(name_tok.text, value, self.parse_expr())
+
+        if self.at("if"):
+            self.pos += 1
+            cond = self.parse_expr()
+            if not self.accept("then"):
+                raise SpecError(f"{self.current.line} 行目: if には `then` が必要")
+            then = self.parse_expr()
+            if not self.accept("else"):
+                raise SpecError(f"{self.current.line} 行目: if には `else` が必要")
+            return Cond(cond, then, self.parse_expr())
+
+        return self.parse_binary(0)
+
+    def parse_binary(self, level: int) -> Expr:
+        if level >= len(_BINARY_LEVELS):
+            return self.parse_unary()
+        ops = _BINARY_LEVELS[level]
+
+        if ops == ("→",):
+            # 含意は右結合。
+            lhs = self.parse_binary(level + 1)
+            if self.current.kind == "op" and self.at("→"):
+                self.pos += 1
+                return Binary("→", lhs, self.parse_binary(level))
+            return lhs
+
+        node = self.parse_binary(level + 1)
+        while self.current.kind == "op" and self.current.text in ops:
+            op = self.current.text
+            self.pos += 1
+            node = Binary(op, node, self.parse_binary(level + 1))
+        return node
+
+    def parse_unary(self) -> Expr:
+        tok = self.current
+        if tok.kind == "op" and tok.text in ("-", "+", "¬", "*"):
+            self.pos += 1
+            return Unary(tok.text, self.parse_unary())
+        return self.parse_application()
+
+    def parse_application(self) -> Expr:
+        """関数適用は AnTT と同じく並置で書く（`abs x`、`max a b`）。"""
+        head = self.parse_atom()
+        args: list[Expr] = []
+        while self._starts_atom():
+            args.append(self.parse_atom())
+        if not args:
+            return head
+        if isinstance(head, Ref):
+            return Call(head.name, args)
+        raise SpecError("関数適用の先頭には名前を書くこと")
+
+    def _starts_atom(self) -> bool:
+        tok = self.current
+        if tok.kind in ("number", "real"):
+            return True
+        if tok.kind == "ident":
+            return tok.text not in ("in", "then", "else", "let", "if")
+        return tok.kind == "op" and tok.text == "("
+
+    def parse_atom(self) -> Expr:
+        node = self.parse_atom_head()
+        # `p[i]`、`p[lo .. hi]`、`s.member` の後置。
+        while self.at("[") or self.at("."):
+            if self.at("."):
+                self.pos += 1
+                field = self.current
+                if field.kind != "ident":
+                    raise SpecError(f"{field.line} 行目: `.` のあとにメンバ名が必要")
+                self.pos += 1
+                node = Member(node, field.text)
+                continue
+            self.expect("[")
+            low = self.parse_expr()
+            if self.accept(".."):
+                high = self.parse_expr()
+                self.expect("]")
+                node = Range(node, low, high)
+            else:
+                self.expect("]")
+                node = Index(node, low)
+        return node
+
+    def parse_atom_head(self) -> Expr:
+        tok = self.current
+        if tok.kind == "number":
+            self.pos += 1
+            return Num(int(tok.text, 0))
+        if tok.kind == "real":
+            self.pos += 1
+            return Real(float(tok.text))
+        if tok.kind == "ident":
+            self.pos += 1
+            return Ref(tok.text)
+        if self.accept("("):
+            inner = self.parse_expr()
+            self.expect(")")
+            return inner
+        raise SpecError(f"{tok.line} 行目: 式が必要だが {tok.text!r} が現れた")
+
+
+def parse_spec_file(text: str) -> list[FunctionSpec]:
+    items = Parser(tokenize(text)).parse_file()
+
+    # 同じ関数を 2 度書くと、呼び出し側には後に書いたほうだけが効く。どちらが
+    # 使われたのか見出しからは分からないので、誤りとして止める。
+    seen: dict[tuple[str, int, bool], int] = {}
+    for item in items:
+        if isinstance(item, TypeSpec):
+            continue
+        key = (
+            item.name,
+            tuple(ty for ty, _ in item.params),
+            item.is_const,
+        )
+        first = seen.get(key)
+        if first is not None:
+            raise SpecError(
+                f"{item.line} 行目: `{item.name}` の契約が {first} 行目にもある。"
+                "節を 1 つの `fn` にまとめること"
+            )
+        seen[key] = item.line
+    return items
+
+
+# --- ソース内契約 (CIR の #cir.annotation) --------------------------------
+
+_CONTRACT_KINDS = {
+    "pre": "requires",
+    "requires": "requires",
+    "post": "ensures",
+    "ensures": "ensures",
+    "invariant": "invariant",
+    "assume": "assume",
+    "acquires": "acquires",
+    "releases": "releases",
+    "allocates": "allocates",
+    "frees": "frees",
+    "owns": "owns",
+    "decreases": "decreases",
+    "modifies": "modifies",
+    "sets": "sets",
+    "clears": "clears",
+    "sets_result": "sets_result",
+    "clears_result": "clears_result",
+    "returns": "returns",
+    "counts": "counts",
+    "returns_pred": "returns_pred",
+    "derives": "derives",
+    "invalidates": "invalidates",
+    "throws": "throws",
+    "may_return_null": "may_return_null",
+    "blocking": "blocking",
+}
+
+
+def parse_contract_annotations(
+    annotations: list[str], name: str, params: list[tuple[str, str]]
+) -> FunctionSpec | None:
+    """`pre:` / `post:` の注釈から関数仕様を組み立てる。
+
+    C++26 の契約 (P2900R14) は Clang が未実装のため、同じ書き味になるマクロで
+    `__attribute__((annotate(...)))` を付け、ClangIR に残った注釈を読み取る。
+    """
+    clauses: list[Clause] = []
+    unroll: int | None = None
+
+    for text in annotations:
+        head, _, rest = text.partition(":")
+        kind = _CONTRACT_KINDS.get(head.strip())
+        if kind is None:
+            continue
+        body = rest.strip()
+
+        label = None
+        result_name = None
+
+        if kind == "ensures":
+            # `post(r: r == a + b)` の結果名束縛。
+            m = re.match(r"\s*([A-Za-z_]\w*)\s*:\s*(.+)$", body)
+            if m and not re.match(r"^\s*[A-Za-z_]\w*\s*:\s*:", body):
+                result_name, body = m.group(1), m.group(2)
+        elif kind == "invariant":
+            m = re.match(r"\s*(\d+)\s*:\s*(.+)$", body)
+            if m:
+                label, body = m.group(1), m.group(2)
+
+        expr = Parser(tokenize(body)).parse_expr()
+        clauses.append(
+            Clause(
+                kind=kind,
+                expr=expr,
+                label=label,
+                source=body.strip(),
+                result_name=result_name,
+                origin="source",
+            )
+        )
+
+    if not clauses:
+        return None
+    return FunctionSpec(name=name, params=params, return_type=None, clauses=clauses, unroll=unroll)
+
+
+def merge_specs(primary: FunctionSpec | None, extra: FunctionSpec | None) -> FunctionSpec | None:
+    """仕様ファイルとソース内契約を1つにまとめる。"""
+    if primary is None:
+        return extra
+    if extra is None:
+        return primary
+    merged = FunctionSpec(
+        name=primary.name,
+        params=primary.params or extra.params,
+        return_type=primary.return_type or extra.return_type,
+        clauses=list(extra.clauses) + list(primary.clauses),
+        unroll=primary.unroll if primary.unroll is not None else extra.unroll,
+        line=primary.line,
+    )
+    return merged

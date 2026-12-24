@@ -1,0 +1,480 @@
+"""ClangIR を必要としない単体テスト。
+
+検証器が壊れる原因の多くは、ClangIR のテキストを読む正規表現と、標準ライブラリの
+マングル名の照合にある。どちらも入力が文字列なので、clang を動かさずに確かめ
+られる。実際に取りこぼしていた形（型の入れ子、libstdc++ の綴り、`new` の変種）を
+ここに並べておき、同じ誤りを繰り返さないようにする。
+
+    ./.venv/bin/python -m unittest tests.test_units -v
+"""
+
+from __future__ import annotations
+
+import unittest
+
+import z3
+
+from cirproof import stdlib
+from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
+from cirproof.driver import _unknown_hint, format_model
+from cirproof.parse import (
+    _parse_func,
+    _parse_global,
+    canonical_name,
+    demangle,
+    extract_return_type,
+    strip_template_args,
+)
+from cirproof.spec import SpecError, parse_spec_file
+from cirproof.target import Environment, LanguageModel, TargetInfo
+
+
+class ParseTypeTest(unittest.TestCase):
+    def test_integers(self) -> None:
+        self.assertEqual(parse_type("!cir.int<s, 32>"), IntType(True, 32))
+        self.assertEqual(parse_type("!cir.int<u, 8>"), IntType(False, 8))
+        self.assertEqual(parse_type("!s32i"), IntType(True, 32))
+        self.assertEqual(parse_type("!cir.bool"), BoolType())
+
+    def test_nested(self) -> None:
+        """入れ子の型で過去に壊れた。空白を含む配列も読めること。"""
+        self.assertEqual(
+            parse_type("!cir.ptr<!cir.ptr<!s32i>>"), PtrType(PtrType(IntType(True, 32)))
+        )
+        self.assertEqual(
+            parse_type("!cir.array<!s32i x 4>"), ArrayType(IntType(True, 32), 4)
+        )
+        self.assertEqual(
+            parse_type("!cir.ptr<!cir.array<!s32i x 4>>"),
+            PtrType(ArrayType(IntType(True, 32), 4)),
+        )
+
+    def test_aliases(self) -> None:
+        aliases = {"!s16i": "!cir.int<s, 16>"}
+        self.assertEqual(parse_type("!s16i", aliases), IntType(True, 16))
+
+
+class ParseGlobalTest(unittest.TestCase):
+    """配列型・ポインタ型のグローバルを取りこぼすと、注釈も読まれなくなる。"""
+
+    def test_scalar(self) -> None:
+        g = _parse_global("cir.global external @counter = #cir.int<0> : !s32i align(4)")
+        assert g is not None
+        self.assertEqual(g.name, "counter")
+        self.assertEqual(g.type_text, "!s32i")
+
+    def test_pointer(self) -> None:
+        g = _parse_global("cir.global external @p = #cir.ptr<null> : !cir.ptr<!s32i> align(8)")
+        assert g is not None
+        self.assertEqual(g.name, "p")
+        self.assertEqual(g.type_text, "!cir.ptr<!s32i>")
+
+    def test_array(self) -> None:
+        g = _parse_global("cir.global external @a = #cir.zero : !cir.array<!s32i x 4> align(4)")
+        assert g is not None
+        self.assertEqual(g.name, "a")
+        self.assertEqual(g.type_text, "!cir.array<!s32i x 4>")
+
+    def test_annotation(self) -> None:
+        g = _parse_global(
+            'cir.global external @shared = #cir.int<0> : !s32i '
+            '[#cir.annotation<"guarded_by:m">] align(4)'
+        )
+        assert g is not None
+        self.assertEqual(g.annotations, ["guarded_by:m"])
+
+
+class ParseFuncTest(unittest.TestCase):
+    def test_plain(self) -> None:
+        f = _parse_func(
+            [
+                "cir.func no_inline @_Z3addii(%arg0: !s32i {llvm.noundef}, "
+                "%arg1: !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) {",
+                "}",
+            ]
+        )
+        assert f is not None
+        self.assertEqual(f.symbol, "_Z3addii")
+        self.assertEqual([t for _, t in f.params], ["!s32i", "!s32i"])
+        self.assertEqual(f.return_type, "!s32i")
+
+    def test_function_pointer_parameter(self) -> None:
+        """引数リストをカッコの対応で切らないと、引数が消えて型が壊れる。"""
+        f = _parse_func(
+            [
+                "cir.func no_inline @_Z1hPFiiEi(%arg0: !cir.ptr<!cir.func<!s32i (!s32i)>> "
+                "{llvm.noundef}, %arg1: !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) {",
+                "}",
+            ]
+        )
+        assert f is not None
+        self.assertEqual(len(f.params), 2)
+        self.assertEqual(f.params[0][1], "!cir.ptr<!cir.func<!s32i (!s32i)>>")
+        self.assertEqual(f.return_type, "!s32i")
+
+    def test_quoted_symbol(self) -> None:
+        """macOS の libc は asm ラベル付きで現れる。"""
+        f = _parse_func(
+            ['cir.func private @"\\01_fopen"(!cir.ptr<!s8i>) -> !cir.ptr<!rec___sFILE>', "}"]
+        )
+        assert f is not None
+        self.assertEqual(f.symbol, "\\01_fopen")
+
+    def test_attribute_with_parentheses(self) -> None:
+        """クラス外で定義したメンバ関数には alignment(2) が付く。
+
+        これを飛ばせないと関数ごと無視され、メンバ関数が一つも検証されなくなる。
+        """
+        f = _parse_func(
+            [
+                "cir.func no_inline alignment(2) @_ZNK3Buf3getEv(%arg0: !cir.ptr<!rec_Buf> "
+                "{llvm.nonnull}) -> (!s32i) {",
+                "}",
+            ]
+        )
+        assert f is not None
+        self.assertEqual(f.symbol, "_ZNK3Buf3getEv")
+
+    def test_nonnull_parameter(self) -> None:
+        f = _parse_func(
+            [
+                "cir.func no_inline @_Z1fR1S(%arg0: !cir.ptr<!rec_S> "
+                "{llvm.nonnull, llvm.noundef}) -> (!s32i {llvm.noundef}) {",
+                "}",
+            ]
+        )
+        assert f is not None
+        self.assertEqual(f.nonnull_params, {"%arg0"})
+
+    def test_return_type_with_nesting(self) -> None:
+        self.assertEqual(
+            extract_return_type("-> (!cir.ptr<!cir.array<!s32i x 4>> {llvm.noundef})"),
+            "!cir.ptr<!cir.array<!s32i x 4>>",
+        )
+        self.assertIsNone(extract_return_type("no arrow here"))
+
+
+class DemangleTest(unittest.TestCase):
+    def test_plain(self) -> None:
+        self.assertEqual(demangle("_Z3addii"), "add")
+        self.assertEqual(demangle("main"), "main")
+
+    def test_nested(self) -> None:
+        self.assertEqual(demangle("_ZN5Mutex4lockEv"), "Mutex::lock")
+
+    def test_const_member(self) -> None:
+        """const メンバ関数は N のあとに K が付く。"""
+        self.assertEqual(demangle("_ZNK3Buf3getEv"), "Buf::get")
+        self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
+
+    def test_template(self) -> None:
+        """テンプレートは実体化した綴りへ戻す。契約からこの名前で指す。"""
+        self.assertEqual(demangle("_Z3addIiET_S0_S0_"), "add<int>")
+        self.assertEqual(demangle("_ZNK3BoxIiE5twiceEv"), "Box<int>::twice")
+        self.assertEqual(demangle("_ZN3BoxIlE7doubledEl"), "Box<long>::doubled")
+        self.assertEqual(demangle("_ZN4PairIiLi3EE3getEv"), "Pair<int, 3>::get")
+        self.assertEqual(demangle("_ZN3FooIPKcE3barEv"), "Foo<const char*>::bar")
+        self.assertEqual(demangle("_ZN1AIN2ns1BEE1fEv"), "A<ns::B>::f")
+        # クラステンプレートの構築子・破棄子は、実引数を外した名前で呼ぶ。
+        self.assertEqual(demangle("_ZN3BoxIiEC1Ei"), "Box<int>::Box")
+        self.assertEqual(demangle("_ZN3BoxIiED1Ev"), "Box<int>::~Box")
+        # メンバ関数テンプレート。
+        self.assertEqual(
+            demangle("_ZNK7CounterIiE6scaledIiEEiT_"), "Counter<int>::scaled<int>"
+        )
+
+    def test_unreadable(self) -> None:
+        """読めない綴りは、マングル名のまま返す。"""
+        symbol = "_ZNSt3__16vectorIiNS_9allocatorIiEEE9push_backEOi"
+        self.assertEqual(demangle(symbol), symbol)
+
+
+class TemplateNameTest(unittest.TestCase):
+    """契約に書いた名前と、実体化した名前の突き合わせ。"""
+
+    def test_strip(self) -> None:
+        self.assertEqual(strip_template_args("Box<int>::twice"), "Box::twice")
+        self.assertEqual(strip_template_args("A<B<int>>::f"), "A::f")
+        self.assertEqual(strip_template_args("add"), "add")
+
+    def test_canonical(self) -> None:
+        self.assertEqual(canonical_name("Pair<int, long>::get"), "Pair<int,long>::get")
+
+
+class TypeInvariantTest(unittest.TestCase):
+    """型の不変条件の構文。"""
+
+    def test_parse(self) -> None:
+        from cirproof.spec import TypeSpec
+
+        out = parse_spec_file(
+            "type Buffer {\n"
+            "    invariant { 0 <= len && len <= cap }\n"
+            "    invariant { 0 < cap -> data != nullptr }\n"
+            "}\n"
+            "fn f (x : int) -> int { ensures { result == x } }"
+        )
+        types = [o for o in out if isinstance(o, TypeSpec)]
+        funcs = [o for o in out if not isinstance(o, TypeSpec)]
+        self.assertEqual(len(types), 1)
+        self.assertEqual(types[0].name, "Buffer")
+        self.assertEqual(len(types[0].of_kind("invariant")), 2)
+        self.assertEqual([f.name for f in funcs], ["f"])
+
+    def test_only_invariant_is_allowed(self) -> None:
+        with self.assertRaises(SpecError):
+            parse_spec_file("type Buffer { requires { 0 <= len } }")
+
+
+class SpecialMemberTest(unittest.TestCase):
+    """CIR の func_info から、move と copy を区別できること。"""
+
+    def test_move_and_copy(self) -> None:
+        from cirproof.parse import _special_kind
+
+        cases = {
+            "func_info<#cir.cxx_ctor<!rec_Buf, move>>": "move-ctor",
+            "func_info<#cir.cxx_ctor<!rec_Buf, copy>>": "copy-ctor",
+            "func_info<#cir.cxx_assign<!rec_Buf, move>>": "move-assign",
+            "func_info<#cir.cxx_dtor<!rec_Buf>>": "dtor",
+            "": "",
+        }
+        for header, kind in cases.items():
+            self.assertEqual(_special_kind(f"cir.func @x(...) {header}"), kind, header)
+
+
+class SpecNameTest(unittest.TestCase):
+    """契約に書く名前。名前空間・クラス・const 修飾・オーバーロード。"""
+
+    def test_qualified_name(self) -> None:
+        specs = parse_spec_file("fn geo::clamp_to (v : int) (hi : int) -> int { requires { 0 <= hi } }")
+        self.assertEqual(specs[0].name, "geo::clamp_to")
+
+    def test_const_member(self) -> None:
+        specs = parse_spec_file(
+            "fn Counter::value (this : Counter*) const -> int { requires { this != nullptr } }\n"
+            "fn Counter::value (this : Counter*) -> int& { requires { this != nullptr } }"
+        )
+        self.assertEqual([sp.is_const for sp in specs], [True, False])
+        self.assertEqual(specs[1].return_type, "int &")
+
+    def test_member_access(self) -> None:
+        specs = parse_spec_file(
+            "fn f (this : Counter*) -> int { ensures { result == this.n } }"
+        )
+        clause = specs[0].of_kind("ensures")[0]
+        self.assertEqual(str(clause.expr.rhs), "this.n")
+
+
+class StdlibTest(unittest.TestCase):
+    """libc++ と libstdc++ の両方で当たること。片方だけでは手元で気づけない。"""
+
+    def test_libcxx(self) -> None:
+        cases = {
+            "_ZNSt3__15mutex4lockEv": "std::mutex::lock",
+            "_ZNSt3__15mutex6unlockEv": "std::mutex::unlock",
+            "_ZNSt3__16vectorIiNS_9allocatorIiEEEixB11n240000qe17Em": "std::vector::operator[]",
+            "_ZNRSt3__18optionalIiEdeB11n240000qe17Ev": "std::optional::operator*",
+        }
+        for symbol, name in cases.items():
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertEqual(entry.name, name, symbol)
+
+    def test_libstdcxx(self) -> None:
+        cases = {
+            "_ZNSt5mutex4lockEv": "std::mutex::lock",
+            "_ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEixEm":
+                "std::basic_string::operator[]",
+            "_ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE4sizeEv":
+                "std::vector::size",
+        }
+        for symbol, name in cases.items():
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertEqual(entry.name, name, symbol)
+
+    def test_abi_tag_between_name_and_arguments(self) -> None:
+        """libc++ は ABI タグを関数名と引数列のあいだに入れる。
+
+        末尾を `$` で固定したパターンはこれを飛ばせない。実測したシンボルで、
+        どれが当たるかを押さえておく。とくに optional の既定構築が当たらないと、
+        値を持たない optional の参照外しが「証明できた」と報告される。
+        """
+        cases = {
+            "_ZNSt3__18optionalIiEC1B11n240000qe23Ev": "std::optional::optional()",
+            "_ZNSt3__112shared_mutex4lockB11n240000qe23Ev": "std::mutex::lock",
+            "_ZNSt3__112shared_mutex6unlockB11n240000qe23Ev": "std::mutex::unlock",
+            "_ZNSt3__112shared_mutex11lock_sharedB11n240000qe23Ev":
+                "std::shared_mutex::lock_shared",
+            "_ZNSt3__112shared_mutex13unlock_sharedB11n240000qe23Ev":
+                "std::shared_mutex::unlock_shared",
+            "_ZNKSt3__16futureIiE4waitB11n240000qe23Ev": "std::future::wait",
+            "_ZNSt3__16futureIiE3getEv": "std::future::get",
+            "_ZNKSt14__basic_futureIiE4waitEv": "std::future::wait",
+            "_ZNSt3__111unique_lockINS_5mutexEE7releaseB11n240000qe23Ev":
+                "std::unique_lock::release",
+            "_ZNSt3__15mutex8try_lockB11n240000qe23Ev": "std::mutex::try_lock",
+            "_ZNSt3__16thread4joinB11n240000qe23Ev": "std::thread::join / detach",
+        }
+        for symbol, name in cases.items():
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertEqual(entry.name, name, symbol)
+
+    def test_rvalue_qualified_member(self) -> None:
+        """`&&` 修飾のメンバ関数は N のあとに O が付く。"""
+        entry = stdlib.find("_ZNOSt3__18optionalIiEdeB11n240000qe23Ev")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertEqual(entry.name, "std::optional::operator*")
+
+    def test_new_delete_variants(self) -> None:
+        """整列指定と nothrow を取りこぼすと、解放漏れの検査が消えるか偽陽性が出る。"""
+        for symbol in (
+            "_Znwm",
+            "_Znwj",
+            "_ZnwmSt11align_val_t",
+            "_ZnwmRKSt9nothrow_t",
+            "_Znam",
+            "_ZnamSt11align_val_t",
+        ):
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertIn("new", entry.name)
+        for symbol in ("_ZdlPv", "_ZdlPvm", "_ZdlPvmSt11align_val_t", "_ZdaPvm"):
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertIn("delete", entry.name)
+
+    def test_new_and_delete_kinds_differ(self) -> None:
+        """new[] を delete で解放する取り違えを見分けるための印。"""
+        scalar = stdlib.find("_Znwm")
+        array = stdlib.find("_Znam")
+        assert scalar is not None and array is not None
+        self.assertNotEqual(scalar.qualifier, array.qualifier)
+
+    def test_tagged_lock_guard(self) -> None:
+        deferred = stdlib.find(
+            "_ZNSt3__111unique_lockINS_5mutexEEC1B11n240000qe17ERS1_NS_11defer_lock_tE"
+        )
+        assert deferred is not None
+        self.assertIn("defer_lock", deferred.name)
+        self.assertEqual([k for k, _ in deferred.clauses], ["owns"])
+
+    def test_unsupported_is_refused(self) -> None:
+        reason = stdlib.unsupported_reason(
+            "_ZNSt3__111unique_lockINS_5mutexEEC1B11n240000qe17ERS1_NS_12try_to_lock_tE"
+        )
+        self.assertIsNotNone(reason)
+
+
+class SpecTest(unittest.TestCase):
+    def test_clauses(self) -> None:
+        specs = parse_spec_file(
+            """
+            -- コメント
+            fn add (a : int) (b : int) -> int {
+                requires { intMin ≤ a + b }
+                ensures  { result ≡ a + b }
+            }
+            """
+        )
+        self.assertEqual(len(specs), 1)
+        self.assertEqual(specs[0].name, "add")
+        self.assertEqual([c.kind for c in specs[0].clauses], ["requires", "ensures"])
+
+    def test_ascii_is_normalised(self) -> None:
+        specs = parse_spec_file("fn f (a : int) -> int { requires { a >= 0 && a != 1 } }")
+        self.assertEqual(specs[0].clauses[0].source, "a ≥ 0 × a ≢ 1")
+
+    def test_ranges_and_application(self) -> None:
+        specs = parse_spec_file(
+            "fn f (p : int*) (n : int) -> void { modifies { p[0 .. n - 1] } "
+            "requires { 0 ≤ abs n } }"
+        )
+        kinds = [c.kind for c in specs[0].clauses]
+        self.assertEqual(kinds, ["modifies", "requires"])
+
+    def test_error_has_line(self) -> None:
+        with self.assertRaises(SpecError) as caught:
+            parse_spec_file("fn f () -> int {\n requires { }\n}")
+        self.assertIn("2 行目", str(caught.exception))
+
+
+class TargetTest(unittest.TestCase):
+    def test_data_model_from_triple(self) -> None:
+        """long の幅は dl_spec からは導けない。triple で決める。"""
+        cases = {
+            "arm64-apple-macosx26.0.0": 64,
+            "x86_64-unknown-linux-gnu": 64,
+            "x86_64-pc-windows-msvc": 32,
+            "i686-pc-linux-gnu": 32,
+        }
+        for triple, expected in cases.items():
+            info = TargetInfo(triple=triple, pointer_width=32 if triple.startswith("i686") else 64)
+            self.assertEqual(info.long_width, expected, triple)
+
+    def test_char_signedness(self) -> None:
+        self.assertTrue(TargetInfo(triple="arm64-apple-macosx26.0.0").char_is_signed)
+        self.assertFalse(TargetInfo(triple="aarch64-unknown-linux-gnu").char_is_signed)
+
+    def test_constants_follow_target(self) -> None:
+        windows = Environment(
+            TargetInfo(triple="x86_64-pc-windows-msvc"), LanguageModel("c++17")
+        ).constants()
+        self.assertEqual(windows["LONG_MAX"], 2**31 - 1)
+        self.assertEqual(windows["LLONG_MAX"], 2**63 - 1)
+
+    def test_left_shift_rule_by_version(self) -> None:
+        """C++14 と C++17 は符号なし型の範囲（CWG 1457）。"""
+        self.assertEqual(LanguageModel("c++11").left_shift_overflow_limit, "signed")
+        self.assertEqual(LanguageModel("c++14").left_shift_overflow_limit, "unsigned")
+        self.assertEqual(LanguageModel("c++17").left_shift_overflow_limit, "unsigned")
+        self.assertIsNone(LanguageModel("c++20").left_shift_overflow_limit)
+
+    def test_uninitialised_read_by_version(self) -> None:
+        self.assertTrue(LanguageModel("c++23").uninitialized_read_is_ub)
+        self.assertFalse(LanguageModel("c++26").uninitialized_read_is_ub)
+
+
+class FormatModel(unittest.TestCase):
+    """反例の値の書き方。符号なしの型を符号付きとして読ませない。"""
+
+    @staticmethod
+    def _model(name: str, width: int, value: int) -> z3.ModelRef:
+        solver = z3.Solver()
+        solver.add(z3.BitVec(name, width) == z3.BitVecVal(value, width))
+        assert solver.check() == z3.sat
+        return solver.model()
+
+    def test_signed_value_shows_both_readings(self) -> None:
+        model = self._model("i", 64, (1 << 64) - 2)
+        self.assertEqual(
+            format_model(model), "i = -2 (符号なしでは 18446744073709551614)"
+        )
+
+    def test_unsigned_parameter_shows_only_the_unsigned_reading(self) -> None:
+        model = self._model("i", 64, (1 << 64) - 2)
+        self.assertEqual(format_model(model, {"i"}), "i = 18446744073709551614")
+
+
+class UnknownHint(unittest.TestCase):
+    """決められなかった理由に、次の一手を添える。"""
+
+    def test_timeout_suggests_raising_the_limit(self) -> None:
+        self.assertIn("--timeout", _unknown_hint("timeout"))
+
+    def test_quantifier_says_the_limit_will_not_help(self) -> None:
+        text = _unknown_hint("(incomplete quantifiers)")
+        self.assertIn("量化子", text)
+        self.assertIn("制限時間を増やしても変わらない", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

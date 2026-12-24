@@ -1,0 +1,848 @@
+"""C++ 標準ライブラリに、あらかじめ契約が付いているものとして扱う。
+
+標準ライブラリの関数は本体が検証対象に入らないため、注釈も契約ファイルも無い。
+しかし規格が動作を定めているので、その規定を契約として持っておけば、利用側の
+コードを検証できる。ここにはマングル名の照合表を置く。
+
+照合はマングル名の部分一致で行う。実体化された関数名には ABI タグ
+(`B11n240000qe17` など) や inline namespace (`St3__1` = `std::__1`) が入り、
+標準ライブラリの実装ごとに綴りが変わるためである。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from . import spec as spec_mod
+
+
+@dataclass
+class StdEntry:
+    """標準ライブラリの1項目。"""
+
+    pattern: re.Pattern[str]
+    name: str  # 報告に出す名前
+    clauses: list[tuple[str, str]]  # (節の種別, 式のテキスト)
+    qualifier: str = ""  # 資源の種別（[単体] / [配列]）
+    note: str = ""
+    result_label: str = ""  # 戻り値が指す記憶域の呼び名
+    unsupported: str = ""  # 空でなければ、検証を打ち切る理由
+
+
+def _entry(
+    pattern: str,
+    name: str,
+    clauses: list[tuple[str, str]],
+    note: str = "",
+    result_label: str = "",
+    qualifier: str = "",
+    unsupported: str = "",
+) -> StdEntry:
+    return StdEntry(
+        re.compile(pattern), name, clauses, qualifier, note, result_label, unsupported
+    )
+
+
+# ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
+# 破棄で解放する。CIR では構築が C1/C2、破棄が D0/D1/D2 として現れる。
+# libc++ は多くのメンバ関数名に `B11n240000qe23` のような ABI タグを、関数名と
+# 引数列のあいだに入れる。末尾を `$` で固定するパターンは、これを飛ばさないと
+# 当たらない。
+_NS = r"St(?:\d+__[a-z0-9]+)?"
+_TAG = r"(?:B\d+[0-9a-z_]+)?"
+# const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
+_CV = r"[KVRO]*"
+
+_LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex|__shared_mutex_base)"
+_RECURSIVE = r"(?:recursive_mutex|recursive_timed_mutex)"
+
+ENTRIES: list[StdEntry] = [
+    # --- std::mutex とその仲間 --------------------------------------------
+    _entry(
+        rf"^_ZN{_NS}\d*{_LOCKABLE}4lock{_TAG}Ev$",
+        "std::mutex::lock",
+        [("acquires", "this")],
+        "規格はこの呼び出しでロックを取得すると定めている",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*{_LOCKABLE}6unlock{_TAG}Ev$",
+        "std::mutex::unlock",
+        [("releases", "this")],
+        "規格は、呼び出し元がロックを保持していることを事前条件としている",
+    ),
+    # --- 再帰ミューテックス -------------------------------------------------
+    # 同じスレッドが段を重ねて取得できる（[thread.mutex.recursive]/2）。
+    # 取得した段数だけ unlock を呼ぶ必要がある。
+    _entry(
+        rf"^_ZN{_NS}\d*{_RECURSIVE}4lock{_TAG}Ev$",
+        "std::recursive_mutex::lock",
+        [("acquires", "this")],
+        "同じスレッドが段を重ねて取得できる",
+        "",
+        "[再帰]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*{_RECURSIVE}6unlock{_TAG}Ev$",
+        "std::recursive_mutex::unlock",
+        [("releases", "this")],
+        "取得した段数だけ呼ぶ必要がある",
+        "",
+        "[再帰]",
+    ),
+    # --- 共有ロック（読み取りロック）----------------------------------------
+    # [thread.sharedmutex.requirements]。複数のスレッドが同時に保持できるが、
+    # 同じスレッドが重ねて取るのは未定義動作。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_mutex|shared_timed_mutex|__shared_mutex_base)"
+        rf"11lock_shared{_TAG}Ev$",
+        "std::shared_mutex::lock_shared",
+        [("acquires", "this")],
+        "読み取りロックを取得する。解放は unlock_shared で行う",
+        "",
+        "[共有]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_mutex|shared_timed_mutex|__shared_mutex_base)"
+        rf"13unlock_shared{_TAG}Ev$",
+        "std::shared_mutex::unlock_shared",
+        [("releases", "this")],
+        "規格は、呼び出し元が読み取りロックを保持していることを事前条件としている",
+        "",
+        "[共有]",
+    ),
+    # --- 取れたかどうかが戻り値で決まる操作 ----------------------------------
+    # try_lock は取得できたかどうかが分からないので、どちらの道も仮定できない。
+    # 黙って「取らなかった」ことにすると、続く unlock を誤って咎める。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:{_LOCKABLE}|{_RECURSIVE}|unique_lockI.*E)"
+        rf"(?:8try_lock|12try_lock_for|14try_lock_until|15try_lock_shared){_TAG}",
+        "std::mutex::try_lock",
+        [],
+        "",
+        "",
+        "",
+        "try_lock は取得できたかどうかが戻り値で決まるため、まだ扱えない",
+    ),
+    # unique_lock::release は所有を外すだけで、ロックは解放しない
+    # （[thread.lock.unique.mod]）。解放したと記録すると、解放忘れを見逃す。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_lockI.*E7release{_TAG}Ev$",
+        "std::unique_lock::release",
+        [],
+        "",
+        "",
+        "",
+        "release() はロックを解放せずに所有だけ外すため、まだ扱えない",
+    ),
+    # --- RAII のロックガード ------------------------------------------------
+    # タグ付きの構築は意味が違うので、ふつうの構築より先に照合する。
+    # defer_lock はロックを取らず、adopt_lock は既に保持している前提、
+    # try_to_lock は取れたかどうかが分からない。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*defer_lock",
+        "std::unique_lock（defer_lock）",
+        [("owns", "arg1")],
+        "構築ではロックを取らない。lock() を呼んだときに取得する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*adopt_lock",
+        "std::lock_guard（adopt_lock）",
+        [("requires", "held this"), ("owns", "arg1")],
+        "すでに保持しているロックを引き継ぐ",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*try_to_lock",
+        "std::unique_lock（try_to_lock）",
+        [],
+        "",
+        "",
+        "",
+        "try_to_lock では取れたかどうかが分からないため、検証できない",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*C[12]",
+        "std::lock_guard",
+        [("acquires", "arg1"), ("owns", "arg1")],
+        "構築でロックを取得し、破棄で解放する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*D[012]",
+        "std::lock_guard::~lock_guard",
+        [("releases", "owned")],
+        "",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*C[12]",
+        "std::unique_lock",
+        [("acquires", "arg1"), ("owns", "arg1")],
+        "構築でロックを取得し、破棄で解放する（defer_lock を渡す形は未対応）",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*D[012]",
+        "std::unique_lock::~unique_lock",
+        [("releases", "owned")],
+        "保持しているときだけ解放する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*E4lock",
+        "std::unique_lock::lock",
+        [("acquires", "owned")],
+        "握っているミューテックスを取得する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*E6unlock",
+        "std::unique_lock::unlock",
+        [("releases", "owned")],
+        "",
+    ),
+    # --- 記憶域の確保と解放 --------------------------------------------------
+    _entry(
+        r"^_Znw[mj](?:St11align_val_t)?RKSt9nothrow_t$",
+        "operator new (nothrow)",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す（例外は投げない）",
+        "new (nothrow) で確保した記憶域",
+        "[単体]",
+    ),
+    _entry(
+        r"^_Zna[mj](?:St11align_val_t)?RKSt9nothrow_t$",
+        "operator new[] (nothrow)",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す（例外は投げない）",
+        "new[] (nothrow) で確保した記憶域",
+        "[配列]",
+    ),
+    _entry(
+        r"^_Znw[mj](?:St11align_val_t)?$",
+        "operator new",
+        [("allocates", "result")],
+        "確保した記憶域は、対応する operator delete で解放する",
+        "new で確保した記憶域",
+        "[単体]",
+    ),
+    _entry(
+        r"^_Zna[mj](?:St11align_val_t)?$",
+        "operator new[]",
+        [("allocates", "result")],
+        "確保した記憶域は、対応する operator delete[] で解放する",
+        "new[] で確保した記憶域",
+        "[配列]",
+    ),
+    _entry(
+        r"^_ZdlPv(?:[mj])?(?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
+        "operator delete",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[単体]",
+    ),
+    _entry(
+        r"^_ZdaPv(?:[mj])?(?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
+        "operator delete[]",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[配列]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_)"
+        rf".*C[12]{_TAG}E(?!v$)",
+        "std::unique_ptr",
+        [("owns", "arg1"), ("sets", "engaged")],
+        "受け取ったポインタを握り、破棄で解放する",
+    ),
+    # 既定構築では何も持たない。参照外しの事前条件が立たないよう区別する。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*C[12]{_TAG}(?:I.*E)?v$",
+        "std::unique_ptr::unique_ptr()",
+        [("clears", "engaged")],
+        "既定構築では何も指さない",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_ptrI.*D[012]",
+        "std::unique_ptr::~unique_ptr",
+        [("frees", "owned")],
+        "",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E(?:de|pt)",
+        "std::unique_ptr::operator*",
+        [("requires", "engaged this")],
+        "空のときの参照外しは未定義動作（[unique.ptr.single.observers]/3）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*Ecvb",
+        "std::unique_ptr::operator bool",
+        [("returns_pred", "engaged this")],
+        "空かどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E7release{_TAG}Ev$",
+        "std::unique_ptr::release",
+        [],
+        "",
+        "",
+        "",
+        "release() は所有を手放すだけで解放しないため、まだ扱えない",
+    ),
+    # make_unique / make_shared は、必ず値を持つスマートポインタを返す。戻り値は
+    # 隠れた第1引数（sret）に構築されるので、そこに旗を立てる。これがないと、
+    # 作った直後の参照外しが必ず事前条件違反になる。
+    # make_unique and make_shared always return an engaged smart pointer. The
+    # return value is built into the hidden first parameter, so the flag goes
+    # there. Without this, dereferencing one right after making it always breaks
+    # the precondition.
+    _entry(
+        rf"^_ZN{_NS}\d*11make_unique{_TAG}I(?!.*4typeELi1)",
+        "std::make_unique",
+        [("sets_result", "engaged")],
+        "必ず値を持つ unique_ptr を返す（確保に失敗すれば例外）",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*11make_shared{_TAG}I",
+        "std::make_shared",
+        [("sets_result", "engaged")],
+        "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*20allocate_shared{_TAG}I",
+        "std::allocate_shared",
+        [("sets_result", "engaged")],
+        "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",
+    ),
+    # --- std::future ---------------------------------------------------------
+    # `get()` は共有状態を1度しか取り出せない（[futures.unique.future]/15）。
+    # 2 度目は未定義動作である。
+    # `get()` may be called once ([futures.unique.future]/15); a second call is
+    # undefined behaviour.
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:future|shared_future|__basic_future)I.*E3get{_TAG}",
+        "std::future::get",
+        [("requires", "valid this"), ("clears", "valid"), ("blocking", "true")],
+        "共有状態は 1 度しか取り出せない。2 度目の get は未定義動作",
+    ),
+    _entry(
+        rf"^_ZNK?{_NS}\d*(?:future|shared_future)I.*E5valid{_TAG}Ev$",
+        "std::future::valid",
+        [("returns", "valid")],
+        "共有状態を持っているかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*7promiseI.*E10get_future{_TAG}Ev$",
+        "std::promise::get_future",
+        [("sets_result", "valid")],
+        "共有状態を持つ future を返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*5asyncB?{_TAG}I",
+        "std::async",
+        [("sets_result", "valid")],
+        "共有状態を持つ future を返す",
+    ),
+    # --- shared_ptr / weak_ptr ---------------------------------------------
+    # libstdc++ では shared_ptr 自身ではなく基底クラスに実体が出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr_access)I.*E(?:de|pt)",
+        "std::shared_ptr::operator*",
+        [("requires", "engaged this")],
+        "空のときの参照外しは未定義動作（[util.smartptr.shared.obs]/4）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr)I.*Ecvb",
+        "std::shared_ptr::operator bool",
+        [("returns_pred", "engaged this")],
+        "空かどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr)I.*E3get{_TAG}Ev$",
+        "std::shared_ptr::get",
+        [("derives", "this"), ("may_return_null", "result")],
+        "返したポインタの寿命は shared_ptr に従う。空なら nullptr を返す",
+        "shared_ptr が指す記憶域",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_ptr|__shared_ptr)I.*EC[12]{_TAG}Ev$",
+        "std::shared_ptr::shared_ptr()",
+        [("clears", "engaged")],
+        "既定構築では何も指さない",
+    ),
+    # weak_ptr::lock() は、元が消えていれば空の shared_ptr を返す。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:weak_ptr|__weak_ptr)I.*E4lock{_TAG}Ev$",
+        "std::weak_ptr::lock",
+        [],
+        "元のオブジェクトが消えていれば空の shared_ptr を返す。"
+        "持っているかどうかは仮定せず、operator bool で確かめた結果に従う",
+    ),
+    # --- スレッド -----------------------------------------------------------
+    # join も detach もしないまま破棄すると std::terminate が呼ばれる。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6threadC[12]",
+        "std::thread の構築",
+        [("acquires", "this")],
+        "join か detach をしないまま破棄すると std::terminate が呼ばれる",
+        "",
+        "[スレッド]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*6thread6detach{_TAG}Ev$",
+        "std::thread::detach",
+        [("releases", "this")],
+        "切り離したスレッドは、この関数を抜けたあとも動き続ける",
+        "",
+        "[デタッチ]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*6thread(?:4join|6detach)",
+        "std::thread::join / detach",
+        [("releases", "this")],
+        "",
+        "",
+        "[スレッド]",
+    ),
+    # --- 待つ操作 -----------------------------------------------------------
+    # ロックを保持したまま呼ぶと、他のスレッドの待ち時間がこちらの都合で決まる。
+    # スタベーションそのもの（いつかは進む、という活性の性質）は有限の実行では
+    # 反証できないが、それを招く構造はここで捉えられる。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*11this_thread9sleep_for|"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*11this_thread11sleep_until",
+        "std::this_thread::sleep_for",
+        [("blocking", "true")],
+        "指定の時間だけ眠る",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*6thread4join{_TAG}Ev$",
+        "std::thread::join",
+        [("releases", "this"), ("blocking", "true")],
+        "対象のスレッドが終わるまで待つ",
+        "",
+        "[スレッド]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:18condition_variable|22condition_variable_any)"
+        rf"(?:4wait|9wait_for|11wait_until)",
+        "std::condition_variable::wait",
+        [("blocking", "true")],
+        "通知が来るまで待つ。渡したロックは待っているあいだ手放される",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:future|shared_future|__basic_future)I.*E"
+        rf"(?:4wait|8wait_for|10wait_until){_TAG}",
+        "std::future::wait",
+        [("blocking", "true")],
+        "結果が用意されるまで待つ",
+    ),
+    _entry(
+        r"^fread$|^fwrite$|^fgets$|^fputs$|^fflush$|^fscanf$|^fprintf$|^read$|^write$",
+        "ファイル入出力",
+        [("blocking", "true")],
+        "入出力が終わるまで待つ",
+    ),
+    # --- C の記憶域の確保と解放 ---------------------------------------------
+    # new と違い、失敗すると null を返す。確保した記憶域を delete で解放するのは
+    # 取り違えなので、種別を分けておく。
+    _entry(
+        r"^malloc$|^calloc$|^aligned_alloc$|^valloc$",
+        "malloc",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す。確保した記憶域は free で解放する",
+        "malloc で確保した記憶域",
+        "[C の記憶域]",
+    ),
+    # --- 連想コンテナ -------------------------------------------------------
+    # map::at は要素が無ければ out_of_range を投げる（[map.access]）。未定義動作
+    # ではないので、事前条件にしてはいけない。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I.*E2at",
+        "std::map::at",
+        [("derives", "this")],
+        "要素が無ければ out_of_range を投げる。未定義動作ではない",
+        "map の要素",
+    ),
+    # map::operator[] は要素を挿入する（try_emplace(x).first->second と等価）。
+    # 事前条件は無く、要素数が変わる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|unordered_map)I.*Eix",
+        "std::map::operator[]",
+        [("derives", "this")],
+        "要素が無ければ挿入する。事前条件は無い",
+        "map の要素",
+    ),
+    # find は見つからなければ end() を返す。参照外しの前に end() と比べること。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set)I.*E"
+        rf"(?:4find|11lower_bound|11upper_bound|8contains|5count){_TAG}",
+        "std::map::find",
+        [("derives", "this")],
+        "見つからなければ end() を返す。参照外しの前に end() と比べること",
+        "map の要素",
+    ),
+    # --- std::atomic --------------------------------------------------------
+    # [intro.races]/17 はデータ競合を「少なくとも一方がアトミックでない」2 つの
+    # 操作としている。アトミックな操作どうしは競合しないので、guarded_by を
+    # 付けた記憶域でも、ロックを持たずに触ってよい。
+    # libstdc++ も libc++ も、実体は基底の __atomic_base に出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:atomic|atomic_ref|__atomic_base)"
+        r"[I<].*(?:4load|5store|8exchange|9fetch_add|9fetch_sub|9fetch_and|8fetch_or"
+        r"|9fetch_xor|23compare_exchange_strong|21compare_exchange_weak|aS|cv)"
+        # 実装内部のヘルパ。--all で検証対象に入ったときのために見ておく。
+        rf"|^_ZN{_CV}{_NS}\d*__cxx_atomic_\w+",
+        "std::atomic の操作",
+        [],
+        "アトミックな操作どうしはデータ競合を起こさないので、ロックは要らない",
+        "",
+        "[アトミック]",
+    ),
+    # --- <cstring> ----------------------------------------------------------
+    # ISO C 7.26.2.1: memcpy は領域が重なると未定義。重なってよいのは memmove だけ
+    # （7.26.2.2）。大きさはバイトで受け取るので `bytes` で範囲に直す。
+    _entry(
+        r"^_?memcpy$|^__memcpy_chk$",
+        "memcpy",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("requires", "separated (bytes arg0 arg2) (bytes arg1 arg2)"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "コピー元とコピー先が重なっていると未定義動作。重なるなら memmove を使う",
+    ),
+    _entry(
+        r"^_?memmove$|^__memmove_chk$",
+        "memmove",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "memcpy と違い、領域が重なっていてもよい",
+    ),
+    _entry(
+        r"^_?memset$|^__memset_chk$",
+        "memset",
+        [
+            ("requires", "arg0 ≢ nullptr"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "",
+    ),
+    _entry(
+        r"^_?memcmp$",
+        "memcmp",
+        [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
+        "",
+    ),
+    # 文字列関数は NUL 終端までの長さに結果が左右される。終端の位置を表せないので、
+    # 黙って通さずに打ち切る。
+    _entry(
+        r"^_?(?:strcpy|strncpy|strcat|strncat|strlen|strcmp|strncmp|strchr|strstr|strdup)$"
+        r"|^__str(?:cpy|cat|ncpy|ncat)_chk$",
+        "strcpy など",
+        [],
+        "",
+        "",
+        "",
+        "文字列関数は NUL 終端までの長さに結果が左右され、終端の位置を表せないため、"
+        "まだ扱えない",
+    ),
+    _entry(
+        r"^free$",
+        "free",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[C の記憶域]",
+    ),
+    _entry(
+        r"^realloc$|^reallocf$",
+        "realloc",
+        [],
+        "",
+        "",
+        "",
+        "成功したときだけ元のポインタが無効になるため、まだ扱えない",
+    ),
+    # --- C のファイル操作 ---------------------------------------------------
+    _entry(
+        r"^fopen$|^freopen$|^tmpfile$",
+        "fopen",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す。開いたファイルは fclose で閉じる",
+        "fopen で開いたファイル",
+        "[ファイル]",
+    ),
+    _entry(
+        r"^fclose$",
+        "fclose",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[ファイル]",
+    ),
+    # --- std::optional / std::expected の有効性 -----------------------------
+    # 値を持つかどうかを `engaged` という状態で表す。`operator*` は値を持たない
+    # ときの動作が未定義で、`value()` は例外を投げる（こちらは定義された動作）。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
+        "std::optional::has_value",
+        [("returns", "engaged")],
+        "値を持つかどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected)I.*Ede",
+        "std::optional::operator*",
+        [("requires", "engaged this")],
+        "値を持たないときの参照外しは未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected)I.*Ept",
+        "std::optional::operator->",
+        [("requires", "engaged this")],
+        "値を持たないときの参照外しは未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:optional|expected)I.*EC[12]{_TAG}Ev$",
+        "std::optional::optional()",
+        [("clears", "engaged")],
+        "値を持たない状態で構築する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E5reset",
+        "std::optional::reset",
+        [("clears", "engaged")],
+        "",
+    ),
+    # 値を持たなくする操作を先に照合する。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E(?:aS|C[12]).*nullopt",
+        "std::optional（nullopt）",
+        [("clears", "engaged")],
+        "値を持たない状態にする",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EaS",
+        "std::optional::operator=",
+        [("sets", "engaged")],
+        "値を代入すると、値を持つ状態になる",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EC[12]",
+        "std::optional の構築",
+        [("sets", "engaged")],
+        "値から構築すると、値を持つ状態になる",
+    ),
+    _entry(
+        r"^_ZSt13make_optional",
+        "std::make_optional",
+        [("sets", "engaged")],
+        "",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E7emplace",
+        "std::optional::emplace",
+        [("sets", "engaged")],
+        "",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected|__optional_storage_base)I.*E5value",
+        "std::optional::value",
+        [("throws", "¬ engaged this")],
+        "値を持たないときは std::bad_optional_access を投げる",
+    ),
+    # --- 連続した列の添字アクセス -------------------------------------------
+    # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|unordered_map|unordered_set)I.*E(?:4size|6length)",
+        "std::vector::size",
+        [("counts", "size")],
+        "要素数を返す",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string_view)I.*Eix",
+        "std::vector::operator[]",
+        [("requires", "arg1 < size this"), ("derives", "this")],
+        "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*basic_stringI.*Eix",
+        "std::basic_string::operator[]",
+        [("requires", "arg1 ≤ size this"), ("derives", "this")],
+        "pos == size() のときは charT() への参照を返す。それを越えると未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:5front|4back)",
+        "std::vector::front / back",
+        [("requires", "0 < size this"), ("derives", "this")],
+        "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string|deque|list)I.*E8pop_back",
+        "std::vector::pop_back",
+        [
+            ("requires", "0 < size this"),
+            ("invalidates", "this"),
+            ("resizes", "size this - 1"),
+        ],
+        "空の列に対しては未定義動作",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:deque|list|forward_list)I.*E(?:9pop_front)",
+        "std::deque::pop_front",
+        [
+            ("requires", "0 < size this"),
+            ("invalidates", "this"),
+            ("resizes", "size this - 1"),
+        ],
+        "空の列に対しては未定義動作",
+    ),
+    # --- 要素数の増減が分かっている操作 ------------------------------------
+    # 要素数を忘れてしまうと、`push_back` のあとに `v[0]` を読む形が証明でき
+    # なくなる。規格が増減を定めているものは、その増減を契約として持つ。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E"
+        r"(?:9push_back|12emplace_back|10push_front|13emplace_front)",
+        "std::vector::push_back / emplace_back",
+        [("invalidates", "this"), ("resizes", "size this + 1")],
+        "要素が1つ増える。取り出してあった参照やイテレータは無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
+        r"|map|set|unordered_map|unordered_set)I.*E5clear",
+        "std::vector::clear",
+        [("invalidates", "this"), ("resizes", "0")],
+        "要素数が 0 になる。取り出してあった参照やイテレータは無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque)I.*E"
+        r"(?:7reserve|13shrink_to_fit)",
+        "std::vector::reserve / shrink_to_fit",
+        [("invalidates", "this"), ("resizes", "size this")],
+        "容量だけが変わる。要素数は変わらないが、参照やイテレータは無効になる",
+    ),
+    # 終端のイテレータは、要素を指していない。参照外しは未定義動作
+    # （[iterator.requirements.general]/8）。どこを指しているかを追うかわりに、
+    # 「終端から取った」という旗を立てて、参照外しのところで見る。
+    # The end iterator points at no element, and dereferencing it is undefined
+    # ([iterator.requirements.general]/8). Rather than track the position, mark
+    # what came from the end and look at the mark where it is dereferenced.
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:3end|4cend|4rend|5crend)",
+        "std::vector::end",
+        [("derives", "this"), ("sets_result", "past_end")],
+        "終端のイテレータは要素を指していない。参照外しは未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|6cbegin|6rbegin|7crbegin)",
+        "std::vector::data / begin",
+        [("derives", "this")],
+        "返した参照やイテレータは、列が変更されると無効になる",
+    ),
+    _entry(
+        # イテレータの参照外し。libc++ は `__wrap_iter`、libstdc++ は
+        # `__normal_iterator` でラップする。どちらも中身は生ポインタだが、
+        # 演算子を通るので、契約が無いと参照外しが検査の網から外れる。
+        # `de` が operator*、`pt` が operator->、`ix` が operator[]。
+        rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator)I.*E"
+        rf"(?:de|pt|ix){_TAG}[Ev]",
+        "イテレータの参照外し (operator* / operator-> / operator[])",
+        [("requires", "¬ past_end this"), ("derives", "this")],
+        "取り出し元の列が変更されていれば、そのイテレータは無効になっている。"
+        "終端のイテレータは要素を指していないので参照外しできない",
+    ),
+    _entry(
+        # イテレータを動かす演算。動かした先は終端とは限らないので、旗を下ろす。
+        # `pp` が operator++、`mm` が operator--、`pL` / `mI` が += / -=。
+        # Moving an iterator: where it lands need not be the end, so the mark
+        # comes off.
+        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:pp|mm|pL|mI){_TAG}",
+        "イテレータを動かす (operator++ / operator-- / += / -=)",
+        [("clears", "past_end")],
+        "動かした先は終端とは限らない",
+    ),
+    _entry(
+        # イテレータの代入とコピー構築。入れ替え先がもとの由来を引き継ぐ。
+        # `aS` が operator=、`C1` / `C2` がコンストラクタ。
+        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:aS|C[12]){_TAG}E",
+        "イテレータの代入・コピー構築",
+        [("rederives", "arg1")],
+        "入れ替え先のイテレータは、入れ替え元と同じ列の同じ世代から取り出したものになる",
+    ),
+    _entry(
+        # basic_string は [string.require]/4.2 で、列挙された 9 個
+        # （operator[] / at / data / front / back / begin / rbegin / end / rend）
+        # 以外のすべての非 const メンバ関数が無効化すると定めている。vector が
+        # 操作を列挙する形（[container.reqmts]/67）とは逆向きの規定なので、
+        # append や operator+= も無効化に含める。
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|map|set|unordered_map|unordered_set)I.*E"
+        r"(?:9push_back|12emplace_back|10push_front|13emplace_front|6insert|5erase|5clear"
+        r"|6resize|7reserve|6assign|6append|7replace|13shrink_to_fit|4swap|8pop_back"
+        r"|9pop_front|20resize_and_overwrite|6rehash|pL|aS)",
+        "std::vector::push_back など",
+        [("invalidates", "this")],
+        "列を変更するので、取り出してあった参照やイテレータが無効になる",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string)I.*E5empty",
+        "std::vector::empty",
+        [("returns_pred", "size this ≡ 0")],
+        "要素数が 0 かどうかを返す",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string)I.*E2at",
+        "std::vector::at",
+        [("throws", "¬ (arg1 < size this)")],
+        "範囲外のときは std::out_of_range を投げる",
+    ),
+]
+
+
+def result_label(symbol: str) -> str | None:
+    """その呼び出しの戻り値が指す記憶域の呼び名。"""
+    entry = find(symbol)
+    if entry is None or not entry.result_label:
+        return None
+    return entry.result_label
+
+
+def unsupported_reason(symbol: str) -> str | None:
+    """その呼び出しが、契約として扱えない理由。扱えるなら None。"""
+    entry = find(symbol)
+    if entry is None or not entry.unsupported:
+        return None
+    return f"`{entry.name}`: {entry.unsupported}"
+
+
+def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
+    """マングル名から、標準ライブラリの契約を引く。"""
+    entry = find(symbol)
+    if entry is None:
+        return None
+    clauses = [
+        spec_mod.Clause(
+            kind=kind,
+            expr=spec_mod.Parser(spec_mod.tokenize(text)).parse_expr(),
+            source=text,
+            origin="stdlib",
+            qualifier=entry.qualifier,
+        )
+        for kind, text in entry.clauses
+    ]
+    return spec_mod.FunctionSpec(name=entry.name, params=[], return_type=None, clauses=clauses)
+
+
+def find(symbol: str) -> StdEntry | None:
+    for entry in ENTRIES:
+        if entry.pattern.search(symbol):
+            return entry
+    return None
+
+
+def describe(symbol: str) -> str:
+    """報告に出す、その項目の説明。"""
+    entry = find(symbol)
+    if entry is None:
+        return symbol
+    if entry.note:
+        return f"{entry.name}（{entry.note}）"
+    return entry.name

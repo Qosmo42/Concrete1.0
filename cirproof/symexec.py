@@ -1,0 +1,5511 @@
+"""CIR の記号実行と検証条件 (VC) の生成。
+
+CIR は構造化制御フローを保持しているため、基本ブロックの集合ではなく入れ子に
+なった演算の木として実行できる。ここでは関数本体をパスごとに記号実行し、
+
+* 未定義動作が起きない条件（言語仕様に由来する）
+* 事後条件
+
+の2種類の検証条件を Z3 の論理式として組み立てる。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+import z3
+
+from . import spec as spec_mod
+from . import stdlib
+from .cirtypes import (
+    ArrayType,
+    BoolType,
+    FloatType,
+    IntType,
+    OpaqueType,
+    PtrType,
+    Type,
+    VoidType,
+    parse_type,
+)
+from .parse import Func, Module, Op, canonical_name, demangle, strip_template_args
+from .target import Environment
+
+
+class UnsupportedConstruct(Exception):
+    """検証器がまだ意味を与えていない構文に出会った。"""
+
+
+# --- 値と場所 --------------------------------------------------------------
+
+
+# null ポインタを表すセル番号。実在の記憶域ではない。
+NULL_CELL = -1
+
+
+@dataclass(frozen=True)
+class Place:
+    """ポインタ値。記憶域セルとその中のオフセットで表す。
+
+    コンテナから得た参照やイテレータは、取り出した元と、そのときの世代を覚えて
+    おく。元が変更されると世代が進み、この参照は無効になる。
+    """
+
+    cell: int
+    offset: z3.ExprRef  # BitVec(64)
+    origin: int | None = None  # 取り出した元の記憶域
+    version: object | None = None  # 取り出したときの世代
+
+    @property
+    def is_null(self) -> bool:
+        return self.cell == NULL_CELL
+
+
+def null_place() -> Place:
+    return Place(NULL_CELL, z3.BitVecVal(0, 64))
+
+
+@dataclass(frozen=True)
+class FunctionRef:
+    """関数を指す値。間接呼び出しの行き先を解決するために持つ。"""
+
+    symbol: str
+
+
+@dataclass(frozen=True)
+class Opaque:
+    """中身を追わない値。クラスや構造体を、場所としてだけ扱うときに使う。"""
+
+
+@dataclass(frozen=True)
+class Value:
+    ty: Type
+    expr: object  # BitVecRef / BoolRef / Place / Opaque
+
+
+@dataclass
+class Cell:
+    """1つの記憶域（`cir.alloca` または引数ポインタの指す先）。"""
+
+    ident: int
+    name: str
+    elem_ty: Type
+    count: int | None  # 要素数。None は大きさ不明（外部の記憶域）
+    external: bool = False
+    # この記憶域が属するスコープの深さ。スコープを抜けると寿命が尽きる。
+    scope_depth: int = 0
+    # `guarded_by` で指定された、この記憶域を守るロックの名前。保持しているかを
+    # 照合するための綴りなので、報告にはそのまま出せないことがある。
+    guarded_by: str | None = None
+    # 報告に出すときのロックの呼び名。
+    guarded_name: str | None = None
+    # 確保関数が返した記憶域か。解放後のアクセスの報告を分けるために使う。
+    heap: bool = False
+    # 何番目の引数が指す記憶域か。関数をまたいでロックを同定するときに、
+    # 呼び出し側の実引数へ置き換えるために使う。
+    param_index: int | None = None
+    # 作られたときの要素型の綴り。`elem_ty` は `void*` の指す型が定まったときに
+    # 書き換わるうえ、`u8*` への bitcast でも書き換わるので、メンバの位置を
+    # 引くにはこちらを使う。
+    declared_ty: str = ""
+    # 配列として宣言された記憶域か。`size` を問われたとき、宣言された要素数を
+    # そのまま答えてよい（クラスのオブジェクトは 1 要素として持つので、
+    # 同じ扱いにすると `size v` が 1 になってしまう）。
+    is_array: bool = False
+    # 確保したバイト数。`operator new[]` の引数から読む。要素型が定まった
+    # ところで要素数に直す。
+    alloc_bytes: int | None = None
+    # 書き込んではいけない記憶域か。`constant` が付いたグローバルと文字列
+    # リテラルがこれにあたる。const_cast で外しても、書き込めば未定義動作
+    # （[dcl.type.cv]/4）。
+    read_only: bool = False
+
+
+IDX = z3.BitVecSort(64)
+
+# 仕様の式を評価するときの既定のビット幅。C++ の型より十分に広く取ることで、
+# `a + b <= INT_MAX` のような「桁あふれしない整数」としての解釈を実現する。
+# 実際の幅は対象の型に合わせて Verifier が決める（広すぎると除算が重くなる）。
+DEFAULT_SPEC_WIDTH = 64
+
+# 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
+COUNTER_NAMES = {"size", "length", "capacity", "count"}
+
+# 資源の種別から、報告に使う呼び名へ。`[単体]` と `[配列]` は new と delete の
+# 対応を見るための印なので、呼び名としてはどちらも記憶域である。
+RESOURCE_LABELS = {
+    "[再帰]": "ロック",
+    "[単体]": "記憶域",
+    "[配列]": "記憶域",
+    "[C の記憶域]": "記憶域",
+}
+
+
+def _zero_offset() -> z3.ExprRef:
+    return z3.BitVecVal(0, 64)
+
+
+# 契約に書く型の綴りを、ClangIR の型の綴りへ直す。`member` の宣言で使う。
+_CONTRACT_TYPES: dict[str, str] = {
+    "bool": "!cir.bool",
+    "char": "!s8i",
+    "signed char": "!s8i",
+    "unsigned char": "!u8i",
+    "short": "!s16i",
+    "unsigned short": "!u16i",
+    "int": "!s32i",
+    "unsigned": "!u32i",
+    "unsigned int": "!u32i",
+    "long": "!s64i",
+    "unsigned long": "!u64i",
+    "long long": "!s64i",
+    "unsigned long long": "!u64i",
+    "size_t": "!u64i",
+    "ptrdiff_t": "!s64i",
+    "float": "!cir.float",
+    "double": "!cir.double",
+}
+
+
+def _contract_ptr_type(text: str) -> str:
+    """契約に書いた型から、そのメンバを指すポインタの CIR 綴りを作る。
+
+    `member_cell_for` が要るのは「そのメンバを指すポインタ」の型なので、
+    `int` なら `!cir.ptr<!s32i>`、`int*` なら `!cir.ptr<!cir.ptr<!s32i>>` になる。
+    """
+    words = [w for w in text.replace("*", " * ").replace("&", " * ").split() if w]
+    stars = sum(1 for w in words if w == "*")
+    plain = " ".join(w for w in words if w != "*" and w != "const")
+    inner = _CONTRACT_TYPES.get(plain, "!u8i")
+    for _ in range(stars):
+        inner = f"!cir.ptr<{inner}>"
+    return f"!cir.ptr<{inner}>"
+
+
+# 戻らない関数。呼ばれた時点でそのパスは続かない。`assert` の失敗側、
+# `abort`、`std::terminate`、`std::unreachable` がこれにあたる。
+_NORETURN_SYMBOLS = frozenset(
+    {
+        "__assert_rtn",
+        "__assert_fail",
+        "__assert",
+        "_assert",
+        "abort",
+        "_Exit",
+        "quick_exit",
+        "exit",
+        "_ZSt9terminatev",
+        "_ZSt10unreachablev",
+        "_ZNSt3__19terminateEv",
+        "_ZNSt3__111unreachableEv",
+    }
+)
+
+
+def op_text(value: Value) -> str:
+    """値を報告に出すための短い書き方。"""
+    if isinstance(value.expr, FunctionRef):
+        return f"関数 `{value.expr.symbol}` への参照"
+    return f"{value.ty} の値"
+
+
+def _normalise_symbol(name: str) -> str:
+    """asm ラベル付きの名前を、ふつうのシンボル名に直す。
+
+    macOS では libc の関数が `"\01_fopen"` のような綴りで現れる。
+    """
+    name = name.strip('"')
+    if name.startswith("\\01_"):
+        return name[4:]
+    if name.startswith("\\01"):
+        return name[3:]
+    return name
+
+
+# --- 未定義動作の記録 ------------------------------------------------------
+
+
+@dataclass
+class Obligation:
+    """「この条件が成り立たなければならない」という証明義務。"""
+
+    kind: str  # ub の種別、または ensures
+    message: str
+    condition: z3.BoolRef  # 成り立つべき条件
+    path: z3.BoolRef
+    detail: str = ""
+    # 対応するソースの位置 (ファイル, 行, 列)。反例をここで指す。
+    loc: tuple[str, int, int] | None = None
+
+
+# --- 記号実行の状態 --------------------------------------------------------
+
+
+@dataclass
+class State:
+    pc: list = field(default_factory=list)
+    vals: dict[str, Value] = field(default_factory=dict)
+    data: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bv)
+    init: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bool)
+    # 関数の入口での記憶域。`modifies` に挙げていないものが変わっていないかを
+    # 出口で確かめるため、また `old(...)` を評価するために控えておく。
+    entry_data: dict[int, z3.ExprRef] = field(default_factory=dict)
+    entry_ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
+    entry_counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
+    # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
+    # cell -> {オフセット: 指している場所}
+    ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
+    names: dict[str, int] = field(default_factory=dict)  # 変数名 -> cell
+    dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
+    # 保持している資源。名前 -> 種別（"lock" または "memory"）
+    held: dict[str, str] = field(default_factory=dict)
+    # 再帰ミューテックスの所有段数。lock の回数だけ unlock が要る。
+    lock_depth: dict[str, int] = field(default_factory=dict)
+    # RAII の所有関係。ガードオブジェクトの記憶域 -> 握っている資源の名前
+    owns: dict[int, str] = field(default_factory=dict)
+    # オブジェクトの状態。(記憶域, 状態名) -> その状態が成り立つか
+    flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
+    # 個数で表す状態。(記憶域, 状態名) -> 要素数など
+    counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
+    # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
+    # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
+    derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
+    # このパスで読み取った、呼び出し側へ渡す効果。パスごとに持つ。全パスの
+    # 和をとると、片方の枝でしか起きない効果まで無条件に起きることになる。
+    inferred: set[tuple[str, str, str]] = field(default_factory=set)
+    # 値で返ってきた、列から取り出したものの由来。SSA 名 -> (もとの列, 世代)。
+    # 書き込まれる先に移すまでの控えで、パスごとに別でなければならない。
+    # 検証器側に持つと、同じ演算を各パスが順に通るあいだに上書きし合う。
+    pending_derive: dict[str, tuple[int, z3.ExprRef]] = field(default_factory=dict)
+    # 値で返ってきたオブジェクトに立てる旗。SSA 名 -> [(旗の名前, 真偽)]。
+    # `make_unique` のようにオブジェクトを値で返す関数は、戻り値に場所がない。
+    # 書き込まれる先に移すまで控えておく。
+    pending_flags: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    # このパスで中身を書き換えた記憶域。呼び出し側が「この関数は何も書かない」
+    # と見なせるかの判断に使う。
+    touched: set[int] = field(default_factory=set)
+    # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
+    in_try: int = 0
+    status: str = "run"  # run / return / break / continue
+    retval: Value | None = None
+
+    def fork(self) -> State:
+        return State(
+            pc=list(self.pc),
+            vals=dict(self.vals),
+            data=dict(self.data),
+            init=dict(self.init),
+            entry_data=dict(self.entry_data),
+            entry_ptr_data={k: dict(v) for k, v in self.entry_ptr_data.items()},
+            entry_counters=dict(self.entry_counters),
+            ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
+            names=dict(self.names),
+            dead=set(self.dead),
+            held=dict(self.held),
+            lock_depth=dict(self.lock_depth),
+            owns=dict(self.owns),
+            flags=dict(self.flags),
+            counters=dict(self.counters),
+            derived=dict(self.derived),
+            pending_derive=dict(self.pending_derive),
+            pending_flags={k: list(v) for k, v in self.pending_flags.items()},
+            inferred=set(self.inferred),
+            touched=set(self.touched),
+            in_try=self.in_try,
+            status=self.status,
+            retval=self.retval,
+        )
+
+    @property
+    def path(self) -> z3.BoolRef:
+        return z3.And(*self.pc) if self.pc else z3.BoolVal(True)
+
+
+# --- 検証器 ----------------------------------------------------------------
+
+
+class Verifier:
+    def __init__(
+        self,
+        module: Module,
+        env: Environment,
+        *,
+        default_unroll: int = 8,
+        specs: dict[str, spec_mod.FunctionSpec] | None = None,
+        type_specs: dict[str, spec_mod.TypeSpec] | None = None,
+        check_nan: bool = False,
+        timeout_ms: int = 10000,
+    ):
+        self.module = module
+        self.env = env
+        self.aliases = module.aliases
+        self.default_unroll = default_unroll
+        # 浮動小数点の結果が NaN や無限大にならないことも確かめるか。
+        self._check_nan = check_nan
+        self.timeout_ms = timeout_ms
+        # パス条件の到達可能性の判定結果を覚えておく。
+        self._sat_cache: dict[str, bool] = {}
+        # 呼び出し先の契約。呼び出し側では、事前条件を証明義務に、事後条件を
+        # 仮定に変える（モジュラ検証）。
+        self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
+        # 型の不変条件。公開メンバ関数の入口で仮定し、出口で義務にする。
+        # 契約に書いた型の名前は、テンプレート実引数の空白を無視して引く。
+        self.type_specs: dict[str, spec_mod.TypeSpec] = {
+            canonical_name(name): spec for name, spec in (type_specs or {}).items()
+        }
+        # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
+        self.member_layout: dict[tuple[str, str], tuple[int, str]] = {}
+        self.global_cells: dict[str, int] = {}
+        # 所有権が追跡の届かない場所へ移った資源。
+        self.untracked_resources: set[str] = set()
+        # スレッドの構築に渡した引数の記憶域。切り離したときに、関数ローカルを
+        # 渡していないかを調べる。
+        self.thread_args: dict[int, list[Place]] = {}
+        # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
+        self.member_cells: dict[tuple[int, int], int] = {}
+        # ロックの取得順序。(先に保持していたロック, 次に取ったロック)。
+        # 関数をまたいで同じロックを指せるよう、宣言の呼び名で記録する。
+        self.lock_edges: set[tuple[str, str]] = set()
+        # インスタンスの呼び名 -> 宣言の呼び名。
+        self.lock_decls: dict[str, str] = {}
+        # この関数が取得するロックの宣言の呼び名。
+        self.lock_summary: set[str] = set()
+        # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾) の形で、
+        # 契約の書かれていない関数の呼び出し側へ渡す。修飾は new と new[] の
+        # 区別で、取り違えると確保と解放の対応が合わなくなる。
+        # 呼び出しの記録。(呼び出し時点で保持しているロック, 呼び先, 実引数の宣言)。
+        # 契約の無い呼び先の中で取られるロックを、あとから順序に算入するために使う。
+        self.call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = []
+        self.assumed_calls: list[str] = []
+        # 標準ライブラリとして既知の契約を使った呼び出し。
+        self.stdlib_used: list[str] = []
+        # ループの数と、そのうち停止性の測度が与えられたものの数。
+        self.loop_count = 0
+        self.loops_with_measure = 0
+        # いま検証している関数のシンボルと、その入口での停止性の測度。
+        self.current_symbol: str | None = None
+        self.entry_measures: list[tuple[spec_mod.Clause, object]] = []
+        self.recursive_calls = 0
+        # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
+        self.unchecked_calls: list[tuple[str, bool]] = []
+
+        self.cells: dict[int, Cell] = {}
+        self.obligations: list[Obligation] = []
+        self.warnings: list[str] = []
+        self._counter = 0
+        self._loop_counter = 0
+        self.scope_depth = 0
+        self.spec_width = self._choose_spec_width()
+        # メンバの名前は get_member の属性にしかない。契約から名前で参照できる
+        # よう、翻訳単位の全関数から並び順を集めておく。検証する関数が触れて
+        # いないメンバも、同じ型を扱う別の関数が触れていれば分かる。
+        for other in module.funcs.values():
+            self.collect_member_layout(other.body)
+        # `.proof` の型の節に `member 名 : 型 at 添字` と書いた並びも使う。
+        # クラスをヘッダで宣言し、そのメンバに触るコードが別の翻訳単位にある
+        # ときは、この翻訳単位のどこにも名前が現れないので、ここが唯一の
+        # 手掛かりになる。
+        self.declared_members: dict[tuple[str, str], tuple[int, str]] = {}
+        for tname, tspec in (type_specs or {}).items():
+            for name, ty_text, index in tspec.members:
+                for owner in self._record_keys(tname):
+                    self.declared_members[(owner, name)] = (
+                        index,
+                        _contract_ptr_type(ty_text),
+                    )
+        self._module_member_layout = dict(self.member_layout)
+        # クラス型のメンバは get_member にならずバイトオフセットの計算として
+        # 出るので、名前はパーサが `loc` から読んだものを使う。型の別名を展開
+        # した綴りに揃えて引けるようにしておく。
+        self.member_names: dict[tuple[str, int], str] = {}
+        for (alias, offset), name in module.member_names.items():
+            try:
+                key = str(self.ty(alias))
+            except Exception:
+                key = alias
+            self.member_names[(key, offset)] = name
+        self.entry_ssa: dict[str, str] = {}
+        self.current_op: Op | None = None
+        # オブジェクトごとの vptr の置き場所。
+        self._vptr_cells: dict[int, int] = {}
+        # 記号の名前と、それが符号なしの型かどうか。反例の表示に使う。
+        self.unsigned_symbols: set[str] = set()
+        self.fspec: spec_mod.FunctionSpec | None = None
+        self._result_names: set[str] = {"result"}
+        # `old(...)` を使ってよい文脈か。事後条件とループ不変条件では、入口から
+        # どう変わったかを述べるために要る。事前条件では、その値がいまの値である。
+        self._old_allowed = False
+        # `old(...)` をどの状態で読むか。呼び出し先の事後条件を仮定するときは、
+        # 「その呼び出しの直前」でなければならない。None なら関数の入口。
+        self._old_state: State | None = None
+        # 入れ子の量化子で、束縛変数の名前がぶつからないようにする。
+        self._quant_depth = 0
+
+    # -- 補助 --------------------------------------------------------------
+
+    def _choose_spec_width(self) -> int:
+        """仕様式の評価に使うビット幅を、現れる整数型から決める。"""
+        widths = [32]
+        for text in list(self.aliases.values()) + list(self.aliases.keys()):
+            m = re.fullmatch(r"!cir\.int<[su],\s*(\d+)>", text.strip())
+            if m:
+                widths.append(int(m.group(1)))
+        return max(DEFAULT_SPEC_WIDTH, 2 * max(widths))
+
+    def fresh(self, prefix: str) -> str:
+        self._counter += 1
+        return f"{prefix}!{self._counter}"
+
+    def ty(self, text: str) -> Type:
+        return parse_type(text, self.aliases)
+
+    def new_cell(
+        self,
+        name: str,
+        elem_ty: Type,
+        count: int | None,
+        *,
+        external: bool = False,
+        is_array: bool = False,
+    ) -> int:
+        ident = len(self.cells)
+        self.cells[ident] = Cell(
+            ident,
+            name,
+            elem_ty,
+            count,
+            external,
+            scope_depth=self.scope_depth,
+            declared_ty=str(elem_ty),
+            is_array=is_array,
+        )
+        return ident
+
+    @staticmethod
+    def _offset_key(offset) -> int | None:
+        """オフセットが具体値ならその値を返す。記号なら None。"""
+        simplified = z3.simplify(offset)
+        if z3.is_bv_value(simplified):
+            return simplified.as_long()
+        return None
+
+    @staticmethod
+    def fp_sort(ty: FloatType) -> z3.SortRef:
+        """IEEE 754 の形式。float は binary32、double は binary64。"""
+        if ty.width == 32:
+            return z3.FPSort(8, 24)
+        if ty.width == 64:
+            return z3.FPSort(11, 53)
+        raise UnsupportedConstruct(f"{ty} には対応していない（float と double のみ）")
+
+    def bv_sort(self, ty: Type) -> z3.SortRef:
+        if isinstance(ty, FloatType):
+            return self.fp_sort(ty)
+        if isinstance(ty, IntType):
+            return z3.BitVecSort(ty.width)
+        if isinstance(ty, BoolType):
+            return z3.BitVecSort(8)  # bool の記憶域表現
+        if isinstance(ty, PtrType):
+            return z3.BitVecSort(self.env.target.pointer_width)
+        raise UnsupportedConstruct(f"記憶域に置けない型: {ty}")
+
+    def require(self, state: State, condition, kind: str, message: str, detail: str = "") -> None:
+        """未定義動作を避けるための証明義務を積む。
+
+        単純化して恒真になる条件（添字が定数のスカラー変数へのアクセスなど）は
+        積まない。報告を読みやすくするためで、健全性は損なわない。
+        """
+        if not isinstance(condition, bool):
+            simplified = z3.simplify(condition)
+            if z3.is_true(simplified):
+                return
+            condition = simplified
+        self.obligations.append(
+            Obligation(
+                kind=kind,
+                message=message,
+                condition=condition,
+                path=state.path,
+                detail=detail,
+                loc=getattr(self.current_op, "loc", None),
+            )
+        )
+
+    @staticmethod
+    def _used_pointer_params(func: Func) -> set[str]:
+        """本体で実際に使われるポインタ引数の SSA 名。
+
+        触れもしない引数について null のパスを作ると、パスの数だけが増えて何も
+        得られない。引数は一度 alloca に入ってから読み出されるので、そこを辿る。
+        """
+        alloca_of: dict[str, str] = {}  # alloca の SSA -> 引数の SSA
+        loaded: dict[str, str] = {}  # 読み出した値の SSA -> 引数の SSA
+        used: set[str] = set()
+        touching = {
+            "cir.load",
+            "cir.store",
+            "cir.get_member",
+            "cir.ptr_stride",
+            "cir.get_element",
+            "cir.cmp",
+            "cir.call",
+            "cir.copy",
+            "cir.base_class_addr",
+            "cir.cast",
+        }
+
+        def walk(ops: list[Op]) -> None:
+            for op in ops:
+                if (
+                    op.name == "cir.store"
+                    and len(op.operands) >= 2
+                    and op.operands[0].startswith("%arg")
+                ):
+                    alloca_of[op.operands[1]] = op.operands[0]
+                elif (
+                    op.name == "cir.load"
+                    and op.operands
+                    and op.operands[0] in alloca_of
+                    and op.results
+                ):
+                    loaded[op.results[0]] = alloca_of[op.operands[0]]
+                    for region in op.regions:
+                        walk(region.ops)
+                    continue
+                if op.name in touching:
+                    for operand in op.operands:
+                        if operand in loaded:
+                            used.add(loaded[operand])
+                        elif operand.startswith("%arg"):
+                            used.add(operand)
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(func.body)
+        return used
+
+    @staticmethod
+    def _infer_param_names(func: Func) -> dict[str, str]:
+        """`cir.store %argN, %cell` と alloca 名から引数名を復元する。"""
+        alloca_names: dict[str, str] = {}
+        out: dict[str, str] = {}
+        for op in func.body:
+            if op.name == "cir.alloca" and op.results:
+                m = re.search(r'cir\.alloca\s+"([^"]*)"', op.header)
+                if m:
+                    alloca_names[op.results[0]] = m.group(1)
+            elif op.name == "cir.store" and len(op.operands) >= 2:
+                src, dst = op.operands[0], op.operands[1]
+                if src.startswith("%arg") and dst in alloca_names:
+                    out[src] = alloca_names[dst]
+        return out
+
+    # -- 記憶域 ------------------------------------------------------------
+
+    def alloc_state_cell(self, state: State, cell: int, *, initialized: bool) -> None:
+        c = self.cells[cell]
+        if isinstance(c.elem_ty, PtrType):
+            # ポインタは「指している場所」そのものを持つ。
+            state.ptr_data[cell] = {}
+            state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
+            state.data[cell] = z3.Array(
+                self.fresh(f"mem.{c.name}"), IDX, z3.BitVecSort(self.env.target.pointer_width)
+            )
+            if c.external and initialized:
+                # 外部の記憶域にあるポインタの指す先も、大きさ不明の記憶域とする。
+                target = self.new_cell(f"*{c.name}", c.elem_ty.pointee, None, external=True)
+                self.alloc_state_cell(state, target, initialized=True)
+                state.ptr_data[cell][0] = Place(target, _zero_offset())
+            return
+        try:
+            sort = self.bv_sort(c.elem_ty)
+        except UnsupportedConstruct:
+            # 構造体など、まだ値としては扱わない型。場所としてだけ使う。
+            state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
+            return
+        data = z3.Array(self.fresh(f"mem.{c.name}"), IDX, sort)
+        state.data[cell] = data
+        state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
+
+    def load_mem(self, state: State, place: Place, ty: Type) -> Value:
+        if place.cell not in state.data:
+            return Value(ty, Opaque())
+        raw = z3.Select(state.data[place.cell], place.offset)
+        if isinstance(ty, BoolType):
+            return Value(ty, raw != 0)
+        return Value(ty, raw)
+
+    @property
+    def check_nan(self) -> bool:
+        return self._check_nan
+
+    def store_mem(self, state: State, place: Place, value: Value) -> None:
+        if isinstance(value.expr, Opaque) or place.cell not in state.data:
+            # 中身を追わない値。初期化されたことだけを覚えておく。
+            state.init[place.cell] = z3.Store(
+                state.init[place.cell], place.offset, z3.BoolVal(True)
+            )
+            return
+        raw = value.expr
+        if isinstance(value.ty, BoolType):
+            raw = z3.If(raw, z3.BitVecVal(1, 8), z3.BitVecVal(0, 8))
+        if isinstance(raw, (Place, FunctionRef)):
+            # 関数への参照など、記憶域の中身として表せない値。そのまま Z3 へ
+            # 渡すと文面の無い例外になるので、読めなかったことを言う。
+            raise UnsupportedConstruct(
+                f"この値は記憶域に入れられない: {op_text(value)}"
+            )
+        expected = state.data[place.cell].range()
+        if z3.is_bv(raw) and raw.size() != expected.size():
+            raise UnsupportedConstruct(
+                f"記憶域の要素は {expected.size()} ビットだが、"
+                f"{raw.size()} ビットの値を入れようとしている"
+                "（型を読み替えて書き込む形には対応していない）"
+            )
+        state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
+        state.touched.add(place.cell)
+        state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+    def object_counter(self, state: State, cell: int, name: str):
+        """個数で表す状態（要素数など）。初めて参照したときは未知とする。
+
+        符号なしの個数なので、仕様の評価幅で 0 以上の値として扱う。
+        """
+        if name in COUNTER_NAMES and name != "capacity":
+            fixed = self._declared_extent(cell)
+            if fixed is not None:
+                # `std::array<T, N>` のように、要素数が型に書いてある。記号に
+                # すると、添字が範囲に収まることを呼び出し側が示せなくなる。
+                return z3.BitVecVal(fixed, self.spec_width)
+        key = (cell, name)
+        if key not in state.counters:
+            label = self.cells[cell].name if cell in self.cells else str(cell)
+            # 名前は毎回作り直す。捨てたあとに同じ名前で引くと、捨てる前に
+            # 置いた制約がそのまま効いてしまい、忘却が効かなくなる。
+            value = z3.BitVec(
+                self.fresh(f"count.{label}.{name}#{cell}"), self.spec_width
+            )
+            state.counters[key] = value
+            # 個数は負にならず、ポインタで数えられる範囲に収まる。上限を置かない
+            # と、反例に 2^126 のような、どの機械にも載らない要素数が出る。
+            state.pc.append(value >= 0)
+            limit = 1 << (self.env.target.pointer_width - 1)
+            if limit < (1 << (self.spec_width - 1)):
+                state.pc.append(value < z3.BitVecVal(limit, self.spec_width))
+        return state.counters[key]
+
+    def _declared_extent(self, cell: int) -> int | None:
+        """型に要素数が書いてある容器なら、その数。
+
+        `std::array<int, 3>` は `!cir.struct<"std::__1::array<int, 3UL>"
+        {data !cir.array<!s32i x 3>}>` として現れる。要素数は型の一部なので、
+        記号ではなくその値を使う。
+        """
+        info = self.cells.get(cell)
+        if info is None:
+            return None
+        text = info.declared_ty or str(info.elem_ty)
+        if "array<" not in text:
+            return None
+        m = re.search(r"!cir\.array<.* x (\d+)>", text)
+        return int(m.group(1)) if m is not None else None
+
+    # 既定で偽として扱う旗。立てる側（`v.end()` など）がすべて分かっている
+    # ものに限る。未知としてしまうと、どこから来たか分からないイテレータの
+    # 参照外しが必ず事前条件違反になり、使いものにならない。偽と置くぶんには、
+    # 検査が増えこそすれ、いま通っているものが通らなくなることはない。
+    _DEFAULT_FALSE_FLAGS = frozenset({"past_end"})
+
+    def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
+        """オブジェクトの状態を表す真偽値。初めて参照したときは未知とする。"""
+        key = (cell, name)
+        if key not in state.flags and name in self._DEFAULT_FALSE_FLAGS:
+            state.flags[key] = z3.BoolVal(False)
+        if key not in state.flags:
+            label = self.cells[cell].name if cell in self.cells else str(cell)
+            # 反例に出すので、読める名前にしておく（末尾の番号は表示で落とす）。
+            # 個数と同じく、名前は毎回作り直す（object_counter の注を参照）。
+            state.flags[key] = z3.Bool(self.fresh(f"flag.{label}.{name}#{cell}"))
+        return state.flags[key]
+
+    def reset_storage(self, state: State, place: Place) -> None:
+        """記憶域の内容を未知の値に戻す。呼び出し先が書き換えた場合に使う。"""
+        if place.is_null or place.cell not in self.cells:
+            return
+        cell = self.cells[place.cell]
+        try:
+            sort = self.bv_sort(cell.elem_ty)
+        except UnsupportedConstruct:
+            sort = None
+        if sort is not None:
+            state.data[place.cell] = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, sort)
+        if place.cell in state.ptr_data:
+            state.ptr_data[place.cell] = {}
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(place.cell)
+
+    def reset_range(self, state: State, place: Place, low, high) -> None:
+        """記憶域のうち、与えた範囲の要素だけを未知の値に戻す。
+
+        範囲の外は元のままだと分かるので、呼び出し元の知識を保てる。
+        """
+        if place.is_null or place.cell not in state.data:
+            self.reset_storage(state, place)
+            return
+        cell = self.cells[place.cell]
+        old = state.data[place.cell]
+        new = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, old.range())
+        index = z3.BitVec(self.fresh("idx"), 64)
+        state.pc.append(
+            z3.ForAll(
+                [index],
+                z3.Implies(
+                    z3.Or(z3.ULT(index, low), z3.UGT(index, high)),
+                    z3.Select(new, index) == z3.Select(old, index),
+                ),
+            )
+        )
+        state.data[place.cell] = new
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(place.cell)
+
+    def with_members(self, cells: set[int]) -> set[int]:
+        """与えた記憶域と、その中のメンバの記憶域をまとめる。
+
+        メンバは親とは別の記憶域として持っているので、親を未知に戻すときは
+        メンバも一緒に戻さないと、古い知識が残ってしまう。
+        """
+        result = set(cells)
+        changed = True
+        while changed:
+            changed = False
+            for (parent, _), member in self.member_cells.items():
+                if parent in result and member not in result:
+                    result.add(member)
+                    changed = True
+        return result
+
+    def forget_cell(self, state: State, cell: int, *, invalidate: bool = False) -> None:
+        """ひとつの記憶域について、知っていることを捨てる。
+
+        `invalidate` を立てると、取り出してあった参照やイテレータも無効にする。
+        何をするか分からない関数へ渡した列がこれにあたる。中で `push_back` を
+        呼んでいるかもしれないからである。
+
+        立てない場合でも世代は持ち越す。捨ててしまうと次に引いたときに同じ名前の
+        記号が作り直され、古いイテレータの世代と一致してしまう。無効になって
+        いるはずのものが有効に戻る、いちばん危ない向きの誤りになる。
+        """
+        version = (
+            self.object_counter(state, cell, "version")
+            if (cell, "version") in state.counters or invalidate
+            else None
+        )
+        self.reset_storage(state, Place(cell, _zero_offset()))
+        state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
+        state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+        if version is not None:
+            state.counters[(cell, "version")] = version + 1 if invalidate else version
+
+    def _member_parent(self, cell: int) -> int | None:
+        """メンバの記憶域なら、その親の記憶域。"""
+        for (parent, _), member in self.member_cells.items():
+            if member == cell:
+                return parent
+        return None
+
+    def _is_local(self, cell: int) -> bool:
+        """この関数の中だけで生きている記憶域か。"""
+        info = self.cells.get(cell)
+        if info is None or info.external or info.heap:
+            return False
+        return cell not in self.global_cells.values()
+
+    def _outlives_function(self, cell: int) -> bool:
+        """この関数を抜けたあとも残る記憶域か。
+
+        グローバル変数と、引数で渡された記憶域と、その中のメンバがこれにあたる。
+        局所変数のメンバは局所変数のままなので、そこへ入れるぶんには問題がない。
+        """
+        seen: set[int] = set()
+        while cell is not None and cell not in seen:
+            seen.add(cell)
+            if not self._is_local(cell):
+                return True
+            cell = self._member_parent(cell)
+        return False
+
+    def _escapes_tracking(self, cell: int) -> bool:
+        """そこへ入れた所有権が、この関数の外へ出ていくか。
+
+        構造体のメンバとグローバル変数がこれにあたる。局所変数に入れるだけなら
+        関数の中で追える。
+        """
+        if cell in self.global_cells.values():
+            return True
+        return cell in self.member_cells.values()
+
+    def cell_of(self, place: Place) -> Cell | None:
+        """場所が指している記憶域。null や未知の場所なら None。
+
+        `Place` を受け取ったら必ずこれを通す。null のパスでは `cell` が
+        `NULL_CELL` になるので、辞書を直に引くと落ちる。
+        """
+        if place.is_null:
+            return None
+        return self.cells.get(place.cell)
+
+    # -- 資源の呼び名 ------------------------------------------------------
+    #
+    # ロックには2通りの呼び名が要る。関数の中で「どのオブジェクトのロックか」を
+    # 区別するインスタンスの呼び名（`q.left`、`this.left`）と、関数をまたいで
+    # 「どの宣言のロックか」を同定する宣言の呼び名（`Pair::left`）である。
+    #
+    # 手放し忘れや二重取得はインスタンスで見る。`a.m` と `b.m` を順に取るのは
+    # 二重取得ではないからである。取得順序は宣言で見る。別々のスレッドが別々の
+    # オブジェクトに対して同じ関数を呼ぶ場合を捉えたいので、`Pair::left` →
+    # `Pair::left` のような自己ループこそが見たい形になる。
+
+    @staticmethod
+    def _record_name(text: str) -> str | None:
+        """型表記からクラスの名前を取り出す。"""
+        m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
+        return m.group(1) if m is not None else None
+
+    def type_spec_for(self, record: str | None) -> spec_mod.TypeSpec | None:
+        """クラスの名前から、契約に書いた型の節を引く。
+
+        クラステンプレートは `Box<int>` のように実体化した綴りで現れる。契約に
+        実引数まで書けばその実体だけに、書かなければ（`type Box`）実体化した
+        ものすべてに当たる。名前空間の修飾も、付けずに書けるようにしておく。
+        """
+        if not record:
+            return None
+        for name in self._record_keys(record):
+            spec = self.type_specs.get(name)
+            if spec is not None:
+                return spec
+        return None
+
+    @staticmethod
+    def _record_keys(record: str) -> list[str]:
+        """クラスの名前を、契約での書き方の候補に展開する。
+
+        テンプレート実引数の空白は無視する（`Box<int>` と `Box< int >`）。
+        """
+        record = canonical_name(record)
+        bare = strip_template_args(record)
+        keys = [record, record.rsplit("::", 1)[-1], bare, bare.rsplit("::", 1)[-1]]
+        out: list[str] = []
+        for key in keys:
+            if key and key not in out:
+                out.append(key)
+        return out
+
+    def _member_at(
+        self, place: Place, viewed: Type | None = None
+    ) -> tuple[str | None, str | None, int | None]:
+        """場所が指しているメンバを (クラス名, メンバ名, オフセット) で返す。
+
+        メンバでなければ (None, None, オフセット)。先頭のメンバはオフセットの
+        計算が出ないので、そこを指していることは「見えている型が記憶域の型と
+        違う」ことから分かる。`m.lock()` の実引数は `!cir.ptr<!rec_Mutex>` だが、
+        記憶域は `!rec_Queue` のまま、という食い違いになる。
+        """
+        cell = self.cell_of(place)
+        if cell is None:
+            return None, None, None
+        offset = self._offset_key(place.offset)
+        if offset is None:
+            return None, None, None
+        record = self._record_name(cell.declared_ty)
+        if record is None:
+            return None, None, offset
+        if offset == 0 and (viewed is None or str(viewed) == cell.declared_ty):
+            # オブジェクトそのものを指している。
+            return None, None, offset
+        return record, self.member_names.get((cell.declared_ty, offset)), offset
+
+    def resource_label(self, place: Place, viewed: Type | None = None) -> str:
+        """インスタンスとしての呼び名。同じ関数の中で区別が付く綴り。"""
+        cell = self.cell_of(place)
+        if cell is None:
+            return "（不明な記憶域）"
+        record, member, offset = self._member_at(place, viewed)
+        if member is not None:
+            return f"{cell.name}.{member}"
+        if record is not None:
+            # クラス型のメンバだが名前が読めなかった。オフセットで指す。
+            return f"{cell.name}+{offset}"
+        return cell.name
+
+    def lock_declaration(self, place: Place, viewed: Type | None = None) -> str | None:
+        """宣言としての呼び名。関数をまたいで同じロックを指す綴り。
+
+        静的に同定できないものは None。呼び出し側で実引数に置き換わるまで、
+        どの宣言のロックかは決まらない。
+        """
+        cell = self.cell_of(place)
+        if cell is None:
+            return None
+        if place.cell in self.global_cells.values():
+            return cell.name
+        record, member, offset = self._member_at(place, viewed)
+        if record is not None:
+            # 名前が読めなければオフセットで指す。先頭のメンバがこれにあたる。
+            return f"{record}::{member}" if member is not None else f"{record}::@{offset}"
+        if cell.param_index is not None and not offset:
+            # 引数として渡されたロック。どの宣言のものかは呼び出し側で決まる。
+            return f"@arg{cell.param_index}"
+        return None
+
+    def forget_reachable(
+        self, state: State, args: list[Value], *, invalidate: bool = True
+    ) -> None:
+        """外から触れる記憶域について、知っていることを捨てる。
+
+        契約の無い関数を呼んだあとに使う。呼び出し先はグローバル変数を書き換えて
+        いるかもしれないし、渡したポインタの指す先も書き換えているかもしれない。
+        要素数や状態（`std::optional` が値を持つか、など）も当てにできなくなる。
+        """
+        touched = set(self.global_cells.values())
+        for arg in args:
+            if isinstance(arg.expr, Place) and not arg.expr.is_null:
+                touched.add(arg.expr.cell)
+
+        # 外から渡された記憶域は、呼び出し先からも届きうる。
+        touched |= {ident for ident, cell in self.cells.items() if cell.external}
+
+        # ポインタを辿った先も同じく届きうるので、変化が無くなるまで広げる。
+        changed = True
+        while changed:
+            changed = False
+            for cell in list(touched):
+                for place in state.ptr_data.get(cell, {}).values():
+                    if not place.is_null and place.cell not in touched:
+                        touched.add(place.cell)
+                        changed = True
+
+        for cell in self.with_members(touched):
+            self.forget_cell(state, cell, invalidate=invalidate)
+        if invalidate:
+            # 何をするか分からない関数を通ったので、ここから取り出した
+            # イテレータの由来も当てにできない。
+            for cell in self.with_members(touched):
+                state.derived.pop(cell, None)
+
+    def check_access(
+        self, state: State, place: Place, op: Op, what: str, *, writing: bool = False
+    ) -> bool:
+        """参照外しできる場所かを検査する。続行してよければ True。"""
+        if place.origin is not None and place.version is not None:
+            # 取り出したあとに元が変更されていないか。
+            current = self.object_counter(state, place.origin, "version")
+            origin_name = (
+                self.cells[place.origin].name if place.origin in self.cells else "元の列"
+            )
+            self.require(
+                state,
+                current == place.version,
+                "invalidated",
+                f"`{origin_name}` から取り出した参照だが、そのあと `{origin_name}` が"
+                f"変更されているため、この{what}は無効になっている",
+                op.header.strip(),
+            )
+        if not place.is_null and place.cell in self.cells:
+            cell = self.cells[place.cell]
+            if writing and cell.read_only:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "const-write",
+                    f"`{cell.name}` は書き換えてはいけない記憶域である"
+                    "（const_cast で修飾を外しても、書き込めば未定義動作）",
+                    op.header.strip(),
+                )
+                return False
+            if cell.guarded_by is not None:
+                holding = state.held.get(cell.guarded_by, "")
+                lock_name = cell.guarded_name or cell.guarded_by
+                if not holding.startswith("lock"):
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "unguarded-access",
+                        f"`{cell.name}` は `{lock_name}` が"
+                        f"守っているが、ロックを保持しないまま{what}している",
+                        op.header.strip(),
+                    )
+                elif writing and holding == "lock[共有]":
+                    # 読み取りロックでは書き込みを守れない。ほかのスレッドも
+                    # 同時に読み取りロックを取れるので、読み手と競合する
+                    # （[thread.sharedmutex.requirements]/3）。
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "unguarded-access",
+                        f"`{cell.name}` へ書き込んでいるが、`{lock_name}` を"
+                        "読み取りロックでしか保持していない。書き込みには"
+                        "排他ロックが要る",
+                        op.header.strip(),
+                    )
+        if place.is_null:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "null-dereference",
+                f"null ポインタの{what}",
+                op.header.strip(),
+            )
+            return False
+        if place.cell in state.dead:
+            cell = self.cells[place.cell]
+            if cell.heap:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "use-after-free",
+                    f"解放済みの `{cell.name}` への{what}",
+                    op.header.strip(),
+                )
+            else:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "dangling",
+                    f"寿命が尽きた `{cell.name}` への{what}",
+                    op.header.strip(),
+                )
+            return False
+        return True
+
+    def element_count(self, state: State, cell: int):
+        """その記憶域の要素数。分からなければ None。
+
+        ローカル配列のように静的に分かるものと、契約に `size p` と書いて宣言した
+        ものの両方を見る。ポインタで渡された領域は後者でしか分からない。
+        """
+        info = self.cells.get(cell)
+        if info is not None and info.count is not None:
+            return z3.BitVecVal(info.count, 64), str(info.count)
+        key = (cell, "size")
+        if key in state.counters:
+            return self._offset_of(state.counters[key]), "契約の `size`"
+        return None
+
+    def _region_bytes(self, state: State, place: Place):
+        """その記憶域が何バイトあるか。分からなければ上限なしとして大きな値。
+
+        `memcpy` の長さはバイトで数えるので、要素数（`size`）のままでは収まるか
+        どうかを言えない。要素の幅を掛けて揃える。
+        """
+        if place.is_null or place.cell not in self.cells:
+            return z3.BitVecVal(0, self.spec_width)
+        info = self.cells[place.cell]
+        width = self._element_bytes(info.elem_ty)
+        count = self.element_count(state, place.cell)
+        if count is None:
+            # 大きさが分からない。収まることを示せないよう、0 として扱う
+            # （契約に `size p` を書けば数えられる）。
+            return z3.BitVecVal(0, self.spec_width)
+        bv = count[0]
+        if bv.size() < self.spec_width:
+            bv = z3.ZeroExt(self.spec_width - bv.size(), bv)
+        elif bv.size() > self.spec_width:
+            bv = z3.Extract(self.spec_width - 1, 0, bv)
+        return bv * z3.BitVecVal(width, self.spec_width)
+
+    def check_bounds(self, state: State, place: Place, op: Op) -> None:
+        cell = self.cells[place.cell]
+        limit = self.element_count(state, place.cell)
+        if limit is None:
+            # 大きさが分からない。契約に `size p` を書けば検査できる。
+            return
+        bound, described = limit
+        off = place.offset
+        in_range = z3.And(z3.UGE(off, z3.BitVecVal(0, 64)), z3.ULT(off, bound))
+        self.require(
+            state,
+            in_range,
+            "out-of-bounds",
+            f"`{cell.name}` の範囲外アクセス（要素数 {described}）",
+            op.header.strip(),
+        )
+
+    # -- 式の評価（CIR の値） ----------------------------------------------
+
+    def value_of(self, state: State, name: str) -> Value:
+        if name not in state.vals:
+            raise UnsupportedConstruct(f"未定義の SSA 値 {name}")
+        return state.vals[name]
+
+    def as_bool(self, value: Value):
+        if isinstance(value.ty, BoolType):
+            return value.expr
+        if isinstance(value.ty, IntType):
+            return value.expr != 0
+        raise UnsupportedConstruct(f"真偽値にできない型: {value.ty}")
+
+    # -- 関数の検証 --------------------------------------------------------
+
+    def run_function(self, func: Func, fspec: spec_mod.FunctionSpec | None) -> FunctionResult:
+        self.obligations = []
+        self.warnings = []
+        self.assumed_calls = []
+        self.unchecked_calls = []
+        self.stdlib_used = []
+        self.loop_count = 0
+        self.loops_with_measure = 0
+        self.gaps = []
+        self._sat_cache = {}
+        self.current_symbol = func.symbol
+        self.entry_measures = []
+        self.recursive_calls = 0
+        # この関数が「例外を投げない」と宣言しているか。
+        self.no_throw = bool(
+            fspec
+            and any(
+                isinstance(c.expr, spec_mod.Ref) and c.expr.name == "false"
+                for c in fspec.of_kind("throws")
+            )
+        )
+        self.cells = {}
+        self.global_cells = {}
+        self.untracked_resources = set()
+        self.thread_args = {}
+        self.member_cells = {}
+        self.member_layout = dict(self._module_member_layout)
+        self.lock_edges = set()
+        self.lock_decls = {}
+        self.lock_summary = set()
+        self.call_sites = []
+        self._counter = 0
+        self._loop_counter = 0
+        self.scope_depth = 0
+        self._result_names = {"result"}
+
+        state = State()
+        # 仕様で使う引数名から、その SSA 値への対応。値はパスごとに変わりうる
+        # （ポインタ引数は null の場合と有効な場合に分かれる）ので、名前だけを持つ。
+        self.entry_ssa: dict[str, str] = {}
+
+        # 引数を記号値として用意する。仕様ファイルに引数名が無い場合は、CIR の
+        # alloca 名（ソースの変数名が残っている）から引数名を復元する。
+        param_names = [n for n in (fspec.param_names if fspec else []) if n]
+        inferred = self._infer_param_names(func)
+        pointer_params: list[tuple[str, PtrType, str]] = []
+        param_order: dict[str, int] = {}
+        for index, (ssa, tytext) in enumerate(func.params):
+            ty = self.ty(tytext)
+            if index < len(param_names):
+                pname = param_names[index]
+            else:
+                pname = inferred.get(ssa) or f"arg{index}"
+            self.entry_ssa[pname] = ssa
+            # `argN` という綴りも常に通す。ヘッダの宣言に書いた契約は、本体の
+            # ある翻訳単位でしか仮引数名を復元できない。呼び出し側は `argN` で
+            # 読むので、両側で同じ綴りが使えないとヘッダに契約を書けない。
+            self.entry_ssa.setdefault(f"arg{index}", ssa)
+            if isinstance(ty, IntType):
+                state.vals[ssa] = Value(ty, z3.BitVec(f"{pname}", ty.width))
+                if not ty.signed:
+                    self.unsigned_symbols.add(pname)
+            elif isinstance(ty, FloatType):
+                state.vals[ssa] = Value(ty, z3.FP(f"{pname}", self.fp_sort(ty)))
+            elif isinstance(ty, BoolType):
+                state.vals[ssa] = Value(ty, z3.Bool(f"{pname}"))
+            elif isinstance(ty, PtrType):
+                pointer_params.append((ssa, ty, pname))
+                param_order[ssa] = index
+            elif isinstance(ty, (OpaqueType, ArrayType)):
+                # クラスや構造体。中身は追わず、場所としてだけ扱う。
+                state.vals[ssa] = Value(ty, Opaque())
+            else:
+                raise UnsupportedConstruct(f"引数の型 {ty} には対応していない")
+
+        self.fspec = fspec
+
+        # 本体で使われるグローバル変数の記憶域を用意する。
+        for gname, gtype in self._collect_globals(func.body):
+            ptr_ty = self.ty(gtype)
+            pointee = ptr_ty.pointee if isinstance(ptr_ty, PtrType) else ptr_ty
+            if isinstance(pointee, ArrayType):
+                element, count = self._flatten_array(pointee)
+                cell = self.new_cell(gname, element, count, external=True, is_array=True)
+            else:
+                cell = self.new_cell(gname, pointee, 1, external=True)
+            declared = self.module.globals.get(gname)
+            if declared is not None and declared.constant:
+                self.cells[cell].read_only = True
+            self.global_cells[gname] = cell
+            self.alloc_state_cell(state, cell, initialized=True)
+
+            # 変数に付けた `guarded_by` の注釈を読む。
+            info = self.module.globals.get(gname)
+            if info is not None:
+                for annotation in info.annotations:
+                    head, _, rest = annotation.partition(":")
+                    if head.strip() == "guarded_by":
+                        self.cells[cell].guarded_by = rest.strip()
+
+        # ポインタ引数が指す記憶域は、関数ごとに1つだけ作る。別名のパスを作る
+        # ときに、2つの引数で同じ記憶域を共有させるためである。
+        param_cells: dict[str, int] = {}
+        for ssa, ty, pname in pointer_params:
+            param_cells[ssa] = self.new_cell(pname, ty.pointee, None, external=True)
+            self.cells[param_cells[ssa]].param_index = param_order[ssa]
+
+        # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
+        # null の場合に分けて、どちらでも問題が起きないことを確かめる。
+        # 事前条件に `p != nullptr` と書けば、null のパスはそこで落ちる。
+        # 参照からできた引数には llvm.nonnull が付くので、その場合は分けない。
+        used_pointers = self._used_pointer_params(func)
+        states = [state]
+        for ssa, ty, pname in pointer_params:
+            branched: list[State] = []
+            for st in states:
+                valid = st.fork()
+                self.alloc_state_cell(valid, param_cells[ssa], initialized=True)
+                valid.vals[ssa] = Value(ty, Place(param_cells[ssa], _zero_offset()))
+                branched.append(valid)
+
+                if ssa in func.nonnull_params or ssa not in used_pointers:
+                    # 参照もされない引数で場合分けしても、得られるものがない。
+                    continue
+
+                as_null = st.fork()
+                as_null.vals[ssa] = Value(ty, null_place())
+                # どの引数が null のパスなのかを反例に出すための印。
+                as_null.pc.append(z3.Bool(f"null.{pname}"))
+                branched.append(as_null)
+            states = branched
+
+        # 同じ型を指すポインタ引数には、呼び出し元が同じオブジェクトを渡せる。
+        # 別名のパスを作らないと、`p == q` が起こらない前提で証明してしまう。
+        same_type: dict[str, list[tuple[str, Type, str]]] = {}
+        for ssa, ty, pname in pointer_params:
+            same_type.setdefault(str(ty.pointee), []).append((ssa, ty, pname))
+
+        for group in same_type.values():
+            if len(group) < 2:
+                continue
+            if len(group) > 2:
+                self.gaps.append(
+                    "同じ型を指すポインタ引数が3つ以上あり、別名の組み合わせを"
+                    "調べきれていない（2つまでは調べる）"
+                )
+                continue
+            (ssa_a, _, name_a), (ssa_b, ty_b, name_b) = group
+            extra: list[State] = []
+            for st in states:
+                first = st.vals.get(ssa_a)
+                second = st.vals.get(ssa_b)
+                if first is None or second is None:
+                    continue
+                if not isinstance(first.expr, Place) or first.expr.is_null:
+                    continue
+                if not isinstance(second.expr, Place) or second.expr.is_null:
+                    continue
+                aliased = st.fork()
+                aliased.vals[ssa_b] = Value(ty_b, first.expr)
+                aliased.pc.append(z3.Bool(f"alias.{name_a} と {name_b} が同じ"))
+                extra.append(aliased)
+            states.extend(extra)
+
+        # 手放すと宣言したものは、入口で持っているものとして仮定する。
+        # `frees` や `releases` を宣言するのは「呼び出し側が持っていること」を
+        # 求めることであり、その義務は呼び出し側で確かめる。これがないと、
+        # 引数を解放するだけの関数が単体では必ず二重解放に見えてしまう。
+        if fspec:
+            for st in states:
+                self._assume_entry_resources(st, func, fspec)
+
+        # 型の不変条件を入口で仮定する。private メンバは外から壊せないので、
+        # 公開メンバ関数を一通り検証すれば保たれる、という論証の前半にあたる。
+        # メンバを守るロックは、`this` だけでなく引数で渡されたオブジェクトにも
+        # 効く。`transfer(Account& to)` が `to.balance` を触るなら、`to.guard` を
+        # 保持しているかが問われる。
+        for st in states:
+            self._apply_param_guards(st)
+        for st in states:
+            for place, tspec, record_text in self._invariant_targets(st, func):
+                binds = self._type_invariant_bindings(st, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        cond = self.eval_spec(
+                            clause.expr, st, None, bindings=binds, local_scope=False
+                        )
+                    except UnsupportedConstruct:
+                        continue
+                    st.pc.append(self._to_bool(cond))
+
+        # 事前条件を仮定する。
+        if fspec:
+            kept: list[State] = []
+            for st in states:
+                # 前の節で矛盾したパスでは、後続の節を評価しない。`p != nullptr`
+                # を書いておけば、そのあとの `*p` は有効なパスでだけ評価される。
+                for clause in fspec.of_kind("requires") + fspec.of_kind("assume"):
+                    if not self._satisfiable(st.pc):
+                        break
+                    st.pc.append(self.eval_spec(clause.expr, st, None))
+                if self._satisfiable(st.pc):
+                    kept.append(st)
+            if not kept:
+                self.gaps.append(
+                    "事前条件を同時に満たす入力が無い（契約が矛盾しているため、"
+                    "この関数については何も確かめられていない）"
+                )
+            states = kept
+
+        # `modifies` を確かめるために、外から見える記憶域の入口での中身を控える。
+        for st in states:
+            st.entry_data = {
+                cell: st.data[cell]
+                for cell in st.data
+                if self._externally_visible(cell)
+            }
+            st.entry_ptr_data = {k: dict(v) for k, v in st.ptr_data.items()}
+            st.entry_counters = dict(st.counters)
+
+        # 再帰の停止性のために、入口での測度を控えておく。ループ本体の変数を
+        # 参照している測度は入口では評価できないので、ループ用とみなして飛ばす。
+        if fspec and states:
+            for clause in fspec.of_kind("decreases"):
+                if clause.label is not None:
+                    continue
+                try:
+                    value = self.eval_spec(clause.expr, states[0], None)
+                except UnsupportedConstruct:
+                    continue
+                self.entry_measures.append((clause, value))
+
+        finals = self.exec_ops(func.body, states)
+
+        # `modifies` に挙げていない記憶域が変わっていないかを確かめる。契約を
+        # 持つ関数の本体は、宣言した範囲の外を書き換えてはならない。
+        #
+        # 本体から読み取っただけの契約には、この検査をかけない。書き換える先を
+        # 推論しているわけではないので、「宣言していないから変わらない」とは
+        # 言えない。宣言は人が書いたものだけが宣言である。
+        if fspec and any(c.origin != "inferred" for c in fspec.clauses):
+            allowed = self._declared_modifies(fspec, states)
+            for st in finals:
+                for cell, before in st.entry_data.items():
+                    if cell in allowed or cell not in st.data:
+                        continue
+                    info = self.cells.get(cell)
+                    name = info.name if info is not None else str(cell)
+                    self.obligations.append(
+                        Obligation(
+                            kind="frame",
+                            message=f"`{name}` は `modifies` に挙がっていないので、"
+                            "この関数では変わらない",
+                            condition=st.data[cell] == before,
+                            path=st.path,
+                        )
+                    )
+
+        # 関数を抜けるときにロックが残っていないかを調べる。自分で `acquires` を
+        # 宣言している関数は、その分を持ったまま返ってよい。
+        declared: set[str] = set()
+        if fspec:
+            for kind in ("acquires", "allocates"):
+                for clause in fspec.of_kind(kind):
+                    if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "result":
+                        # 戻り値として渡すものは、返したかどうかで判断する。
+                        continue
+                    try:
+                        declared.add(self._resource_target(clause, [], {}))
+                    except UnsupportedConstruct:
+                        pass
+        for st in finals:
+            # 戻り値として持ち出した記憶域は、呼び出し元の持ち物になる。
+            returned = set()
+            if st.retval is not None and isinstance(st.retval.expr, Place):
+                if not st.retval.expr.is_null:
+                    returned.add(self.cells[st.retval.expr.cell].name)
+                    self._note_returned(st, st.retval.expr)
+
+            # 残っている資源を、呼び名ごとにまとめて報告する。
+            leftover: dict[tuple[str, str], list[str]] = {}
+            for name, kind in st.held.items():
+                if name in declared:
+                    continue
+                family = "lock" if kind.startswith("lock") else "memory"
+                if family == "memory" and name in returned:
+                    continue
+                label = kind[len(family) :]
+                leftover.setdefault((family, label), []).append(name)
+
+            for (family, label), names in sorted(leftover.items()):
+                what = RESOURCE_LABELS.get(
+                    label, label.strip("[]") if label else ""
+                ) or ("ロック" if family == "lock" else "記憶域")
+                if family == "lock":
+                    message = f"関数を抜けるときに{what}を手放していない: " + "、".join(sorted(names))
+                    kind_name = "lock-leak"
+                else:
+                    message = f"確保した{what}を解放しないまま関数を抜けている: " + "、".join(
+                        sorted(names)
+                    )
+                    kind_name = "memory-leak"
+                self.require(st, z3.BoolVal(False), kind_name, message, "")
+
+        # 型の不変条件を出口で確かめる。private メンバは外から壊せないので、
+        # 公開メンバ関数を一通りこれで検証すれば、その型を使う側は不変条件を
+        # 仮定できる。Rust の `unsafe` が担う「安全な抽象」の論証と同じ構造。
+        for st in finals:
+            for place, tspec, record_text in self._invariant_targets(st, func):
+                binds = self._type_invariant_bindings(st, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        cond = self.eval_spec(
+                            clause.expr, st, None, bindings=binds, local_scope=False
+                        )
+                    except UnsupportedConstruct as exc:
+                        self.gaps.append(
+                            f"型 `{tspec.name}` の不変条件 `{clause.source}` を"
+                            f"出口で確かめられなかった: {exc}"
+                        )
+                        continue
+                    self.obligations.append(
+                        Obligation(
+                            kind="type-invariant",
+                            message=f"型 `{tspec.name}` の不変条件 `{clause.source}`"
+                            "が関数を抜けるときにも成り立つ",
+                            condition=self._to_bool(cond),
+                            path=st.path,
+                        )
+                    )
+
+        # 事後条件を各パスで確かめる。
+        if fspec:
+            for st in finals:
+                for clause in fspec.of_kind("ensures"):
+                    self._result_names = {"result"}
+                    if clause.result_name:
+                        self._result_names.add(clause.result_name)
+                    self._old_allowed = True
+                    try:
+                        cond = self.eval_spec(clause.expr, st, st.retval)
+                    finally:
+                        self._old_allowed = False
+                    self.obligations.append(
+                        Obligation(
+                            kind="ensures",
+                            message=f"事後条件 `{clause.source}`",
+                            condition=cond,
+                            path=st.path,
+                            detail=f"{clause.line} 行目",
+                        )
+                    )
+
+        return FunctionResult(
+            func=func,
+            states=finals,
+            obligations=list(self.obligations),
+            warnings=list(self.warnings),
+            assumed_calls=sorted(set(self.assumed_calls)),
+            stdlib_used=sorted(set(self.stdlib_used)),
+            loop_count=self.loop_count,
+            loops_with_measure=self.loops_with_measure,
+            recursive_calls=self.recursive_calls,
+            gaps=sorted(set(self.gaps)),
+            unchecked_calls=sorted(set(self.unchecked_calls)),
+            lock_edges=set(self.lock_edges),
+            lock_summary=set(self.lock_summary),
+            call_sites=list(self.call_sites),
+            inferred=self._common_effects(func, finals),
+            unsigned_symbols=set(self.unsigned_symbols),
+            writes_nothing=self._writes_nothing(finals),
+        )
+
+    def _writes_nothing(self, finals: list[State]) -> bool:
+        """外から届く記憶域に、この関数が何も書かなかったか。
+
+        書かないと分かっていれば、呼び出し側はこの関数を通り越して記憶域の
+        中身を覚えていられる。`int get() const { return n_; }` のような関数の
+        あとで `n_` の値が分からなくなると、構築子の事後条件がその場で消え、
+        呼び出し側はほとんど何も証明できなくなる。
+
+        行き先の分からない書き込みがあった関数では、記憶域の記号がまるごと
+        置き換わっているので、ここで食い違いとして出る。安全側に倒れる。
+        """
+        if not finals:
+            return False
+        watched = self._reachable_cells()
+        for st in finals:
+            if st.touched & watched:
+                return False
+            for key, value in st.counters.items():
+                if key[0] not in watched:
+                    continue
+                before = st.entry_counters.get(key)
+                if before is None or not value.eq(before):
+                    return False
+        return True
+
+    # -- 演算列の実行 ------------------------------------------------------
+
+    def exec_ops(self, ops: list[Op], states: list[State]) -> list[State]:
+        for op in ops:
+            next_states: list[State] = []
+            for st in states:
+                if st.status != "run":
+                    next_states.append(st)
+                    continue
+                next_states.extend(self.exec_op(op, st))
+            states = next_states
+        return states
+
+    def exec_op(self, op: Op, state: State) -> list[State]:
+        # いま実行している演算を控えておく。`require` が反例にソースの位置を
+        # 載せるために使う。演算を回すのはここ 1 か所なので、各ハンドラに
+        # 位置を配って回らずに済む。
+        self.current_op = op
+        handler = getattr(self, "op_" + op.name.replace(".", "_"), None)
+        if handler is None:
+            raise UnsupportedConstruct(f"未対応の演算 `{op.name}`: {op.header.strip()}")
+        result = handler(op, state)
+        if result is None:
+            return [state]
+        if isinstance(result, State):
+            return [result]
+        return result
+
+    # ---- 記憶域 ----------------------------------------------------------
+
+    def op_cir_alloca(self, op: Op, state: State):
+
+        m = re.search(r'cir\.alloca\s+"([^"]*)"', op.header)
+        name = m.group(1) if m else self.fresh("tmp")
+        tym = re.search(r":\s*(!cir\.ptr<.*?>)\s*$", op.header.strip())
+        if tym is None:
+            tym = re.search(r":\s*(!cir\.ptr<.*>)", op.header)
+        ptr_ty = self.ty(tym.group(1))
+        assert isinstance(ptr_ty, PtrType)
+        pointee = ptr_ty.pointee
+
+        if isinstance(pointee, ArrayType):
+            element, count = self._flatten_array(pointee)
+            cell = self.new_cell(name, element, count, is_array=True)
+        else:
+            cell = self.new_cell(name, pointee, 1)
+
+        # `init` が付いていれば、この後すぐ初期化されることが保証されている。
+        initialized = bool(__import__("re").search(r"\binit\b", op.header))
+        self.alloc_state_cell(state, cell, initialized=initialized)
+
+        state.names[name] = cell
+        state.vals[op.results[0]] = Value(PtrType(pointee), Place(cell, _zero_offset()))
+        return None
+
+    def op_cir_store(self, op: Op, state: State):
+        value = self.value_of(state, op.operands[0])
+        ptr = self.value_of(state, op.operands[1])
+        assert isinstance(ptr.expr, Place)
+        place = ptr.expr
+        if not self.check_access(state, place, op, "書き込み", writing=True):
+            return None
+        self.check_bounds(state, place, op)
+
+        # 値で返ってきたイテレータが、変数に入るところで由来を移す。
+        tag = state.pending_derive.pop(op.operands[0], None)
+        if tag is not None and not place.is_null:
+            state.derived[place.cell] = tag
+
+        # 値で返ってきたオブジェクトの旗も、入れ物に移す。
+        for flag, truth in state.pending_flags.pop(op.operands[0], []):
+            if not place.is_null:
+                state.flags[(place.cell, flag)] = z3.BoolVal(truth)
+
+        if isinstance(value.expr, Place):
+            # ポインタを書き込む。
+            key = self._offset_key(place.offset)
+            if key is None:
+                raise UnsupportedConstruct("添字が記号のポインタ配列への書き込みには対応していない")
+            state.ptr_data.setdefault(place.cell, {})[key] = value.expr
+            state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+            # 局所変数のアドレスを、関数より長く生きるところへ入れている。
+            # 関数を抜けた時点で、そのポインタは宙に浮く（[basic.life]/5）。
+            if (
+                not value.expr.is_null
+                and self._is_local(value.expr.cell)
+                and self._outlives_function(place.cell)
+            ):
+                target = self.cells[value.expr.cell]
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "dangling-store",
+                    f"局所変数 `{target.name}` のアドレスを、関数より長く生きる "
+                    f"`{self.resource_label(place)}` へ入れている",
+                    op.header.strip(),
+                )
+
+            # 引数で受け取ったポインタを、関数より長く生きるところへ入れている。
+            # この関数自体は正しいが、呼び出し側が局所変数のアドレスを渡すと
+            # 宙に浮く。呼び出し側で確かめられるよう、効果として控える。
+            if not value.expr.is_null and self._outlives_function(place.cell):
+                self._note_inferred(state, "escapes", value.expr)
+
+            # 確保した記憶域をメンバやグローバルへ移すと、その先は追跡できない。
+            # 黙って「解放忘れ」と言わず、追跡が届かないことを記録する。
+            if self._escapes_tracking(place.cell) and not value.expr.is_null:
+                owner = self.cells.get(value.expr.cell)
+                if owner is not None and owner.name in state.held:
+                    del state.held[owner.name]
+                    state.lock_depth.pop(owner.name, None)
+                    self.untracked_resources.add(owner.name)
+                    self.gaps.append(
+                        f"`{owner.name}` の所有権が、追跡の届かない場所"
+                        f"（`{self.cells[place.cell].name}`）へ移った。"
+                        "解放されるかどうかは、この関数だけでは分からない"
+                    )
+            return None
+
+        self.store_mem(state, place, value)
+        return None
+
+    def op_cir_load(self, op: Op, state: State):
+        ptr = self.value_of(state, op.operands[0])
+        assert isinstance(ptr.expr, Place), f"ポインタでない値から読み出している: {op.header}"
+        place = ptr.expr
+        if not self.check_access(state, place, op, "読み出し"):
+            # 続行できないので、未知の値を置いて先へ進む。
+            self._put_unknown(op, state)
+            return None
+        cell = self.cells[place.cell]
+        self.check_bounds(state, place, op)
+
+        ty = cell.elem_ty
+        if isinstance(ty, PtrType):
+            key = self._offset_key(place.offset)
+            if key is None:
+                raise UnsupportedConstruct("添字が記号のポインタ配列の読み出しには対応していない")
+            table = state.ptr_data.get(place.cell, {})
+            if key not in table:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    self._uninitialized_kind(cell),
+                    f"未初期化のポインタ `{cell.name}` を読み出している",
+                    op.header.strip(),
+                )
+                state.vals[op.results[0]] = Value(ty, null_place())
+                return None
+            got = table[key]
+            if self._escapes_tracking(place.cell) and not got.is_null:
+                owner = self.cells.get(got.cell)
+                if owner is not None:
+                    self.untracked_resources.add(owner.name)
+            state.vals[op.results[0]] = Value(ty, got)
+            return None
+
+        # 不定値の読み出しを検出する。静的記憶域はゼロ初期化されるので対象外。
+        # レコード型を丸ごと読む場合は、メンバごとに追っているので親は見ない。
+        if isinstance(ty, (OpaqueType, ArrayType)):
+            pass
+        elif not cell.external or cell.heap:
+            self.require(
+                state,
+                z3.Select(state.init[place.cell], place.offset),
+                self._uninitialized_kind(cell),
+                f"未初期化の `{cell.name}` を読み出している",
+                op.header.strip(),
+            )
+
+        state.vals[op.results[0]] = self.load_mem(state, place, ty)
+        return None
+
+    def _uninitialized_kind(self, cell: Cell | None = None) -> str:
+        """不定値の読み出しをどう呼ぶか。
+
+        C++26 がエラー性動作に格下げしたのは自動記憶域のオブジェクトだけで、
+        動的記憶域のものは不定値のままである（[basic.indet]/1、P2795R5）。
+        """
+        if cell is not None and cell.heap:
+            return "uninitialized-read"
+        return (
+            "uninitialized-read"
+            if self.env.language.uninitialized_read_is_ub
+            else "erroneous-read"
+        )
+
+    def _put_unknown(self, op: Op, state: State) -> None:
+        """検査に失敗した読み出しの結果に、未知の値を置いて先へ進む。"""
+        if not op.results:
+            return
+        m = re.search(r",\s*(\S+)\s*$", op.header.strip())
+        ty = self.ty(m.group(1)) if m else None
+        if isinstance(ty, IntType):
+            state.vals[op.results[0]] = Value(ty, z3.BitVec(self.fresh("unknown"), ty.width))
+        elif isinstance(ty, PtrType):
+            state.vals[op.results[0]] = Value(ty, null_place())
+        else:
+            state.vals[op.results[0]] = Value(BoolType(), z3.Bool(self.fresh("unknown")))
+
+    def op_cir_libc_memcpy(self, op: Op, state: State):
+        """`cir.libc.memcpy %n bytes from %src to %dst`。
+
+        ISO C 7.26.2.1 は、領域が重なる場合を未定義としている。重なってよいのは
+        `memmove` だけ（7.26.2.2）なので、ここでは重ならないことを義務にする。
+        """
+        return self._libc_copy(op, state, overlap_allowed=False)
+
+    def op_cir_memcpy(self, op: Op, state: State):
+        return self._libc_copy(op, state, overlap_allowed=False)
+
+    def op_cir_libc_memmove(self, op: Op, state: State):
+        """`cir.libc.memmove`。領域が重なっていてもよい。"""
+        return self._libc_copy(op, state, overlap_allowed=True)
+
+    def op_cir_memmove(self, op: Op, state: State):
+        return self._libc_copy(op, state, overlap_allowed=True)
+
+    def _track_thread(self, state: State, symbol: str, args: list[Value], op: Op) -> None:
+        """スレッドへ渡した記憶域を覚え、切り離すときに寿命を調べる。
+
+        切り離したスレッドはこの関数を抜けたあとも動き続けるので、関数ローカルの
+        アドレスを渡していると、そのスレッドは死んだフレームを読み書きする。Rust
+        が `thread::spawn` のクロージャに `'static` 境界を課して防いでいる誤り。
+        """
+        entry = stdlib.find(symbol)
+        if entry is None or not args or not isinstance(args[0].expr, Place):
+            return
+        owner = args[0].expr.cell
+        if entry.name == "std::thread の構築":
+            # 第2引数以降が、スレッドの本体へ渡される。
+            passed = [a.expr for a in args[1:] if isinstance(a.expr, Place) and not a.expr.is_null]
+            if passed:
+                self.thread_args[owner] = passed
+            return
+        if entry.qualifier != "[デタッチ]":
+            return
+        for passed in self.thread_args.get(owner, []):
+            # 引数は一時オブジェクト（`ref.tmp0`）に入れてから渡される。その中身を
+            # 辿らないと、一時そのものを見てしまう。
+            place = self._thread_arg_target(state, passed)
+            target = self.cells.get(place.cell)
+            if target is None or target.external or target.heap:
+                continue
+            if place.cell in self.global_cells.values():
+                continue
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "escaped-local",
+                f"切り離したスレッドへ、この関数のローカルである `{target.name}` を"
+                "渡している。関数を抜けると、そのスレッドは死んだ記憶域を読み書きする",
+                op.header.strip(),
+            )
+
+    def _thread_arg_target(self, state: State, place: Place) -> Place:
+        """スレッドへ渡した引数が、最終的に指している記憶域。
+
+        CIR は引数をいったん `ref.tmp0` のような一時に入れてから渡すので、ポインタ
+        を格納している記憶域なら、その中身を辿る。
+        """
+        cell = self.cells.get(place.cell)
+        if cell is None or not isinstance(cell.elem_ty, PtrType):
+            return place
+        table = state.ptr_data.get(place.cell, {})
+        key = self._offset_key(place.offset)
+        if key is not None and key in table and not table[key].is_null:
+            return table[key]
+        return place
+
+    def _this_place(self, state: State, func: Func) -> Place | None:
+        """メンバ関数の `this` が指している記憶域。"""
+        if not func.params:
+            return None
+        value = state.vals.get(func.params[0][0])
+        if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
+            return None
+        return value.expr
+
+    def _invariant_targets(
+        self, state: State, func: Func
+    ) -> list[tuple[Place, spec_mod.TypeSpec, str]]:
+        """不変条件を課すオブジェクトを、引数のなかから集める。
+
+        `this` だけでは足りない。`merge(Buffer& other)` が `other` を壊せば、
+        壊れた `Buffer` が外に残る。引数で渡された同じ型のオブジェクトにも、
+        入口で仮定し出口で確かめる。
+        """
+        if not self.type_specs:
+            return []
+        out: list[tuple[Place, spec_mod.TypeSpec, str]] = []
+        seen: set[int] = set()
+        for ssa, tytext in func.params:
+            value = state.vals.get(ssa)
+            if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
+                continue
+            if value.expr.cell in seen:
+                continue
+            try:
+                ptr_ty = self.ty(tytext)
+            except Exception:
+                continue
+            if not isinstance(ptr_ty, PtrType):
+                continue
+            text = str(ptr_ty.pointee)
+            name = self._record_name(text)
+            if name is None:
+                continue
+            spec = self.type_spec_for(name)
+            if spec is None:
+                continue
+            seen.add(value.expr.cell)
+            out.append((value.expr, spec, text))
+        return out
+
+    def _this_type_spec(self, func: Func) -> tuple[spec_mod.TypeSpec | None, str]:
+        """メンバ関数なら、`this` が指す型の不変条件を引く。"""
+        if not self.type_specs or not func.params:
+            return None, ""
+        try:
+            ptr_ty = self.ty(func.params[0][1])
+        except Exception:
+            return None, ""
+        if not isinstance(ptr_ty, PtrType):
+            return None, ""
+        text = str(ptr_ty.pointee)
+        # `!cir.struct<class "Buffer" {...}>` のように、種別が名前の前に入る。
+        m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
+        if m is None:
+            return None, ""
+        return self.type_spec_for(m.group(1)), text
+
+    def _type_invariant_bindings(
+        self, state: State, place: Place, record_text: str
+    ) -> dict[str, Value]:
+        """型の不変条件のなかで、メンバを名前で参照できるようにする。
+
+        `type Buffer { invariant { len ≤ cap } }` のように、`this.` を前置せずに
+        書けるほうが読みやすい。Rattle の ghost フィールドと同じ書き味。
+        """
+        bindings: dict[str, Value] = {}
+        members = {
+            member for (owner_text, member) in self.member_layout if owner_text == record_text
+        }
+        # 契約に並びを書いたメンバも名前で参照できるようにする。ClangIR に名前が
+        # 現れないメンバは、こちらにしか出てこない。
+        record = self._record_name(record_text)
+        if record is not None:
+            keys = set(self._record_keys(record))
+            members |= {
+                member for (owner, member) in self.declared_members if owner in keys
+            }
+        for member in sorted(members):
+            ident = self.member_cell_for(state, place, member)
+            if ident is None:
+                continue
+            cell = self.cells[ident]
+            spot = Place(ident, _zero_offset())
+            if isinstance(cell.elem_ty, PtrType):
+                table = state.ptr_data.get(ident, {})
+                key = self._offset_key(spot.offset)
+                if key is not None and key in table:
+                    bindings[member] = Value(cell.elem_ty, table[key])
+                continue
+            bindings[member] = self.load_mem(state, spot, cell.elem_ty)
+        return bindings
+
+    def _mark_moved(self, state: State, callee: Func | None, args: list[Value]) -> None:
+        """move コンストラクタと move 代入のあと、移動元に印をつける。
+
+        CIR が `func_info<#cir.cxx_ctor<T, move>>` として持っているので、マングル
+        名を推測せずに move か copy かが分かる。宣言だけの関数にも付く。移動元は
+        規格上「有効だが未規定の状態」になり、事前条件が課されている操作
+        （`unique_ptr::operator*` など）は未定義動作になる。
+        """
+        if callee is None or callee.special not in ("move-ctor", "move-assign"):
+            return
+        if len(args) < 2 or not isinstance(args[1].expr, Place) or args[1].expr.is_null:
+            return
+        source = args[1].expr.cell
+        state.flags[(source, "moved")] = z3.BoolVal(True)
+        # 持っていた資源や個数は移動先へ渡る。移動元については分からなくなる。
+        state.counters = {k: v for k, v in state.counters.items() if k[0] != source}
+        for name in ("engaged", "valid"):
+            state.flags[(source, name)] = z3.BoolVal(False)
+        if isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+            state.flags[(args[0].expr.cell, "moved")] = z3.BoolVal(False)
+
+    def _libc_copy(self, op: Op, state: State, overlap_allowed: bool):
+        header = op.header.strip()
+        m = re.search(
+            r"cir\.(?:libc\.)?mem(?:cpy|move)\s+(%[\w.]+)\s+bytes\s+from\s+(%[\w.]+)"
+            r"(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)",
+            header,
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない memcpy: {header}")
+        count = self.value_of(state, m.group(1))
+        src = self.value_of(state, m.group(2))
+        dst = self.value_of(state, m.group(3))
+        if not (isinstance(src.expr, Place) and isinstance(dst.expr, Place)):
+            raise UnsupportedConstruct("memcpy の引数が記憶域を指していない")
+
+        # ClangIR は memcpy / memmove を呼び出しではなく専用の演算として出すので、
+        # マングル名の照合には現れない。報告では契約表と同じ扱いにする。
+        name = "memmove" if overlap_allowed else "memcpy"
+        self.stdlib_used.append(name)
+        # null・寿命・範囲は、ふつうのアクセスと同じ検査にかける。
+        for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
+            if not self.check_access(
+                state, place, op, f"{name} の{role}", writing=(role == "コピー先")
+            ):
+                return None
+        # コピーする長さは、両方の領域に収まっていなければならない
+        # （ISO C 7.26.2.1 / 7.26.2.2）。要素数ではなくバイトで数える。
+        length = self._to_offset(self._value_to_bv(count))
+        for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
+            limit = self._region_bytes(state, place)
+            if limit.size() != length.size():
+                limit = (
+                    z3.Extract(length.size() - 1, 0, limit)
+                    if limit.size() > length.size()
+                    else z3.ZeroExt(length.size() - limit.size(), limit)
+                )
+            info = self.cells.get(place.cell)
+            if info is None or (info.count is None and (place.cell, "size") not in state.counters):
+                # 大きさが分からない領域。契約に `size p` を書けば数えられる。
+                self.gaps.append(
+                    f"{name} の{role}の大きさが分からないため、"
+                    f"長さが収まるかどうかを確かめていない"
+                    "（契約に `size p` を書くと確かめられる）"
+                )
+                continue
+            self.require(
+                state,
+                z3.ULE(length + self._to_offset(place.offset), limit),
+                "out-of-bounds",
+                f"{name} の長さ（{role}は `{info.name}`）がその領域に収まっている",
+                header,
+            )
+
+        if not overlap_allowed:
+            bytes_ = length
+            dst_span = self._bytes_span(dst.expr, bytes_)
+            src_span = self._bytes_span(src.expr, bytes_)
+            self.require(
+                state,
+                self._spans_disjoint(dst_span, src_span),
+                "overlapping-copy",
+                "memcpy のコピー元とコピー先が重なっていない"
+                "（重なってよいのは memmove だけ）",
+                header,
+            )
+        # 書き込んだ先の中身は、保守的に分からないことにする。
+        target = self.cell_of(dst.expr)
+        if target is not None:
+            self.forget_cell(state, dst.expr.cell)
+            state.init[dst.expr.cell] = z3.K(
+                state.init[dst.expr.cell].sort().domain(), z3.BoolVal(True)
+            )
+        if op.results:
+            state.vals[op.results[0]] = dst
+        return None
+
+    def _bytes_span(self, place: Place, count):
+        """ポインタと、そこからのバイト数を (記憶域, 先頭, 末尾) にほどく。"""
+        cell = self.cells.get(place.cell)
+        size = self._element_bytes(cell.elem_ty) if cell is not None else 1
+        width = count.size()
+        elems = z3.UDiv(count + z3.BitVecVal(size - 1, width), z3.BitVecVal(size, width))
+        return (place, place.offset, place.offset + elems - z3.BitVecVal(1, width))
+
+    def op_cir_const(self, op: Op, state: State):
+
+        header = op.header
+        m = re.search(r"#cir\.int<(-?\d+)>\s*:\s*(\S+)", header)
+        if m:
+            ty = self.ty(m.group(2))
+            assert isinstance(ty, IntType)
+            state.vals[op.results[0]] = Value(ty, z3.BitVecVal(int(m.group(1)), ty.width))
+            return None
+        if "#true" in header or "#cir.bool<true>" in header:
+            state.vals[op.results[0]] = Value(BoolType(), z3.BoolVal(True))
+            return None
+        if "#false" in header or "#cir.bool<false>" in header:
+            state.vals[op.results[0]] = Value(BoolType(), z3.BoolVal(False))
+            return None
+        m = re.search(r"#cir\.fp<([^>]+)>\s*:\s*(\S+)", header)
+        if m:
+            ty = self.ty(m.group(2))
+            if not isinstance(ty, FloatType):
+                raise UnsupportedConstruct(f"浮動小数点定数の型が読めない: {header.strip()}")
+            text = m.group(1).strip()
+            sort = self.fp_sort(ty)
+            if text.lower().startswith("0x"):
+                # 大きな値はビットパターンで出る。
+                bits = z3.BitVecVal(int(text, 16), ty.width)
+                state.vals[op.results[0]] = Value(ty, z3.fpBVToFP(bits, sort))
+            else:
+                state.vals[op.results[0]] = Value(ty, z3.FPVal(float(text), sort))
+            return None
+        m = re.search(r"#cir\.ptr<null>\s*:\s*(\S+)", header)
+        if m:
+            state.vals[op.results[0]] = Value(self.ty(m.group(1)), null_place())
+            return None
+        raise UnsupportedConstruct(f"未対応の定数: {header.strip()}")
+
+    # ---- 算術 ------------------------------------------------------------
+
+    def _int_operands(self, op: Op, state: State) -> tuple[Value, Value, IntType]:
+        a = self.value_of(state, op.operands[0])
+        b = self.value_of(state, op.operands[1])
+        ty = a.ty
+        if not isinstance(ty, IntType):
+            raise UnsupportedConstruct(f"整数でない被演算子: {ty}")
+        return a, b, ty
+
+    def _arith(self, op: Op, state: State, kind: str):
+        a, b, ty = self._int_operands(op, state)
+        has_nsw = " nsw" in op.header
+        has_nuw = " nuw" in op.header
+
+        x, y = a.expr, b.expr
+        if kind == "add":
+            result = x + y
+            no_over = z3.And(z3.BVAddNoOverflow(x, y, True), z3.BVAddNoUnderflow(x, y))
+        elif kind == "sub":
+            result = x - y
+            no_over = z3.And(z3.BVSubNoOverflow(x, y), z3.BVSubNoUnderflow(x, y, True))
+        elif kind == "mul":
+            result = x * y
+            no_over = z3.And(z3.BVMulNoOverflow(x, y, True), z3.BVMulNoUnderflow(x, y))
+        else:  # pragma: no cover
+            raise UnsupportedConstruct(kind)
+
+        if ty.signed and has_nsw and self.env.language.signed_overflow_is_ub:
+            jp = {"add": "加算", "sub": "減算", "mul": "乗算"}[kind]
+            self.require(
+                state,
+                no_over,
+                "signed-overflow",
+                f"符号付き整数の{jp}によるオーバーフロー（{ty}）",
+                op.header.strip(),
+            )
+        elif not ty.signed and has_nuw:
+            no_u = {
+                "add": z3.BVAddNoOverflow(x, y, False),
+                "sub": z3.BVSubNoUnderflow(x, y, False),
+                "mul": z3.BVMulNoOverflow(x, y, False),
+            }[kind]
+            self.require(state, no_u, "unsigned-overflow", f"符号なし整数演算 `{kind}` の桁あふれ", op.header.strip())
+
+        state.vals[op.results[0]] = Value(ty, result)
+        return None
+
+    def op_cir_add(self, op: Op, state: State):
+        return self._arith(op, state, "add")
+
+    def op_cir_sub(self, op: Op, state: State):
+        return self._arith(op, state, "sub")
+
+    def op_cir_mul(self, op: Op, state: State):
+        return self._arith(op, state, "mul")
+
+    # ---- 浮動小数点 ------------------------------------------------------
+
+    def _fp_operands(self, op: Op, state: State) -> tuple[Value, Value, FloatType]:
+        a = self.value_of(state, op.operands[0])
+        b = self.value_of(state, op.operands[1])
+        if not isinstance(a.ty, FloatType):
+            raise UnsupportedConstruct(f"浮動小数点でない被演算子: {a.ty}")
+        return a, b, a.ty
+
+    def _fp_arith(self, op: Op, state: State, kind: str):
+        a, b, ty = self._fp_operands(op, state)
+        rne = z3.RNE()  # 最近接偶数への丸め
+        table = {
+            "add": lambda: z3.fpAdd(rne, a.expr, b.expr),
+            "sub": lambda: z3.fpSub(rne, a.expr, b.expr),
+            "mul": lambda: z3.fpMul(rne, a.expr, b.expr),
+            "div": lambda: z3.fpDiv(rne, a.expr, b.expr),
+            "rem": lambda: z3.fpRem(a.expr, b.expr),
+        }
+        result = table[kind]()
+
+        if self.check_nan:
+            # NaN は未定義動作ではないが、意図しない NaN は誤りであることが多い。
+            jp = {
+                "add": "加算",
+                "sub": "減算",
+                "mul": "乗算",
+                "div": "除算",
+                "rem": "剰余算",
+            }[kind]
+            self.require(
+                state,
+                z3.Not(z3.fpIsNaN(result)),
+                "nan",
+                f"浮動小数点の{jp}の結果が NaN になる",
+                op.header.strip(),
+            )
+            self.require(
+                state,
+                z3.Not(z3.fpIsInf(result)),
+                "fp-overflow",
+                "浮動小数点の演算結果が無限大になる",
+                op.header.strip(),
+            )
+
+        state.vals[op.results[0]] = Value(ty, result)
+        return None
+
+    def op_cir_fadd(self, op: Op, state: State):
+        return self._fp_arith(op, state, "add")
+
+    def op_cir_fsub(self, op: Op, state: State):
+        return self._fp_arith(op, state, "sub")
+
+    def op_cir_fmul(self, op: Op, state: State):
+        return self._fp_arith(op, state, "mul")
+
+    def op_cir_fdiv(self, op: Op, state: State):
+        return self._fp_arith(op, state, "div")
+
+    def op_cir_frem(self, op: Op, state: State):
+        return self._fp_arith(op, state, "rem")
+
+    def op_cir_fneg(self, op: Op, state: State):
+        a = self.value_of(state, op.operands[0])
+        state.vals[op.results[0]] = Value(a.ty, -a.expr)
+        return None
+
+    def _div_like(self, op: Op, state: State, kind: str):
+        a, b, ty = self._int_operands(op, state)
+        x, y = a.expr, b.expr
+
+        symbol = "/" if kind == "div" else "%"
+        self.require(
+            state, y != 0, "division-by-zero", f"0 による{'除算' if kind == 'div' else '剰余算'}", op.header.strip()
+        )
+        if ty.signed:
+            self.require(
+                state,
+                z3.Not(z3.And(x == z3.BitVecVal(ty.min_value, ty.width), y == z3.BitVecVal(-1, ty.width))),
+                "signed-overflow",
+                f"`{ty.min_value} {symbol} -1` は {ty} で表現できない",
+                op.header.strip(),
+            )
+            result = x / y if kind == "div" else z3.SRem(x, y)
+        else:
+            result = z3.UDiv(x, y) if kind == "div" else z3.URem(x, y)
+        state.vals[op.results[0]] = Value(ty, result)
+        return None
+
+    def op_cir_div(self, op: Op, state: State):
+        return self._div_like(op, state, "div")
+
+    def op_cir_rem(self, op: Op, state: State):
+        return self._div_like(op, state, "rem")
+
+    def op_cir_minus(self, op: Op, state: State):
+        a = self.value_of(state, op.operands[0])
+        ty = a.ty
+        if not isinstance(ty, IntType):
+            raise UnsupportedConstruct(f"単項 - の被演算子が整数でない: {ty}")
+        if ty.signed and " nsw" in op.header:
+            self.require(
+                state,
+                a.expr != z3.BitVecVal(ty.min_value, ty.width),
+                "signed-overflow",
+                f"`-({ty.min_value})` は {ty} で表現できない",
+                op.header.strip(),
+            )
+        state.vals[op.results[0]] = Value(ty, -a.expr)
+        return None
+
+    def op_cir_plus(self, op: Op, state: State):
+        state.vals[op.results[0]] = self.value_of(state, op.operands[0])
+        return None
+
+    def _step(self, op: Op, state: State, delta: int):
+        a = self.value_of(state, op.operands[0])
+        ty = a.ty
+        assert isinstance(ty, IntType)
+        one = z3.BitVecVal(delta, ty.width)
+        if ty.signed and " nsw" in op.header:
+            if delta > 0:
+                cond = z3.BVAddNoOverflow(a.expr, one, True)
+            else:
+                cond = z3.BVAddNoUnderflow(a.expr, one)
+            self.require(
+                state,
+                cond,
+                "signed-overflow",
+                f"{'インクリメント' if delta > 0 else 'デクリメント'}による符号付きオーバーフロー（{ty}）",
+                op.header.strip(),
+            )
+        state.vals[op.results[0]] = Value(ty, a.expr + one)
+        return None
+
+    def op_cir_inc(self, op: Op, state: State):
+        return self._step(op, state, 1)
+
+    def op_cir_dec(self, op: Op, state: State):
+        return self._step(op, state, -1)
+
+    # ---- ビット演算・シフト ----------------------------------------------
+
+    def op_cir_and(self, op: Op, state: State):
+        a, b, ty = self._int_operands(op, state)
+        state.vals[op.results[0]] = Value(ty, a.expr & b.expr)
+        return None
+
+    def op_cir_or(self, op: Op, state: State):
+        a, b, ty = self._int_operands(op, state)
+        state.vals[op.results[0]] = Value(ty, a.expr | b.expr)
+        return None
+
+    def op_cir_xor(self, op: Op, state: State):
+        a, b, ty = self._int_operands(op, state)
+        state.vals[op.results[0]] = Value(ty, a.expr ^ b.expr)
+        return None
+
+    def op_cir_not(self, op: Op, state: State):
+        a = self.value_of(state, op.operands[0])
+        if isinstance(a.ty, BoolType):
+            state.vals[op.results[0]] = Value(BoolType(), z3.Not(self.as_bool(a)))
+        else:
+            state.vals[op.results[0]] = Value(a.ty, ~a.expr)
+        return None
+
+    def op_cir_shift(self, op: Op, state: State):
+        left = "left" in op.header.split("(", 1)[1].split(",", 1)[0]
+        a = self.value_of(state, op.operands[0])
+        b = self.value_of(state, op.operands[1])
+        ty = a.ty
+        assert isinstance(ty, IntType) and isinstance(b.ty, IntType)
+
+        width = ty.width
+        raw = b.expr
+
+        # シフト量の範囲は、幅を揃える前の値で判定する。`int x << (long long)n` で
+        # 上位を切り落としてから見ると、2^32 のような値が 0 に化けてしまう。
+        if b.ty.signed:
+            self.require(
+                state, raw >= 0, "shift-amount", "シフト量が負である", op.header.strip()
+            )
+        self.require(
+            state,
+            z3.ULT(raw, z3.BitVecVal(width, b.ty.width)),
+            "shift-amount",
+            f"シフト量が型の幅 {width} 以上である",
+            op.header.strip(),
+        )
+
+        # 検査のあとで、左辺の幅に合わせる。
+        amount = raw
+        if b.ty.width < width:
+            amount = (
+                z3.SignExt(width - b.ty.width, raw)
+                if b.ty.signed
+                else z3.ZeroExt(width - b.ty.width, raw)
+            )
+        elif b.ty.width > width:
+            amount = z3.Extract(width - 1, 0, raw)
+
+        if left:
+            if ty.signed and self.env.language.left_shift_of_negative_is_ub:
+                self.require(
+                    state,
+                    a.expr >= 0,
+                    "shift-negative",
+                    f"負の値の左シフト（{self.env.language.std} では未定義動作）",
+                    op.header.strip(),
+                )
+            limit = self.env.language.left_shift_overflow_limit
+            if ty.signed and limit is not None:
+                # a * 2^n が収まるべき範囲。C++11 までは結果の型、C++14 と C++17 は
+                # 対応する符号なし型（CWG 1457）、C++20 以降は法 2^N で制限なし。
+                wide = z3.SignExt(width, a.expr)
+                shifted = wide << z3.SignExt(width, amount)
+                if limit == "unsigned":
+                    bound = z3.BitVecVal((1 << width) - 1, width * 2)
+                    condition = z3.And(shifted >= 0, z3.ULE(shifted, bound))
+                    note = f"対応する符号なし型で表現できない（{self.env.language.std}）"
+                else:
+                    condition = z3.And(
+                        shifted <= z3.BitVecVal(ty.max_value, width * 2),
+                        shifted >= z3.BitVecVal(ty.min_value, width * 2),
+                    )
+                    note = f"{ty} で表現できない（{self.env.language.std}）"
+                self.require(
+                    state,
+                    condition,
+                    "shift-overflow",
+                    f"左シフトの結果が{note}",
+                    op.header.strip(),
+                )
+            result = a.expr << amount
+        else:
+            result = a.expr >> amount if ty.signed else z3.LShR(a.expr, amount)
+
+        state.vals[op.results[0]] = Value(ty, result)
+        return None
+
+    # ---- 比較・変換 ------------------------------------------------------
+
+    def op_cir_cmp(self, op: Op, state: State):
+
+        m = re.search(r"cir\.cmp\s+(\w+)", op.header)
+        kind = m.group(1)
+        a = self.value_of(state, op.operands[0])
+        b = self.value_of(state, op.operands[1])
+
+        if isinstance(a.ty, FloatType):
+            x, y = a.expr, b.expr
+            table = {
+                "lt": z3.fpLT(x, y),
+                "le": z3.fpLEQ(x, y),
+                "gt": z3.fpGT(x, y),
+                "ge": z3.fpGEQ(x, y),
+                "eq": z3.fpEQ(x, y),
+                "ne": z3.Not(z3.fpEQ(x, y)),
+            }
+        elif isinstance(a.ty, BoolType):
+            x, y = self.as_bool(a), self.as_bool(b)
+            table = {"eq": x == y, "ne": x != y}
+        elif isinstance(a.ty, PtrType):
+            x, y = a.expr, b.expr
+            if not (isinstance(x, Place) and isinstance(y, Place)):
+                raise UnsupportedConstruct("ポインタ比較の被演算子が場所でない")
+            same = z3.BoolVal(x.cell == y.cell)
+            table = {
+                "eq": z3.And(same, x.offset == y.offset),
+                "ne": z3.Or(z3.Not(same), x.offset != y.offset),
+            }
+        else:
+            ty = a.ty
+            assert isinstance(ty, IntType)
+            x, y = a.expr, b.expr
+            if ty.signed:
+                table = {
+                    "lt": x < y,
+                    "le": x <= y,
+                    "gt": x > y,
+                    "ge": x >= y,
+                    "eq": x == y,
+                    "ne": x != y,
+                }
+            else:
+                table = {
+                    "lt": z3.ULT(x, y),
+                    "le": z3.ULE(x, y),
+                    "gt": z3.UGT(x, y),
+                    "ge": z3.UGE(x, y),
+                    "eq": x == y,
+                    "ne": x != y,
+                }
+        if kind not in table:
+            raise UnsupportedConstruct(f"未対応の比較 `{kind}`")
+        state.vals[op.results[0]] = Value(BoolType(), table[kind])
+        return None
+
+    def op_cir_cast(self, op: Op, state: State):
+
+        m = re.search(
+            r"cir\.cast\s+(\w+)\s+(%[\w.]+)\s*:\s*(.+?)\s*->\s*(.+?)\s*$", op.header.strip()
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない cast: {op.header.strip()}")
+        kind, _, src_text, dst_text = m.groups()
+        src_ty = self.ty(src_text)
+        dst_ty = self.ty(dst_text)
+        value = self.value_of(state, op.operands[0])
+
+        if kind == "integral":
+            assert isinstance(src_ty, IntType) and isinstance(dst_ty, IntType)
+            x = value.expr
+            if dst_ty.width > src_ty.width:
+                x = z3.SignExt(dst_ty.width - src_ty.width, x) if src_ty.signed else z3.ZeroExt(dst_ty.width - src_ty.width, x)
+            elif dst_ty.width < src_ty.width:
+                x = z3.Extract(dst_ty.width - 1, 0, x)
+            state.vals[op.results[0]] = Value(dst_ty, x)
+            return None
+
+        if kind == "floating":
+            assert isinstance(dst_ty, FloatType)
+            state.vals[op.results[0]] = Value(
+                dst_ty, z3.fpFPToFP(z3.RNE(), value.expr, self.fp_sort(dst_ty))
+            )
+            return None
+
+        if kind == "float_to_int":
+            # 切り捨てた値が収まらなければ未定義動作（[conv.fpint]/1）。
+            assert isinstance(src_ty, FloatType) and isinstance(dst_ty, IntType)
+            x = value.expr
+            self.require(
+                state,
+                z3.Not(z3.fpIsNaN(x)),
+                "float-cast",
+                f"NaN を {dst_ty} へ変換している",
+                op.header.strip(),
+            )
+            self.require(
+                state,
+                z3.Not(z3.fpIsInf(x)),
+                "float-cast",
+                f"無限大を {dst_ty} へ変換している",
+                op.header.strip(),
+            )
+            sort = self.fp_sort(src_ty)
+            upper = z3.FPVal(float(dst_ty.max_value) + 1.0, sort)
+            lower = z3.FPVal(float(dst_ty.min_value) - 1.0, sort)
+            self.require(
+                state,
+                z3.Or(
+                    z3.fpIsNaN(x),
+                    z3.And(z3.fpGT(x, lower), z3.fpLT(x, upper)),
+                ),
+                "float-cast",
+                f"{dst_ty} で表せない値を変換している",
+                op.header.strip(),
+            )
+            converted = (
+                z3.fpToSBV(z3.RTZ(), x, z3.BitVecSort(dst_ty.width))
+                if dst_ty.signed
+                else z3.fpToUBV(z3.RTZ(), x, z3.BitVecSort(dst_ty.width))
+            )
+            state.vals[op.results[0]] = Value(dst_ty, converted)
+            return None
+
+        if kind == "int_to_float":
+            # 整数から浮動小数点への変換は未定義動作にならない（最近接への丸め）。
+            assert isinstance(src_ty, IntType) and isinstance(dst_ty, FloatType)
+            sort = self.fp_sort(dst_ty)
+            converted = (
+                z3.fpSignedToFP(z3.RNE(), value.expr, sort)
+                if src_ty.signed
+                else z3.fpUnsignedToFP(z3.RNE(), value.expr, sort)
+            )
+            state.vals[op.results[0]] = Value(dst_ty, converted)
+            return None
+
+        if kind == "float_to_bool":
+            state.vals[op.results[0]] = Value(
+                BoolType(), z3.Not(z3.fpIsZero(value.expr))
+            )
+            return None
+
+        if kind == "bool_to_float":
+            assert isinstance(dst_ty, FloatType)
+            sort = self.fp_sort(dst_ty)
+            state.vals[op.results[0]] = Value(
+                dst_ty,
+                z3.If(self.as_bool(value), z3.FPVal(1.0, sort), z3.FPVal(0.0, sort)),
+            )
+            return None
+
+        if kind == "ptr_to_bool":
+            # `if (p)` の形。null 検査のいちばん普通の書き方なので、これが
+            # 通らないと「null を弾いてから使う」コードが検証できない。
+            if not isinstance(value.expr, Place):
+                raise UnsupportedConstruct("真偽値へ変換する先がポインタでない")
+            state.vals[op.results[0]] = Value(
+                BoolType(), z3.BoolVal(not value.expr.is_null)
+            )
+            return None
+
+        if kind == "int_to_bool":
+            state.vals[op.results[0]] = Value(BoolType(), value.expr != 0)
+            return None
+
+        if kind == "bool_to_int":
+            assert isinstance(dst_ty, IntType)
+            state.vals[op.results[0]] = Value(
+                dst_ty,
+                z3.If(self.as_bool(value), z3.BitVecVal(1, dst_ty.width), z3.BitVecVal(0, dst_ty.width)),
+            )
+            return None
+
+        if kind in ("bitcast", "array_to_ptrdecay"):
+            if (
+                isinstance(value.expr, Place)
+                and not value.expr.is_null
+                and value.expr.cell in self.cells
+                and isinstance(dst_ty, PtrType)
+            ):
+                # operator new は void* を返す。指す型が定まったところで、
+                # その記憶域に値を置けるようにする。
+                cell = self.cell_of(value.expr)
+                if cell is None:
+                    state.vals[op.results[0]] = Value(dst_ty, value.expr)
+                    return None
+                if isinstance(cell.elem_ty, (VoidType, OpaqueType)) and not isinstance(
+                    dst_ty.pointee, (VoidType, OpaqueType)
+                ):
+                    cell.elem_ty = dst_ty.pointee
+                    # `new T[n]` は確保するバイト数しか渡してこない。要素型が
+                    # 定まったところで要素数に直すと、範囲外の添字を検査できる。
+                    if cell.count is None and cell.alloc_bytes is not None:
+                        width = self._element_bytes(cell.elem_ty)
+                        if width > 0 and cell.alloc_bytes % width == 0:
+                            cell.count = cell.alloc_bytes // width
+                            cell.is_array = True
+                if value.expr.cell not in state.data:
+                    try:
+                        sort = self.bv_sort(cell.elem_ty)
+                    except UnsupportedConstruct:
+                        sort = None
+                    if sort is not None:
+                        state.data[value.expr.cell] = z3.Array(
+                            self.fresh(f"mem.{cell.name}"), IDX, sort
+                        )
+            state.vals[op.results[0]] = Value(dst_ty, value.expr)
+            return None
+
+        raise UnsupportedConstruct(f"未対応の cast 種別 `{kind}`")
+
+    # ---- ポインタ --------------------------------------------------------
+
+    @staticmethod
+    def _elements_in(ty: Type) -> int:
+        """その型が占める、いちばん内側の要素の個数。"""
+        total = 1
+        while isinstance(ty, ArrayType):
+            total *= max(1, ty.count)
+            ty = ty.element
+        return total
+
+    @staticmethod
+    def _flatten_array(ty: Type) -> tuple[Type, int]:
+        """入れ子の配列を平らにして、(いちばん内側の要素型, 総要素数) を返す。
+
+        `int a[2][3]` は `!cir.array<!cir.array<!s32i x 3> x 2>` として現れる。
+        外側の個数だけを記憶域の要素数にすると、内側の寸法が落ちて `a[1][2]`
+        のような範囲内のアクセスまで範囲外と報告してしまう。
+        """
+        count = 1
+        while isinstance(ty, ArrayType):
+            count *= max(1, ty.count)
+            ty = ty.element
+        return ty, count
+
+    def _strided_place(self, op: Op, state: State) -> tuple[Value, Place]:
+        base = self.value_of(state, op.operands[0])
+        idx = self.value_of(state, op.operands[1])
+        place = base.expr
+        assert isinstance(place, Place)
+        off = idx.expr
+        if isinstance(idx.ty, IntType) and idx.ty.width < 64:
+            off = (
+                z3.SignExt(64 - idx.ty.width, off)
+                if idx.ty.signed
+                else z3.ZeroExt(64 - idx.ty.width, off)
+            )
+        # 入れ子の配列は平らな記憶域として持っているので、添字は要素型が
+        # 占める要素数ぶんだけ進める。`a[i][j]` のオフセットは `i*3 + j`。
+        if isinstance(base.ty, PtrType) and isinstance(base.ty.pointee, ArrayType):
+            stride = self._elements_in(base.ty.pointee.element)
+            if stride != 1:
+                off = off * z3.BitVecVal(stride, 64)
+        return base, Place(place.cell, place.offset + off, place.origin, place.version)
+
+    def op_cir_ptr_stride(self, op: Op, state: State):
+        """ポインタ演算。
+
+        規格では、配列の要素か、その末尾のひとつ先までしかポインタを作れない。
+        その外側を作ること自体が未定義動作なので、参照外しを待たずに確かめる。
+        """
+        base, moved = self._strided_place(op, state)
+        cell = self.cells.get(moved.cell)
+        limit = None if moved.is_null else self.element_count(state, moved.cell)
+        if cell is not None and limit is not None:
+            bound, described = limit
+            self.require(
+                state,
+                z3.And(z3.UGE(moved.offset, z3.BitVecVal(0, 64)), z3.ULE(moved.offset, bound)),
+                "pointer-range",
+                f"`{cell.name}`（要素数 {described}）の範囲を越えたポインタを作っている",
+                op.header.strip(),
+            )
+        state.vals[op.results[0]] = Value(base.ty, moved)
+        return None
+
+    def op_cir_get_element(self, op: Op, state: State):
+        # 添字アクセスの範囲は、読み書きのところで確かめる。
+        base, moved = self._strided_place(op, state)
+        result_ty = base.ty
+        if isinstance(base.ty, PtrType) and isinstance(base.ty.pointee, ArrayType):
+            # 次元ごとに添字を確かめる。平らにした記憶域の端だけを見ると、
+            # `int a[2][3]` の `a[0][5]` のように、内側の寸法を越えて隣の行へ
+            # はみ出すアクセスを見逃す。
+            dimension = base.ty.pointee.count
+            raw = self._offset_of(self.value_of(state, op.operands[1]).expr)
+            self.require(
+                state,
+                z3.ULT(raw, z3.BitVecVal(dimension, 64)),
+                "out-of-bounds",
+                f"`{self.cells[moved.cell].name}` の添字が、この次元の"
+                f"要素数 {dimension} を越えている",
+                op.header.strip(),
+            )
+            result_ty = PtrType(base.ty.pointee.element)
+        state.vals[op.results[0]] = Value(result_ty, moved)
+        return None
+
+    def op_cir_copy(self, op: Op, state: State):
+        """オブジェクトの一括コピー。
+
+        集成体の初期化は、定数をグローバルに置いてそこからコピーする形で現れる。
+        初期値が読めればそのまま写し、読めなければ中身を未知にして初期化済みと
+        だけ記録する（安全側）。
+        """
+        m = re.search(
+            r"cir\.copy\s+(%[\w.]+)(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)", op.header
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない copy: {op.header.strip()}")
+        source = self.value_of(state, m.group(1))
+        target = self.value_of(state, m.group(2))
+        if not isinstance(target.expr, Place) or target.expr.is_null:
+            raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
+
+        members = self._constant_record(source)
+        if members is not None:
+            self._write_constant_members(state, target.expr, members)
+            return None
+
+        values = self._constant_initialiser(source)
+        cell = self.cell_of(target.expr)
+        if values is not None and cell is not None and target.expr.cell in state.data:
+            array = state.data[target.expr.cell]
+            for index, number in enumerate(values):
+                array = z3.Store(
+                    array,
+                    z3.BitVecVal(index, 64),
+                    z3.BitVecVal(number, self.bv_sort(cell.elem_ty).size()),
+                )
+            state.data[target.expr.cell] = array
+        elif target.expr.cell in state.data:
+            cell_info = self.cells[target.expr.cell]
+            state.data[target.expr.cell] = z3.Array(
+                self.fresh(f"mem.{cell_info.name}"), IDX, state.data[target.expr.cell].range()
+            )
+        state.touched.add(target.expr.cell)
+        state.init[target.expr.cell] = z3.K(IDX, z3.BoolVal(True))
+        for member in self.with_members({target.expr.cell}) - {target.expr.cell}:
+            state.init[member] = z3.K(IDX, z3.BoolVal(True))
+        return None
+
+    def op_cir_libc_memset(self, op: Op, state: State):
+        """記憶域をひとつのバイトで埋める。
+
+        `new T()` のような値初期化は、`cir.libc.memset` で 0 を書く形で現れる。
+        0 で埋めたなら中身が分かるので、そのまま 0 を入れる。ほかの値なら
+        要素の幅と一致しないことがあるので、中身を未知にして初期化済みとだけ
+        記録する（安全側）。
+        """
+        m = re.search(
+            r"cir\.libc\.memset\s+(%[\w.]+)\s+bytes\s+at\s+(%[\w.]+)"
+            r"(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)",
+            op.header,
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない memset: {op.header.strip()}")
+        target = self.value_of(state, m.group(2))
+        if not isinstance(target.expr, Place) or target.expr.is_null:
+            raise UnsupportedConstruct("memset の書き込み先がオブジェクトを指していない")
+        self.check_access(state, target.expr, op, "書き込み", writing=True)
+
+        filler = self.value_of(state, m.group(3))
+        zeroed = (
+            isinstance(filler.expr, z3.BitVecNumRef) and filler.expr.as_long() == 0
+        )
+        cell = target.expr.cell
+        if cell in state.data:
+            range_sort = state.data[cell].range()
+            if zeroed:
+                state.data[cell] = z3.K(IDX, z3.BitVecVal(0, range_sort.size()))
+            else:
+                name = self.cells[cell].name if cell in self.cells else str(cell)
+                state.data[cell] = z3.Array(
+                    self.fresh(f"mem.{name}"), IDX, range_sort
+                )
+        for member in self.with_members({cell}):
+            state.init[member] = z3.K(IDX, z3.BoolVal(True))
+            state.touched.add(member)
+            if zeroed and member in state.data:
+                state.data[member] = z3.K(
+                    IDX, z3.BitVecVal(0, state.data[member].range().size())
+                )
+        return None
+
+    def _write_constant_members(
+        self, state: State, place: Place, values: list[int]
+    ) -> None:
+        """集成体の定数初期値を、メンバの記憶域へ順に書き込む。
+
+        メンバは親とは別の記憶域として持っているので、親の配列へ並べても読めない。
+        並び順は控えてある並び（`member_layout`）から引く。
+        """
+        parent = self.cells.get(place.cell)
+        names: dict[int, str] = {}
+        if parent is not None:
+            for (record, name), (index, _) in self.member_layout.items():
+                if record == str(parent.declared_ty or parent.elem_ty):
+                    names[index] = name
+        wrote_all = len(names) >= len(values)
+        for index, number in enumerate(values):
+            name = names.get(index)
+            if name is None:
+                wrote_all = False
+                continue
+            cell = self.member_cell_for(state, place, name)
+            if cell is None:
+                wrote_all = False
+                continue
+            info = self.cells[cell]
+            try:
+                sort = self.bv_sort(info.elem_ty)
+            except UnsupportedConstruct:
+                wrote_all = False
+                continue
+            if cell in state.data:
+                state.data[cell] = z3.Store(
+                    state.data[cell],
+                    z3.BitVecVal(0, 64),
+                    z3.BitVecVal(number, sort.size()),
+                )
+            state.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            state.touched.add(cell)
+        if not wrote_all:
+            # 読み切れなかったメンバは未知のまま。初期化済みだとだけ記録する。
+            for member in self.with_members({place.cell}):
+                state.init[member] = z3.K(IDX, z3.BoolVal(True))
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+
+    def _constant_initialiser(self, source: Value) -> list[int] | None:
+        """コピー元がグローバル定数なら、その初期値を並べて返す。"""
+        if not isinstance(source.expr, Place):
+            return None
+        info = self.cell_of(source.expr)
+        if info is None:
+            return None
+        declared = self.module.globals.get(info.name)
+        if declared is None or "const_array" not in declared.init_text:
+            return None
+        return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)]
+
+    def _constant_record(self, source: Value) -> list[int] | None:
+        """コピー元が集成体の定数なら、メンバごとの初期値を並べて返す。
+
+        `P p{1, 2}` のような集成体の初期化は、定数をグローバルに置いて
+        `cir.copy` で写す形で現れる。読まないと、初期化したばかりのメンバの値が
+        呼び出し側で未知になり、`p.x + p.y` に偽の桁あふれが出る。
+        """
+        if not isinstance(source.expr, Place):
+            return None
+        info = self.cell_of(source.expr)
+        if info is None:
+            return None
+        declared = self.module.globals.get(info.name)
+        if declared is None or "const_record" not in declared.init_text:
+            return None
+        return [
+            int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)
+        ]
+
+    def op_cir_select(self, op: Op, state: State):
+        """`cir.select if %c then %a else %b`。分岐せずに値を選ぶ。"""
+        condition = self.as_bool(self.value_of(state, op.operands[0]))
+        first = self.value_of(state, op.operands[1])
+        second = self.value_of(state, op.operands[2])
+        if isinstance(first.expr, Place) or isinstance(second.expr, Place):
+            raise UnsupportedConstruct("ポインタを選ぶ `cir.select` には対応していない")
+        state.vals[op.results[0]] = Value(first.ty, z3.If(condition, first.expr, second.expr))
+        return None
+
+    def op_cir_mul_overflow(self, op: Op, state: State):
+        """桁あふれを検出する乗算。`new T[n]` の要素数とサイズの積に現れる。"""
+        a, b, ty = self._int_operands(op, state)
+        if ty.signed:
+            no_overflow = z3.And(
+                z3.BVMulNoOverflow(a.expr, b.expr, True),
+                z3.BVMulNoUnderflow(a.expr, b.expr),
+            )
+        else:
+            no_overflow = z3.BVMulNoOverflow(a.expr, b.expr, False)
+        state.vals[op.results[0]] = Value(ty, a.expr * b.expr)
+        if len(op.results) > 1:
+            state.vals[op.results[1]] = Value(BoolType(), z3.Not(no_overflow))
+        return None
+
+    def op_cir_add_overflow(self, op: Op, state: State):
+        a, b, ty = self._int_operands(op, state)
+        if ty.signed:
+            no_overflow = z3.And(
+                z3.BVAddNoOverflow(a.expr, b.expr, True),
+                z3.BVAddNoUnderflow(a.expr, b.expr),
+            )
+        else:
+            no_overflow = z3.BVAddNoOverflow(a.expr, b.expr, False)
+        state.vals[op.results[0]] = Value(ty, a.expr + b.expr)
+        if len(op.results) > 1:
+            state.vals[op.results[1]] = Value(BoolType(), z3.Not(no_overflow))
+        return None
+
+    def op_cir_get_member(self, op: Op, state: State):
+        """構造体のメンバを指すポインタ。
+
+        メンバごとに別の記憶域として扱う。こうすると、どのメンバが初期化済みか、
+        どのメンバが書き換えられたかを個別に追える。
+        """
+        m = re.search(
+            r'cir\.get_member\s+(%[\w.]+)\[(\d+)\]\s*\{name = "([^"]*)"\}'
+            r".*->\s*(!cir\.ptr<.*?)\s*$",
+            op.header.strip(),
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない get_member: {op.header.strip()}")
+        index = int(m.group(2))
+        name = m.group(3)
+        ptr_ty = self.ty(m.group(4))
+        if not isinstance(ptr_ty, PtrType):
+            raise UnsupportedConstruct(f"メンバの型が読めない: {op.header.strip()}")
+
+        base = self.value_of(state, op.operands[0])
+        if "union<" in str(base.ty):
+            # 共用体はメンバが記憶域を共有する。メンバごとに別の記憶域として
+            # 扱うと、非アクティブなメンバを読んだときに前に書いた値が残って
+            # いることになり、成り立たないことを証明してしまう。型の別名を
+            # 展開した綴りで見ないと、`!rec_U` のままでは判別できない。
+            raise UnsupportedConstruct(
+                "共用体のメンバへのアクセスには対応していない"
+                "（非アクティブなメンバの読み出しを区別できないため）"
+            )
+        if not isinstance(base.expr, Place):
+            raise UnsupportedConstruct("メンバを取り出す先がオブジェクトでない")
+        if not self.check_access(state, base.expr, op, "メンバへのアクセス"):
+            state.vals[op.results[0]] = Value(ptr_ty, null_place())
+            return None
+        parent = self.cell_of(base.expr)
+        if parent is None:
+            raise UnsupportedConstruct("メンバを取り出す先の記憶域が分からない")
+
+        key = (base.expr.cell, index)
+        cell = self.member_cells.get(key)
+        if cell is None:
+            pointee = ptr_ty.pointee
+            if isinstance(pointee, ArrayType):
+                cell = self.new_cell(
+                    f"{parent.name}.{name}",
+                    pointee.element,
+                    pointee.count,
+                    external=parent.external,
+                )
+            else:
+                cell = self.new_cell(
+                    f"{parent.name}.{name}", pointee, 1, external=parent.external
+                )
+            self.member_cells[key] = cell
+            # 親が初期化済みとして扱われているなら、メンバもそれに従う。
+            initialized = parent.external or bool(
+                z3.is_true(z3.simplify(z3.Select(state.init[base.expr.cell], base.expr.offset)))
+            )
+            self.alloc_state_cell(state, cell, initialized=initialized)
+            # 親の寿命に従う。
+            self.cells[cell].scope_depth = parent.scope_depth
+            if base.expr.cell in state.dead:
+                state.dead.add(cell)
+        elif cell not in state.data and cell not in state.ptr_data:
+            self.alloc_state_cell(state, cell, initialized=parent.external)
+
+        # 親の寿命が尽きていれば、メンバもそうである。
+        if base.expr.cell in state.dead:
+            state.dead.add(cell)
+
+        state.vals[op.results[0]] = Value(
+            ptr_ty, Place(cell, _zero_offset(), base.expr.origin, base.expr.version)
+        )
+        return None
+
+    def op_cir_base_class_addr(self, op: Op, state: State):
+        """基底クラスの部分オブジェクトを指すポインタ。
+
+        中身は追わないので、同じ記憶域を指すものとして扱う。オブジェクトの状態
+        （`std::optional` が値を持つか、など）は記憶域に紐づくため、基底を経由
+        した呼び出しでも同じ状態が見える。
+        """
+        value = self.value_of(state, op.operands[0])
+        m = re.search(r"->\s*(!cir\.ptr<.*>)\s*$", op.header.strip())
+        ty = self.ty(m.group(1)) if m else value.ty
+        state.vals[op.results[0]] = Value(ty, value.expr)
+        return None
+
+    def op_cir_derived_class_addr(self, op: Op, state: State):
+        return self.op_cir_base_class_addr(op, state)
+
+    # ---- グローバル変数 --------------------------------------------------
+
+    def _collect_globals(self, ops: list[Op]) -> list[tuple[str, str]]:
+        """本体に現れる `cir.get_global` を集める。関数を指すものは除く。"""
+        found: list[tuple[str, str]] = []
+        seen: set[str] = set()
+
+        def walk(op_list: list[Op]) -> None:
+            for op in op_list:
+                if op.name == "cir.get_global":
+                    m = re.search(r'cir\.get_global\s+@("[^"]*"|[\w.$]+)\s*:\s*(.+?)\s*$', op.header)
+                    if m and m.group(1) not in seen and "cir.func<" not in m.group(2):
+                        seen.add(m.group(1))
+                        found.append((m.group(1).strip('"'), m.group(2)))
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+        return found
+
+    def op_cir_get_global(self, op: Op, state: State):
+        m = re.search(r'cir\.get_global\s+@("[^"]*"|[\w.$]+)\s*:\s*(.+?)\s*$', op.header)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない get_global: {op.header.strip()}")
+        name = m.group(1).strip('"')
+        text = m.group(2)
+        if "cir.func<" in text:
+            # 関数を指している。macOS では libc の関数が asm ラベル (`\01_fopen`)
+            # 付きのグローバルとして現れ、間接呼び出しになる。
+            state.vals[op.results[0]] = Value(
+                OpaqueType(text), FunctionRef(_normalise_symbol(name))
+            )
+            return None
+        ptr_ty = self.ty(text)
+        assert isinstance(ptr_ty, PtrType)
+        cell = self.global_cells[name]
+        state.vals[op.results[0]] = Value(ptr_ty, Place(cell, _zero_offset()))
+        return None
+
+    # ---- ロックの状態 ----------------------------------------------------
+
+    def _spec_place(self, expr, state: State, bindings: dict[str, Value]) -> Place | None:
+        """仕様の式が指している場所を求める。"""
+        value = self.eval_spec(expr, state, None, bindings=bindings, local_scope=False)
+        if isinstance(value, Value) and isinstance(value.expr, Place):
+            return value.expr
+        return None
+
+    @staticmethod
+    def _offset_of(value):
+        """仕様の式の値を、記憶域の添字（64 ビット）に合わせる。"""
+        if z3.is_bool(value):
+            raise UnsupportedConstruct("添字に真偽値は書けない")
+        width = value.size()
+        if width > 64:
+            return z3.Extract(63, 0, value)
+        if width < 64:
+            return z3.SignExt(64 - width, value)
+        return value
+
+    def _resource_target(
+        self,
+        clause: spec_mod.Clause,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None = None,
+        *,
+        with_place: bool = False,
+    ):
+        """`acquires(this)` や `frees(b)` が指している資源の名前を求める。"""
+        expr = clause.expr
+        if not isinstance(expr, spec_mod.Ref):
+            raise UnsupportedConstruct("資源の指定は変数名か this、result で書くこと")
+
+        index_match = re.fullmatch(r"arg(\d+)", expr.name)
+        if expr.name in self.global_cells:
+            cell = self.global_cells[expr.name]
+            place = Place(cell, _zero_offset())
+            self.lock_decls[expr.name] = expr.name
+            return (expr.name, place) if with_place else expr.name
+        if expr.name == "this":
+            if not args:
+                raise UnsupportedConstruct("`this` を指定したが引数がない")
+            value = args[0]
+        elif expr.name == "result":
+            if result is None:
+                raise UnsupportedConstruct("`result` を指定したが戻り値がない")
+            value = result
+        elif index_match:
+            index = int(index_match.group(1))
+            if index >= len(args):
+                raise UnsupportedConstruct(f"`{expr.name}` に対応する引数がない")
+            value = args[index]
+        elif expr.name in bindings:
+            value = bindings[expr.name]
+        elif len(args) == 1:
+            # 宣言だけの関数では仮引数名が CIR に残らない。引数が1つなら、
+            # 名前はそれを指しているものとして読む。
+            value = args[0]
+        else:
+            raise UnsupportedConstruct(
+                f"資源の指定 `{expr.name}` を解決できない"
+                "（this / result / arg0 のいずれかで書くこと）"
+            )
+
+        if not isinstance(value.expr, Place):
+            raise UnsupportedConstruct("資源の指定がオブジェクトを指していない")
+        info = self.cell_of(value.expr)
+        if info is None:
+            # null を解放するのは定義された動作（[expr.delete]/2）。何も起きない。
+            raise UnsupportedConstruct("資源の指定が null を指している")
+        viewed = value.ty.pointee if isinstance(value.ty, PtrType) else None
+        label = self.resource_label(value.expr, viewed)
+        self.lock_decls[label] = self.lock_declaration(value.expr, viewed) or label
+        return (label, value.expr) if with_place else label
+
+    def _apply_param_guards(self, state: State) -> None:
+        """引数で渡されたオブジェクトのメンバに、守るロックを結びつける。"""
+        for ident, cell in list(self.cells.items()):
+            if cell.param_index is None:
+                continue
+            record = self._record_name(cell.declared_ty)
+            if record is None:
+                continue
+            tspec = self.type_spec_for(record)
+            if tspec is None:
+                continue
+            self._apply_member_guards(state, Place(ident, _zero_offset()), tspec)
+
+    def _guard_label(self, owner: Cell, member: str) -> str:
+        """ロックのメンバを、保持集合に入るのと同じ綴りで指す。
+
+        名前が分かっているメンバは `this.guard` の形になる。先頭のメンバだけは
+        名前が読めず `this+0` になるので、名前の表に無ければそこだとみなす。
+        先頭以外のメンバはアクセスのたびにオフセットの計算が出て、そこから名前が
+        読めるため、名前の表に無いということは先頭だということである。
+        """
+        for (record, offset), name in self.member_names.items():
+            if record == owner.declared_ty and name == member:
+                return f"{owner.name}.{member}" if offset else f"{owner.name}+{offset}"
+        return f"{owner.name}+0"
+
+    def _apply_member_guards(
+        self, state: State, place: Place, tspec: spec_mod.TypeSpec
+    ) -> None:
+        """`guarded_by` を宣言したメンバに、守るロックを結びつける。
+
+        メンバへの属性は ClangIR がまだ扱えない（`emitLValueForField: AnnotateAttr`
+        が未実装）ため、宣言は仕様ファイルの型の節に書く。
+        """
+        owner = self.cell_of(place)
+        if owner is None:
+            return
+        for clause in tspec.of_kind("guarded_by"):
+            if not isinstance(clause.expr, spec_mod.Ref):
+                continue
+            ident = self.member_cell_for(state, place, clause.expr.name)
+            if ident is None:
+                # 翻訳単位のどの関数もこのメンバに触れていないと、並び順が
+                # 分からず記憶域を作れない。触れていなければ競合も起きない。
+                continue
+            self.cells[ident].guarded_by = self._guard_label(owner, clause.qualifier)
+            self.cells[ident].guarded_name = f"{owner.name}.{clause.qualifier}"
+
+    def _assume_entry_resources(
+        self, state: State, func: Func, fspec: spec_mod.FunctionSpec
+    ) -> None:
+        """`frees` / `releases` が指すものを、入口で持っているものとして置く。"""
+        # `arg0` のような綴りが引数の位置で引けるよう、並び順のまま渡す。
+        args = [state.vals[ssa] for ssa, _ in func.params if ssa in state.vals]
+        for kind, family in (("frees", "memory"), ("releases", "lock")):
+            for clause in fspec.of_kind(kind):
+                if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                    continue
+                try:
+                    target, place = self._resource_target(
+                        clause, args, {}, None, with_place=True
+                    )
+                except UnsupportedConstruct:
+                    continue
+                if place.is_null or target in state.held:
+                    continue
+                state.held[target] = f"{family}{clause.qualifier}"
+                if family == "memory":
+                    self.cells[place.cell].heap = True
+                elif clause.qualifier == "[再帰]":
+                    state.lock_depth[target] = 1
+
+    def _note_returned(self, state: State, place: Place) -> None:
+        """戻り値として持ち出したものから、呼び出し側へ渡す効果を読み取る。
+
+        確保した記憶域を返すなら、解放の義務は呼び出し元に移る。引数から
+        取り出した参照を返すなら、呼び出し元ではその引数が変更されたときに
+        無効になる。どちらも契約に書かなければ呼び出し側からは見えない。
+        """
+        cell = self.cells.get(place.cell)
+        if cell is not None and cell.heap:
+            kind = str(state.held.get(cell.name, "memory"))
+            state.inferred.add(("allocates", "result", kind[len("memory") :]))
+        if place.origin is not None:
+            origin = self.cells.get(place.origin)
+            if origin is not None and origin.param_index is not None:
+                state.inferred.add(("derives", f"arg{origin.param_index}", ""))
+
+    def _effect_place(
+        self,
+        clause: spec_mod.Clause,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None,
+    ) -> Place | None:
+        """`invalidates` や `derives` が指している場所。
+
+        対象を書いていない条項は第1引数（メンバ関数なら `this`）を指す。
+        標準ライブラリの契約はこの形で書かれている。
+        """
+        try:
+            _, place = self._resource_target(clause, args, bindings, result, with_place=True)
+        except UnsupportedConstruct:
+            place = None
+        if place is None or place.is_null:
+            if args and isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+                return args[0].expr
+            return None
+        return place
+
+    def _param_ref(self, place: Place) -> str | None:
+        """場所が引数そのものを指していれば `arg0` のような綴りを返す。
+
+        メンバやオフセットの先は対象外。呼び出し側へ渡せるのは、実引数に
+        そのまま置き換えられる形だけである。
+        """
+        cell = self.cell_of(place)
+        if cell is None or cell.param_index is None:
+            return None
+        if self._offset_key(place.offset):
+            return None
+        return f"arg{cell.param_index}"
+
+    def _common_effects(
+        self, func: Func, finals: list[State]
+    ) -> set[tuple[str, str, str]]:
+        """全パスに共通の効果だけを残す。
+
+        片方の枝でしか起きない効果を無条件の節にすると、呼び出し側が起きて
+        いない効果を前提に証明してしまう。ただし、引数が null のパスは外す。
+        null を解放するのは何もしないのと同じで、効果が現れないのは当然で
+        あり、そのパスがあるからといって宣言を取り下げる理由にはならない。
+        """
+        if not finals:
+            return set()
+        candidates: set[tuple[str, str, str]] = set()
+        for st in finals:
+            candidates |= st.inferred
+
+        def absent(st: State, ref: str) -> bool:
+            """このパスで、その指し先が null だったか。"""
+            if ref == "result":
+                value = st.retval
+            else:
+                m = re.fullmatch(r"arg(\d+)", ref)
+                if m is None or int(m.group(1)) >= len(func.params):
+                    return False
+                value = st.vals.get(func.params[int(m.group(1))][0])
+            return (
+                value is not None
+                and isinstance(value.expr, Place)
+                and value.expr.is_null
+            )
+
+        return {
+            effect
+            for effect in candidates
+            if all(
+                effect in st.inferred or absent(st, effect[1])
+                for st in finals
+            )
+        }
+
+    def _note_inferred(
+        self, state: State, kind: str, place: Place, qualifier: str = ""
+    ) -> None:
+        """本体から読み取った効果を、引数を指す形で控える。"""
+        ref = self._param_ref(place)
+        if ref is not None:
+            state.inferred.add((kind, ref, qualifier))
+
+    def _record_call_site(self, state: State, symbol: str, args: list[Value]) -> None:
+        """呼び出しの時点で保持しているロックと、実引数のロックを控える。
+
+        呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
+        あとで呼び出し先の要約と突き合わせて、順序の辺を足すために使う。
+        """
+        actuals: list[str | None] = []
+        for arg in args:
+            if isinstance(arg.expr, Place) and not arg.expr.is_null:
+                viewed = arg.ty.pointee if isinstance(arg.ty, PtrType) else None
+                actuals.append(self.lock_declaration(arg.expr, viewed))
+            else:
+                actuals.append(None)
+        self.call_sites.append(
+            (frozenset(self._held_declarations(state)), symbol, tuple(actuals))
+        )
+
+    def _held_declarations(self, state: State) -> set[str]:
+        """いま保持しているロックを、宣言の呼び名の集合で返す。"""
+        return {
+            self.lock_decls.get(name, name)
+            for name, kind in state.held.items()
+            if kind.startswith("lock")
+        }
+
+    def _record_order(self, state: State, target: str) -> None:
+        """いま保持しているロックより後に `target` を取る、という順序を記録する。"""
+        after = self.lock_decls.get(target, target)
+        self.lock_summary.add(after)
+        for before in self._held_declarations(state):
+            self.lock_edges.add((before, after))
+
+    def _apply_resource_effects(
+        self,
+        op: Op,
+        state: State,
+        callee_spec: spec_mod.FunctionSpec,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None,
+    ) -> None:
+        """`acquires` / `releases` / `allocates` / `frees` を状態に反映する。"""
+        for clause in callee_spec.of_kind("acquires"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                # ガードが握っている資源を、いま取得する（unique_lock::lock など）。
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.get(args[0].expr.cell)
+                if owned is None:
+                    continue
+                state.held[owned] = f"lock{clause.qualifier}"
+                self.lock_summary.add(self.lock_decls.get(owned, owned))
+                continue
+            target = self._resource_target(clause, args, bindings, result)
+            if target in state.held:
+                if clause.qualifier == "[再帰]":
+                    # 再帰ミューテックスは段数を増やせる（[thread.mutex.recursive]/2）。
+                    state.lock_depth[target] = state.lock_depth.get(target, 1) + 1
+                    self.lock_summary.add(self.lock_decls.get(target, target))
+                    continue
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "double-lock",
+                    f"すでに保持している `{target}` を再び取得している（自己デッドロック）",
+                    op.header.strip(),
+                )
+                continue
+            # いま保持しているロックより後に取る、という順序を記録する。
+            # 順序を見るのはロックどうしだけで、スレッドなどは対象外。
+            if not clause.qualifier:
+                self._record_order(state, target)
+            state.held[target] = f"lock{clause.qualifier}"
+            if clause.qualifier == "[再帰]":
+                state.lock_depth[target] = 1
+
+        for clause in callee_spec.of_kind("releases"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                # ガードが握っている資源を解放する（デストラクタ）。
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.pop(args[0].expr.cell, None)
+                if owned is None:
+                    continue
+                if owned in state.held:
+                    del state.held[owned]
+                continue
+            target = self._resource_target(clause, args, bindings, result)
+            kind = state.held.get(target)
+            if kind is None or not kind.startswith("lock"):
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "bad-unlock",
+                    f"保持していない `{target}` を解放している",
+                    op.header.strip(),
+                )
+                continue
+            depth = state.lock_depth.get(target)
+            if depth is not None and depth > 1:
+                # 再帰ミューテックスは、取得した段数だけ解放が要る。
+                state.lock_depth[target] = depth - 1
+                continue
+            state.lock_depth.pop(target, None)
+            del state.held[target]
+
+        # 要素数の増減が分かっている操作は、新しい要素数をここで計算しておく。
+        # `invalidates` が要素数を忘れてしまう前に、呼び出し前の値で評価する。
+        resized: list[tuple[int, object]] = []
+        for clause in callee_spec.of_kind("resizes"):
+            if not (args and isinstance(args[0].expr, Place)) or args[0].expr.is_null:
+                continue
+            resized.append(
+                (
+                    args[0].expr.cell,
+                    self.eval_spec(
+                        clause.expr, state, result, bindings=bindings, local_scope=False
+                    ),
+                )
+            )
+
+        # 列が変更され、取り出してあった参照やイテレータが無効になる。
+        for clause in callee_spec.of_kind("invalidates"):
+            target = self._effect_place(clause, args, bindings, result)
+            if target is None:
+                continue
+            current = self.object_counter(state, target.cell, "version")
+            state.counters[(target.cell, "version")] = current + 1
+            # 要素数も変わりうるので、分からなくなったことにする。
+            state.counters.pop((target.cell, "size"), None)
+            # 呼び出し側から見れば、この関数も無効化する関数である。
+            self._note_inferred(state, "invalidates", target)
+
+        # 分かっている増減を、忘れたあとの要素数として置き直す。要素数は
+        # 符号なしなので、増やした結果も 0 以上として扱う。
+        for cell, value in resized:
+            state.counters[(cell, "size")] = value
+            state.pc.append(value >= 0)
+
+        # イテレータの代入とコピー。入れ替え先が、もとの由来を引き継ぐ。
+        # これがないと、取り直したイテレータの追跡がそこで切れてしまう。
+        for clause in callee_spec.of_kind("rederives"):
+            if not (args and isinstance(args[0].expr, Place)) or args[0].expr.is_null:
+                continue
+            try:
+                _, source = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            except UnsupportedConstruct:
+                continue
+            inherited = None if source.is_null else state.derived.get(source.cell)
+            if inherited is None:
+                state.derived.pop(args[0].expr.cell, None)
+            else:
+                state.derived[args[0].expr.cell] = inherited
+
+        # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
+        for clause in callee_spec.of_kind("derives"):
+            if result is None:
+                continue
+            source = self._effect_place(clause, args, bindings, result)
+            if source is None:
+                continue
+            # 取り出し元がすでに何かから取り出されたものなら（イテレータの
+            # 参照外しなど）、その由来をそのまま引き継ぐ。イテレータ自身の
+            # 世代ではなく、もとの列の世代を見なければ無効化に気づけない。
+            inherited = state.derived.get(source.cell)
+            if inherited is not None:
+                origin, version = inherited
+            else:
+                origin = source.cell
+                version = self.object_counter(state, origin, "version")
+            if isinstance(result.expr, Place):
+                tagged = Place(result.expr.cell, result.expr.offset, origin, version)
+                result = Value(result.ty, tagged)
+                if op.results:
+                    state.vals[op.results[0]] = result
+            elif op.results:
+                # 値で返ってきた（`vector::begin` のイテレータなど）。場所が
+                # 無いので印を付けられない。書き込まれる先に移すまで控える。
+                state.pending_derive[op.results[0]] = (origin, version)
+
+        # 戻り値のオブジェクトに立てる旗。`make_unique` のように、オブジェクトを
+        # 値で返す関数に使う。戻り値には場所がないので、書き込まれる先に移すまで
+        # 控えておく。
+        for kind, value in (("sets_result", True), ("clears_result", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not isinstance(clause.expr, spec_mod.Ref) or not op.results:
+                    continue
+                state.pending_flags.setdefault(op.results[0], []).append(
+                    (clause.expr.name, value)
+                )
+
+        # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
+        for kind, value in (("sets", True), ("clears", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not isinstance(clause.expr, spec_mod.Ref):
+                    continue
+                if args and isinstance(args[0].expr, Place):
+                    state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
+                    # 呼び出し側から見れば、この関数も状態を変える関数である。
+                    # `std::optional` に値を入れる関数を呼んだあとで、値を
+                    # 持っていることが分からなくなるのを防ぐ。
+                    if self._param_ref(args[0].expr) == "arg0":
+                        state.inferred.add((kind, clause.expr.name, ""))
+
+        # 戻り値が、その状態そのものを表す（has_value など）。
+        for clause in callee_spec.of_kind("returns"):
+            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+                continue
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            flag = self.object_flag(state, args[0].expr.cell, clause.expr.name)
+            state.pc.append(self.as_bool(result) == flag)
+
+        # 戻り値が、ある条件の真偽を表す（empty が size ≡ 0 を返すなど）。
+        # 独立した旗にすると要素数と食い違うので、条件そのものに結びつける。
+        for clause in callee_spec.of_kind("returns_pred"):
+            if result is None:
+                continue
+            condition = self.eval_spec(
+                clause.expr, state, result, bindings=bindings, local_scope=False
+            )
+            state.pc.append(self.as_bool(result) == self._to_bool(condition))
+
+        # 戻り値が、その個数そのものを表す（size など）。
+        for clause in callee_spec.of_kind("counts"):
+            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+                continue
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            counter = self.object_counter(state, args[0].expr.cell, clause.expr.name)
+            state.pc.append(counter == self._value_to_bv(result))
+
+        # RAII のガードが資源を握る。デストラクタはここに記録した名前を解放する。
+        for clause in callee_spec.of_kind("owns"):
+            target = self._resource_target(clause, args, bindings, result)
+            if args and isinstance(args[0].expr, Place):
+                state.owns[args[0].expr.cell] = target
+
+        for clause in callee_spec.of_kind("allocates"):
+            target = self._resource_target(clause, args, bindings, result)
+            state.held[target] = f"memory{clause.qualifier}"
+
+        for clause in callee_spec.of_kind("frees"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name != "owned":
+                # null を解放するのは定義された動作なので、何もせず次へ。
+                try:
+                    probe = self._resource_target(clause, args, bindings, result)
+                except UnsupportedConstruct as exc:
+                    if "null" in str(exc):
+                        continue
+                    raise
+                del probe
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.pop(args[0].expr.cell, None)
+                if owned is not None and str(state.held.get(owned, "")).startswith("memory"):
+                    del state.held[owned]
+                    for ident, cell in self.cells.items():
+                        if cell.name == owned:
+                            state.dead.add(ident)
+                continue
+            target, place = self._resource_target(clause, args, bindings, result, with_place=True)
+            # 呼び出し側から見れば、この関数も解放する関数である。
+            self._note_inferred(state, "frees", place, clause.qualifier)
+            kind = state.held.get(target)
+            if kind is None and target in self.untracked_resources:
+                # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
+                self.gaps.append(
+                    f"`{target}` は追跡の届かない場所から来ているため、"
+                    "解放してよいかどうかを確かめていない"
+                )
+                continue
+            if kind is None or not kind.startswith("memory"):
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "double-free",
+                    f"確保されていない `{target}` を解放している（二重解放のおそれ）",
+                    op.header.strip(),
+                )
+                continue
+            if clause.qualifier and kind != f"memory{clause.qualifier}":
+                # new[] を delete で、あるいはその逆で解放している。
+                got = kind[len("memory") :] or "[単体]"
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "mismatched-free",
+                    f"`{target}` は {got} として確保されたが、"
+                    f"{clause.qualifier or '[単体]'} として解放している",
+                    op.header.strip(),
+                )
+            del state.held[target]
+            if place is not None and not place.is_null:
+                # 解放したので、以降この記憶域に触るのは未定義動作。
+                state.dead.add(place.cell)
+
+    # ---- 制御フロー ------------------------------------------------------
+
+    def op_cir_scope(self, op: Op, state: State):
+        saved = dict(state.names)
+        self.scope_depth += 1
+        depth = self.scope_depth
+        try:
+            states = self.exec_ops(op.region(0), [state])
+        finally:
+            self.scope_depth -= 1
+
+        # このスコープで作られた記憶域は、ここで寿命が尽きる。
+        expired = {
+            ident
+            for ident, cell in self.cells.items()
+            if cell.scope_depth >= depth and not cell.external
+        }
+        # メンバの記憶域も、親と同じスコープで寿命が尽きる。
+        expired |= {
+            member
+            for (parent, _), member in self.member_cells.items()
+            if parent in expired
+        }
+        for st in states:
+            # スコープを抜けたら、内側で宣言された名前は見えなくなる。
+            st.names = {k: v for k, v in st.names.items() if k in saved}
+            st.names.update(saved)
+            st.dead |= expired
+        return states
+
+    def op_cir_try(self, op: Op, state: State):
+        """例外を捕まえるスコープ。
+
+        noexcept の関数は本体がまるごと `cir.try` で包まれ、その catch は
+        `cir.eh.terminate` を呼ぶ。これは例外を捕まえるのではなく、飛んできたら
+        終了するという意味なので、捕まえたことにはしない。
+
+        ソースに書かれた try のほうは、本体を実行する。catch の中は、例外がどの
+        時点で飛んだかが分からないので検証していない。その旨は注意として出す。
+        """
+        catches = any(
+            o.name == "cir.eh.terminate" for r in op.regions[1:] for o in r.ops
+        )
+        if catches:
+            # noexcept による暗黙の try。例外はここで捕まらない。
+            return self.exec_ops(op.region(0), [state])
+
+        state.in_try += 1
+        try:
+            states = self.exec_ops(op.region(0), [state])
+        finally:
+            state.in_try -= 1
+        for st in states:
+            st.in_try = max(0, st.in_try - 1)
+        if len(op.regions) > 1:
+            self.gaps.append(
+                "`cir.try` の catch 節の中は検証していない（例外が飛んだ時点の状態が"
+                "定まらないため）"
+            )
+        return states
+
+    def op_cir_eh_terminate(self, op: Op, state: State):
+        # 例外がここへ飛んでくれば std::terminate が呼ばれる。到達するかどうかは
+        # 呼び出し側の `throws` の義務で見ているので、ここでは何もしない。
+        state.status = "return"
+        return None
+
+    def op_cir_begin_catch(self, op: Op, state: State):
+        return None
+
+    def op_cir_end_catch(self, op: Op, state: State):
+        return None
+
+    def op_cir_switch(self, op: Op, state: State):
+        """switch 文。
+
+        CIR では `cir.case` が並び、各 case の本体が `cir.break` で終われば
+        switch を抜け、`cir.yield` で終われば次の case へ続く（フォールスルー）。
+        case ごとにパスを分け、選ばれた case からフォールスルーを追う。
+        """
+        value = self.value_of(state, op.operands[0])
+        if not isinstance(value.ty, IntType):
+            raise UnsupportedConstruct(f"switch の条件が整数でない: {value.ty}")
+
+        cases = [o for o in op.region(0) if o.name == "cir.case"]
+        if not cases:
+            return [state]
+
+        infos = [self._case_info(case, value.ty) for case in cases]
+        matched = [
+            z3.Or(*[value.expr == v for v in values]) if values else None
+            for _, values in infos
+        ]
+        explicit = [c for c in matched if c is not None]
+        none_matched = (
+            z3.And(*[z3.Not(c) for c in explicit]) if explicit else z3.BoolVal(True)
+        )
+
+        out: list[State] = []
+        for index, (kind, _) in enumerate(infos):
+            condition = none_matched if kind == "default" else matched[index]
+            if condition is None:
+                continue
+            entry = state.fork()
+            entry.pc.append(condition)
+            if not self._satisfiable(entry.pc):
+                continue
+
+            # 選ばれた case から、break に出会うまで順に実行する。
+            actives = [entry]
+            for following in range(index, len(cases)):
+                if not actives:
+                    break
+                next_actives: list[State] = []
+                for st in actives:
+                    for result in self.exec_ops(cases[following].region(0), [st]):
+                        if result.status == "break":
+                            result.status = "run"
+                            out.append(result)
+                        elif result.status == "return":
+                            out.append(result)
+                        else:
+                            next_actives.append(result)
+                actives = next_actives
+            # 最後の case を抜けても break が無ければ、switch を抜ける。
+            out.extend(actives)
+
+        # default が無く、どの case にも当たらない場合。
+        if not any(kind == "default" for kind, _ in infos):
+            skipped = state.fork()
+            skipped.pc.append(none_matched)
+            if self._satisfiable(skipped.pc):
+                out.append(skipped)
+
+        return out
+
+    def _case_info(self, case: Op, ty: IntType) -> tuple[str, list]:
+        """`cir.case(equal, [#cir.int<1> : !s32i])` から種別と値を取り出す。"""
+        m = re.search(r"cir\.case\((\w+),\s*\[(.*?)\]\)", case.header, re.DOTALL)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない case: {case.header.strip()}")
+        kind = m.group(1)
+        values = [
+            z3.BitVecVal(int(number), ty.width)
+            for number in re.findall(r"#cir\.int<(-?\d+)>", m.group(2))
+        ]
+        if kind not in ("equal", "default", "anyof"):
+            raise UnsupportedConstruct(f"未対応の case 種別 `{kind}`")
+        return kind, values
+
+    def op_cir_case(self, op: Op, state: State):
+        # case は switch 側で扱う。ここへ来るのは想定外。
+        raise UnsupportedConstruct("`cir.case` が `cir.switch` の外に現れた")
+
+    def op_cir_cleanup_scope(self, op: Op, state: State):
+        """デストラクタのためのスコープ。
+
+        本体を抜けるときに `cleanup` のリージョンが走る。`cir.return` で抜ける
+        場合も、戻る前にデストラクタが呼ばれるので、状態を保ってから cleanup を
+        実行し、元の終了状態に戻す。
+        """
+        body = op.region(0)
+        # `cleanup all` と `cleanup normal` は常に走る。`cleanup eh` は例外が
+        # 飛んだときだけなので、例外を追跡していない現状では実行しない。
+        # `delete[]` の解放呼び出しは normal のほうに入るので、これを歩かないと
+        # 正しく解放しているコードが解放漏れに見える。
+        cleanup = op.region("all") or op.region("normal")
+
+        out: list[State] = []
+        for st in self.exec_ops(body, [state]):
+            if not cleanup:
+                out.append(st)
+                continue
+            status, retval = st.status, st.retval
+            st.status = "run"
+            for cst in self.exec_ops(cleanup, [st]):
+                cst.status = status
+                cst.retval = retval
+                out.append(cst)
+        return out
+
+    def op_cir_if(self, op: Op, state: State):
+        cond = self.as_bool(self.value_of(state, op.operands[0]))
+        out: list[State] = []
+
+        then_state = state.fork()
+        then_state.pc.append(cond)
+        if self._satisfiable(then_state.pc):
+            out.extend(self.exec_ops(op.region(0), [then_state]))
+
+        else_ops = op.region("else") if op.has_region("else") else []
+        else_state = state.fork()
+        else_state.pc.append(z3.Not(cond))
+        if self._satisfiable(else_state.pc):
+            out.extend(self.exec_ops(else_ops, [else_state]) if else_ops else [else_state])
+        return out
+
+    def op_cir_ternary(self, op: Op, state: State):
+        cond = self.as_bool(self.value_of(state, op.operands[0]))
+        out: list[State] = []
+        for branch_cond, region in ((cond, "true"), (z3.Not(cond), "false")):
+            st = state.fork()
+            st.pc.append(branch_cond)
+            if not self._satisfiable(st.pc):
+                continue
+            ops = op.region(region)
+            results = self.exec_ops(ops, [st])
+            for r in results:
+                # cir.yield が結果を `__yield__` に残す。
+                if "__yield__" in r.vals and op.results:
+                    r.vals[op.results[0]] = r.vals.pop("__yield__")
+                out.append(r)
+        return out
+
+    def op_cir_yield(self, op: Op, state: State):
+        if op.operands:
+            state.vals["__yield__"] = self.value_of(state, op.operands[0])
+        return None
+
+    def op_cir_condition(self, op: Op, state: State):
+        state.vals["__condition__"] = self.value_of(state, op.operands[0])
+        return None
+
+    def op_cir_break(self, op: Op, state: State):
+        state.status = "break"
+        return None
+
+    def op_cir_continue(self, op: Op, state: State):
+        state.status = "continue"
+        return None
+
+    def op_cir_return(self, op: Op, state: State):
+        state.status = "return"
+        if op.operands:
+            state.retval = self.value_of(state, op.operands[0])
+            place = state.retval.expr
+            if isinstance(place, Place) and not place.is_null:
+                cell = self.cells[place.cell]
+                if not cell.external:
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "dangling-return",
+                        f"関数内の `{cell.name}` を指すポインタを返している"
+                        "（呼び出し元では寿命が尽きている）",
+                        op.header.strip(),
+                    )
+        return None
+
+    def op_cir_trap(self, op: Op, state: State):
+        if "implicit" in op.header:
+            # 値を返すはずの関数が、返さずに終わりに達している。
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "missing-return",
+                "値を返さずに関数の終わりに達している",
+                op.header.strip(),
+            )
+        else:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "unreachable",
+                "到達してはいけない箇所に到達した",
+                op.header.strip(),
+            )
+        state.status = "return"
+        return None
+
+    def op_cir_vtable_address_point(self, op: Op, state: State):
+        """仮想関数表の位置。構築子が vptr に書き込む値。
+
+        中身は追わない。場所としてだけ置いておけば、多相クラスの構築子を
+        最後まで読める。仮想呼び出しそのものは、行き先が分からないので別途
+        打ち切られる。
+        The address of a vtable, which a constructor writes into the vptr. Its
+        contents are not followed; holding it as an opaque value is enough to
+        read a polymorphic class's constructor to the end. A virtual call
+        itself stops elsewhere, since its target is not known.
+        """
+        if op.results:
+            state.vals[op.results[0]] = Value(OpaqueType("!cir.vptr"), Opaque())
+        return None
+
+    def op_cir_vtable_get_vptr(self, op: Op, state: State):
+        """オブジェクトの vptr を指す場所。
+
+        構築子はここへ仮想関数表の位置を書き込む。中身は追わないが、書き込み先
+        として場所が要るので、オブジェクトごとに記憶域を1つ用意する。
+        """
+        base = self.value_of(state, op.operands[0]) if op.operands else None
+        if base is None or not isinstance(base.expr, Place) or base.expr.is_null:
+            raise UnsupportedConstruct(f"読み取れない get_vptr: {op.header.strip()}")
+        parent = self.cells[base.expr.cell]
+        cell = self._vptr_cells.get(base.expr.cell)
+        if cell is None:
+            cell = self.new_cell(f"{parent.name}.vptr", PtrType(OpaqueType("!void")), 1)
+            self._vptr_cells[base.expr.cell] = cell
+        if cell not in state.data and cell not in state.ptr_data:
+            self.alloc_state_cell(state, cell, initialized=True)
+        if op.results:
+            state.vals[op.results[0]] = Value(
+                PtrType(OpaqueType("!cir.vptr")), Place(cell, _zero_offset())
+            )
+        return None
+
+    def op_cir_vtable_get_virtual_fn_addr(self, op: Op, state: State):
+        """仮想関数の実体の番地。どの実装になるかは分からない。"""
+        raise UnsupportedConstruct(
+            "仮想呼び出しの行き先は決められない"
+            "（基底の契約を派生が引き継ぐ扱いは、まだ入れていない）"
+        )
+
+    def op_cir_alloc_exception(self, op: Op, state: State):
+        """投げる例外オブジェクトの置き場所。
+
+        中身は追わない。`cir.throw` までのあいだに構築子が走るので、場所として
+        だけ用意しておく。
+        """
+        tym = re.search(r"->\s*(!cir\.ptr<.*?)\s*$", op.header.strip())
+        ty = self.ty(tym.group(1)) if tym else PtrType(OpaqueType("!void"))
+        pointee = ty.pointee if isinstance(ty, PtrType) else OpaqueType("!void")
+        cell = self.new_cell("例外オブジェクト", pointee, 1)
+        self.alloc_state_cell(state, cell, initialized=True)
+        if op.results:
+            state.vals[op.results[0]] = Value(ty, Place(cell, _zero_offset()))
+        return None
+
+    def op_cir_throw(self, op: Op, state: State):
+        """例外を投げる。このパスは正常には戻らない。
+
+        投げた先を追わないので、`throws { false }` と宣言した関数からの送出は
+        捕まえられない。ここで止めるのは「投げる関数の正常系は検証できる」ように
+        するためで、`throw` が本体にあるだけで関数まるごと検証できないのを避ける。
+        An exception leaves on this path. Where it lands is not followed, so a
+        throw out of a function declared `throws { false }` is not caught here.
+        Stopping the path lets the normal paths of a throwing function be
+        verified instead of giving up on the whole function.
+        """
+        if self.no_throw and state.in_try == 0:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "throws",
+                "投げないと宣言した関数が `throw` に達している",
+                op.header.strip(),
+            )
+        self.gaps.append(
+            "`throw` から先（例外が飛んだあと）は検証していない"
+        )
+        state.status = "return"
+        return [state]
+
+    def op_cir_eh_typeid(self, op: Op, state: State):
+        """例外の型 id。捕まえる側の照合に使うだけなので、値は追わない。"""
+        if op.results:
+            state.vals[op.results[0]] = Value(OpaqueType("!u32i"), Opaque())
+        return None
+
+    def op_cir_unreachable(self, op: Op, state: State):
+        return self.op_cir_trap(op, state)
+
+    # ---- 関数呼び出し ----------------------------------------------------
+
+    @staticmethod
+    def _call_arg_notes(header: str) -> list[str]:
+        """呼び出しの型注釈を、引数ごとに切り出す。
+
+        ClangIR は引数の型に `llvm.nonnull` や `llvm.dereferenceable` を付ける。
+        参照引数と、非 static メンバ関数の `this` がこれにあたる。どちらも
+        参照外しできる場所を指していることが呼び出し側の義務である。
+        """
+        head = header.strip()
+        start = head.find(" : (")
+        if start < 0:
+            return []
+        i = start + len(" : (")
+        depth = 0
+        notes: list[str] = []
+        current: list[str] = []
+        while i < len(head):
+            ch = head[i]
+            if ch in "<({[":
+                depth += 1
+            elif ch in ">)}]":
+                if depth == 0:
+                    notes.append("".join(current))
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                notes.append("".join(current))
+                current = []
+                i += 1
+                continue
+            current.append(ch)
+            i += 1
+        return [note.strip() for note in notes if note.strip()]
+
+    def op_cir_call(self, op: Op, state: State):
+        m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+        if m is not None:
+            symbol = _normalise_symbol(m.group(1))
+            operands = op.operands
+        else:
+            # 関数ポインタ経由の呼び出し。行き先を値から引く。
+            indirect = re.search(r"cir\.call\s+(%[\w.]+)\(", op.header)
+            target = (
+                state.vals.get(indirect.group(1)) if indirect is not None else None
+            )
+            if target is None or not isinstance(target.expr, FunctionRef):
+                raise UnsupportedConstruct(f"読み取れない呼び出し: {op.header.strip()}")
+            symbol = target.expr.symbol
+            operands = [name for name in op.operands if name != indirect.group(1)]
+
+        # 戻り値の型を呼び出しの型注釈から取る。
+        ret_ty: Type | None = None
+        rm = re.search(
+            r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$", op.header.strip()
+        )
+        if rm:
+            ret_ty = self.ty(rm.group(1))
+
+        args = [self.value_of(state, name) for name in operands]
+        self._record_call_site(state, symbol, args)
+        # 呼び出しの直前の状態。事後条件の `old(...)` はここで読む。
+        before_call = state.fork()
+
+        # 参照外しできる場所を渡しているか。非 static メンバ関数の `this` と
+        # 参照引数には、ClangIR が `llvm.nonnull` を付ける。これを見ないと、
+        # null や解放済みのオブジェクトに対するメンバ関数の呼び出しが素通りする。
+        # メンバに直に触れば捕まるのに、関数を1枚はさむと消える、という食い違いに
+        # なっていた。
+        for index, note in enumerate(self._call_arg_notes(op.header)):
+            if "llvm.nonnull" not in note or index >= len(args):
+                continue
+            target = args[index].expr
+            if isinstance(target, Place):
+                self.check_access(state, target, op, "受け渡し（呼び出し先が参照外しする引数）")
+
+        callee = self.module.funcs.get(symbol)
+        # スレッドへ渡した記憶域を覚えておく。thread_args は検証器側に持つので、
+        # 呼び出しのあとに記憶域を忘れても消えない。
+        self._track_thread(state, symbol, args, op)
+
+
+        # 移動元のオブジェクトを使っていないか。規格は moved-from を「有効だが
+        # 未規定の状態」としているので、読むこと自体は未定義動作ではない。事前
+        # 条件が課されている操作（unique_ptr::operator* など）は上の engaged で
+        # 捕まるので、ここでは値が当てにならないことだけを報告する。
+        if (
+            callee is not None
+            and callee.special not in ("move-ctor", "move-assign", "dtor")
+            and args
+            and isinstance(args[0].expr, Place)
+            and not args[0].expr.is_null
+        ):
+            moved = state.flags.get((args[0].expr.cell, "moved"))
+            if moved is not None and self._satisfiable([*state.pc, moved]):
+                owner = self.cells.get(args[0].expr.cell)
+                label = owner.name if owner is not None else "そのオブジェクト"
+                self.gaps.append(
+                    f"`{label}` は move したあとのオブジェクトで、"
+                    f"`{demangle(symbol)}` がその値を使っている。"
+                    "規格違反ではないが、値は未規定である"
+                )
+
+        # 戻らない関数。`assert(cond)` は「cond が偽なら __assert_rtn を呼ぶ」
+        # という形で現れるので、ここでパスを打ち切ると、残るパスには cond が
+        # 成り立っていることになる。既存のコードが `<cassert>` で守っている
+        # 箇所を、書き換えずに検証できる。
+        # A function that does not return. `assert(cond)` appears as "call
+        # __assert_rtn if cond is false", so cutting the path here leaves cond
+        # holding on the paths that remain, and existing code guarded with
+        # `<cassert>` can be verified as written.
+        if symbol in _NORETURN_SYMBOLS:
+            state.status = "return"
+            self.assumed_calls.append(f"{demangle(symbol)}（戻らない関数）")
+            return [state]
+
+        # 本体の途中に置かれた表明と仮定。C++26 の contract_assert は文なので
+        # 属性では表せず、本体の無い関数の呼び出しとして残してある。
+        if symbol in ("proof_assert", "proof_assume") and len(args) == 1:
+            cond = self._to_bool(self._value_to_bv(args[0]))
+            if symbol == "proof_assert":
+                self.require(
+                    state, cond, "assert", "本体に書かれた表明が成り立つ", op.header.strip()
+                )
+            else:
+                state.pc.append(cond)
+                self.gaps.append(
+                    "本体に書かれた `proof_assume` を、証明せずに仮定として使った"
+                )
+            return None
+        callee_spec = self.specs.get(symbol)
+        callee = self.module.funcs.get(symbol)
+        if callee_spec is None:
+            # C++ 標準ライブラリは、あらかじめ契約が付いているものとして扱う。
+            reason = stdlib.unsupported_reason(symbol)
+            if reason is not None:
+                raise UnsupportedConstruct(reason)
+            callee_spec = stdlib.lookup(symbol)
+            if callee_spec is not None:
+                self.stdlib_used.append(symbol)
+
+
+
+        # 戻り値は未知の値として置く。
+        result: Value | None = None
+        if ret_ty is not None and not isinstance(ret_ty, VoidType) and op.results:
+            if isinstance(ret_ty, IntType):
+                result = Value(ret_ty, z3.BitVec(self.fresh(f"call.{symbol}"), ret_ty.width))
+            elif isinstance(ret_ty, BoolType):
+                result = Value(ret_ty, z3.Bool(self.fresh(f"call.{symbol}")))
+            elif isinstance(ret_ty, PtrType):
+                # 返ってきたポインタの指す先を、新しい記憶域として用意する。
+                # 呼び出しごとに別の記憶域になる（確保関数は毎回別の領域を返す）。
+                label = stdlib.result_label(symbol) or f"{demangle(symbol)}() の戻り値"
+                if any(c.name == label for c in self.cells.values()):
+                    label = f"{label}#{1 + sum(1 for c in self.cells.values() if c.name.startswith(label))}"
+                allocating = callee_spec is not None and bool(
+                    callee_spec.of_kind("allocates")
+                )
+                cell = self.new_cell(label, ret_ty.pointee, None, external=True)
+                # 確保したばかりの記憶域は不定値を持つ（[basic.indet]）。
+                self.alloc_state_cell(state, cell, initialized=not allocating)
+                if allocating:
+                    self.cells[cell].heap = True
+                    # 確保した大きさが定数なら控える。要素型が定まったところで
+                    # 要素数に直す（`op_cir_cast` の bitcast）。
+                    if args and not isinstance(args[0].expr, (Place, Opaque)):
+                        simplified = z3.simplify(args[0].expr)
+                        if z3.is_bv_value(simplified):
+                            self.cells[cell].alloc_bytes = simplified.as_long()
+                result = Value(ret_ty, Place(cell, _zero_offset()))
+            else:
+                result = Value(ret_ty, Opaque())
+            state.vals[op.results[0]] = result
+
+        if callee_spec is None and re.match(r"^_Z(?:nw|na|dl|da)", symbol):
+            # 確保・解放の関数に見えるのに、既知のどの形にも当たらない。
+            # 黙って外部関数として扱うと、解放漏れの検査が消えてしまう。
+            self.gaps.append(
+                f"`{symbol}` は確保または解放の関数に見えるが、既知の形に当たらない"
+                "（資源の検査が行われていない）"
+            )
+
+        if callee_spec is None:
+            # 契約が無い関数。呼び出し先が何を書き換えたか分からないので、外から
+            # 触れる記憶域はすべて未知に戻す。グローバル変数と、渡したポインタの
+            # 指す先がそれにあたる。戻り値も未知のままにしておけば健全だが、
+            # 呼び出し先で未定義動作が起きないことは何も言えない。
+            self.forget_reachable(state, args)
+            # 印づけは忘却のあとに行う。先に立てると、ここで消えてしまう。
+            self._mark_moved(state, callee, args)
+            self.unchecked_calls.append((symbol, callee is None or not callee.body))
+            return None
+
+        # 仮引数名が要るのは、事前・事後条件や modifies を評価するときだけ。
+        # 資源の指定は this / result / argN でも書けるので、名前が分からなくても進める。
+        needs_bindings = bool(
+            callee_spec.of_kind("requires")
+            or callee_spec.of_kind("ensures")
+            or callee_spec.of_kind("modifies")
+            or callee_spec.of_kind("returns_pred")
+        )
+        try:
+            bindings = self._callee_bindings(symbol, callee, callee_spec, args)
+        except UnsupportedConstruct:
+            if needs_bindings:
+                raise
+            bindings = {}
+
+        # 自分自身を呼んでいるなら、測度が減ることを確かめる。これで再帰が
+        # 有限で終わることが言える。
+        if symbol == self.current_symbol and self.entry_measures:
+            self.recursive_calls += 1
+            call_bindings = bindings or self._callee_bindings(
+                symbol, callee, callee_spec, args
+            )
+            for clause, entry_value in self.entry_measures:
+                here = self.eval_spec(
+                    clause.expr, state, None, bindings=call_bindings, local_scope=False
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases-bound",
+                        message=f"再帰の測度 `{clause.source}` が 0 以上である",
+                        condition=self._to_bv(entry_value) >= 0,
+                        path=state.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases",
+                        message=f"再帰呼び出しで測度 `{clause.source}` が減る",
+                        condition=self._to_bv(here) < self._to_bv(entry_value),
+                        path=state.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+
+        # 渡したポインタを、呼び出し先が関数より長く生きるところへ入れる。
+        # 局所変数のアドレスを渡すと、この関数を抜けた時点で宙に浮く。
+        for clause in callee_spec.of_kind("escapes"):
+            try:
+                _, place = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            except UnsupportedConstruct:
+                continue
+            if place.is_null or not self._is_local(place.cell):
+                continue
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "dangling-store",
+                f"局所変数 `{self.cells[place.cell].name}` のアドレスを "
+                f"`{callee_spec.name}` へ渡している。呼び出し先はこれを関数より"
+                "長く生きるところへ入れる",
+                op.header.strip(),
+            )
+
+        # 呼び出し側の義務: 呼び出し先の事前条件を満たすこと。
+        for clause in callee_spec.of_kind("requires"):
+            self.obligations.append(
+                Obligation(
+                    kind="call-precondition",
+                    message=f"`{callee_spec.name}` の事前条件 `{clause.source}` を呼び出し前に満たす",
+                    condition=self.eval_spec(clause.expr, state, None, bindings=bindings, local_scope=False),
+                    path=state.path,
+                    detail=op.header.strip(),
+                    loc=op.loc,
+                )
+            )
+
+        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
+        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
+        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
+        # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
+        if (
+            callee_spec.of_kind("summarized")
+            and not callee_spec.of_kind("modifies")
+            and not callee_spec.of_kind("readonly")
+        ):
+            self.forget_reachable(state, args, invalidate=False)
+        elif (
+            callee_spec.clauses
+            and all(c.origin == "inferred" for c in callee_spec.clauses)
+            and not callee_spec.of_kind("modifies")
+        ):
+            # 効果は読み取れたが、本体の中に契約の無い呼び出しが残っていて
+            # 読み切れていない。読み取れた効果のほかに何をするか分からないので、
+            # 契約の無い関数と同じく、届く記憶域をすべて捨てる。効果が1つでも
+            # 付いたとたんに検査が消える、という向きの誤りを防ぐ。
+            self.forget_reachable(state, args, invalidate=True)
+
+        # 資源の取得・解放を状態に反映する。
+        self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
+
+        # 呼び出し先が書き換える記憶域の内容を、未知の値に戻す。`modifies` に
+        # 挙がっていないものは変わらないので、呼び出し元の知識をそのまま保てる。
+        for clause in callee_spec.of_kind("modifies"):
+            expr = clause.expr
+            if isinstance(expr, (spec_mod.Range, spec_mod.Index)):
+                target = self._spec_place(expr.base, state, bindings)
+                if target is None:
+                    continue
+                if isinstance(expr, spec_mod.Index):
+                    low = high = self._offset_of(
+                        self.eval_spec(
+                            expr.index, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                else:
+                    low = self._offset_of(
+                        self.eval_spec(
+                            expr.low, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                    high = self._offset_of(
+                        self.eval_spec(
+                            expr.high, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                self.reset_range(state, target, target.offset + low, target.offset + high)
+                continue
+            # `modifies { *this.data_ }` のように、資源の指定では書けない形も
+            # 書き換え先として指せる。まず式の指す場所として読み、だめなら
+            # 資源の指定として読む。
+            place = None
+            # `*p` は「p の指す先」なので、場所としては `p` の値を読む。
+            inner = clause.expr
+            if isinstance(inner, spec_mod.Unary) and inner.op == "*":
+                inner = inner.operand
+            try:
+                place = self._spec_place(inner, state, bindings)
+            except UnsupportedConstruct:
+                place = None
+            if place is None:
+                # 指す先まで辿れないときは、その式の根にあるオブジェクトを
+                # まるごと未知にする。狭く当てられないなら広く当てるほうが
+                # 安全側になる。
+                base = clause.expr
+                while True:
+                    if isinstance(base, spec_mod.Unary):
+                        base = base.operand
+                    elif isinstance(base, spec_mod.Member):
+                        base = base.base
+                    elif isinstance(base, (spec_mod.Index, spec_mod.Range)):
+                        base = base.base
+                    else:
+                        break
+                try:
+                    place = self._spec_place(base, state, bindings)
+                except UnsupportedConstruct:
+                    place = None
+            if place is None:
+                _, place = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            if not place.is_null:
+                for cell in self.with_members({place.cell}):
+                    self.forget_cell(state, cell)
+
+        # ロックを保持したまま、待つ操作を呼んでいないか。他のスレッドはその
+        # あいだロックを取れないので、待ち時間が呼び出し先の都合で決まる。
+        if callee_spec.of_kind("blocking"):
+            # 待つあいだ手放されるロックは数えない。`condition_variable::wait` は
+            # 渡したロックを保持して呼ぶことが規格の事前条件なので
+            # （[thread.condition.condvar]/7）、これを数えると正しい用法が
+            # すべて誤りになる。
+            released = set()
+            for arg in args[1:]:
+                if not isinstance(arg.expr, Place):
+                    continue
+                owned = state.owns.get(arg.expr.cell)
+                if owned:
+                    released.add(owned)
+                guard = self.cells.get(arg.expr.cell)
+                if guard is not None:
+                    released.add(guard.name)
+            holding = sorted(
+                name
+                for name, kind in state.held.items()
+                if kind.startswith("lock") and name not in released
+            )
+            if holding:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "blocking-while-locked",
+                    f"`{callee_spec.name}` は待つ操作だが、"
+                    + "、".join(holding)
+                    + " を保持したまま呼んでいる",
+                    op.header.strip(),
+                )
+
+        # 例外が飛びうる呼び出し。自分が「投げない」と宣言していて、try の外なら、
+        # その例外は関数の外へ出てしまう。
+        if self.no_throw and state.in_try == 0:
+            for clause in callee_spec.of_kind("throws"):
+                condition = self.eval_spec(
+                    clause.expr, state, result, bindings=bindings, local_scope=False
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="throws",
+                        message=f"`{callee_spec.name}` が例外を投げる条件 "
+                        f"`{clause.source}` が成り立たない",
+                        condition=z3.Not(self._to_bool(condition)),
+                        path=state.path,
+                        detail=op.header.strip(),
+                        loc=op.loc,
+                    )
+                )
+
+        # 呼び出し側の仮定: 呼び出し先の事後条件。`old(...)` は、この呼び出しの
+        # 直前の状態で読む。
+        self._old_state = before_call
+        for clause in callee_spec.of_kind("ensures"):
+            names = {"result"}
+            if clause.result_name:
+                names.add(clause.result_name)
+            saved = self._result_names
+            self._result_names = names
+            self._old_allowed = True
+            try:
+                state.pc.append(
+                    self.eval_spec(clause.expr, state, result, bindings=bindings, local_scope=False)
+                )
+            finally:
+                self._result_names = saved
+                self._old_allowed = False
+        self._old_state = None
+
+        # 呼び出し先がメンバ関数なら、戻ってきた時点でそのオブジェクトの型の
+        # 不変条件が成り立っている。公開メンバ関数の出口で証明義務にしているので
+        # 仮定してよい。これがないと、局所で構築したオブジェクトについて呼び出し
+        # 側が不変条件を使えず、`full()` で確かめた直後の `push()` すら通らない。
+        if args and isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+            place = args[0].expr
+            info = self.cells.get(place.cell)
+            record = self._record_name(info.declared_ty) if info is not None else None
+            tspec = self.type_spec_for(record)
+            if tspec is not None:
+                record_text = info.declared_ty if info is not None else ""
+                binds = self._type_invariant_bindings(state, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        state.pc.append(
+                            self.eval_spec(
+                                clause.expr, state, None, bindings=binds, local_scope=False
+                            )
+                        )
+                    except UnsupportedConstruct:
+                        continue
+
+        self.assumed_calls.append(callee_spec.name)
+
+        # 失敗して null を返しうる関数（malloc、fopen など）。呼び出し元が
+        # 戻り値を確かめているかどうかを見るため、null のパスも作る。
+        if (
+            callee_spec.of_kind("may_return_null")
+            and result is not None
+            and isinstance(result.expr, Place)
+            and not result.expr.is_null
+            and op.results
+        ):
+            failed = state.fork()
+            failed.vals[op.results[0]] = Value(result.ty, null_place())
+            label = self.cells[result.expr.cell].name
+            failed.pc.append(z3.Bool(f"null.{callee_spec.name}() の戻り値"))
+            # 失敗したのだから、資源は確保されていない。
+            failed.held.pop(label, None)
+            return [state, failed]
+
+        return None
+
+    def _callee_bindings(
+        self,
+        symbol: str,
+        callee: Func | None,
+        callee_spec: spec_mod.FunctionSpec,
+        args: list[Value],
+    ) -> dict[str, Value]:
+        """呼び出し先の仮引数名と実引数を対応づける。"""
+        # メンバ関数の契約では `this` でレシーバを、`argN` で各実引数を指せる。
+        base = {f"arg{i}": value for i, value in enumerate(args)}
+        if args:
+            base["this"] = args[0]
+        names = [n for n in callee_spec.param_names if n]
+        if len(names) < len(args) and callee is not None:
+            inferred = self._infer_param_names(callee)
+            names = [inferred.get(ssa, f"arg{i}") for i, (ssa, _) in enumerate(callee.params)]
+        if len(names) < len(args):
+            if base:
+                return base
+            raise UnsupportedConstruct(f"`{symbol}` の仮引数名が分からないため契約を適用できない")
+        return {**base, **dict(zip(names, args, strict=False))}
+
+    # ---- ループ ----------------------------------------------------------
+
+    def _loop_regions(self, op: Op) -> tuple[list[Op], list[Op], list[Op]]:
+        """ループ演算から (条件, 本体, 更新) のリージョンを取り出す。"""
+        if op.name == "cir.for":
+            return op.region("cond"), op.region("body"), op.region("step")
+        if op.name == "cir.while":
+            return op.region(0), op.region(1), []
+        if op.name == "cir.do":
+            return op.region(1), op.region(0), []
+        raise UnsupportedConstruct(f"未対応のループ `{op.name}`")
+
+    def op_cir_for(self, op: Op, state: State):
+        return self._exec_loop(op, state)
+
+    def op_cir_while(self, op: Op, state: State):
+        return self._exec_loop(op, state)
+
+    def op_cir_do(self, op: Op, state: State):
+        return self._exec_loop(op, state, do_while=True)
+
+    def _exec_loop(self, op: Op, state: State, *, do_while: bool = False) -> list[State]:
+        index = self._loop_counter
+        self._loop_counter += 1
+        self.loop_count += 1
+        invariants = self.fspec.invariants_for(index) if self.fspec else []
+        measures = self.fspec.decreases_for(index) if self.fspec else []
+        if measures:
+            self.loops_with_measure += 1
+
+        # ロックを保持したままのループが止まる保証がなければ、他のスレッドは
+        # そのあいだ待たされ続ける。測度を与えれば止まることを証明できる。
+        holding = sorted(
+            name for name, kind in state.held.items() if kind.startswith("lock")
+        )
+        if holding and not measures:
+            self.gaps.append(
+                "ロック（" + "、".join(holding) + "）を保持したままのループに"
+                "停止性の測度が無い。止まる保証がないと、ほかのスレッドが待たされ続ける"
+            )
+        if invariants or measures:
+            # ループ不変条件でも `old` を使えるようにする。入口からどう変わったか
+            # を述べるには要る（SPARK の 'Loop_Entry に当たる）。
+            saved_old = self._old_allowed
+            self._old_allowed = True
+            try:
+                return self._loop_with_invariant(
+                    op, state, invariants, measures, index, do_while=do_while
+                )
+            finally:
+                self._old_allowed = saved_old
+        return self._loop_unrolled(op, state, do_while=do_while)
+
+    def _eval_cond_region(self, cond_ops: list[Op], states: list[State]) -> list[tuple[State, z3.BoolRef]]:
+        out = []
+        for st in self.exec_ops(cond_ops, states):
+            value = st.vals.get("__condition__")
+            if value is None:
+                raise UnsupportedConstruct("ループ条件 (`cir.condition`) が見つからない")
+            out.append((st, self.as_bool(value)))
+        return out
+
+    def _loop_unrolled(self, op: Op, state: State, *, do_while: bool) -> list[State]:
+        cond_ops, body_ops, step_ops = self._loop_regions(op)
+        limit = (self.fspec.unroll if self.fspec and self.fspec.unroll is not None else self.default_unroll)
+
+        exits: list[State] = []
+        actives = [state]
+        for iteration in range(limit):
+            next_actives: list[State] = []
+            for st in actives:
+                if do_while and iteration == 0:
+                    pairs = [(st, z3.BoolVal(True))]
+                else:
+                    pairs = self._eval_cond_region(cond_ops, [st.fork()])
+                for cst, cond in pairs:
+                    exit_state = cst.fork()
+                    exit_state.pc.append(z3.Not(cond))
+                    if self._satisfiable(exit_state.pc):
+                        exits.append(exit_state)
+
+                    enter = cst.fork()
+                    enter.pc.append(cond)
+                    if not self._satisfiable(enter.pc):
+                        continue
+                    for bst in self.exec_ops(body_ops, [enter]):
+                        if bst.status == "return":
+                            exits.append(bst)
+                            continue
+                        if bst.status == "break":
+                            bst.status = "run"
+                            exits.append(bst)
+                            continue
+                        bst.status = "run"
+                        for sst in self.exec_ops(step_ops, [bst]) if step_ops else [bst]:
+                            if sst.status == "return":
+                                exits.append(sst)
+                            else:
+                                sst.status = "run"
+                                next_actives.append(sst)
+            actives = next_actives
+            if not actives:
+                break
+
+        if actives:
+            self.gaps.append(
+                f"`{op.name}` を {limit} 回展開しても終わらないパスがある。"
+                "`invariant` と `decreases` を与えるか、`unroll` を増やすこと"
+            )
+        return exits
+
+    def _externally_visible(self, cell: int) -> bool:
+        """その記憶域が、関数の外から見えるか。
+
+        引数が指す先、グローバル変数、確保した記憶域がこれにあたる。局所変数は
+        関数を抜ければ消えるので、`modifies` の対象にならない。
+        """
+        info = self.cells.get(cell)
+        if info is None:
+            return False
+        return info.external or info.heap
+
+    def _declared_modifies(
+        self, fspec: spec_mod.FunctionSpec, states: list[State]
+    ) -> set[int]:
+        """`modifies` に挙げられた記憶域。"""
+        allowed: set[int] = set()
+        if not states:
+            return allowed
+        state = states[0]
+        for clause in fspec.of_kind("modifies"):
+            expr = clause.expr
+            base = expr.base if isinstance(expr, (spec_mod.Index, spec_mod.Range)) else expr
+            place = self._entry_place(base, state)
+            if place is not None and not place.is_null:
+                allowed |= self.with_members({place.cell})
+        return allowed
+
+    def _entry_place(self, expr, state: State) -> Place | None:
+        """契約に書かれた名前が、入口の時点で指していた場所。
+
+        同名の局所変数ではなく引数のほうを見る。`modifies { p }` の `p` は、
+        関数に入ってきたときのポインタを指す。
+        """
+        # `modifies { *this.data }` のように、メンバが指す先も挙げられる。
+        if isinstance(expr, spec_mod.Member):
+            base = self._entry_place(expr.base, state)
+            if base is None:
+                return None
+            ident = self.member_cell_for(state, base, expr.name)
+            return None if ident is None else Place(ident, _zero_offset())
+        if isinstance(expr, spec_mod.Unary) and expr.op == "*":
+            inner = self._entry_place(expr.operand, state)
+            if inner is None or inner.is_null:
+                return None
+            table = state.ptr_data.get(inner.cell, {})
+            key = self._offset_key(inner.offset)
+            if key is not None and key in table and not table[key].is_null:
+                return table[key]
+            return None
+        if not isinstance(expr, spec_mod.Ref):
+            return None
+        if expr.name in self.entry_ssa:
+            value = state.vals.get(self.entry_ssa[expr.name])
+            if value is not None and isinstance(value.expr, Place):
+                return value.expr
+            return None
+        if expr.name in self.global_cells:
+            return Place(self.global_cells[expr.name], _zero_offset())
+        return None
+
+    def _calls_without_contract(self, ops: list[Op]) -> bool:
+        """このリージョンに、契約の無い関数の呼び出しがあるか。"""
+        found = False
+
+        def walk(op_list: list[Op]) -> None:
+            nonlocal found
+            for op in op_list:
+                if op.name == "cir.call":
+                    m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                    symbol = _normalise_symbol(m.group(1)) if m else None
+                    if symbol is None or (
+                        symbol not in self.specs and stdlib.lookup(symbol) is None
+                    ):
+                        found = True
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+        return found
+
+    def _collect_assigned_cells(
+        self, ops: list[Op], state: State
+    ) -> tuple[set[int], set[int]]:
+        """リージョン内で書き換えられる記憶域セルを集める。
+
+        2 つに分けて返す。前者は書き込みで中身が変わるもの、後者は呼び出しに
+        渡すことで中身も状態（要素数・世代・旗）も変わりうるもの。
+        書き込みは中身を変えるだけで、領域の大きさは変えない。`size p` と宣言
+        した領域の大きさまで落とすと、`check_bounds` が大きさを引けなくなり、
+        境界の検査が黙って行われなくなる。
+
+        ループに入る前の時点では、本体の中で作られるポインタ（`p[k]` など）の
+        行き先までは分からない。その場合は、外から触れる記憶域をすべて書き換え
+        られうるものとして扱う。局所の変数は追えるので、不変条件は使える。
+        """
+        stored: set[int] = set()
+        called: set[int] = set()
+        unresolved = False
+        # ループの中で宣言した変数。反復ごとに作り直されるので、入る前の知識を
+        # 捨てる必要はない。これを「行き先が分からない書き込み」に数えると、
+        # 読むだけのポインタ引数に偽のフレーム条件違反が出る。
+        local_slots: set[str] = set()
+
+        def walk(op_list: list[Op]) -> None:
+            nonlocal unresolved
+            for op in op_list:
+                if op.name == "cir.alloca" and op.results:
+                    local_slots.add(op.results[0])
+                elif op.name == "cir.store":
+                    target = op.operands[1] if len(op.operands) > 1 else None
+                    value = state.vals.get(target) if target else None
+                    if value is not None and isinstance(value.expr, Place):
+                        stored.add(value.expr.cell)
+                    elif target not in local_slots:
+                        unresolved = True
+                elif op.name == "cir.call":
+                    # 呼び出しも記憶域を書き換える。`v.pop_back()` は `cir.store`
+                    # を出さないが、要素数も世代も変える。渡したオブジェクトを
+                    # 書き換えられうるものとして扱わないと、ループに入る前に
+                    # 分かっていた要素数が、任意の反復でもそのまま使えてしまう。
+                    for operand in op.operands:
+                        value = state.vals.get(operand)
+                        if value is not None and isinstance(value.expr, Place):
+                            if not value.expr.is_null:
+                                called.add(value.expr.cell)
+                        elif operand not in state.vals and operand not in local_slots:
+                            # ループの中で作られた引数。行き先が分からない。
+                            unresolved = True
+                            called.update(self._reachable_cells())
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+
+        if unresolved:
+            # 安全側に倒して、ポインタ経由で届く記憶域をまとめて未知にする。
+            stored |= self._reachable_cells()
+        return stored, called
+
+    def _reachable_cells(self) -> set[int]:
+        """外から触れうる記憶域をまとめて指す。"""
+        found = {
+            ident for ident, cell in self.cells.items() if cell.external or cell.heap
+        }
+        found |= set(self.global_cells.values())
+        found |= set(self.member_cells.values())
+        return found
+
+    def _loop_with_invariant(
+        self,
+        op: Op,
+        state: State,
+        invariants: list[spec_mod.Clause],
+        measures: list[spec_mod.Clause],
+        index: int,
+        *,
+        do_while: bool,
+    ) -> list[State]:
+        cond_ops, body_ops, step_ops = self._loop_regions(op)
+
+        # (1) ループ開始時に不変条件が成り立つこと。
+        for clause in invariants:
+            self.obligations.append(
+                Obligation(
+                    kind="invariant-entry",
+                    message=f"ループ {index} の不変条件 `{clause.source}` が初回到達時に成立する",
+                    condition=self.eval_spec(clause.expr, state, None),
+                    path=state.path,
+                    detail=f"{clause.line} 行目",
+                )
+            )
+
+        # (2) 任意の反復の先頭を表す状態を作る。書き換えられるセルを未知の値に置く。
+        stored, called = self._collect_assigned_cells(body_ops + step_ops, state)
+        assigned = self.with_members(stored | called)
+        called = self.with_members(called)
+        arbitrary = state.fork()
+        arbitrary.pc = list(state.pc)
+        for cell in assigned:
+            c = self.cells.get(cell)
+            if c is None:
+                continue
+            try:
+                sort = self.bv_sort(c.elem_ty)
+            except UnsupportedConstruct:
+                sort = None
+            if sort is not None:
+                arbitrary.data[cell] = z3.Array(
+                    self.fresh(f"loop{index}.{c.name}"), IDX, sort
+                )
+            arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            if cell in arbitrary.ptr_data:
+                arbitrary.ptr_data[cell] = {}
+            if cell not in called:
+                continue
+            # 呼び出しに渡したものは、個数と状態も変わりうる。書き込みだけなら
+            # 中身が変わるだけなので、領域の大きさはそのまま残す。
+            arbitrary.counters = {
+                k: v for k, v in arbitrary.counters.items() if k[0] != cell
+            }
+            arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
+
+        # 本体に契約の無い呼び出しがあるなら、外から届く記憶域もすべて捨てる。
+        if self._calls_without_contract(body_ops + step_ops):
+            self.forget_reachable(arbitrary, [])
+        for clause in invariants:
+            arbitrary.pc.append(self.eval_spec(clause.expr, arbitrary, None))
+
+        exits: list[State] = []
+        for cst, cond in self._eval_cond_region(cond_ops, [arbitrary]):
+            # 条件が偽ならループを抜ける。
+            exit_state = cst.fork()
+            exit_state.pc.append(z3.Not(cond))
+            if self._satisfiable(exit_state.pc):
+                exits.append(exit_state)
+
+            enter = cst.fork()
+            enter.pc.append(cond)
+            if not self._satisfiable(enter.pc):
+                continue
+
+            # 停止性を示す測度。反復に入る前の値を控えておく。
+            before = [self.eval_spec(clause.expr, enter, None) for clause in measures]
+            for clause, value in zip(measures, before, strict=True):
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases-bound",
+                        message=f"ループ {index} の測度 `{clause.source}` が 0 以上である",
+                        condition=self._to_bv(value) >= 0,
+                        path=enter.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+
+            for bst in self.exec_ops(body_ops, [enter]):
+                if bst.status == "return":
+                    exits.append(bst)
+                    continue
+                if bst.status == "break":
+                    bst.status = "run"
+                    exits.append(bst)
+                    continue
+                bst.status = "run"
+                for sst in self.exec_ops(step_ops, [bst]) if step_ops else [bst]:
+                    if sst.status == "return":
+                        exits.append(sst)
+                        continue
+                    sst.status = "run"
+                    # (3) 1反復回したあとも不変条件が保たれること。
+                    for clause in invariants:
+                        self.obligations.append(
+                            Obligation(
+                                kind="invariant-preserved",
+                                message=f"ループ {index} の不変条件 `{clause.source}` が反復で保たれる",
+                                condition=self.eval_spec(clause.expr, sst, None),
+                                path=sst.path,
+                                detail=f"{clause.line} 行目",
+                            )
+                        )
+                    # (4) 測度が真に減ること。これで停止性が言える。
+                    for clause, value in zip(measures, before, strict=True):
+                        after = self.eval_spec(clause.expr, sst, None)
+                        self.obligations.append(
+                            Obligation(
+                                kind="decreases",
+                                message=f"ループ {index} の測度 `{clause.source}` が反復で減る",
+                                condition=self._to_bv(after) < self._to_bv(value),
+                                path=sst.path,
+                                detail=f"{clause.line} 行目",
+                            )
+                        )
+        return exits
+
+    # -- 充足可能性の簡易判定 ----------------------------------------------
+
+    def _satisfiable(self, constraints: list) -> bool:
+        """そのパス条件を満たす入力があるか。
+
+        分岐のたびに呼ぶので、まず簡約で片が付くかを見る（展開後の条件は定数に
+        なることが多い）。残ったものは結果を覚えておき、同じ条件を解き直さない。
+        判定できなかった場合は到達可能として扱い、その旨を記録する。
+        """
+        if not constraints:
+            return True
+        combined = z3.simplify(z3.And(*constraints))
+        if z3.is_true(combined):
+            return True
+        if z3.is_false(combined):
+            return False
+
+        key = combined.sexpr()
+        cached = self._sat_cache.get(key)
+        if cached is not None:
+            return cached
+
+        solver = z3.Solver()
+        solver.set("timeout", self.timeout_ms)
+        solver.add(combined)
+        outcome = solver.check()
+        if outcome == z3.unknown:
+            self.gaps.append(
+                "パスに到達できるかどうかを判定できなかった（解答時間が尽きた）"
+            )
+        result = outcome != z3.unsat
+        self._sat_cache[key] = result
+        return result
+
+    # -- 仕様の式を Z3 式に変換 --------------------------------------------
+
+    def eval_spec(
+        self,
+        expr: spec_mod.Expr,
+        state: State,
+        retval: Value | None,
+        *,
+        bindings: dict[str, Value] | None = None,
+        local_scope: bool = True,
+        env: dict[str, object] | None = None,
+    ):
+        """仕様の式を評価する。
+
+        式中の整数は「桁あふれしない整数」として扱いたいので、CIR の値を
+        SPEC_WIDTH ビットへ拡張したうえでビットベクタ算術で解釈する。数学的な
+        整数（Z3 の Int）を使うとビット演算との混在で解けなくなるため、理論を
+        ビットベクタに揃えている。
+        """
+        node = expr
+        env = dict(env or {})
+        def recur(e, extra=None):
+            return self.eval_spec(
+                e,
+                state,
+                retval,
+                bindings=bindings,
+                local_scope=local_scope,
+                env={**env, **(extra or {})},
+            )
+
+        if isinstance(node, spec_mod.Lambda):
+            # `ensures { λ r. ... }` の形。束縛する相手は戻り値。
+            if retval is None:
+                raise UnsupportedConstruct("λ を書けるのは、戻り値を束縛する事後条件だけ")
+            return recur(node.body, {node.param: self._value_to_bv(retval)})
+
+        if isinstance(node, spec_mod.Let):
+            return recur(node.body, {node.name: recur(node.value)})
+
+        if isinstance(node, spec_mod.Num):
+            return z3.BitVecVal(node.value, self.spec_width)
+
+        if isinstance(node, spec_mod.Real):
+            # 型は比べる相手に合わせるので、倍精度で持っておく。
+            return Value(FloatType("double", 64), z3.FPVal(node.value, z3.FPSort(11, 53)))
+
+        if isinstance(node, spec_mod.Ref):
+            if node.name in env:
+                return env[node.name]
+            return self._lookup_spec_name(node.name, state, retval, bindings, local_scope)
+
+        if isinstance(node, spec_mod.Unary):
+            if node.op == "¬":
+                return z3.Not(self._to_bool(recur(node.operand)))
+            if node.op == "*":
+                return self._spec_deref(recur(node.operand), state)
+            inner = self._to_bv(recur(node.operand))
+            return -inner if node.op == "-" else inner
+
+        if isinstance(node, spec_mod.Binary):
+            op = node.op
+            if op in ("×", "∨", "→"):
+                lhs = self._logical_operand(recur(node.lhs), op, node.lhs)
+                # 右側が読めないときは、左側で話が尽きていないかを見る。C++ の
+                # 短絡評価と同じで、`p ≢ nullptr × *p > 0` のように「確かめて
+                # から使う」書き方をそのまま許すために要る。先に左を調べると
+                # 節ごとに求解が増えるので、読めなかったときだけ調べる。
+                # When the right side cannot be read, the left side may already
+                # settle the matter, as C++ short-circuits, so that
+                # `p ≢ nullptr × *p > 0` -- check first, then use -- can be
+                # written as it reads. The check runs only on failure, so that
+                # an ordinary clause costs no extra solving.
+                try:
+                    rhs = self._logical_operand(recur(node.rhs), op, node.rhs)
+                except UnsupportedConstruct:
+                    # 右側が読めなかった。左側で話が尽きているなら、読む必要も
+                    # ない。求解を1回だけここで使う。
+                    if op == "∨":
+                        if not self._satisfiable([*state.pc, z3.Not(lhs)]):
+                            return lhs
+                    elif not self._satisfiable([*state.pc, lhs]):
+                        return lhs if op == "×" else z3.BoolVal(True)
+                    raise
+                if op == "×":
+                    return z3.And(lhs, rhs)
+                if op == "∨":
+                    return z3.Or(lhs, rhs)
+                return z3.Implies(lhs, rhs)
+
+            lhs = recur(node.lhs)
+            rhs = recur(node.rhs)
+
+            if self._is_fp(lhs) or self._is_fp(rhs):
+                return self._fp_compare(op, lhs, rhs)
+
+            if op in ("≡", "≢"):
+                if isinstance(lhs, Value) or isinstance(rhs, Value):
+                    # ポインタの比較。場所が同じかどうかで決まる。
+                    same = self._places_equal(lhs, rhs)
+                    return same if op == "≡" else z3.Not(same)
+                if z3.is_bool(lhs) or z3.is_bool(rhs):
+                    left, right = self._to_bool(lhs), self._to_bool(rhs)
+                else:
+                    left, right = self._to_bv(lhs), self._to_bv(rhs)
+                return (left == right) if op == "≡" else (left != right)
+
+            left, right = self._to_bv(lhs), self._to_bv(rhs)
+            table = {
+                "+": lambda: left + right,
+                "-": lambda: left - right,
+                "*": lambda: left * right,
+                "/": lambda: self._spec_div(left, right, "/", state),
+                "%": lambda: self._spec_div(left, right, "%", state),
+                "<<": lambda: left << right,
+                ">>": lambda: left >> right,
+                "<": lambda: left < right,
+                "≤": lambda: left <= right,
+                ">": lambda: left > right,
+                "≥": lambda: left >= right,
+            }
+            if op not in table:
+                raise UnsupportedConstruct(f"仕様で未対応の演算子 `{op}`")
+            return table[op]()
+
+        if isinstance(node, spec_mod.Index):
+            base = recur(node.base)
+            place = base.expr if isinstance(base, Value) else None
+            if not isinstance(place, Place) or place.is_null:
+                raise UnsupportedConstruct(f"`{node}` の添字を取る相手が記憶域を指していない")
+            cell = self.cells.get(place.cell)
+            if cell is None:
+                raise UnsupportedConstruct(f"`{node}` の記憶域が分からない")
+            if isinstance(cell.elem_ty, PtrType):
+                raise UnsupportedConstruct(
+                    f"`{node}` はポインタの配列で、仕様からはまだ読めない"
+                )
+            idx = self._to_offset(recur(node.index))
+            spot = Place(place.cell, place.offset + idx)
+            return self._value_to_bv(self.load_mem(state, spot, cell.elem_ty))
+
+        if isinstance(node, spec_mod.Quant):
+            # 有界量化は `∀ i. 0 ≤ i × i < n → …` の形で書く。束縛変数は仕様の
+            # 幅のビットベクタにし、添字に使うときに記憶域の幅へ揃える。
+            var = z3.BitVec(f"{node.kind}{node.var}#{self._quant_depth}", self.spec_width)
+            self._quant_depth += 1
+            try:
+                body = self._to_bool(recur(node.body, {node.var: var}))
+            finally:
+                self._quant_depth -= 1
+            return z3.ForAll([var], body) if node.kind == "∀" else z3.Exists([var], body)
+
+        if isinstance(node, spec_mod.Member):
+            base = recur(node.base)
+            place = base.expr if isinstance(base, Value) else None
+            if not isinstance(place, Place) or place.is_null:
+                raise UnsupportedConstruct(
+                    f"`{node}` のメンバを取り出す相手が、記憶域を指していない"
+                )
+            parent = self.cells.get(place.cell)
+            if parent is None:
+                raise UnsupportedConstruct(f"`{node}` の記憶域が分からない")
+            ident = self.member_cell_for(state, place, node.name)
+            if ident is None:
+                raise UnsupportedConstruct(
+                    f"`{node}` はこの関数が触れていないメンバなので、契約から参照できない"
+                )
+            member = self.cells[ident]
+            spot = Place(ident, _zero_offset())
+            if isinstance(member.elem_ty, PtrType):
+                table = state.ptr_data.get(ident, {})
+                key = self._offset_key(spot.offset)
+                if key is not None and key in table:
+                    return Value(member.elem_ty, table[key])
+                raise UnsupportedConstruct(f"`{node}` にはまだ値が入っていない")
+            return self._value_to_bv(self.load_mem(state, spot, member.elem_ty))
+
+        if isinstance(node, spec_mod.Cond):
+            return z3.If(
+                self._to_bool(recur(node.cond)),
+                recur(node.then),
+                recur(node.otherwise),
+            )
+
+        if isinstance(node, spec_mod.Call):
+            if node.name == "separated" and len(node.args) >= 2:
+                # 領域がどの 2 つを取っても重ならないこと（ACSL の \separated）。
+                # memcpy や strcpy は重なりを未定義としているので、呼び出し側の
+                # 証明義務になる。
+                spans = [self._spec_span(a, state, bindings, local_scope, env) for a in node.args]
+                parts = []
+                for i in range(len(spans)):
+                    for j in range(i + 1, len(spans)):
+                        parts.append(self._spans_disjoint(spans[i], spans[j]))
+                return z3.And(*parts) if len(parts) > 1 else parts[0]
+
+            if node.name == "old" and len(node.args) == 1:
+                # 関数に入ってきたときの値。事後条件で「1 増えた」のような
+                # 相対的な性質を書くために使う。
+                if not self._old_allowed:
+                    raise UnsupportedConstruct(
+                        "`old` は事後条件でだけ使える（事前条件では、その値がいまの値である）"
+                    )
+                return self.eval_spec(
+                    node.args[0],
+                    self._at_entry(state),
+                    retval,
+                    bindings=bindings,
+                    local_scope=local_scope,
+                    env=env,
+                )
+            args = [recur(a) for a in node.args]
+            if node.name == "abs" and len(args) == 1:
+                x = self._to_bv(args[0])
+                return z3.If(x >= 0, x, -x)
+            if node.name in ("min", "max") and len(args) == 2:
+                a, b = self._to_bv(args[0]), self._to_bv(args[1])
+                return z3.If(a < b, a, b) if node.name == "min" else z3.If(a < b, b, a)
+            if node.name in ("isnan", "isinf", "isfinite") and len(args) == 1:
+                target = args[0]
+                if not self._is_fp(target):
+                    raise UnsupportedConstruct(f"`{node.name}` は浮動小数点にだけ使える")
+                x = target.expr
+                if node.name == "isnan":
+                    return z3.fpIsNaN(x)
+                if node.name == "isinf":
+                    return z3.fpIsInf(x)
+                return z3.And(z3.Not(z3.fpIsNaN(x)), z3.Not(z3.fpIsInf(x)))
+            if node.name == "cond" and len(args) == 3:
+                return z3.If(self._to_bool(args[0]), args[1], args[2])
+            if len(node.args) == 1:
+                # `engaged this` や `size this` のように、オブジェクトの状態を問う。
+                target = recur(node.args[0])
+                if (
+                    node.name == "bytes_of"
+                    and isinstance(target, Value)
+                    and isinstance(target.expr, Place)
+                ):
+                    # その領域が何バイトあるか。`memcpy` の長さはバイトで数える
+                    # ので、要素数のままでは収まるかどうかを言えない。
+                    return self._region_bytes(state, target.expr)
+                if isinstance(target, Value) and isinstance(target.expr, Place):
+                    if node.name in COUNTER_NAMES:
+                        info = self.cells.get(target.expr.cell)
+                        if (
+                            info is not None
+                            and info.is_array
+                            and info.count is not None
+                            and node.name != "capacity"
+                        ):
+                            # 配列として宣言されているなら、要素数は型に書いて
+                            # ある。呼び出し側が `size a ≡ n` を満たせるように、
+                            # 記号ではなくその値を返す。
+                            return z3.BitVecVal(info.count, self.spec_width)
+                        return self.object_counter(state, target.expr.cell, node.name)
+                    return self.object_flag(state, target.expr.cell, node.name)
+            raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
+
+        raise UnsupportedConstruct(f"仕様で未対応の式 {node}")
+
+    def collect_member_layout(self, ops: list[Op]) -> None:
+        """本体に現れる get_member から、メンバの名前と並び順を控える。"""
+        for op in ops:
+            m = re.search(
+                r'cir\.get_member\s+%[\w.]+\[(\d+)\]\s*\{name = "([^"]*)"\}'
+                r"\s*:\s*(!cir\.ptr<[^>]*>)\s*->\s*(!cir\.ptr<.*?)\s*$",
+                op.header.strip(),
+            )
+            if m is not None:
+                record = m.group(3)
+                inner = record[len("!cir.ptr<") : -1].strip()
+                # 型エイリアスを展開した綴りで引けるよう、揃えておく。
+                try:
+                    key = str(self.ty(inner))
+                except Exception:
+                    key = inner
+                self.member_layout[(key, m.group(2))] = (int(m.group(1)), m.group(4))
+            for region in op.regions:
+                self.collect_member_layout(region.ops)
+
+    def member_cell_for(self, state: State, place: Place, name: str) -> int | None:
+        """親の記憶域からメンバの記憶域を引く。まだ無ければ作る。"""
+        parent = self.cells.get(place.cell)
+        if parent is None:
+            return None
+        wanted = f"{parent.name}.{name}"
+        for (owner, _), ident in self.member_cells.items():
+            if owner == place.cell and self.cells[ident].name == wanted:
+                # 別のパスで作った記憶域は、このパスではまだ中身を持たない。
+                # 引数が複数あると null の場合分けでパスが分かれるので、
+                # ここで用意しておかないと値が読めない。
+                if ident not in state.data and ident not in state.ptr_data:
+                    self.alloc_state_cell(state, ident, initialized=parent.external)
+                return ident
+        # 本体を走る前でも参照できるよう、控えておいた並び順から作る。
+        layout = self.member_layout.get((str(parent.elem_ty), name))
+        if layout is None:
+            # ClangIR に名前が現れないメンバは、契約に書いた並びから引く。
+            record = self._record_name(parent.declared_ty) or self._record_name(
+                str(parent.elem_ty)
+            )
+            if record is not None:
+                layout = next(
+                    (
+                        found
+                        for key in self._record_keys(record)
+                        if (found := self.declared_members.get((key, name))) is not None
+                    ),
+                    None,
+                )
+        if layout is None:
+            return None
+        index, ptr_text = layout
+        ptr_ty = self.ty(ptr_text)
+        if not isinstance(ptr_ty, PtrType):
+            return None
+        pointee = ptr_ty.pointee
+        if isinstance(pointee, ArrayType):
+            element, count = self._flatten_array(pointee)
+            cell = self.new_cell(
+                wanted, element, count, external=parent.external, is_array=True
+            )
+        else:
+            cell = self.new_cell(wanted, pointee, 1, external=parent.external)
+        self.member_cells[(place.cell, index)] = cell
+        self.alloc_state_cell(state, cell, initialized=parent.external)
+        self.cells[cell].scope_depth = parent.scope_depth
+        return cell
+
+    def _spec_span(self, node, state: State, bindings, local_scope, env):
+        """仕様に書かれた領域を (記憶域, 先頭, 末尾) にほどく。
+
+        `p` なら 1 要素分、`p[i]` なら 1 要素分、`p[a .. b]` ならその範囲。
+        """
+        if isinstance(node, spec_mod.Call) and node.name == "bytes" and len(node.args) == 2:
+            # `bytes p n` は p から n バイト。要素の大きさで割って添字に直す。
+            head = self.eval_spec(
+                node.args[0], state, None, bindings=bindings, local_scope=local_scope, env=env
+            )
+            if not (isinstance(head, Value) and isinstance(head.expr, Place)):
+                raise UnsupportedConstruct("`bytes` の第1引数は記憶域を指す式であること")
+            place = head.expr
+            count = self._to_offset(
+                self.eval_spec(
+                    node.args[1], state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+            cell = self.cells.get(place.cell)
+            size = self._element_bytes(cell.elem_ty) if cell is not None else 1
+            width = count.size()
+            elems = z3.UDiv(count + z3.BitVecVal(size - 1, width), z3.BitVecVal(size, width))
+            return (place, place.offset, place.offset + elems - z3.BitVecVal(1, width))
+
+        base = node.base if isinstance(node, (spec_mod.Index, spec_mod.Range)) else node
+        value = self.eval_spec(
+            base, state, None, bindings=bindings, local_scope=local_scope, env=env
+        )
+        if not (isinstance(value, Value) and isinstance(value.expr, Place)):
+            raise UnsupportedConstruct("`separated` には記憶域を指す式を渡すこと")
+        place = value.expr
+        zero = _zero_offset()
+        if isinstance(node, spec_mod.Range):
+            lo = self._to_offset(
+                self.eval_spec(
+                    node.low, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+            hi = self._to_offset(
+                self.eval_spec(
+                    node.high, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+        elif isinstance(node, spec_mod.Index):
+            lo = hi = self._to_offset(
+                self.eval_spec(
+                    node.index, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+        else:
+            lo = hi = zero
+        return (place, place.offset + lo, place.offset + hi)
+
+    @staticmethod
+    def _element_bytes(ty) -> int:
+        """要素1つの大きさ。バイト単位の範囲を添字に直すのに使う。"""
+        if isinstance(ty, (IntType, FloatType)):
+            return max(1, ty.width // 8)
+        if isinstance(ty, BoolType):
+            return 1
+        if isinstance(ty, PtrType):
+            return 8
+        if isinstance(ty, ArrayType):
+            return Verifier._element_bytes(ty.element)
+        return 1
+
+    def _spans_disjoint(self, a, b):
+        """2 つの領域が重ならないこと。別の記憶域なら、それだけで重ならない。"""
+        (pa, lo_a, hi_a), (pb, lo_b, hi_b) = a, b
+        if pa.is_null or pb.is_null:
+            return z3.BoolVal(True)
+        if pa.cell != pb.cell:
+            # 別の記憶域に属するものは、そもそも重なりようがない。
+            return z3.BoolVal(True)
+        return z3.Or(hi_a < lo_b, hi_b < lo_a)
+
+    def _to_offset(self, value):
+        """仕様の値を、記憶域の添字と同じ幅に揃える。"""
+        bv = self._to_bv(value)
+        width = _zero_offset().size()
+        if bv.size() > width:
+            return z3.Extract(width - 1, 0, bv)
+        if bv.size() < width:
+            return z3.SignExt(width - bv.size(), bv)
+        return bv
+
+    def _at_entry(self, state: State) -> State:
+        """`old(...)` を読む状態。
+
+        呼び出し先の事後条件を仮定しているあいだは、その呼び出しの直前の状態。
+        そうでなければ、検証している関数の入口の状態。呼び出しの直前を使わないと、
+        `ensures { n ≡ old (n) + 1 }` が「いまの値 ≡ いまの値 + 1」になり、
+        呼び出し側のパス条件が矛盾して、以降が何でも証明できてしまう。
+        """
+        if self._old_state is not None:
+            return self._old_state
+        snapshot = state.fork()
+        snapshot.data = dict(state.data)
+        snapshot.data.update(state.entry_data)
+        snapshot.ptr_data = {k: dict(v) for k, v in state.entry_ptr_data.items()}
+        snapshot.counters = dict(state.entry_counters)
+        return snapshot
+
+    @staticmethod
+    def _is_fp(value) -> bool:
+        return isinstance(value, Value) and isinstance(value.ty, FloatType)
+
+    def _fp_compare(self, op: str, lhs, rhs):
+        """仕様に書かれた浮動小数点の比較。"""
+        def as_fp(value, other):
+            if isinstance(value, Value) and isinstance(value.ty, FloatType):
+                return value.expr
+            # 整数リテラルは相手の形式に合わせる。
+            sort = other.expr.sort() if isinstance(other, Value) else z3.FPSort(11, 53)
+            if z3.is_bv(value):
+                return z3.fpSignedToFP(z3.RNE(), value, sort)
+            raise UnsupportedConstruct("浮動小数点と比べられない値")
+
+        x = as_fp(lhs, rhs)
+        y = as_fp(rhs, lhs)
+        if x.sort() != y.sort():
+            # 形式が違うときは、広いほうに合わせる。
+            wide = x.sort() if x.sort().ebits() >= y.sort().ebits() else y.sort()
+            x = z3.fpFPToFP(z3.RNE(), x, wide)
+            y = z3.fpFPToFP(z3.RNE(), y, wide)
+        table = {
+            "≡": lambda: z3.fpEQ(x, y),
+            "≢": lambda: z3.Not(z3.fpEQ(x, y)),
+            "<": lambda: z3.fpLT(x, y),
+            "≤": lambda: z3.fpLEQ(x, y),
+            ">": lambda: z3.fpGT(x, y),
+            "≥": lambda: z3.fpGEQ(x, y),
+            "+": lambda: z3.fpAdd(z3.RNE(), x, y),
+            "-": lambda: z3.fpSub(z3.RNE(), x, y),
+            "*": lambda: z3.fpMul(z3.RNE(), x, y),
+            "/": lambda: z3.fpDiv(z3.RNE(), x, y),
+        }
+        if op not in table:
+            raise UnsupportedConstruct(f"浮動小数点に `{op}` は使えない")
+        result = table[op]()
+        if op in ("+", "-", "*", "/"):
+            return Value(FloatType("double", 64), result)
+        return result
+
+    def _spec_deref(self, target, state: State):
+        """仕様に書かれた `*p`。ポインタの指す先の値を読む。"""
+        if not (isinstance(target, Value) and isinstance(target.expr, Place)):
+            raise UnsupportedConstruct("`*` を書けるのはポインタに対してだけ")
+        place = target.expr
+        if place.is_null:
+            raise UnsupportedConstruct(
+                "仕様が null ポインタを参照外ししている"
+                "（`p != nullptr` を先に書くこと）"
+            )
+        cell = self.cells[place.cell]
+        if isinstance(cell.elem_ty, PtrType):
+            key = self._offset_key(place.offset)
+            table = state.ptr_data.get(place.cell, {})
+            if key is None or key not in table:
+                raise UnsupportedConstruct("仕様から読めないポインタの指す先")
+            return Value(cell.elem_ty, table[key])
+        return self._value_to_bv(self.load_mem(state, place, cell.elem_ty))
+
+    @staticmethod
+    def _places_equal(lhs, rhs):
+        """仕様に書かれたポインタ比較を評価する。"""
+        def as_place(value):
+            if isinstance(value, Value) and isinstance(value.expr, Place):
+                return value.expr
+            raise UnsupportedConstruct(
+                    "ポインタと比較できるのは、ポインタか nullptr だけ"
+                    "（メンバを指すなら `p.m` と書く。`p->m` は含意の `→` として"
+                    "読まれる）"
+                )
+
+        a, b = as_place(lhs), as_place(rhs)
+        if a.cell != b.cell:
+            return z3.BoolVal(False)
+        return z3.simplify(a.offset == b.offset)
+
+    def _spec_div(self, left, right, op: str, state: State):
+        """仕様の除算・剰余。
+
+        幅の広いビットベクタのまま除算すると SMT ソルバが解けなくなるため、
+        被演算子を対象の型幅へ縮めてから除算する。縮めてよいこと（値がその幅に
+        収まること）と、除数が 0 でないことは、そのまま証明義務として積む。
+
+        ただし除数が定数であれば、幅を広げたままでもソルバが扱えるので縮めない
+        （`(a + b) / 2` のように、桁あふれしない和を割る書き方を活かすため）。
+        """
+        if z3.is_bv_value(z3.simplify(right)):
+            divisor = z3.simplify(right)
+            self.require(state, divisor != 0, "spec-arith", "仕様に書かれた除算の除数が 0 でない")
+            return left / divisor if op == "/" else z3.SRem(left, divisor)
+
+        w = self.spec_width // 2
+        ext = self.spec_width - w
+
+        narrowed = []
+        for role, value in (("被除数", left), ("除数", right)):
+            self.require(
+                state,
+                z3.SignExt(ext, z3.Extract(w - 1, 0, value)) == value,
+                "spec-arith",
+                f"仕様に書かれた除算の{role}が {w} ビットの範囲に収まる",
+            )
+            narrowed.append(z3.Extract(w - 1, 0, value))
+        x, y = narrowed
+
+        self.require(state, y != 0, "spec-arith", "仕様に書かれた除算の除数が 0 でない")
+        self.require(
+            state,
+            z3.Not(z3.And(x == z3.BitVecVal(-(1 << (w - 1)), w), y == z3.BitVecVal(-1, w))),
+            "spec-arith",
+            "仕様に書かれた除算がオーバーフローしない",
+        )
+
+        result = x / y if op == "/" else z3.SRem(x, y)
+        return z3.SignExt(ext, result)
+
+    def _lookup_spec_name(
+        self,
+        name: str,
+        state: State,
+        retval: Value | None,
+        bindings: dict[str, Value] | None = None,
+        local_scope: bool = True,
+    ):
+        consts = self.env.constants()
+        if bindings and name in bindings:
+            value = bindings[name]
+            if isinstance(value.expr, Place):
+                return value
+            return self._value_to_bv(value)
+        if name in self._result_names:
+            if retval is None:
+                raise UnsupportedConstruct("`result` は事後条件でのみ使える")
+            return self._value_to_bv(retval)
+        if name in ("true", "false"):
+            return z3.BoolVal(name == "true")
+        if name in ("nullptr", "NULL"):
+            return Value(PtrType(VoidType()), null_place())
+        if name in consts:
+            return z3.BitVecVal(consts[name], self.spec_width)
+
+        # グローバル変数は、どこからでも名前で参照できる。
+        if name in self.global_cells:
+            cell = self.global_cells[name]
+            info = self.cells[cell]
+            place = Place(cell, _zero_offset())
+            if isinstance(info.elem_ty, (ArrayType, OpaqueType)):
+                return Value(PtrType(info.elem_ty), place)
+            return self._value_to_bv(self.load_mem(state, place, info.elem_ty))
+
+        # ループ不変条件などでは、現在見えている変数を参照できる。
+        # 呼び出し先の契約を評価するときは、呼び出し元の変数は見えない。
+        if local_scope and name in state.names:
+            cell = state.names[name]
+            c = self.cells[cell]
+            place = Place(cell, _zero_offset())
+            if isinstance(c.elem_ty, PtrType):
+                # ポインタを入れてある変数。指している場所を返す。
+                table = state.ptr_data.get(cell, {})
+                key = self._offset_key(place.offset)
+                if key is not None and key in table:
+                    return Value(c.elem_ty, table[key])
+            elif isinstance(c.elem_ty, (OpaqueType, ArrayType)):
+                # クラスや配列そのものは値として持ち出せない。メンバや要素を
+                # 取り出せるよう、場所のまま返す。局所変数のメンバを契約から
+                # `r.len_` と書くのに要る。
+                return Value(PtrType(c.elem_ty), place)
+            else:
+                return self._value_to_bv(self.load_mem(state, place, c.elem_ty))
+
+        if local_scope and name in self.entry_ssa:
+            ssa = self.entry_ssa[name]
+            if ssa in state.vals:
+                value = state.vals[ssa]
+                if isinstance(value.expr, Place):
+                    return value  # ポインタは場所のまま運ぶ
+                return self._value_to_bv(value)
+
+        raise UnsupportedConstruct(
+            f"仕様の識別子 `{name}` を解決できない"
+            "（引数名か、この関数の局所変数か、`argN`、`this`、`result` を書くこと。"
+            "メンバは `p.m` と書く。`->` は含意の `→` として読まれる）"
+        )
+
+    def _value_to_bv(self, value: Value):
+        """CIR の値を、仕様で使う幅の広いビットベクタへ持ち上げる。"""
+        if isinstance(value.ty, FloatType):
+            return value  # 浮動小数点はそのまま運ぶ
+        if isinstance(value.ty, BoolType):
+            return self.as_bool(value)
+        if isinstance(value.ty, IntType):
+            extend = self.spec_width - value.ty.width
+            if extend < 0:
+                raise UnsupportedConstruct(f"{value.ty} は仕様の幅 {self.spec_width} を超える")
+            if extend == 0:
+                return value.expr
+            return z3.SignExt(extend, value.expr) if value.ty.signed else z3.ZeroExt(extend, value.expr)
+        raise UnsupportedConstruct(f"仕様で扱えない値の型: {value.ty}")
+
+    def _to_bv(self, expr):
+        if isinstance(expr, Value):
+            raise UnsupportedConstruct(
+                "ポインタやオブジェクトは算術に使えない"
+                "（指す先は `*p`、null との比較は `≡ nullptr` と書くこと）"
+            )
+        if z3.is_bool(expr):
+            return z3.If(expr, z3.BitVecVal(1, self.spec_width), z3.BitVecVal(0, self.spec_width))
+        return expr
+
+    @staticmethod
+    def _logical_operand(value, op: str, node):
+        """論理演算の項。数として書かれていたら、`×` の取り違えとして知らせる。
+
+        `×` は論理積である（`&&` と `∧` をこれに揃えている）。乗算のつもりで
+        `result ≡ this.w × this.h` と書くと、`(result ≡ this.w) ∧ this.h` と
+        読まれ、黙って別の意味になる。いちばん気づきにくい誤りなので、数が
+        来たところで止める。
+        """
+        if not isinstance(value, Value) and not z3.is_bool(value):
+            raise UnsupportedConstruct(
+                f"`{op}` の項に数が来ている（`{node}`）。"
+                "`×` は論理積で、乗算は `*` と書く。"
+                "真偽として使いたいなら `≢ 0` のように比較を書くこと"
+            )
+        return Verifier._to_bool(value)
+
+    @staticmethod
+    def _to_bool(expr):
+        if isinstance(expr, Value):
+            raise UnsupportedConstruct(
+                "ポインタやオブジェクトは真偽値として使えない（`≢ nullptr` と書くこと）"
+            )
+        if z3.is_bool(expr):
+            return expr
+        return expr != 0
+
+
+@dataclass
+class FunctionResult:
+    func: Func
+    states: list[State]
+    obligations: list[Obligation]
+    warnings: list[str]
+    assumed_calls: list[str] = field(default_factory=list)
+    unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
+    lock_edges: set[tuple[str, str]] = field(default_factory=set)
+    # この関数が取得するロック（宣言の呼び名）。
+    lock_summary: set[str] = field(default_factory=set)
+    # (保持していたロック, 呼び先, 実引数の宣言の呼び名)。
+    call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = field(
+        default_factory=list
+    )
+    # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾)。
+    inferred: set[tuple[str, str, str]] = field(default_factory=set)
+    # 符号なしの型として渡された引数の記号名。反例の表示に使う。
+    unsigned_symbols: set[str] = field(default_factory=set)
+    # 外から届く記憶域に何も書かなかったか。呼び出し側が中身を覚えていられる。
+    writes_nothing: bool = False
+    stdlib_used: list[str] = field(default_factory=list)
+    loop_count: int = 0
+    loops_with_measure: int = 0
+    recursive_calls: int = 0
+    gaps: list[str] = field(default_factory=list)

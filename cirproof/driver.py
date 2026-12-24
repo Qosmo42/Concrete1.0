@@ -1,0 +1,1741 @@
+"""コマンドラインの入口。
+
+C++ ソースを ClangIR まで降ろし、仕様ファイルおよびソース内の契約注釈と
+突き合わせて検証条件を解く。
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import math
+import os
+import re
+import shlex
+import subprocess
+import sys
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
+
+import z3
+
+from . import spec as spec_mod
+from . import stdlib
+from .cirtypes import BoolType, FloatType, IntType, parse_type
+from .parse import (
+    Func,
+    Module,
+    Op,
+    canonical_name,
+    demangle,
+    parse_module,
+    strip_template_args,
+)
+from .symexec import Obligation, UnsupportedConstruct, Verifier
+from .target import Environment, LanguageModel, TargetInfo
+
+
+def _default_clang() -> str:
+    """使う clang++ を決める。
+
+    環境変数 PROOF_CPP_CLANG、リポジトリ直下の .env.local、`PATH` 上の clang++ の
+    順に見る。.env.local はリポジトリに含めない手元用の設定ファイル。
+    """
+    from_env = os.environ.get("PROOF_CPP_CLANG")
+    if from_env:
+        return from_env
+
+    local = Path(__file__).resolve().parent.parent / ".env.local"
+    if local.exists():
+        for line in local.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "PROOF_CPP_CLANG":
+                return value.strip().strip("\"'")
+    return "clang++"
+
+
+# ClangIR を有効にしてビルドした clang++。環境変数か --clang で指定する。
+DEFAULT_CLANG = _default_clang()
+
+CONTRACT_HEADER = Path(__file__).resolve().parent.parent / "include" / "proof_cpp_contract.h"
+
+
+# --- ClangIR の生成 --------------------------------------------------------
+
+
+def emit_cir(source: Path, std: str, clang: str, extra_args: list[str] | None = None) -> str:
+    """C++ ソースから ClangIR のテキスト表現を得る。"""
+    cmd = [
+        clang,
+        f"-std={std}",
+        "-fclangir",
+        "-emit-cir",
+        "-Xclang",
+        "-emit-cir",
+        "-Wno-unused-command-line-argument",
+        "-o",
+        "-",
+        str(source),
+    ]
+    if CONTRACT_HEADER.exists():
+        cmd[1:1] = ["-include", str(CONTRACT_HEADER)]
+    if extra_args:
+        cmd[1:1] = extra_args
+    proc = run_clang(cmd)
+    if proc.returncode != 0:
+        raise SystemExit(f"ClangIR の生成に失敗した:\n{proc.stderr}")
+    return proc.stdout
+
+
+# コンパイルデータベースから拾う引数。インクルードパスとマクロ定義、言語の
+# 版と、意味づけを変えるもの（`-fno-exceptions` など）を取る。最適化や警告、
+# 出力先はソースの意味を変えないので持ち込まない。
+_COMPILE_DB_PREFIXES = ("-I", "-isystem", "-iquote", "-D", "-U", "-include", "-std=")
+_COMPILE_DB_EXACT = ("-isystem", "-iquote", "-include", "-I", "-D", "-U")
+
+
+def compile_db_args(db: Path, source: Path) -> list[str]:
+    """`compile_commands.json` から、この翻訳単位のコンパイル引数を拾う。
+
+    実プロジェクトはインクルードパスとマクロ定義が無いとコンパイルすら通らない。
+    CMake が `CMAKE_EXPORT_COMPILE_COMMANDS=ON` で書き出すこの表を読めば、
+    同じ引数をそのまま使える。
+    """
+    path = db / "compile_commands.json" if db.is_dir() else db
+    if not path.exists():
+        raise SystemExit(f"コンパイルデータベースが無い: {path}")
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"コンパイルデータベースを読めない: {path}: {exc}") from None
+
+    wanted = source.resolve()
+    chosen: dict | None = None
+    for entry in entries:
+        directory = Path(entry.get("directory", "."))
+        listed = Path(entry.get("file", ""))
+        if not listed.is_absolute():
+            listed = directory / listed
+        if listed.resolve() == wanted:
+            chosen = entry
+            break
+    if chosen is None:
+        raise SystemExit(
+            f"コンパイルデータベース {path} に {source} の項目が無い。"
+            "そのファイルを含むターゲットをビルドしてから書き出すこと"
+        )
+
+    directory = Path(chosen.get("directory", "."))
+    if "arguments" in chosen:
+        words = list(chosen["arguments"])[1:]
+    else:
+        words = shlex.split(chosen.get("command", ""))[1:]
+
+    picked: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in _COMPILE_DB_EXACT and index + 1 < len(words):
+            picked.extend([word, _absolute(words[index + 1], directory, word)])
+            index += 2
+            continue
+        if word.startswith(_COMPILE_DB_PREFIXES):
+            for prefix in ("-I", "-isystem", "-iquote"):
+                if word.startswith(prefix) and len(word) > len(prefix):
+                    picked.append(
+                        prefix + _absolute(word[len(prefix) :], directory, prefix)
+                    )
+                    break
+            else:
+                picked.append(word)
+            index += 1
+            continue
+        if word.startswith("-f") and ("exceptions" in word or "rtti" in word):
+            picked.append(word)
+        index += 1
+    return picked
+
+
+def _absolute(value: str, directory: Path, flag: str) -> str:
+    """コンパイルデータベースの相対パスを、その項目の作業ディレクトリで解決する。"""
+    if flag in ("-D", "-U"):
+        return value
+    candidate = Path(value)
+    return str(candidate if candidate.is_absolute() else (directory / candidate))
+
+
+def run_clang(cmd: list[str]) -> subprocess.CompletedProcess:
+    """clang を起動する。見つからない場合と ClangIR 無効の場合を見分けて案内する。"""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit(
+            f"clang が見つからない: {cmd[0]}\n"
+            "ClangIR を有効にしてビルドした clang++ のパスを、"
+            "環境変数 PROOF_CPP_CLANG か --clang で指定すること。"
+        ) from None
+    disabled = ("clangir" in proc.stderr and "unknown argument" in proc.stderr) or (
+        "action unknown not compiled in" in proc.stderr
+    )
+    if proc.returncode != 0 and disabled:
+        raise SystemExit(
+            f"この clang は ClangIR を無効にしてビルドされている: {cmd[0]}\n"
+            "ClangIR は既定で無効なため、-DCLANG_ENABLE_CIR=ON を付けてビルドした "
+            "clang++ が要る。"
+        )
+    return proc
+
+
+def emit_llvm_ir(source: Path, std: str, clang: str, out: Path, extra_args: list[str] | None = None) -> None:
+    """検証を通した翻訳単位を、同じ ClangIR の経路で LLVM IR まで降ろす。"""
+    cmd = [
+        clang,
+        f"-std={std}",
+        "-fclangir",
+        "-S",
+        "-emit-llvm",
+        "-Wno-unused-command-line-argument",
+        "-o",
+        str(out),
+        str(source),
+    ]
+    if CONTRACT_HEADER.exists():
+        cmd[1:1] = ["-include", str(CONTRACT_HEADER)]
+    if extra_args:
+        cmd[1:1] = extra_args
+    proc = run_clang(cmd)
+    if proc.returncode != 0:
+        raise SystemExit(f"LLVM IR の生成に失敗した:\n{proc.stderr}")
+
+
+# --- 名前の対応 ------------------------------------------------------------
+
+
+_CTOR_VARIANT_RE = re.compile(r"(?P<head>_ZN.*?)(?P<tag>C[123]|D[012])(?P<tail>E.*)$")
+
+
+def delegates_to_sibling(module: Module, func: Func) -> bool:
+    """構築子・破棄子の、ほかの実体へ丸投げするだけの変種か。
+
+    Itanium ABI は、同じ構築子を完全オブジェクト用 (C1) と基底オブジェクト用
+    (C2) の 2 つの実体として出す。C1 は C2 を呼ぶだけであることが多い。両方を
+    検証しても得るものはなく、丸投げする側では「C2 が何を書いたか」が契約に
+    書かれた範囲でしか分からないので、型の不変条件が出口で示せないことがある。
+    検証は中身のある側で行い、契約は呼び出し側のために両方へ当てる。
+    """
+    m = _CTOR_VARIANT_RE.match(func.symbol)
+    if m is None or not func.body:
+        return False
+    siblings = {
+        f"{m.group('head')}{tag}{m.group('tail')}"
+        for tag in ("C1", "C2", "C3", "D0", "D1", "D2")
+    } - {func.symbol}
+    called: set[str] = set()
+
+    def walk(ops: list[Op]) -> None:
+        for op in ops:
+            if op.name == "cir.call":
+                found = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                if found is not None:
+                    called.add(found.group(1).strip('"'))
+            for region in op.regions:
+                walk(region.ops)
+
+    walk(func.body)
+    return bool(called & siblings & set(module.funcs))
+
+
+def match_function(
+    module: Module,
+    name: str,
+    arity: int | None,
+    param_types: list[str] | None = None,
+    is_const: bool | None = None,
+) -> Func | None:
+    """契約に書かれた名前から、検証する関数を 1 つ選ぶ。"""
+    found = match_functions(module, name, arity, param_types, is_const)
+    return found[0] if found else None
+
+
+def match_functions(
+    module: Module,
+    name: str,
+    arity: int | None,
+    param_types: list[str] | None = None,
+    is_const: bool | None = None,
+) -> list[Func]:
+    """契約に書かれた名前に当たる関数をすべて返す。
+
+    構築子と破棄子は、同じ本体が C1/C2/C3、D0/D1/D2 と複数の実体として現れる。
+    どれか 1 つに当てると、残りには契約が無いことになり、呼び出し側がどちらを
+    呼ぶかで結果が変わってしまう。
+
+    名前は `geo::clamp_to` のように名前空間やクラスを含められ、マングル名を
+    そのまま書くこともできる。同じ名前が複数あるとき（オーバーロード）は、
+    const 修飾、引数の個数、引数の型の順に絞る。
+    """
+    # テンプレートは実体化したものだけが ClangIR に現れる。契約に実引数まで
+    # 書けば（`add<int>`）そのひとつに、書かなければ（`add`）実体化したものすべて
+    # に当たる。あとの絞り込みで引数の型を見るので、型を書き分ければ実体ごとに
+    # 別の契約を与えられる。
+    wanted = canonical_name(name)
+    candidates = [
+        f
+        for sym, f in module.funcs.items()
+        if sym == name or canonical_name(demangle(sym)) == wanted
+    ]
+    if not candidates:
+        candidates = [
+            f
+            for sym, f in module.funcs.items()
+            if canonical_name(strip_template_args(demangle(sym))) == wanted
+        ]
+    if not candidates:
+        return []
+    if len(candidates) > 1 and is_const is not None:
+        narrowed = [f for f in candidates if _is_const_member(f.symbol) == is_const]
+        if narrowed:
+            candidates = narrowed
+    # 本体の無い宣言は、ClangIR に引数の一覧を持たない。署名では絞れないので
+    # そのまま返す。契約は呼び出し側の仮定として使う。
+    if not any(f.body for f in candidates):
+        return candidates
+    candidates = [f for f in candidates if f.body]
+
+    # 引数の個数と型は、候補が1つでも照合する。合う候補が無いのに「たまたま
+    # 最初のもの」を返すと、契約が別のオーバーロードに当たり、書いたつもりの
+    # 関数が一度も検証されない。
+    if arity is not None:
+        narrowed = [f for f in candidates if len(f.params) == arity]
+        if not narrowed:
+            raise SignatureMismatch(name, candidates, f"引数の個数が {arity} ではない")
+        candidates = narrowed
+    if param_types:
+        narrowed = [f for f in candidates if _types_agree(f, param_types, module)]
+        if not narrowed:
+            raise SignatureMismatch(
+                name, candidates, f"引数の型が ({', '.join(param_types)}) と合わない"
+            )
+        candidates = narrowed
+    return candidates
+
+
+def _template_hint(name: str, module: Module) -> str:
+    """テンプレートの契約が当たらなかったときの案内。
+
+    実体化された関数しか ClangIR に現れない。呼び出すコードが同じ翻訳単位に
+    ないテンプレートは、契約を書いても当たらない。
+    """
+    bare = canonical_name(strip_template_args(name))
+    if "<" not in name and not any(
+        canonical_name(strip_template_args(demangle(sym))) == bare for sym in module.funcs
+    ):
+        return ""
+    return (
+        "。テンプレートは実体化したものだけが ClangIR に現れる。"
+        "呼び出すコードを同じ翻訳単位に置くか、"
+        "`template class Box<int>;` のように明示的実体化を書くこと"
+    )
+
+
+class SignatureMismatch(Exception):
+    """契約に書いた署名が、ClangIR のどの関数とも合わない。"""
+
+    def __init__(self, name: str, candidates: list[Func], reason: str) -> None:
+        self.name = name
+        self.candidates = candidates
+        self.reason = reason
+        shapes = "、".join(
+            f"`{demangle(f.symbol)}({', '.join(ty for _, ty in f.params)})`"
+            for f in candidates
+        )
+        super().__init__(
+            f"契約に書いた `{name}` の署名が ClangIR と合わない（{reason}）。"
+            f"この翻訳単位にあるのは: {shapes}"
+        )
+
+
+def _is_const_member(symbol: str) -> bool:
+    """const メンバ関数か。Itanium ABI では N のあとに K が付く。"""
+    return symbol.startswith("_ZNK")
+
+
+# 契約に書く型の綴りと、CIR の型の対応。同じ個数のオーバーロードを見分けるのに
+# 使うので、種類と幅が合っていれば十分とする。
+_TYPE_SHAPES: dict[str, tuple[str, int | None]] = {
+    "bool": ("bool", None),
+    "char": ("int", 8),
+    "signed char": ("int", 8),
+    "unsigned char": ("int", 8),
+    "int8_t": ("int", 8),
+    "uint8_t": ("int", 8),
+    "short": ("int", 16),
+    "unsigned short": ("int", 16),
+    "int16_t": ("int", 16),
+    "uint16_t": ("int", 16),
+    "int": ("int", 32),
+    "unsigned": ("int", 32),
+    "unsigned int": ("int", 32),
+    "int32_t": ("int", 32),
+    "uint32_t": ("int", 32),
+    "long": ("int", 64),
+    "unsigned long": ("int", 64),
+    "long long": ("int", 64),
+    "unsigned long long": ("int", 64),
+    "int64_t": ("int", 64),
+    "uint64_t": ("int", 64),
+    "size_t": ("int", 64),
+    "ptrdiff_t": ("int", 64),
+    "float": ("float", 32),
+    "double": ("float", 64),
+}
+
+
+def _types_agree(func: Func, wanted: list[str], module: Module) -> bool:
+    """CIR の引数型が、契約に書かれた型と食い違っていないか。"""
+    if len(func.params) != len(wanted):
+        return False
+    for (_, cir_text), text in zip(func.params, wanted, strict=True):
+        text = text.strip()
+        if text.endswith("*") or text.endswith("&"):
+            if "!cir.ptr" not in cir_text:
+                return False
+            continue
+        # `unsigned long` のように複数語の綴りを先に見て、無ければ最後の語で引く
+        # （`const int` のような修飾を落とすため）。
+        plain = " ".join(word for word in text.split() if word != "const")
+        shape = _TYPE_SHAPES.get(plain)
+        if shape is None and plain.split():
+            shape = _TYPE_SHAPES.get(plain.split()[-1])
+        if shape is None:
+            # `auto` と書けば、その引数の型は問わない。テンプレートの実体化を
+            # まとめて指すための綴り。知らない型も同じく判断材料にしない。
+            continue
+        try:
+            ty = parse_type(cir_text, module.aliases)
+        except Exception:
+            continue
+        kind, width = shape
+        if kind == "bool" and not isinstance(ty, BoolType):
+            return False
+        if kind == "int" and (not isinstance(ty, IntType) or ty.width != width):
+            return False
+        if kind == "float" and (not isinstance(ty, FloatType) or ty.width != width):
+            return False
+    return True
+
+
+# --- 検証 ------------------------------------------------------------------
+
+
+@dataclass
+class CheckResult:
+    obligation: Obligation
+    status: str  # proved / refuted / unknown
+    model: str = ""
+    # unknown のとき、z3 が決められなかった理由。
+    reason: str = ""
+
+
+def solve(
+    obligation: Obligation, timeout_ms: int, unsigned: set[str] | None = None
+) -> CheckResult:
+    solver = z3.Solver()
+    solver.set("timeout", timeout_ms)
+    solver.add(obligation.path)
+    solver.add(z3.Not(obligation.condition))
+    outcome = solver.check()
+    if outcome == z3.unsat:
+        return CheckResult(obligation, "proved")
+    if outcome == z3.sat:
+        return CheckResult(
+            obligation, "refuted", model=format_model(solver.model(), unsigned)
+        )
+    # なぜ決まらなかったのかを控える。制限時間なら伸ばせば決まるかもしれないが、
+    # 量化子で決められないなら伸ばしても無駄である。次の一手が変わる。
+    return CheckResult(obligation, "unknown", reason=solver.reason_unknown())
+
+
+def _unknown_hint(reason: str) -> str:
+    """z3 が決められなかった理由を、次の一手つきで書く。"""
+    text = reason.strip()
+    if "timeout" in text or "canceled" in text:
+        return f"{text}（制限時間。`--timeout` を増やすと決まるかもしれない）"
+    if "quantifier" in text or "incomplete" in text:
+        return (
+            f"{text}（量化子を含む式を決めきれない。"
+            "不変条件を補うか、`∀` の範囲を絞ること。制限時間を増やしても変わらない）"
+        )
+    return text
+
+
+def format_float(value: z3.FPNumRef) -> str:
+    """浮動小数点の値を読みやすく書く。"""
+    if value.isNaN():
+        return "NaN"
+    if value.isInf():
+        return "+∞" if value.isPositive() else "-∞"
+    if value.isZero():
+        return "-0.0" if value.isNegative() else "0.0"
+    # Z3 は仮数と指数で持っているので、ふつうの小数に直す。
+    try:
+        mantissa = float(value.significand())
+        exponent = value.exponent_as_long()
+    except Exception:  # pragma: no cover - 表示だけなので落とさない
+        return str(value)
+    sign = "-" if value.isNegative() else ""
+    try:
+        return f"{sign}{math.ldexp(mantissa, exponent):.6g}"
+    except OverflowError:
+        # double の範囲を超えるので、10 のべきで桁だけ示す。
+        digits = exponent * math.log10(2) + math.log10(mantissa)
+        return f"{sign}およそ 1e{int(digits)}"
+
+
+_SOURCE_CACHE: dict[str, list[str] | None] = {}
+
+
+def source_line(path: str, line_no: int) -> str | None:
+    """反例の位置にあるソースの行。読めなければ None。"""
+    if path not in _SOURCE_CACHE:
+        try:
+            _SOURCE_CACHE[path] = Path(path).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            _SOURCE_CACHE[path] = None
+    lines = _SOURCE_CACHE[path]
+    if lines is None or not (1 <= line_no <= len(lines)):
+        return None
+    return lines[line_no - 1].rstrip()
+
+
+def format_model(model: z3.ModelRef, unsigned: set[str] | None = None) -> str:
+    """反例を人が読める形にする。記憶域の記号は省く。
+
+    `unsigned` に挙げた名前は符号なしの型なので、符号付きの読みは出さない。
+    `size_t` の引数に `-2` と出ては、読み手が値を取り違える。
+    """
+    items = []
+    for decl in sorted(model.decls(), key=lambda d: d.name()):
+        name = decl.name()
+        if name.startswith("alias."):
+            if z3.is_true(model[decl]):
+                items.append(name[len("alias.") :])
+            continue
+        if name.startswith("count."):
+            name = name[len("count.") :].split("#")[0]
+        elif name.startswith("flag."):
+            body = name[len("flag.") :].split("#")[0]
+            items.append(f"{body} = {'真' if z3.is_true(model[decl]) else '偽'}")
+            continue
+        if name.startswith("null."):
+            if z3.is_true(model[decl]):
+                items.append(f"{name[len('null.'):]} = nullptr")
+            continue
+        if name.startswith("call."):
+            # 外部関数の戻り値（＝外部から来た値）は反例として意味があるので出す。
+            symbol = name[len("call.") :].split("!")[0]
+            entry = stdlib.find(symbol)
+            name = (entry.name if entry else demangle(symbol)) + "() の戻り値"
+        elif name.startswith("mem.") or name.startswith("loop") or "!" in name:
+            continue
+        value = model[decl]
+        if z3.is_fp_value(value):
+            items.append(f"{name} = {format_float(value)}")
+            continue
+        if z3.is_bv_value(value):
+            unsigned_value = value.as_long()
+            width = value.size()
+            as_signed = (
+                unsigned_value - (1 << width)
+                if unsigned_value >= (1 << (width - 1))
+                else unsigned_value
+            )
+            if unsigned is not None and name in unsigned:
+                items.append(f"{name} = {unsigned_value}")
+            elif as_signed != unsigned_value:
+                items.append(f"{name} = {as_signed} (符号なしでは {unsigned_value})")
+            else:
+                items.append(f"{name} = {as_signed}")
+        else:
+            items.append(f"{name} = {value}")
+    return ", ".join(items) if items else "（引数の値に関わらず成り立たない）"
+
+
+KIND_LABEL = {
+    "signed-overflow": "未定義動作: 符号付き整数のオーバーフロー",
+    "unsigned-overflow": "桁あふれ: 符号なし整数",
+    "division-by-zero": "未定義動作: 0 による除算",
+    "shift-amount": "未定義動作: シフト量が範囲外",
+    "shift-negative": "未定義動作: 負値の左シフト",
+    "shift-overflow": "未定義動作: 左シフトの桁あふれ",
+    "uninitialized-read": "未定義動作: 不定値の読み出し",
+    "const-write": "未定義動作: const オブジェクトへの書き込み",
+    "erroneous-read": "エラー性動作: 不定値の読み出し (C++26)",
+    "out-of-bounds": "未定義動作: 範囲外アクセス",
+    "null-dereference": "未定義動作: null ポインタの参照外し",
+    "dangling": "未定義動作: 寿命が尽きたオブジェクトへのアクセス",
+    "dangling-return": "未定義動作: 寿命が尽きるオブジェクトへのポインタを返している",
+    "dangling-store": "未定義動作: 関数より長く生きる場所へ局所変数のアドレスを入れている",
+    "unreachable": "未定義動作: 到達不能コードへの到達",
+    "missing-return": "未定義動作: 値を返さずに関数の終わりに達する",
+    "call-precondition": "呼び出し先の事前条件",
+    "frame": "フレーム条件",
+    "lock-leak": "資源の手放し忘れ",
+    "double-lock": "ロックの二重取得",
+    "bad-unlock": "保持していないロックの解放",
+    "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
+    "blocking-while-locked": "待ち合わせ: ロックを保持したまま待つ操作を呼んでいる",
+    "memory-leak": "資源の解放忘れ",
+    "assert": "本体の表明",
+    "type-invariant": "型の不変条件",
+    "escaped-local": "スレッドへ渡したローカル",
+    "overlapping-copy": "領域の重なり",
+    "double-free": "二重解放",
+    "mismatched-free": "未定義動作: 確保と解放の対応が違う",
+    "pointer-range": "未定義動作: 配列の範囲を越えたポインタの作成",
+    "invalidated": "未定義動作: 無効になった参照・イテレータの使用",
+    "throws": "例外: 投げないと宣言した関数から例外が出ていく",
+    "float-cast": "未定義動作: 浮動小数点から整数への変換が範囲外",
+    "nan": "浮動小数点: 結果が NaN になる",
+    "fp-overflow": "浮動小数点: 結果が無限大になる",
+    "use-after-free": "未定義動作: 解放済みの記憶域へのアクセス",
+    "spec-arith": "仕様の式が意味を持つ条件",
+    "ensures": "事後条件",
+    "invariant-entry": "ループ不変条件（初回到達）",
+    "invariant-preserved": "ループ不変条件（保存）",
+    "decreases": "停止性（測度の減少）",
+    "decreases-bound": "停止性（測度の下界）",
+}
+
+
+def verify_file(
+    source: Path,
+    spec_path: Path | list[Path] | None,
+    *,
+    std: str,
+    clang: str,
+    unroll: int,
+    timeout_ms: int,
+    only: list[str] | None,
+    show_cir: bool,
+    show_env: bool,
+    check_all: bool = False,
+    check_nan: bool = False,
+    extra_args: list[str] | None = None,
+    strict_spec: bool = False,
+    spec_is_default: bool = False,
+    ignore_kinds: frozenset[str] = frozenset(),
+    baseline: Path | None = None,
+    write_baseline: Path | None = None,
+    fail_on: str = "any",
+    json_out: Path | None = None,
+) -> int:
+    cir_text = emit_cir(source, std, clang, extra_args)
+    if show_cir:
+        print(cir_text)
+
+    module = parse_module(cir_text)
+    env = Environment(
+        target=TargetInfo.from_module_attributes(module.attributes),
+        language=LanguageModel(std=std),
+    )
+
+    file_specs: list[spec_mod.FunctionSpec] = []
+    type_specs: dict[str, spec_mod.TypeSpec] = {}
+    # ヘッダとソースに分かれた構成では、呼び出し先の契約が別のファイルにある。
+    # 仕様ファイルは何枚でも受け取り、後から読んだものを足していく。
+    spec_paths: list[Path] = []
+    if isinstance(spec_path, Path):
+        spec_paths = [spec_path]
+    elif spec_path is not None:
+        spec_paths = list(spec_path)
+    for path in spec_paths:
+        if not path.exists():
+            print(f"仕様ファイルが無い: {path}", file=sys.stderr)
+            return 2
+        try:
+            parsed = spec_mod.parse_spec_file(path.read_text(encoding="utf-8"))
+        except spec_mod.SpecError as exc:
+            print(f"仕様ファイル {path} の誤り: {exc}", file=sys.stderr)
+            return 2
+        for item in parsed:
+            if isinstance(item, spec_mod.TypeSpec):
+                type_specs[item.name] = item
+            else:
+                file_specs.append(item)
+
+    if show_env:
+        print("== 証明器が前提とする環境 ==")
+        for line in env.describe():
+            print("  " + line)
+        print()
+
+    # 検証対象を決める。仕様ファイルに書かれた関数と、契約注釈を持つ関数。
+    targets: list[tuple[Func, spec_mod.FunctionSpec | None]] = []
+    used_symbols: set[str] = set()
+    # シンボルごとの契約。呼び出し側の検証（事前条件の証明・事後条件の仮定）に使う。
+    specs_by_symbol: dict[str, spec_mod.FunctionSpec] = {}
+
+    assumed_externals: list[str] = []
+    # 契約を書いたのに照合できなかった名前。綴りの誤りなら、その契約は一行も
+    # 検証されないまま素通りする。いちばん危ない向きの誤りなので控えておく。
+    unmatched: list[str] = []
+    # 1 つの関数に 2 つの契約が当たった組。テンプレートに実引数を書いた契約と
+    # 書かない契約を両方置くと起こる。どちらが効いたのか見出しからは分からない
+    # ので、誤りとして報告する。
+    conflicts: list[str] = []
+    claimed: dict[str, spec_mod.FunctionSpec] = {}
+    for fspec in file_specs:
+        try:
+            matched = match_functions(
+                module,
+                fspec.name,
+                len(fspec.params),
+                [ty for ty, _ in fspec.params],
+                fspec.is_const,
+            )
+        except SignatureMismatch as exc:
+            print(f"[警告] {exc}", file=sys.stderr)
+            unmatched.append(fspec.name)
+            continue
+        if not matched:
+            close = difflib.get_close_matches(
+                fspec.name, sorted({demangle(sym) for sym in module.funcs}), n = 3
+            )
+            hint = f"。近い名前: {'、'.join(f'`{c}`' for c in close)}" if close else ""
+            hint += _template_hint(fspec.name, module)
+            unmatched.append(fspec.name)
+            print(
+                f"[警告] 仕様に書かれた関数 `{fspec.name}` が、この翻訳単位の "
+                f"ClangIR に見つからない。この契約は使われていない{hint}",
+                file=sys.stderr,
+            )
+            continue
+        # 構築子と破棄子は、同じ本体が複数の実体として現れる。契約はそのすべてに
+        # 当てる。
+        for func in matched:
+            if not func.body:
+                # 本体がない（外部宣言）。検証はできないので、契約は仮定として
+                # 使う。
+                specs_by_symbol[func.symbol] = fspec
+                used_symbols.add(func.symbol)
+                if fspec.clauses:
+                    assumed_externals.append(fspec.name)
+                continue
+            source_spec = spec_mod.parse_contract_annotations(
+                func.annotations, fspec.name, fspec.params
+            )
+            merged = spec_mod.merge_specs(fspec, source_spec)
+            before = claimed.get(func.symbol)
+            if before is not None and before is not fspec:
+                conflicts.append(
+                    f"`{demangle(func.symbol)}` に {before.line} 行目の "
+                    f"`{before.name}` と {fspec.line} 行目の `{fspec.name}` の"
+                    "両方が当たっている"
+                )
+                continue
+            claimed[func.symbol] = fspec
+            if not delegates_to_sibling(module, func):
+                targets.append((func, merged))
+            used_symbols.add(func.symbol)
+            if merged is not None:
+                specs_by_symbol[func.symbol] = merged
+
+    for symbol, func in module.funcs.items():
+        if symbol in used_symbols or not func.annotations:
+            continue
+        if not func.body:
+            if stdlib.find(symbol) is not None:
+                continue
+            source_spec = spec_mod.parse_contract_annotations(func.annotations, demangle(symbol), [])
+            if source_spec is not None:
+                specs_by_symbol[symbol] = source_spec
+                assumed_externals.append(demangle(symbol))
+            continue
+        name = demangle(symbol)
+        # 引数名は CIR の alloca 名から復元するので、ここでは与えない。
+        source_spec = spec_mod.parse_contract_annotations(func.annotations, name, [])
+        if source_spec is not None:
+            targets.append((func, source_spec))
+            specs_by_symbol[symbol] = source_spec
+
+    # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
+    for fspec in file_specs:
+        try:
+            matched = match_functions(
+                module,
+                fspec.name,
+                len(fspec.params),
+                [ty for ty, _ in fspec.params],
+                fspec.is_const,
+            )
+        except SignatureMismatch:
+            continue
+        for func in matched:
+            if func.symbol not in specs_by_symbol:
+                specs_by_symbol[func.symbol] = fspec
+
+    if check_all:
+        # 契約が無い関数も、未定義動作の検査だけは行う。
+        covered = {f.symbol for f, _ in targets}
+        for symbol, func in module.funcs.items():
+            if symbol in covered or not func.body:
+                continue
+            if stdlib.find(symbol) is not None or is_generated(symbol):
+                continue
+            if delegates_to_sibling(module, func):
+                # 構築子・破棄子の、ほかの実体へ丸投げするだけの変種。
+                continue
+            targets.append((func, None))
+
+    if only:
+        targets = [
+            (f, s)
+            for f, s in targets
+            if (s.name if s else demangle(f.symbol)) in only or f.symbol in only
+        ]
+        if not targets:
+            available = sorted({demangle(f.symbol) for f in module.funcs.values() if f.body})
+            print(
+                "`--only` に当たる関数がない。この翻訳単位にあるのは: "
+                + "、".join(available[:20])
+                + ("、…" if len(available) > 20 else ""),
+                file=sys.stderr,
+            )
+            return 2
+
+    if assumed_externals:
+        print(
+            "本体の無い関数の契約は、検証せず仮定として使う（信頼の置きどころ）: "
+            + "、".join(sorted(set(assumed_externals)))
+        )
+        print()
+
+    if not targets:
+        print("検証対象の関数がない（仕様ファイルかソース内の契約注釈が必要）", file=sys.stderr)
+        return 2
+
+    # 契約の書かれていない関数の効果を、本体から読み取って呼び出し側へ渡す。
+    # 検証する関数から（呼び出しをたどって）届く関数だけを読む。翻訳単位の全関数を
+    # 読むと、`--only` で 1 つに絞っても関数の数だけ記号実行が走る。
+    inferred_names = infer_effect_specs(
+        module,
+        env,
+        specs_by_symbol,
+        type_specs,
+        unroll=unroll,
+        timeout_ms=timeout_ms,
+        reachable=reachable_symbols(module, [f.symbol for f, _ in targets]),
+    )
+    if inferred_names:
+        print(
+            "本体から効果を読み取って呼び出し側に渡した関数: "
+            + "、".join(sorted(inferred_names))
+        )
+        print()
+    # 読み取った効果は、その関数自身の検証にも使う。解放すると宣言したものは
+    # 入口で持っているものとして置くので、これがないと引数を解放するだけの
+    # 関数が二重解放に見える。
+    targets = [
+        (func, fspec if fspec is not None else specs_by_symbol.get(func.symbol))
+        for func, fspec in targets
+    ]
+
+    known = read_baseline(baseline) if baseline is not None else None
+    report: list[dict] = []
+    failures = 0
+    facts: dict[str, LockFacts] = {}
+    for func, fspec in targets:
+        bad, found = verify_function(
+            module,
+            env,
+            func,
+            fspec,
+            unroll=unroll,
+            timeout_ms=timeout_ms,
+            specs=specs_by_symbol,
+            type_specs=type_specs,
+            check_nan=check_nan,
+            show_cir=show_cir,
+            ignore_kinds=ignore_kinds,
+            baseline=known,
+            fail_on=fail_on,
+            report=report,
+        )
+        failures += bad
+        if found is not None:
+            facts[func.symbol] = found
+
+    failures += report_lock_order(facts)
+
+    # 照合できなかった契約の扱い。ソースの隣の `.proof` は、この翻訳単位の
+    # 関数だけを書く場所なので、照合できない名前は綴りの誤りとみなして失敗に
+    # する。`-s` で明示したものは、ライブラリ全体の契約を渡す使い方があるので
+    # 警告にとどめる（`--strict-spec` で失敗にできる）。
+    if conflicts:
+        print(
+            "同じ関数に契約が 2 つ当たっている: "
+            + "、".join(conflicts)
+            + "。テンプレートの実引数を書くか書かないかを、どちらかに揃えること",
+            file=sys.stderr,
+        )
+        failures += len(conflicts)
+
+    if unmatched and (spec_is_default or strict_spec):
+        print(
+            "契約を書いたのに照合できなかった関数がある: "
+            + "、".join(f"`{name}`" for name in unmatched)
+            + "。これらの契約は一行も検証されていない",
+            file=sys.stderr,
+        )
+        failures += len(unmatched)
+
+    if json_out is not None:
+        json_out.write_text(
+            json.dumps(
+                {
+                    "source": str(source),
+                    "std": std,
+                    "functions": report,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"機械で読める結果を書き出した: {json_out}")
+
+    if write_baseline is not None:
+        write_baseline.write_text(
+            "# proof_cpp の基準線。ここに挙げた未証明は、--baseline で失敗に数えない。\n"
+            "# A proof_cpp baseline: what it lists is not counted as a failure\n"
+            "# when passed back with --baseline.\n"
+            + "\n".join(baseline_lines(report))
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"基準線を書き出した: {write_baseline}")
+
+    return 1 if failures else 0
+
+
+def report_lock_order(facts: dict[str, LockFacts]) -> int:
+    """ロックの取得順序と、クラスごとの使われ方を報告する。"""
+    lock_edges, acquired_by, unresolved = resolve_lock_order(facts)
+    if not lock_edges and not any(acquired_by.values()) and not unresolved:
+        return 0
+
+    failures = 0
+    print("── ロックの取得順序 " + "─" * 40)
+    print(
+        "  どの関数も、どのスレッドから呼ばれうるものとして見る"
+        "（呼び出し側を限定していない）。"
+    )
+
+    # どの関数がどのロックを取るか。推移的な取得も含める。
+    callers: dict[str, list[str]] = {}
+    for symbol, names in acquired_by.items():
+        for name in names:
+            callers.setdefault(name, []).append(facts[symbol].label)
+    for name in sorted(callers):
+        print(f"    {name} を取る: " + "、".join(sorted(callers[name])))
+
+    cycles = find_lock_cycles(lock_edges)
+    for cycle in cycles:
+        print("  [反例] デッドロック: ロックの取得順序に循環がある")
+        print("         " + " → ".join(cycle))
+        if len(cycle) == 2 and cycle[0] == cycle[1]:
+            print(
+                "         同じ宣言のロックを2つ続けて取っている。別々のオブジェクトなら"
+            )
+            print(
+                "         それ自体は正しいが、2つのスレッドが逆の組で呼ぶと待ち合わせる。"
+            )
+            print("         ロックの取得順序を、アドレスなどで一意に決めること。")
+        else:
+            print(
+                "         別々のスレッドがこの順序で取得すると、互いの解放を待ち合わせうる。"
+            )
+            print("         ロックの取得順序を1つに揃えること。")
+        failures += 1
+    if unresolved:
+        # どのロックを渡したのかが決まらない呼び出しがある。そのロックは順序の
+        # グラフに載らないので、「循環は無い」と言い切れない。
+        print(
+            "  [未検証] 引数で渡されたロックのうち、どのオブジェクトなのかが"
+            "決まらないものがある: " + "、".join(sorted(unresolved))
+        )
+        print(
+            "           そのロックは取得順序のグラフに載らないため、循環が"
+            "無いことは確かめられていない。"
+        )
+        print("           ロックを呼び出しの戻り値のまま渡さず、変数に受けてから渡すこと。")
+        failures += 1
+    if not cycles and lock_edges:
+        label = (
+            "  → 取得順序に循環はない（この翻訳単位の範囲で）"
+            if not unresolved
+            else "  → 分かった範囲では取得順序に循環はない"
+        )
+        print(label)
+        for before, after in sorted(lock_edges):
+            print(f"    {before} → {after}")
+    print()
+    return failures
+
+
+def is_generated(symbol: str) -> bool:
+    """検証の対象にしない関数か。
+
+    コンパイラが生成したもの（グローバル変数の初期化など）と、標準ライブラリの
+    内部実装がこれにあたる。後者は実体化されて CIR に現れることがあるが、利用側の
+    コードを検証するうえでは契約として扱うほうが筋が良い。
+    """
+    return (
+        symbol.startswith("__cxx_global_var_init")
+        or symbol.startswith("_GLOBAL__sub_I")
+        or symbol.startswith("__cxa_")
+        or symbol.startswith("_ZNSt")
+        or symbol.startswith("_ZSt")
+        or symbol.startswith("_ZNKSt")
+    )
+
+
+# 本体から読み取れる効果と、それを書き表す条項の形。
+# `sets` と `clears` の対象は旗の名前で、どのオブジェクトかは第1引数に固定される。
+# ほかは実引数に置き換えられる綴り（`arg0` / `result`）を対象に取る。
+_EFFECT_SOURCES = {
+    "allocates": "allocates",
+    "frees": "frees",
+    "invalidates": "invalidates",
+    "derives": "derives",
+    "sets": "sets",
+    "clears": "clears",
+    "escapes": "escapes",
+}
+
+
+def reachable_symbols(module: Module, roots: list[str]) -> set[str]:
+    """与えた関数から、呼び出しをたどって届く関数のマングル名。"""
+    calls: dict[str, set[str]] = {}
+    for symbol, func in module.funcs.items():
+        found: set[str] = set()
+
+        def walk(ops: list[Op], into: set[str] = found) -> None:
+            for op in ops:
+                if op.name == "cir.call":
+                    m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                    if m is not None:
+                        into.add(m.group(1).strip('"'))
+                for region in op.regions:
+                    walk(region.ops, into)
+
+        walk(func.body or [])
+        calls[symbol] = found
+
+    seen = set(roots)
+    queue = list(roots)
+    while queue:
+        current = queue.pop()
+        for callee in calls.get(current, ()):  # noqa: SIM118 - 既定値を使う
+            if callee not in seen:
+                seen.add(callee)
+                queue.append(callee)
+    return seen
+
+
+def infer_effect_specs(
+    module: Module,
+    env: Environment,
+    specs: dict[str, spec_mod.FunctionSpec],
+    type_specs: dict[str, spec_mod.TypeSpec],
+    *,
+    unroll: int,
+    timeout_ms: int,
+    reachable: set[str] | None = None,
+) -> set[str]:
+    """契約の無い関数の効果を本体から読み取り、契約として登録する。
+
+    契約の無い関数を呼ぶと、呼び出し側は呼び先が何をしたのかを何も言えなくなる。
+    確保して返す関数も、引数を解放する関数も、列を変更してイテレータを無効に
+    する関数も、呼び出し側からは素通りに見える。だが本体はそこにあるのだから、
+    何をするかは読み取れる。
+
+    ここで読み取るのは、実引数に置き換えられる形の効果だけである。事前条件や
+    事後条件は推論しない。本体から推論した条件を証明に使うと、書いていない
+    仕様を勝手に強めることになり、どこまでが宣言でどこからが偶然かが
+    分からなくなる。
+
+    効果は呼び出しを通じて伝わるので、変化が止まるまで繰り返す。
+    """
+    # 手で契約を書いた関数も候補に入れる。書いた契約に効果が挙がっていなくても、
+    # 本体が無効化しているならそれは起きる。`ensures` だけ書いたとたんに
+    # 無効化の検査が消える、という向きの誤りを防ぐ。
+    candidates = [
+        (symbol, func)
+        for symbol, func in module.funcs.items()
+        if func.body
+        and not is_generated(symbol)
+        and stdlib.find(symbol) is None
+        and (reachable is None or symbol in reachable)
+    ]
+    if not candidates:
+        return set()
+
+    named: set[str] = set()
+    for _ in range(4):
+        changed = False
+        for symbol, func in candidates:
+            verifier = Verifier(
+                module,
+                env,
+                default_unroll=unroll,
+                specs=specs,
+                type_specs=type_specs,
+                timeout_ms=timeout_ms,
+            )
+            try:
+                # 契約があるなら渡す。渡さないと不変条件が使われず、ループを
+                # 展開しきれない関数で記号実行が膨れ上がる。ここで見るのは
+                # 効果だけで、立った証明義務は使わない。
+                result = verifier.run_function(func, specs.get(symbol))
+            except Exception:  # noqa: BLE001 - 読み取れない関数は飛ばす
+                continue
+            clauses = [
+                spec_mod.Clause(
+                    kind=_EFFECT_SOURCES[kind],
+                    expr=spec_mod.Ref(target),
+                    source=f"{kind} {target}{qualifier}",
+                    origin="inferred",
+                    qualifier=qualifier,
+                )
+                for kind, target, qualifier in sorted(result.inferred)
+                if kind in _EFFECT_SOURCES
+            ]
+            if not result.unchecked_calls:
+                # 本体の中の呼び出しがすべて既知だった。ここに挙げた効果が
+                # すべてであると言ってよい。呼び出し側はこの印を見て、
+                # イテレータを無効にせずに済ませられる。
+                clauses.append(
+                    spec_mod.Clause(
+                        kind="summarized",
+                        expr=spec_mod.Ref("this"),
+                        source="本体を読み切った",
+                        origin="inferred",
+                    )
+                )
+                if result.writes_nothing:
+                    # 外から届く記憶域に何も書いていない。呼び出し側は、この
+                    # 関数を越えて記憶域の中身を覚えていられる。const の
+                    # メンバ関数を呼ぶたびにメンバの値が分からなくなる、
+                    # という形を避けるのに要る。
+                    clauses.append(
+                        spec_mod.Clause(
+                            kind="readonly",
+                            expr=spec_mod.Ref("this"),
+                            source="記憶域に書かない",
+                            origin="inferred",
+                        )
+                    )
+            if not clauses:
+                continue
+            existing = specs.get(symbol)
+            before = {(c.kind, c.source) for c in existing.clauses} if existing else set()
+            fresh = [c for c in clauses if (c.kind, c.source) not in before]
+            if not fresh:
+                continue
+            if existing is not None:
+                # 手で書いた契約に読み取った効果を足す。書いた節はそのまま残す。
+                existing.clauses.extend(fresh)
+            else:
+                spec = spec_mod.FunctionSpec(
+                    name=demangle(symbol), params=[], return_type=None
+                )
+                spec.clauses.extend(clauses)
+                specs[symbol] = spec
+            if any(c.kind != "summarized" for c in clauses):
+                named.add(demangle(symbol))
+            changed = True
+        if not changed:
+            break
+    return named
+
+
+@dataclass
+class LockFacts:
+    """1つの関数について、ロックに関して分かったこと。"""
+
+    symbol: str
+    label: str
+    # この関数の本体の中で観測した取得順序。
+    edges: set[tuple[str, str]]
+    # この関数が直に取得するロック（宣言の呼び名）。
+    acquires: set[str]
+    # (呼び出し時点で保持していたロック, 呼び先, 実引数の宣言の呼び名)。
+    call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]]
+
+
+_ARG_RE = re.compile(r"^@arg(\d+)$")
+
+
+def _substitute(
+    names: set[str],
+    actuals: tuple[str | None, ...],
+    unresolved: set[str] | None = None,
+) -> set[str]:
+    """呼び出し先の呼び名を、呼び出し側の呼び名に置き換える。
+
+    呼び出し先で `@arg0` と呼ばれていたロックは、呼び出し側では第1引数に
+    渡したものである。実引数が呼び出し側でも引数なら、`@argN` のまま上へ
+    伝わり、最後まで決まらなければその関数に固有の名前として扱う。
+
+    実引数がどのロックなのか決まらないことがある（`take(pick(0))` のように、
+    呼び出しの戻り値をそのまま渡す形）。黙って落とすと、そのロックは取得順序の
+    グラフから消え、一段はさんだ循環を「循環は無い」と報告してしまう。決まら
+    なかったことを `unresolved` に控え、報告で未検証として出す。
+    """
+    out: set[str] = set()
+    for name in names:
+        m = _ARG_RE.match(name)
+        if m is None:
+            out.add(name)
+            continue
+        index = int(m.group(1))
+        if index < len(actuals) and actuals[index] is not None:
+            out.add(actuals[index])
+        elif unresolved is not None:
+            unresolved.add(name)
+    return out
+
+
+def _qualify(name: str, symbol: str) -> str:
+    """最後まで決まらなかった引数のロックに、関数ごとの名前を与える。
+
+    別々の関数の `@arg0` を同じ節点にすると、ありもしない循環が出てしまう。
+    """
+    m = _ARG_RE.match(name)
+    return f"{demangle(symbol)} の第{int(m.group(1)) + 1}引数" if m else name
+
+
+def resolve_lock_order(
+    facts: dict[str, LockFacts],
+) -> tuple[set[tuple[str, str]], dict[str, set[str]], set[str]]:
+    """関数をまたいだ取得順序のグラフと、関数ごとに取るロックを求める。
+
+    呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
+    そのままでは `b` を保持したまま `a` を取る関数を呼んでも順序の辺が立たず、
+    一段はさんだだけの循環を取り逃がす。そこで「この関数を呼ぶと推移的にどの
+    ロックを取るか」を呼び出しグラフ上の不動点として求め、呼び出しの時点で
+    保持していたロックとの間に辺を張る。
+
+    保持集合は有限なので、繰り返しは必ず止まる。相互再帰があっても同じである。
+    """
+    reach: dict[str, set[str]] = {sym: set(f.acquires) for sym, f in facts.items()}
+    unresolved: set[str] = set()
+    for _ in range(len(facts) + 1):
+        changed = False
+        for sym, f in facts.items():
+            grown = set(reach[sym])
+            for _held, callee, actuals in f.call_sites:
+                if callee in reach:
+                    grown |= _substitute(reach[callee], actuals, unresolved)
+            if grown != reach[sym]:
+                reach[sym] = grown
+                changed = True
+        if not changed:
+            break
+
+    edges: set[tuple[str, str]] = set()
+    for sym, f in facts.items():
+        for before, after in f.edges:
+            edges.add((_qualify(before, sym), _qualify(after, sym)))
+        for held, callee, actuals in f.call_sites:
+            if callee not in reach or not held:
+                continue
+            for after in _substitute(reach[callee], actuals):
+                for before in held:
+                    edges.add((_qualify(before, sym), _qualify(after, sym)))
+
+    acquired_by = {sym: {_qualify(n, sym) for n in names} for sym, names in reach.items()}
+    return edges, acquired_by, unresolved
+
+
+def find_lock_cycles(edges: set[tuple[str, str]]) -> list[list[str]]:
+    """取得順序のグラフから、互いに独立な循環を見つける。
+
+    循環は1つとは限らない。1つ直せば済むかのように見せると、残りが隠れる。
+    見つけた循環に含まれる節点を順に除いて、別の循環を探し直す。
+    """
+    cycles: list[list[str]] = []
+    remaining = set(edges)
+    while True:
+        found = find_lock_cycle(remaining)
+        if found is None:
+            return cycles
+        cycles.append(found)
+        # 見つけた循環の節点を外して、残りを探す。
+        dropped = set(found)
+        remaining = {
+            (before, after)
+            for before, after in remaining
+            if before not in dropped and after not in dropped
+        }
+
+
+def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
+    """ロックの取得順序の有向グラフから、循環を1つ見つける。"""
+    graph: dict[str, set[str]] = {}
+    for before, after in edges:
+        graph.setdefault(before, set()).add(after)
+        graph.setdefault(after, set())
+
+    state: dict[str, int] = {}  # 0: 未訪問, 1: 探索中, 2: 完了
+    stack: list[str] = []
+
+    def visit(node: str) -> list[str] | None:
+        state[node] = 1
+        stack.append(node)
+        for nxt in sorted(graph.get(node, ())):
+            if state.get(nxt, 0) == 1:
+                # 探索中の節点へ戻った。そこからが循環。
+                start = stack.index(nxt)
+                return stack[start:] + [nxt]
+            if state.get(nxt, 0) == 0:
+                found = visit(nxt)
+                if found is not None:
+                    return found
+        stack.pop()
+        state[node] = 2
+        return None
+
+    for node in sorted(graph):
+        if state.get(node, 0) == 0:
+            found = visit(node)
+            if found is not None:
+                return found
+    return None
+
+
+def verify_function(
+    module: Module,
+    env: Environment,
+    func: Func,
+    fspec: spec_mod.FunctionSpec | None,
+    *,
+    unroll: int,
+    timeout_ms: int,
+    specs: dict[str, spec_mod.FunctionSpec] | None = None,
+    type_specs: dict[str, spec_mod.TypeSpec] | None = None,
+    check_nan: bool = False,
+    show_cir: bool = False,
+    ignore_kinds: frozenset[str] = frozenset(),
+    baseline: set[tuple[str, str, str]] | None = None,
+    fail_on: str = "any",
+    report: list[dict] | None = None,
+) -> tuple[int, LockFacts | None]:
+    label = fspec.name if fspec else demangle(func.symbol)
+    # テンプレートの実引数を書かない契約は、実体化したものすべてに当たる。
+    # どの実体の話なのかが分からないと反例が読めないので、見出しには実体の
+    # 名前を出す。
+    actual = demangle(func.symbol)
+    if fspec is not None and actual != label:
+        wanted = canonical_name(label)
+        if wanted in (canonical_name(actual), canonical_name(strip_template_args(actual))):
+            label = actual
+    print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
+
+    verifier = Verifier(
+        module,
+        env,
+        default_unroll=unroll,
+        specs=specs,
+        type_specs=type_specs,
+        check_nan=check_nan,
+        timeout_ms=timeout_ms,
+    )
+    try:
+        result = verifier.run_function(func, fspec)
+    except UnsupportedConstruct as exc:
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
+        print(f"  [未対応] {exc}")
+        print()
+        return 1, None
+    except spec_mod.SpecError as exc:
+        print(f"  [仕様の誤り] {exc}")
+        print()
+        return 1, None
+    except (AssertionError, ValueError) as exc:
+        # 検証器が読めない形に当たっている。文面の無い AssertionError のまま
+        # 出すと、開発者には何も分からない。未対応として扱い、どこで止まったかを
+        # 言う。
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
+        detail = str(exc) or "検証器が読めない形に当たった"
+        print(f"  [未対応] {detail}")
+        print("         （PROOF_CPP_DEBUG=1 を付けると、どの演算で止まったかが出る）")
+        print()
+        return 1, None
+    except RecursionError:
+        print("  [内部エラー] 入れ子が深すぎて検証できなかった")
+        print()
+        return 1, None
+    except Exception as exc:  # noqa: BLE001 - 1つの関数で落ちても他は検証する
+        print(f"  [内部エラー] この関数は検証できなかった: {type(exc).__name__}: {exc}")
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
+        else:
+            print("         （PROOF_CPP_DEBUG=1 を付けると詳しい情報が出る）")
+        print()
+        return 1, None
+
+    if fspec and any(c.origin != "inferred" for c in fspec.clauses):
+        origins = {c.origin for c in fspec.clauses}
+        where = {
+            "spec-file": "仕様ファイル",
+            "source": "ソース内の契約 (pre/post)",
+            "stdlib": "標準ライブラリの既知の契約",
+            "inferred": "本体から読み取った効果",
+        }
+        print("  契約の出どころ: " + "、".join(sorted(where[o] for o in origins)))
+    else:
+        print("  契約なし（未定義動作の検査のみ）")
+
+    # 同じ条件の義務は一度だけ解く。ループを展開すると同じものが何十件も並ぶ。
+    solved: dict[tuple, CheckResult] = {}
+    results: list[CheckResult] = []
+    for obligation in result.obligations:
+        if obligation.kind in ignore_kinds:
+            continue
+        key = (
+            obligation.kind,
+            obligation.message,
+            obligation.condition.sexpr() if hasattr(obligation.condition, "sexpr") else str(obligation.condition),
+            obligation.path.sexpr() if hasattr(obligation.path, "sexpr") else str(obligation.path),
+        )
+        found = solved.get(key)
+        if found is None:
+            found = solve(obligation, timeout_ms, result.unsigned_symbols)
+            solved[key] = found
+        results.append(found)
+
+    # 同じ内容の義務をまとめて表示する。
+    proved = [r for r in results if r.status == "proved"]
+    refuted = [r for r in results if r.status == "refuted"]
+    unknown = [r for r in results if r.status == "unknown"]
+
+    print(f"  検証条件: {len(results)} 件（証明 {len(proved)} / 反例 {len(refuted)} / 不明 {len(unknown)}）")
+
+    shown: set[tuple[str, str]] = set()
+    for r in refuted + unknown:
+        key = (r.obligation.kind, r.obligation.message)
+        if key in shown:
+            continue
+        shown.add(key)
+        mark = "反例" if r.status == "refuted" else "不明"
+        print(f"  [{mark}] {KIND_LABEL.get(r.obligation.kind, r.obligation.kind)}")
+        print(f"         {r.obligation.message}")
+        if r.status == "unknown" and r.reason:
+            print(f"         決められなかった理由: {_unknown_hint(r.reason)}")
+        if r.obligation.loc is not None:
+            path, line_no, column = r.obligation.loc
+            print(f"         該当: {path}:{line_no}:{column}")
+            text = source_line(path, line_no)
+            if text is not None:
+                print(f"               {text}")
+                print("               " + " " * max(0, column - 1) + "^")
+        elif r.obligation.detail and not r.obligation.detail.startswith("0 行目"):
+            print(f"         該当: {r.obligation.detail}")
+        if show_cir and r.obligation.detail:
+            print(f"         ClangIR: {r.obligation.detail}")
+        if r.model:
+            print(f"         反例: {r.model}")
+
+    if proved:
+        kinds: dict[str, int] = {}
+        for r in proved:
+            kinds[r.obligation.kind] = kinds.get(r.obligation.kind, 0) + 1
+        print("  証明できた条件:")
+        for kind, count in sorted(kinds.items()):
+            print(f"    - {KIND_LABEL.get(kind, kind)}: {count} 件")
+
+    if result.stdlib_used:
+        print(
+            "  標準ライブラリとして既知の契約を使った呼び出し: "
+            + "、".join(sorted({stdlib.describe(sym) for sym in result.stdlib_used}))
+        )
+    if result.assumed_calls:
+        print("  契約を使って置き換えた呼び出し: " + "、".join(result.assumed_calls))
+    externals = [demangle(sym) for sym, is_external in result.unchecked_calls if is_external]
+    missing = [demangle(sym) for sym, is_external in result.unchecked_calls if not is_external]
+    if externals:
+        print(
+            "  外部関数として扱った呼び出し（戻り値は型が許す任意の値。関数の中身と"
+            "副作用は検査対象外）: " + "、".join(sorted(set(externals)))
+        )
+    if missing:
+        print(
+            "  [注意] 契約の無い関数を呼んでいる。契約を書けば呼び出し側も検証できる: "
+            + "、".join(sorted(set(missing)))
+        )
+
+    for gap in result.gaps:
+        print(f"  [未検証] {gap}")
+    for warning in result.warnings:
+        print(f"  [注意] {warning}")
+
+    if refuted or unknown:
+        print("  → 証明できなかった")
+    elif result.gaps:
+        print("  → 証明しきれていない（検証が届いていない箇所がある）")
+    else:
+        if result.warnings or missing:
+            print("  → この関数の検証条件はすべて成立した（ただし上記の注意つき）")
+        elif (result.loop_count > 0 and result.loops_with_measure == result.loop_count) or (
+            result.loop_count == 0 and result.recursive_calls > 0
+        ):
+            print(
+                "  → 証明できた: 未定義動作が起きず、必ず停止し、事後条件を満たす（全正当性）"
+            )
+        else:
+            print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
+
+    print()
+    facts = LockFacts(
+        symbol=func.symbol,
+        label=label,
+        edges=set(result.lock_edges),
+        acquires=set(result.lock_summary),
+        call_sites=list(result.call_sites),
+    )
+
+    if report is not None:
+        report.append(
+            {
+                "function": label,
+                "symbol": func.symbol,
+                "proved": len(proved),
+                "refuted": len(refuted),
+                "unknown": len(unknown),
+                "gaps": list(result.gaps),
+                "obligations": [
+                    {
+                        "kind": r.obligation.kind,
+                        "label": KIND_LABEL.get(r.obligation.kind, r.obligation.kind),
+                        "message": r.obligation.message,
+                        "status": r.status,
+                        "reason": r.reason,
+                        "model": r.model,
+                        "file": r.obligation.loc[0] if r.obligation.loc else None,
+                        "line": r.obligation.loc[1] if r.obligation.loc else None,
+                        "column": r.obligation.loc[2] if r.obligation.loc else None,
+                    }
+                    for r in refuted + unknown
+                ],
+            }
+        )
+
+    # 失敗として数えるもの。既知として基準線に挙げたものは数えない。
+    counted = list(refuted)
+    if fail_on in ("any", "unknown"):
+        counted += unknown
+    if baseline is not None:
+        counted = [
+            r
+            for r in counted
+            if (func.symbol, r.obligation.kind, r.obligation.message) not in baseline
+        ]
+    gaps = result.gaps if fail_on == "any" else []
+    return (1 if (counted or gaps) else 0), facts
+
+
+def baseline_lines(report: list[dict]) -> list[str]:
+    """基準線のファイルに書く行。既知の未証明をそのまま残すために使う。"""
+    lines = []
+    for item in report:
+        for ob in item["obligations"]:
+            lines.append(f"{item['symbol']}\t{ob['kind']}\t{ob['message']}")
+    return sorted(set(lines))
+
+
+def read_baseline(path: Path) -> set[tuple[str, str, str]]:
+    """基準線のファイルを読む。"""
+    known: set[tuple[str, str, str]] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) == 3:
+            known.add((parts[0], parts[1], parts[2]))
+    return known
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="proof_cpp",
+        description="ClangIR と LLVM IR の間で C++ 関数を検証する",
+    )
+    parser.add_argument(
+        "source", type=Path, nargs="?", help="検証する C++ ソース"
+    )
+    parser.add_argument(
+        "-s",
+        "--spec",
+        type=Path,
+        action="append",
+        default=None,
+        help="仕様ファイル (.proof)。呼び出し先の契約が別のファイルにあるときは"
+        "何枚でも並べられる",
+    )
+    parser.add_argument("--std", default="c++17", help="言語バージョン (既定: c++17)")
+    parser.add_argument(
+        "--clang",
+        default=DEFAULT_CLANG,
+        help="ClangIR を有効にしてビルドした clang++（既定: 環境変数 PROOF_CPP_CLANG、または clang++）",
+    )
+    parser.add_argument("--unroll", type=int, default=8, help="ループ展開の既定回数")
+    parser.add_argument("--timeout", type=int, default=10000, help="1件あたりの解答制限 (ms)")
+    parser.add_argument("--only", action="append", default=None, help="この関数だけ検証する")
+    parser.add_argument("--show-cir", action="store_true", help="生成した ClangIR を表示する")
+    parser.add_argument("--env", action="store_true", help="前提とする環境・言語仕様を表示する")
+    parser.add_argument(
+        "--all", dest="check_all", action="store_true",
+        help="契約が無い関数も未定義動作の検査だけ行う",
+    )
+    parser.add_argument(
+        "--check-nan", dest="check_nan", action="store_true",
+        help="浮動小数点の結果が NaN や無限大にならないことも確かめる",
+    )
+    parser.add_argument(
+        "--emit-llvm",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="検証がすべて通ったときだけ、同じ経路で LLVM IR を書き出す",
+    )
+    parser.add_argument(
+        "-X",
+        dest="extra",
+        action="append",
+        default=None,
+        help="clang へ渡す追加引数。1つずつ `=` で繋いで書く (例: -X=-Iinclude)",
+    )
+    parser.add_argument(
+        "--compile-db",
+        type=Path,
+        default=None,
+        help="compile_commands.json（かそれを置くディレクトリ）から、"
+        "この翻訳単位のインクルードパス・マクロ定義・言語の版を拾う",
+    )
+    parser.add_argument(
+        "--json",
+        dest="json_out",
+        type=Path,
+        default=None,
+        help="機械で読める結果を JSON で書き出す（CI から読むため）",
+    )
+    parser.add_argument(
+        "--fail-on",
+        choices=("any", "unknown", "refuted"),
+        default="any",
+        help="どこまでを失敗とするか。any: 反例・不明・未検証、"
+        "unknown: 反例と不明、refuted: 反例だけ（既定: any）",
+    )
+    parser.add_argument(
+        "--ignore-kind",
+        action="append",
+        default=None,
+        metavar="KIND",
+        help="この種別の検証条件を立てない（例: --ignore-kind signed-overflow）。"
+        "既存のコードに当てはじめるときに使う",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="既知の未証明を書いたファイル。そこに挙がっているものは失敗に数えない",
+    )
+    parser.add_argument(
+        "--write-baseline",
+        type=Path,
+        default=None,
+        help="いまの未証明を基準線のファイルへ書き出す",
+    )
+    parser.add_argument(
+        "--list-kinds",
+        action="store_true",
+        help="検証条件の種別を並べて終わる（--ignore-kind に渡す名前）",
+    )
+    parser.add_argument(
+        "--strict-spec",
+        action="store_true",
+        help="`-s` で渡した仕様ファイルの関数が、この翻訳単位に見つからないときも失敗にする",
+    )
+    args = parser.parse_args(argv)
+
+    if args.list_kinds:
+        print("検証条件の種別（--ignore-kind に渡せる名前）:")
+        for kind, label in sorted(KIND_LABEL.items()):
+            print(f"  {kind:24} {label}")
+        return 0
+
+    if args.source is None:
+        parser.error("検証する C++ ソースを渡すこと")
+
+    extra_args: list[Path] | list[str] = list(args.extra or [])
+    std = args.std
+    if args.compile_db is not None:
+        picked = compile_db_args(args.compile_db, args.source)
+        for word in picked:
+            if word.startswith("-std=") and "--std" not in (argv or sys.argv[1:]):
+                std = word[len("-std=") :]
+            else:
+                extra_args.append(word)
+
+    spec_path: list[Path] = list(args.spec or [])
+    if not spec_path:
+        # `.proof` を既定とし、Rattle の証明支援系にならった `.antt` も探す。
+        for suffix in (".proof", ".antt"):
+            candidate = args.source.with_suffix(suffix)
+            if candidate.exists():
+                spec_path = [candidate]
+                break
+
+    status = verify_file(
+        args.source,
+        spec_path,
+        std=std,
+        clang=args.clang,
+        unroll=args.unroll,
+        timeout_ms=args.timeout,
+        only=args.only,
+        show_cir=args.show_cir,
+        show_env=args.env,
+        check_all=args.check_all,
+        check_nan=args.check_nan,
+        extra_args=extra_args or None,
+        strict_spec=args.strict_spec,
+        spec_is_default=not args.spec,
+        ignore_kinds=frozenset(
+            kind for entry in (args.ignore_kind or []) for kind in entry.split(",")
+        ),
+        baseline=args.baseline,
+        write_baseline=args.write_baseline,
+        fail_on=args.fail_on,
+        json_out=args.json_out,
+    )
+
+    if args.emit_llvm is not None:
+        if status == 0:
+            emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
+            print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
+        else:
+            print("検証を通らなかったので LLVM IR は書き出さない", file=sys.stderr)
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
