@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Macro-Regime Multi-Asset Portfolio &amp; Risk Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --navy: #0f1f38;
+    --navy-soft: #1a3257;
+    --ink: #111827;
+    --muted: #526074;
+    --border: #e3e6ec;
+    --teal: #0f766e;
+    --crimson: #b91c1c;
+    --amber: #b45309;
+    --blue: #1d4ed8;
+    --purple: #6d28d9;
+    --slate: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .masthead {
+    background: linear-gradient(135deg, var(--navy) 0%, #162c4f 100%);
+    color: #fff;
+    padding: 34px 24px 30px;
+    border-bottom: 3px solid #c9a227;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #b7c8e4;
+    margin-bottom: 8px;
+  }
+  h1 {
+    font-family: 'Source Serif 4', Georgia, serif;
+    font-size: clamp(26px, 3.6vw, 40px);
+    font-weight: 700;
+    margin: 0 0 10px;
+    line-height: 1.12;
+  }
+  .subtitle {
+    color: #d6e0f0;
+    max-width: 820px;
+    margin: 0 0 14px;
+    font-size: 15px;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #9cb4d6;
+    align-items: center;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.1);
+    color: #eef4ff;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  main { padding: 24px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  @media (max-width: 820px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 1px 3px rgba(15, 31, 56, 0.04);
+    min-width: 0;
+  }
+  .kpi-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .kpi-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 25px;
+    font-weight: 600;
+    color: var(--navy);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.pos { color: var(--teal); }
+  .kpi-val.neg { color: var(--crimson); }
+  .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  h2 {
+    font-family: 'Source Serif 4', Georgia, serif;
+    font-size: 21px;
+    margin: 0;
+    color: var(--navy);
+  }
+  .sec-note { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 22px;
+  }
+  .mb-22 { margin-bottom: 22px; }
+  .chart-box { position: relative; height: 315px; width: 100%; }
+  .chart-box-sm { position: relative; height: 255px; width: 100%; }
+
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    background: #fafbfc;
+    font-weight: 600;
+  }
+  th:first-child, td:first-child { text-align: left; font-weight: 600; color: var(--navy); }
+  tr.highlight { background: #f0f9f8; }
+  .pos-txt { color: var(--teal); font-weight: 600; }
+  .neg-txt { color: var(--crimson); font-weight: 600; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--navy);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .btn:hover { background: #eef2f8; border-color: #c5d0e0; }
+  .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .btn.primary:hover { background: var(--navy-soft); }
+
+  .sandbox-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .sandbox-grid > div { min-width: 0; }
+  @media (max-width: 900px) {
+    .sandbox-grid, .grid-2 { grid-template-columns: 1fr; }
+  }
+  .slider-row {
+    display: grid;
+    grid-template-columns: 145px 1fr 64px;
+    gap: 10px;
+    align-items: center;
+    padding: 7px 0;
+    border-bottom: 1px dashed #ebeef3;
+    font-size: 13px;
+  }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--navy); }
+  .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+  .param-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 12px 0 6px;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .param-strip label { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .param-strip input { width: 100%; margin-top: 4px; accent-color: var(--teal); }
+
+  .mini-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .mini-kpi {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .mini-kpi .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .mini-kpi .val { font-family: 'JetBrains Mono', monospace; font-size: 17px; font-weight: 600; color: var(--navy); margin-top: 2px; }
+
+  .crisis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+    gap: 14px;
+  }
+  .crisis-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: #fcfcfd;
+  }
+  .crisis-title { font-weight: 700; font-size: 14px; color: var(--navy); }
+  .crisis-dates { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+  .crisis-desc { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .crisis-bar-row {
+    display: grid;
+    grid-template-columns: 1fr 58px;
+    font-size: 12px;
+    padding: 3px 0;
+    border-bottom: 1px dotted #e5e8ef;
+  }
+
+  .heatmap td, .heatmap th { text-align: center; padding: 8px 6px; }
+  .heatmap th:first-child, .heatmap td:first-child { text-align: left; }
+
+  footer {
+    text-align: center;
+    padding: 22px 20px 36px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  footer a { color: var(--navy); font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Institutional Quantitative Asset Management &amp; Risk Workbench</div>
+    <h1>Macro-Regime Multi-Asset Portfolio &amp; Risk Engine</h1>
+    <p class="subtitle">
+      Walk-forward out-of-sample portfolio optimization across Türkiye (BIST 100 USD, TRY Carry), Europe (DAX 40 USD), and Global defensive assets (S&amp;P 500, Gold, US 7–10Y Treasuries)—combining Ledoit–Wolf shrinkage, Risk Parity (ERC), Black–Litterman macro views, and Cornish–Fisher tail-risk analytics.
+    </p>
+    <div class="meta-row" id="metaRow">
+      <span class="pill">Loading live market &amp; CBRT dataset…</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- KPI STRIP -->
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <!-- EQUITY & DRAWDOWN CHARTS -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h2>Walk-Forward Out-of-Sample Wealth (Base = 100)</h2>
+          <p class="sec-note">Monthly rebalanced, 252d rolling window, 10 bps turnover costs, zero look-ahead.</p>
+        </div>
+        <button class="btn" id="btnExportCsv">Download Equity CSV</button>
+      </div>
+      <div class="chart-box"><canvas id="equityChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h2>Drawdown Underwater Profile (%)</h2>
+          <p class="sec-note">Peak-to-trough losses through the 2018 TRY shock, COVID-19, 2022 rate hikes &amp; 2023 pivot.</p>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="ddChart"></canvas></div>
+    </div>
+  </section>
+
+  <!-- STRATEGY PERFORMANCE & TAIL-RISK TABLE -->
+  <section class="card mb-22">
+    <div class="section-head">
+      <div>
+        <h2>Out-of-Sample Strategy Performance &amp; Tail-Risk Matrix</h2>
+        <p class="sec-note">Comparing Historical Simulation, Parametric Gaussian, and Cornish–Fisher (skew/kurtosis-adjusted) 99% 1-day VaR &amp; Expected Shortfall (CVaR).</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="metricsTable"></table>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE BLACK-LITTERMAN & STRESS-TEST SANDBOX -->
+  <section class="card mb-22">
+    <div class="section-head">
+      <div>
+        <h2>Interactive Black–Litterman &amp; Tail-Risk Sandbox</h2>
+        <p class="sec-note">Adjust annualized asset return views against the live 6×6 Ledoit–Wolf covariance matrix to solve long-only Black–Litterman weights, risk budgets, 99% VaR/CVaR, and crisis P&amp;L live in your browser.</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn" data-preset="eq">Equilibrium Prior</button>
+        <button class="btn" data-preset="orthodox">Orthodox Türkiye Carry</button>
+        <button class="btn" data-preset="defense">Stagflation / Stress Defense</button>
+        <button class="btn primary" data-preset="erc">Reset to Live ERC Prior</button>
+      </div>
+    </div>
+    <div class="sandbox-grid">
+      <div>
+        <div id="viewSliders"></div>
+        <div class="param-strip">
+          <div>
+            <label>Risk Aversion δ: <strong id="lblDelta">2.5</strong></label>
+            <input type="range" id="slDelta" min="1.0" max="5.0" step="0.25" value="2.5" />
+          </div>
+          <div>
+            <label>View Confidence: <strong id="lblConf">1.0x</strong></label>
+            <input type="range" id="slConf" min="0.2" max="2.5" step="0.1" value="1.0" />
+          </div>
+          <div>
+            <label>Max Asset Cap: <strong id="lblCap">50%</strong></label>
+            <input type="range" id="slCap" min="25" max="70" step="5" value="50" />
+          </div>
+        </div>
+        <p class="sec-note" style="margin-top:10px;">
+          <strong>FX Drag Insight:</strong> Over the past 10 years, BIST 100 rose <span id="bistTrySpan" class="mono"></span> in nominal TRY, compared to <span id="bistUsdSpan" class="mono"></span> in USD terms—underscoring why EM equity &amp; carry allocations must be modeled in hard-currency risk budgets.
+        </p>
+      </div>
+      <div>
+        <div class="mini-kpis" id="sandboxKpis"></div>
+        <div class="chart-box-sm"><canvas id="sandboxChart"></canvas></div>
+        <div style="margin-top:12px;">
+          <div class="kpi-label" style="margin-bottom:6px;">Custom Portfolio Stress Replay (Weighted Historical Window Returns)</div>
+          <div class="table-wrap"><table id="sandboxCrisisTable"></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HISTORICAL CRISIS REPLAYS -->
+  <section class="card mb-22">
+    <div class="section-head">
+      <div>
+        <h2>Historical Crisis Stress-Test Replays</h2>
+        <p class="sec-note">Realized out-of-sample cumulative returns across four defining global and Turkish macro shocks.</p>
+      </div>
+    </div>
+    <div class="crisis-grid" id="crisisGrid"></div>
+  </section>
+
+  <!-- BL DYNAMIC WEIGHTS & CORRELATION HEATMAP -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h2>Macro Black–Litterman Allocation History (%)</h2>
+          <p class="sec-note">Monthly rebalanced weights shifting across orthodox vs. negative real-rate regimes.</p>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="weightsChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h2>Latest 252-Day Ledoit–Wolf Correlation Matrix</h2>
+          <p class="sec-note">Shrinkage stabilizes extreme sample correlations and lowers matrix condition number.</p>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="heatmap" id="corrTable"></table></div>
+      <div style="margin-top:14px;">
+        <div class="kpi-label" style="margin-bottom:6px;">Single-Asset USD Benchmarks (OOS Period)</div>
+        <div class="table-wrap"><table id="assetTable"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MACRO REGIME CONDITIONAL PERFORMANCE -->
+  <section class="card mb-22">
+    <div class="section-head">
+      <div>
+        <h2>Macro-Regime Conditional Sharpe Ratios</h2>
+        <p class="sec-note">Out-of-sample annualized return and Sharpe segmented by lagged CBRT ex-post real policy rate and S&amp;P 500 realized volatility state.</p>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="regimeTable"></table></div>
+  </section>
+</main>
+
+<footer>
+  Built by <strong>İsmail Atacan Küçük</strong> · Live market data via Yahoo Finance &amp; CBRT (TCMB) · Reproducible Python + <code>pytest</code> engine.
+</footer>
+
+<script>
+const STRAT_COLORS = {
+  "Equal Weight (1/N)": "#64748b",
+  "Sample Min-Variance": "#94a3b8",
+  "Ledoit-Wolf Min-Variance": "#1d4ed8",
+  "Risk Parity (ERC)": "#b45309",
+  "Macro Black-Litterman": "#0f766e"
+};
+const ASSET_COLORS = ["#b91c1c", "#1d4ed8", "#0f1f38", "#c9a227", "#0f766e", "#7c3aed"];
+
+let DATA = null;
+let sandboxChart = null;
+
+function fmtPct(v, digits = 2, signed = false) {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const sign = signed && v > 0 ? "+" : "";
+  return `${sign}${v.toFixed(digits)}%`;
+}
+
+// --- Tiny linear algebra helpers for exact 6x6 Black-Litterman in browser ---
+function matMul(A, B) {
+  const m = A.length, k = A[0].length, n = B[0].length;
+  const C = Array.from({ length: m }, () => new Array(n).fill(0));
+  for (let i = 0; i < m; i++)
+    for (let j = 0; j < n; j++)
+      for (let t = 0; t < k; t++) C[i][j] += A[i][t] * B[t][j];
+  return C;
+}
+function matVec(A, v) {
+  return A.map(row => row.reduce((acc, a, j) => acc + a * v[j], 0));
+}
+function invertMatrix(M) {
+  const n = M.length;
+  const A = M.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++) if (Math.abs(A[r][col]) > Math.abs(A[pivot][col])) pivot = r;
+    [A[col], A[pivot]] = [A[pivot], A[col]];
+    const div = A[col][col] || 1e-12;
+    for (let j = 0; j < 2 * n; j++) A[col][j] /= div;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = A[r][col];
+      for (let j = 0; j < 2 * n; j++) A[r][j] -= factor * A[col][j];
+    }
+  }
+  return A.map(row => row.slice(n));
+}
+function projectCappedSimplex(v, cap) {
+  // Project vector onto {w : 0 <= w_i <= cap, sum(w) = 1} via bisection on Lagrange multiplier
+  let lo = Math.min(...v) - 2, hi = Math.max(...v) + 2;
+  for (let it = 0; it < 55; it++) {
+    const mid = 0.5 * (lo + hi);
+    let s = 0;
+    for (let i = 0; i < v.length; i++) s += Math.min(cap, Math.max(0, v[i] - mid));
+    if (s > 1) lo = mid; else hi = mid;
+  }
+  const lam = 0.5 * (lo + hi);
+  const w = v.map(x => Math.min(cap, Math.max(0, x - lam)));
+  const sum = w.reduce((a, b) => a + b, 0) || 1;
+  return w.map(x => x / sum);
+}
+function solveBLWeights(cov, wPrior, viewsPct, delta, confMult, cap) {
+  const n = cov.length;
+  const tau = 0.05;
+  const pi = matVec(cov, wPrior).map(x => delta * x);
+  const Q = viewsPct.map(v => v / 100.0);
+
+  // Diagonal P = I_n, Omega_ii = (tau * Sigma_ii) / confMult
+  const tauSig = cov.map(r => r.map(x => tau * x));
+  const invTauSig = invertMatrix(tauSig.map((r, i) => r.map((x, j) => x + (i === j ? 1e-9 : 0))));
+  const invOmega = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? confMult / Math.max(tauSig[i][i], 1e-7) : 0))
+  );
+  const lhs = invTauSig.map((r, i) => r.map((x, j) => x + invOmega[i][j]));
+  const M = invertMatrix(lhs);
+  const rhs1 = matVec(invTauSig, pi);
+  const rhs2 = matVec(invOmega, Q);
+  const muPost = matVec(M, rhs1.map((x, i) => x + rhs2[i]));
+  const covPost = cov.map((r, i) => r.map((x, j) => x + M[i][j]));
+
+  // Projected gradient ascent on u(w) = w' muPost - (delta/2) w' covPost w
+  let w = [...wPrior];
+  const step = 0.35 / Math.max(delta, 1.0);
+  for (let iter = 0; iter < 350; iter++) {
+    const cw = matVec(covPost, w);
+    const grad = muPost.map((m, i) => m - delta * cw[i]);
+    w = projectCappedSimplex(w.map((wi, i) => wi + step * grad[i]), cap);
+  }
+  return { pi, muPost, covPost, w };
+}
+
+function calcTailRisk(dailyRets) {
+  const sorted = [...dailyRets].sort((a, b) => a - b);
+  const n = sorted.length;
+  const idx99 = Math.max(0, Math.floor(0.01 * n));
+  const var99 = Math.max(0, -sorted[idx99]);
+  const tail = sorted.slice(0, idx99 + 1);
+  const cvar99 = Math.max(var99, -(tail.reduce((a, b) => a + b, 0) / tail.length));
+
+  const mean = dailyRets.reduce((a, b) => a + b, 0) / n;
+  const variance = dailyRets.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1);
+  const sd = Math.sqrt(variance);
+  const m3 = dailyRets.reduce((a, b) => a + ((b - mean) / sd) ** 3, 0) / n;
+  const m4 = dailyRets.reduce((a, b) => a + ((b - mean) / sd) ** 4, 0) / n - 3;
+  const z = -2.326347874;
+  let zcf = z + ((z * z - 1) * m3) / 6 + ((z ** 3 - 3 * z) * m4) / 24 - ((2 * z ** 3 - 5 * z) * m3 * m3) / 36;
+  zcf = Math.min(zcf, z * 0.5);
+  const cfVar99 = Math.max(0, -(mean + zcf * sd));
+  return { var99: var99 * 100, cvar99: cvar99 * 100, cfVar99: cfVar99 * 100 };
+}
+
+function renderAll(data) {
+  DATA = data;
+  const sw = data.sample_window;
+  const ms = data.macro_snapshot;
+  const blM = data.strategy_metrics["Macro Black-Litterman"];
+  const eqM = data.strategy_metrics["Equal Weight (1/N)"];
+
+  document.getElementById("metaRow").innerHTML = `
+    <span class="pill">OOS Window: ${sw.oos_start} → ${sw.end} (${sw.oos_trading_days.toLocaleString("en-US")} trading days)</span>
+    <span class="pill">CBRT Repo: ${ms.latest_cbrt_repo_pct}% · CPI: ${ms.latest_cpi_yoy_pct}% · Real Rate: ${ms.latest_real_rate_pp >= 0 ? "+" : ""}${ms.latest_real_rate_pp} pp</span>
+    <span class="pill">Active Regime: ${ms.current_regime}</span>
+    <span>Updated ${data.updated_utc}</span>
+  `;
+
+  document.getElementById("kpiGrid").innerHTML = [
+    {
+      label: "Best OOS Sharpe (Macro BL)",
+      val: blM.sharpe.toFixed(3),
+      cls: "pos",
+      sub: `vs. ${eqM.sharpe.toFixed(3)} Equal Weight (+${(blM.sharpe - eqM.sharpe).toFixed(3)})`
+    },
+    {
+      label: "Macro BL Annualized CAGR",
+      val: fmtPct(blM.cagr_pct, 2),
+      cls: "pos",
+      sub: `Vol ${fmtPct(blM.ann_vol_pct)} · Net of ${sw.tx_cost_bps} bps tx cost`
+    },
+    {
+      label: "Max Drawdown (Macro BL)",
+      val: fmtPct(blM.max_drawdown_pct, 2),
+      cls: "neg",
+      sub: `vs. ${fmtPct(eqM.max_drawdown_pct)} Equal Weight · Calmar ${blM.calmar.toFixed(2)}`
+    },
+    {
+      label: "99% 1-Day CVaR (Macro BL)",
+      val: fmtPct(blM.hist_cvar_99_pct, 2),
+      cls: "",
+      sub: `Hist VaR ${fmtPct(blM.hist_var_99_pct)} · Cornish–Fisher ${fmtPct(blM.cf_var_99_pct)}`
+    },
+    {
+      label: "Ledoit–Wolf Conditioning",
+      val: `${ms.avg_cond_sample.toFixed(0)} → ${ms.avg_cond_lw.toFixed(0)}`,
+      cls: "pos",
+      sub: `Avg shrinkage α = ${(ms.avg_lw_shrinkage * 100).toFixed(1)}% (lower = more stable)`
+    },
+    {
+      label: "BIST 100 10Y FX Drag",
+      val: `${ms.bist100_usd_10y_pct >= 0 ? "+" : ""}${ms.bist100_usd_10y_pct}% USD`,
+      cls: ms.bist100_usd_10y_pct >= 0 ? "pos" : "neg",
+      sub: `vs. +${ms.bist100_try_10y_pct.toLocaleString("en-US")}% nominal TRY (USD/TRY ${ms.latest_usdtry})`
+    }
+  ].map(k => `
+    <div class="card">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-val ${k.cls}">${k.val}</div>
+      <div class="kpi-sub">${k.sub}</div>
+    </div>
+  `).join("");
+
+  document.getElementById("bistTrySpan").textContent = `+${ms.bist100_try_10y_pct.toLocaleString("en-US")}%`;
+  document.getElementById("bistUsdSpan").textContent = `${ms.bist100_usd_10y_pct >= 0 ? "+" : ""}${ms.bist100_usd_10y_pct}%`;
+
+  // 1. Equity Curve Chart
+  const stratNames = Object.keys(data.strategy_metrics);
+  new Chart(document.getElementById("equityChart"), {
+    type: "line",
+    data: {
+      labels: data.timeseries.dates,
+      datasets: stratNames.map(s => ({
+        label: s,
+        data: data.timeseries.equity[s],
+        borderColor: STRAT_COLORS[s] || "#334155",
+        borderWidth: s === "Macro Black-Litterman" ? 2.6 : 1.7,
+        pointRadius: 0,
+        tension: 0.12
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { font: { size: 11 } }, grid: { color: "#eef1f6" } }
+      }
+    }
+  });
+
+  // 2. Drawdown Chart
+  new Chart(document.getElementById("ddChart"), {
+    type: "line",
+    data: {
+      labels: data.timeseries.dates,
+      datasets: stratNames.map(s => ({
+        label: s,
+        data: data.timeseries.drawdown[s],
+        borderColor: STRAT_COLORS[s] || "#334155",
+        backgroundColor: s === "Macro Black-Litterman" ? "rgba(15,118,110,0.08)" : "transparent",
+        fill: s === "Macro Black-Litterman",
+        borderWidth: s === "Macro Black-Litterman" ? 2.4 : 1.5,
+        pointRadius: 0,
+        tension: 0.1
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { callback: v => `${v}%`, font: { size: 11 } }, grid: { color: "#eef1f6" } }
+      }
+    }
+  });
+
+  // 3. Metrics Table
+  document.getElementById("metricsTable").innerHTML = `
+    <thead>
+      <tr>
+        <th>Strategy (OOS Walk-Forward)</th>
+        <th>CAGR</th><th>Ann. Vol</th><th>Sharpe</th><th>Sortino</th><th>Calmar</th>
+        <th>Max DD</th><th>Hist VaR 99%</th><th>Param VaR 99%</th><th>CF VaR 99%</th><th>CVaR 99%</th><th>Monthly TO</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${stratNames.map(s => {
+        const m = data.strategy_metrics[s];
+        const cls = s === "Macro Black-Litterman" ? 'class="highlight"' : "";
+        return `<tr ${cls}>
+          <td>${s}</td>
+          <td class="pos-txt">${fmtPct(m.cagr_pct)}</td>
+          <td>${fmtPct(m.ann_vol_pct)}</td>
+          <td><strong>${m.sharpe.toFixed(3)}</strong></td>
+          <td>${m.sortino.toFixed(3)}</td>
+          <td>${m.calmar.toFixed(3)}</td>
+          <td class="neg-txt">${fmtPct(m.max_drawdown_pct)}</td>
+          <td>${fmtPct(m.hist_var_99_pct)}</td>
+          <td>${fmtPct(m.param_var_99_pct)}</td>
+          <td>${fmtPct(m.cf_var_99_pct)}</td>
+          <td class="neg-txt">${fmtPct(m.hist_cvar_99_pct)}</td>
+          <td>${fmtPct(m.avg_monthly_turnover_pct)}</td>
+        </tr>`;
+      }).join("")}
+    </tbody>
+  `;
+
+  // 4. Crisis Cards
+  document.getElementById("crisisGrid").innerHTML = data.crisis_replays.map(c => `
+    <div class="crisis-card">
+      <div class="crisis-title">${c.label}</div>
+      <div class="crisis-dates">${c.start} → ${c.end}</div>
+      <div class="crisis-desc">${c.description}</div>
+      ${stratNames.map(s => {
+        const v = c.strategy_returns_pct[s];
+        const cls = v >= 0 ? "pos-txt" : "neg-txt";
+        return `<div class="crisis-bar-row"><span>${s}</span><span class="${cls} mono" style="text-align:right">${fmtPct(v, 2, true)}</span></div>`;
+      }).join("")}
+    </div>
+  `).join("");
+
+  // 5. BL Allocation Stacked Area Chart
+  const assetIds = data.sandbox.asset_ids;
+  const assetLabels = Object.fromEntries(data.assets.map(a => [a.id, a.label]));
+  new Chart(document.getElementById("weightsChart"), {
+    type: "line",
+    data: {
+      labels: data.bl_weights_history.map(r => r.date),
+      datasets: assetIds.map((id, idx) => ({
+        label: assetLabels[id],
+        data: data.bl_weights_history.map(r => r[id]),
+        backgroundColor: ASSET_COLORS[idx] + "cc",
+        borderColor: ASSET_COLORS[idx],
+        borderWidth: 1,
+        fill: true,
+        pointRadius: 0
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 11, font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 11 } }, grid: { display: false } },
+        y: { stacked: true, min: 0, max: 100, ticks: { callback: v => `${v}%`, font: { size: 11 } } }
+      }
+    }
+  });
+
+  // 6. Correlation Heatmap
+  const shortIds = assetIds.map(id => id.replace("_USD", "").replace("_7_10Y", ""));
+  document.getElementById("corrTable").innerHTML = `
+    <thead><tr><th>Asset</th>${shortIds.map(s => `<th>${s}</th>`).join("")}</tr></thead>
+    <tbody>
+      ${data.sandbox.corr_lw.map((row, i) => `
+        <tr>
+          <td>${shortIds[i]}</td>
+          ${row.map(v => {
+            const alpha = Math.min(0.45, Math.abs(v) * 0.48);
+            const bg = v >= 0 ? `rgba(15,118,110,${alpha})` : `rgba(185,28,28,${alpha})`;
+            return `<td class="mono" style="background:${bg}">${v.toFixed(2)}</td>`;
+          }).join("")}
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  // 7. Single-Asset Benchmarks Table
+  document.getElementById("assetTable").innerHTML = `
+    <thead><tr><th>Asset (USD)</th><th>CAGR</th><th>Vol</th><th>Sharpe</th><th>Max DD</th></tr></thead>
+    <tbody>
+      ${data.assets.map(a => `
+        <tr>
+          <td>${a.label}</td>
+          <td class="${a.metrics.cagr_pct >= 0 ? "pos-txt" : "neg-txt"}">${fmtPct(a.metrics.cagr_pct, 2, true)}</td>
+          <td>${fmtPct(a.metrics.ann_vol_pct)}</td>
+          <td>${a.metrics.sharpe.toFixed(2)}</td>
+          <td class="neg-txt">${fmtPct(a.metrics.max_drawdown_pct)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  // 8. Regime Breakdown Table
+  document.getElementById("regimeTable").innerHTML = `
+    <thead>
+      <tr>
+        <th>Macro Regime</th><th>Days</th>
+        ${stratNames.map(s => `<th>${s.replace(" (1/N)", "").replace("Ledoit-Wolf ", "LW ")} (Sharpe / Ret)</th>`).join("")}
+      </tr>
+    </thead>
+    <tbody>
+      ${data.regime_breakdown.map(r => `
+        <tr>
+          <td>${r.regime}</td>
+          <td class="mono">${r.trading_days}</td>
+          ${stratNames.map(s => {
+            const st = r.strategies[s];
+            const cls = st.sharpe >= 0.6 ? "pos-txt" : (st.sharpe < 0 ? "neg-txt" : "");
+            return `<td class="${cls} mono">${st.sharpe.toFixed(2)} (${st.ann_return_pct >= 0 ? "+" : ""}${st.ann_return_pct}%)</td>`;
+          }).join("")}
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  // 9. Interactive Sandbox Setup
+  initSandbox(data, assetLabels);
+
+  // CSV Export button
+  document.getElementById("btnExportCsv").addEventListener("click", () => {
+    const header = ["Date", ...stratNames].join(",");
+    const rows = data.timeseries.dates.map((d, i) => [d, ...stratNames.map(s => data.timeseries.equity[s][i])].join(","));
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "macro_portfolio_equity_curves.csv";
+    a.click();
+  });
+}
+
+function initSandbox(data, assetLabels) {
+  const sb = data.sandbox;
+  const slidersEl = document.getElementById("viewSliders");
+  slidersEl.innerHTML = sb.asset_ids.map((id, i) => `
+    <div class="slider-row">
+      <label for="view_${i}"><strong>${assetLabels[id]}</strong></label>
+      <input type="range" id="view_${i}" min="-10" max="20" step="0.5" value="${sb.mu_bl_latest_pct[i].toFixed(1)}" />
+      <span class="mono" style="text-align:right" id="view_lbl_${i}">${sb.mu_bl_latest_pct[i] >= 0 ? "+" : ""}${sb.mu_bl_latest_pct[i].toFixed(1)}%</span>
+    </div>
+  `).join("");
+
+  function recompute() {
+    const views = sb.asset_ids.map((_, i) => parseFloat(document.getElementById(`view_${i}`).value));
+    views.forEach((v, i) => {
+      document.getElementById(`view_lbl_${i}`).textContent = `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+    });
+    const delta = parseFloat(document.getElementById("slDelta").value);
+    const conf = parseFloat(document.getElementById("slConf").value);
+    const cap = parseFloat(document.getElementById("slCap").value) / 100.0;
+    document.getElementById("lblDelta").textContent = delta.toFixed(2);
+    document.getElementById("lblConf").textContent = `${conf.toFixed(1)}x`;
+    document.getElementById("lblCap").textContent = `${Math.round(cap * 100)}%`;
+
+    const wPrior = sb.weights_erc_pct.map(x => x / 100.0);
+    const { muPost, w } = solveBLWeights(sb.cov_lw_annual, wPrior, views, delta, conf, cap);
+
+    // Risk contributions & expected metrics
+    const covW = matVec(sb.cov_lw_annual, w);
+    const portVar = w.reduce((acc, wi, i) => acc + wi * covW[i], 0);
+    const portVol = Math.sqrt(Math.max(portVar, 1e-10)) * 100.0;
+    const expRet = w.reduce((acc, wi, i) => acc + wi * muPost[i], 0) * 100.0;
+    const rc = w.map((wi, i) => (portVar > 0 ? (wi * covW[i] / portVar) * 100.0 : 0));
+
+    // Recent 252d portfolio returns for VaR/CVaR
+    const nDays = sb.daily_returns_recent[sb.asset_ids[0]].length;
+    const dailyPort = new Array(nDays).fill(0);
+    for (let t = 0; t < nDays; t++) {
+      let r = 0;
+      for (let i = 0; i < sb.asset_ids.length; i++) r += w[i] * sb.daily_returns_recent[sb.asset_ids[i]][t];
+      dailyPort[t] = r;
+    }
+    const tail = calcTailRisk(dailyPort);
+
+    document.getElementById("sandboxKpis").innerHTML = `
+      <div class="mini-kpi"><div class="lbl">Exp. Return</div><div class="val">${expRet >= 0 ? "+" : ""}${expRet.toFixed(2)}%</div></div>
+      <div class="mini-kpi"><div class="lbl">Ann. Vol (LW)</div><div class="val">${portVol.toFixed(2)}%</div></div>
+      <div class="mini-kpi"><div class="lbl">99% CF VaR (1d)</div><div class="val">${tail.cfVar99.toFixed(2)}%</div></div>
+      <div class="mini-kpi"><div class="lbl">99% Hist CVaR</div><div class="val">${tail.cvar99.toFixed(2)}%</div></div>
+    `;
+
+    // Update grouped bar chart: Weight % vs Risk Contribution %
+    const labels = sb.asset_ids.map(id => assetLabels[id].split(" (")[0]);
+    const wPct = w.map(x => +(x * 100).toFixed(2));
+    const rcPct = rc.map(x => +x.toFixed(2));
+    if (!sandboxChart) {
+      sandboxChart = new Chart(document.getElementById("sandboxChart"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            { label: "Capital Weight (%)", data: wPct, backgroundColor: "#0f1f38", borderRadius: 4 },
+            { label: "Risk Contribution (%)", data: rcPct, backgroundColor: "#0f766e", borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 11, font: { size: 11 } } } },
+          scales: {
+            y: { beginAtZero: true, max: 70, ticks: { callback: v => `${v}%`, font: { size: 11 } } },
+            x: { ticks: { font: { size: 11 } }, grid: { display: false } }
+          }
+        }
+      });
+    } else {
+      sandboxChart.data.datasets[0].data = wPct;
+      sandboxChart.data.datasets[1].data = rcPct;
+      sandboxChart.update("none");
+    }
+
+    // Custom crisis replay approximation
+    document.getElementById("sandboxCrisisTable").innerHTML = `
+      <thead><tr><th>Crisis Scenario</th><th>Custom BL P&amp;L</th><th>Equal Weight P&amp;L</th><th>Delta vs. 1/N</th></tr></thead>
+      <tbody>
+        ${data.crisis_replays.map(c => {
+          const customPnl = sb.asset_ids.reduce((acc, id, i) => acc + w[i] * (c.asset_returns_pct[id] || 0), 0);
+          const eqPnl = c.strategy_returns_pct["Equal Weight (1/N)"];
+          const diff = customPnl - eqPnl;
+          return `<tr>
+            <td>${c.label}</td>
+            <td class="${customPnl >= 0 ? "pos-txt" : "neg-txt"} mono">${fmtPct(customPnl, 2, true)}</td>
+            <td class="${eqPnl >= 0 ? "pos-txt" : "neg-txt"} mono">${fmtPct(eqPnl, 2, true)}</td>
+            <td class="${diff >= 0 ? "pos-txt" : "neg-txt"} mono">${fmtPct(diff, 2, true)}</td>
+          </tr>`;
+        }).join("")}
+      </tbody>
+    `;
+  }
+
+  document.querySelectorAll("#viewSliders input, #slDelta, #slConf, #slCap").forEach(el => {
+    el.addEventListener("input", recompute);
+  });
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = btn.getAttribute("data-preset");
+      let vals = [...sb.pi_equilibrium_pct];
+      if (p === "orthodox") vals = [12.0, 7.0, 9.0, 6.0, 3.5, 11.5];
+      else if (p === "defense") vals = [-4.0, 1.0, 2.0, 12.0, 7.0, -5.0];
+      else if (p === "erc") vals = [...sb.pi_equilibrium_pct];
+      vals.forEach((v, i) => { document.getElementById(`view_${i}`).value = v.toFixed(1); });
+      document.getElementById("slConf").value = p === "erc" ? "0.2" : "1.2";
+      recompute();
+    });
+  });
+
+  recompute();
+}
+
+fetch("./data/portfolio_data.json")
+  .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then(renderAll)
+  .catch(err => {
+    document.getElementById("metaRow").innerHTML = `<span class="pill" style="background:#b91c1c">Failed to load portfolio_data.json: ${err.message}</span>`;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+name: Refresh Multi-Asset Portfolio Backtest
+
+on:
+  schedule:
+    - cron: "0 10 * * 1" # Weekly on Mondays at 10:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-portfolio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_and_run.py
+      - run: pytest -v
+      - name: Commit updated portfolio dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/portfolio_data.json data/exports/
+          git diff --staged --quiet || git commit -m "chore: refresh live multi-asset portfolio backtest"
+          git push
