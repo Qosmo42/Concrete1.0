@@ -1,0 +1,178 @@
+@baseUrl = http://localhost:8080/api
+@token = replace-with-bearer-token
+@adminToken = replace-with-admin-bearer-token
+
+### Health check (public)
+GET {{baseUrl}}/health
+
+### Register a volunteer account
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Sample Volunteer",
+  "email": "volunteer@example.com",
+  "password": "Password123",
+  "location": "Austin, TX",
+  "role": "volunteer"
+}
+
+### Login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "volunteer@example.com",
+  "password": "Password123"
+}
+
+### Get current user
+GET {{baseUrl}}/me
+Authorization: Bearer {{token}}
+
+### Update current user profile
+PATCH {{baseUrl}}/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Sample Volunteer",
+  "location": "Austin, TX"
+}
+
+### Logout (invalidate token)
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{token}}
+
+### Change password
+POST {{baseUrl}}/auth/change-password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "Password123",
+  "newPassword": "NewPassword456"
+}
+
+### Submit contact form (public)
+POST {{baseUrl}}/contact
+Content-Type: application/json
+
+{
+  "name": "Sample Volunteer",
+  "email": "volunteer@example.com",
+  "subject": "General question",
+  "message": "Hello, I would like to learn about upcoming shifts."
+}
+
+### List all opportunities (public, optional filters: category, location, search)
+GET {{baseUrl}}/opportunities?category=Food%20Relief&search=harvest
+
+### List distinct opportunity categories (public)
+GET {{baseUrl}}/opportunities/categories
+
+### Get single opportunity by ID (public)
+GET {{baseUrl}}/opportunities/harvest-food-drive
+
+### Toggle saved opportunity
+POST {{baseUrl}}/saved/harvest-food-drive
+Authorization: Bearer {{token}}
+
+### List my applications
+GET {{baseUrl}}/applications
+Authorization: Bearer {{token}}
+
+### Apply to an opportunity
+POST {{baseUrl}}/applications/harvest-food-drive
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "note": "Available for the full morning shift."
+}
+
+### Withdraw application
+DELETE {{baseUrl}}/applications/harvest-food-drive
+Authorization: Bearer {{token}}
+
+### List all help requests (public, optional filters: status, category)
+GET {{baseUrl}}/help-requests?status=Active
+
+### List my help requests
+GET {{baseUrl}}/help-requests/mine
+Authorization: Bearer {{token}}
+
+### Get single help request by ID (public)
+GET {{baseUrl}}/help-requests/1
+
+### Create a help request
+POST {{baseUrl}}/help-requests
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Need volunteers for weekend food packing",
+  "category": "Food Relief",
+  "description": "Looking for 4 volunteers to sort produce boxes on Saturday morning.",
+  "location": "Austin, TX",
+  "urgency": "High"
+}
+
+### Edit own help request (while In Review)
+PATCH {{baseUrl}}/help-requests/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Need 5 volunteers for weekend food packing",
+  "category": "Food Relief",
+  "description": "Looking for 5 volunteers to sort produce boxes on Saturday morning.",
+  "location": "Austin, TX",
+  "urgency": "High"
+}
+
+### Delete own help request (or admin)
+DELETE {{baseUrl}}/help-requests/1
+Authorization: Bearer {{token}}
+
+### Pledge support for a help request
+POST {{baseUrl}}/help-requests/1/pledge
+Authorization: Bearer {{token}}
+
+### Remove support pledge for a help request
+DELETE {{baseUrl}}/help-requests/1/pledge
+Authorization: Bearer {{token}}
+
+### Admin: summary counts
+GET {{baseUrl}}/admin/summary
+Authorization: Bearer {{adminToken}}
+
+### Admin: list all users
+GET {{baseUrl}}/admin/users
+Authorization: Bearer {{adminToken}}
+
+### Admin: list all contact messages
+GET {{baseUrl}}/admin/contacts
+Authorization: Bearer {{adminToken}}
+
+### Admin: list all applications (optional filter: status)
+GET {{baseUrl}}/admin/applications?status=Confirmed
+Authorization: Bearer {{adminToken}}
+
+### Admin: update application status
+PATCH {{baseUrl}}/admin/applications/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "Completed"
+}
+
+### Admin: update help request status
+PATCH {{baseUrl}}/admin/help-requests/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "Active"
+}
