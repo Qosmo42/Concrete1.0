@@ -1,0 +1,90 @@
+[project]
+name = "dejarag"
+version = "0.5.0"
+description = "Reuse RAG retrieval results only when they are provably still valid: permission- and version-safe caching for your existing search"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["rag", "retrieval", "cache", "access-control", "incremental"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=1.26",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+server = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+langchain = [
+    "langchain-core>=0.3",
+]
+llamaindex = [
+    "llama-index-core>=0.12",
+]
+postgres = [
+    "psycopg[binary]>=3.1",
+]
+
+[project.urls]
+Repository = "https://github.com/Peasac/DejaRAG"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "httpx>=0.27",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "langchain-core>=0.3",
+    "llama-index-core>=0.12",
+    "psycopg[binary]>=3.1",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dejarag"]
+
+# Explicit allow-list: the repo also holds untracked local files (reports, data, node_modules)
+# that must never be packaged.
+[tool.hatch.build.targets.sdist]
+only-include = ["dejarag", "tests", "examples", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not live'"
+markers = [
+    "live: needs the local Ollama server (no other network)",
+    "sqlite_only: uses SQLite-specific SQL; skipped when the suite runs against PostgreSQL",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["dejarag"]
+
+[tool.ruff.lint.per-file-ignores]
+# Prompt text: re-wrapping would change the prompt (and invalidate recorded outputs).
+"dejarag/compiler/compiler.py" = ["E501"]
