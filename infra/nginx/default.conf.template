@@ -1,0 +1,263 @@
+map $http_host $is_console_host {
+    default 0;
+    "~*${CONSOLE_HOST_REGEX}" 1;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    charset utf-8;
+    root /data/releases/console/current;
+    index index.html;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # 网关健康检查
+    location = /healthz {
+        default_type application/json;
+        return 200 '{"status":"ok","service":"omnidesk-gateway","mode":"fullstack-release"}';
+    }
+
+    # 禁止外部直访内部自定义域名重写前缀及异常路径穿越
+    location ^~ /_portal {
+        return 404;
+    }
+
+    location ~ ^/faq-assets/.*(\.\.|%2e%2e) {
+        return 404;
+    }
+
+    # FAQ 前台主题包发布元数据（严禁缓存，供 CLI 发版核验）
+    location ~ ^/faq-assets/([a-z0-9][a-z0-9-]*)/release-meta\.json$ {
+        default_type application/json;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        alias /data/releases/faq-portal/$1/current/release-meta.json;
+    }
+
+    # FAQ 前台主题静态资源（模板层自动拼接 ?v=<releaseNo> 破缓存）
+    location ~ ^/faq-assets/([a-z0-9][a-z0-9-]*)/(.+)$ {
+        add_header Cache-Control "public, max-age=86400" always;
+        alias /data/releases/faq-portal/$1/current/assets/$2;
+    }
+
+    # 其余未匹配的 /faq-assets/* 统一返回 404（不回退到管理台 SPA）
+    location ~ ^/faq-assets/ {
+        return 404;
+    }
+
+    # 独立 AI 客服对话页（平台管理域名、独立 Agent 客服域名、客户自定义域名均放行）
+    location ^~ /chat/ {
+        proxy_pass http://${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_read_timeout 30s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 可热更新的嵌入式客服挂件 SDK（两类域名均放行）
+    location /widget/ {
+        alias /data/releases/widget/current/;
+        add_header Cache-Control "public, max-age=300, must-revalidate" always;
+        add_header Access-Control-Allow-Origin "*" always;
+    }
+
+    # 客户对话 SSE 流式端点（两类域名均放行，显式关闭代理缓冲确保逐字流式输出）
+    location = /api/v1/widget/chat/stream {
+        proxy_pass http://${API_UPSTREAM}/api/v1/widget/chat/stream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 120s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 嵌入式客服挂件公开接口（两类域名均放行）
+    location ^~ /api/v1/widget/ {
+        client_max_body_size 4m;
+        proxy_pass http://${API_UPSTREAM}/api/v1/widget/;
+        proxy_http_version 1.1;
+        proxy_read_timeout 90s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 公开 FAQ JSON、反馈与 TLS 放行接口（两类域名均放行）
+    location ^~ /api/v1/public/ {
+        client_max_body_size 2m;
+        proxy_pass http://${API_UPSTREAM}/api/v1/public/;
+        proxy_http_version 1.1;
+        proxy_read_timeout 30s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 发布元数据与管理台 SPA 入口（仅管理台域名可访问）
+    location = /index.html {
+        if ($is_console_host = 0) { return 404; }
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files /index.html =404;
+    }
+
+    location = /release-meta.json {
+        if ($is_console_host = 0) { return 404; }
+        default_type application/json;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files /release-meta.json =404;
+    }
+
+    # 带 Hash 的管理台前端静态资源
+    location /assets/ {
+        if ($is_console_host = 0) { return 404; }
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # 前端发版上传接口（放开体积上限至 60MB，仅管理台域名）
+    location = /api/v1/releases/deploy {
+        if ($is_console_host = 0) { return 404; }
+        client_max_body_size 60m;
+        proxy_pass http://${API_UPSTREAM}/api/v1/releases/deploy;
+        proxy_http_version 1.1;
+        proxy_read_timeout 120s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 服务端全栈系统代码在线热更新接口（放开体积上限至 85MB 与构建超时 300s，仅管理台域名）
+    location = /api/v1/system/deploy {
+        if ($is_console_host = 0) { return 404; }
+        client_max_body_size 85m;
+        proxy_pass http://${API_UPSTREAM}/api/v1/system/deploy;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 知识库文档上传与编辑器文件解析接口（放开体积上限至 25MB，仅管理台域名）
+    location ~ ^/api/v1/knowledge/(sources/upload|parse-file)$ {
+        if ($is_console_host = 0) { return 404; }
+        client_max_body_size 25m;
+        proxy_pass http://${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_read_timeout 120s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 核心管理业务 REST API & Swagger（严格禁止客户 FAQ 域名访问）
+    location /api/ {
+        if ($is_console_host = 0) { return 404; }
+        client_max_body_size 15m;
+        proxy_pass http://${API_UPSTREAM}/api/;
+        proxy_http_version 1.1;
+        proxy_read_timeout 180s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Socket.IO 实时协同通道（仅管理台域名）
+    location /socket.io/ {
+        if ($is_console_host = 0) { return 404; }
+        proxy_pass http://${API_UPSTREAM}/socket.io/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $http_host;
+        proxy_read_timeout 86400s;
+    }
+
+    # 收口 AI Engine 暴露面（仅管理台域名）
+    location = /ai-engine/health {
+        if ($is_console_host = 0) { return 404; }
+        proxy_pass http://${AI_ENGINE_UPSTREAM}/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+    }
+
+    # 静态原型与演示页（仅管理台域名）
+    location /prototype/ {
+        if ($is_console_host = 0) { return 404; }
+        alias /usr/share/nginx/prototype/;
+        index index.html;
+    }
+
+    # 系统默认路径模式 FAQ 帮助中心（自定义域名走 @faq_portal 兼容重定向）
+    location = /faq {
+        error_page 418 = @faq_portal;
+        if ($is_console_host = 0) { return 418; }
+        proxy_pass http://${API_UPSTREAM}/faq;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /faq/ {
+        error_page 418 = @faq_portal;
+        if ($is_console_host = 0) { return 418; }
+        proxy_pass http://${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /sitemap-faq.xml {
+        error_page 418 = @faq_portal;
+        if ($is_console_host = 0) { return 418; }
+        proxy_pass http://${API_UPSTREAM}/sitemap-faq.xml;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 自定义 FAQ 域名统一内部转发入口（绝不暴露管理中台 SPA）
+    location @faq_portal {
+        rewrite ^/$ /_portal break;
+        rewrite ^/(.+)$ /_portal/$1 break;
+        proxy_pass http://${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_read_timeout 30s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 根路径智能分流：管理台 Host -> React 19 SPA；客户自定义域名 -> @faq_portal
+    location / {
+        error_page 418 = @faq_portal;
+        if ($is_console_host = 0) { return 418; }
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -1,0 +1,96 @@
+<div class="od-container od-list-page">
+  <nav class="od-breadcrumb" aria-label="面包屑">
+    <a href="{{homeUrl}}">帮助中心首页</a>
+    <span>/</span>
+    <a href="{{listUrl}}">全部问题</a>
+    {{#if list.activeCategory}}
+    <span>/</span>
+    <strong>{{list.activeCategory}}</strong>
+    {{/if}}
+    {{#if list.activeTag}}
+    <span>/</span>
+    <strong>#{{list.activeTag}}</strong>
+    {{/if}}
+  </nav>
+
+  <header class="od-list-header">
+    <div>
+      <h1>
+        {{#if list.activeCategory}}{{list.activeCategory}} · 常见问题
+        {{else if list.activeTag}}关键词「{{list.activeTag}}」相关问题
+        {{else if list.query}}搜索「{{list.query}}」的结果
+        {{else}}全部常见问题{{/if}}
+      </h1>
+      <p>共找到 <strong>{{list.total}}</strong> 篇公开 FAQ 文档</p>
+    </div>
+    <form class="od-search-form od-search-compact" method="GET" action="{{listUrl}}">
+      {{#if list.activeCategory}}<input type="hidden" name="category" value="{{list.activeCategory}}" />{{/if}}
+      {{#if list.activeTag}}<input type="hidden" name="tag" value="{{list.activeTag}}" />{{/if}}
+      <input type="hidden" name="sort" value="{{list.sort}}" />
+      <input class="od-search-input" type="search" name="q" value="{{list.query}}" placeholder="在列表中继续搜索…" />
+      <button class="od-search-btn" type="submit">搜索</button>
+    </form>
+  </header>
+
+  <div class="od-list-layout">
+    <aside class="od-sidebar-panel">
+      <div class="od-filter-box">
+        <div class="od-filter-title">按分类筛选</div>
+        <div class="od-filter-list">
+          <a class="od-filter-item {{#if (not list.activeCategory)}}is-active{{/if}}" href="{{listUrl}}">
+            <span>全部分类</span>
+          </a>
+          {{#each list.categories}}
+          <a class="od-filter-item {{#if this.active}}is-active{{/if}}" href="{{this.url}}">
+            <span>{{this.name}}</span>
+            <em>{{this.count}}</em>
+          </a>
+          {{/each}}
+        </div>
+      </div>
+
+      {{#if (len list.popularTags)}}
+      <div class="od-filter-box">
+        <div class="od-filter-title">热门关键词</div>
+        <div class="od-tag-cloud">
+          {{#each list.popularTags}}
+          <a class="od-pill {{#if this.active}}is-active{{/if}}" href="{{this.url}}">#{{this.keyword}}</a>
+          {{/each}}
+        </div>
+      </div>
+      {{/if}}
+    </aside>
+
+    <div class="od-list-main">
+      <div class="od-sort-bar">
+        <div class="od-active-filters">
+          {{#if (or list.query list.activeCategory list.activeTag)}}
+          <a class="od-clear-link" href="{{listUrl}}">✕ 清除全部筛选</a>
+          {{else}}
+          <span class="od-sort-hint">第 {{list.pagination.page}} / {{list.pagination.totalPages}} 页</span>
+          {{/if}}
+        </div>
+        <div class="od-sort-tabs">
+          <a class="od-sort-tab {{#if (eq list.sort "hot")}}is-active{{/if}}" href="{{list.sortUrls.hot}}">最热门</a>
+          <a class="od-sort-tab {{#if (eq list.sort "newest")}}is-active{{/if}}" href="{{list.sortUrls.newest}}">最新更新</a>
+          <a class="od-sort-tab {{#if (eq list.sort "helpful")}}is-active{{/if}}" href="{{list.sortUrls.helpful}}">最有帮助</a>
+        </div>
+      </div>
+
+      {{#if (len list.items)}}
+      <div class="od-faq-stack">
+        {{#each list.items}}
+        {{> faq-card}}
+        {{/each}}
+      </div>
+      {{> pagination pagination=list.pagination}}
+      {{else}}
+      <div class="od-empty">
+        <h3>未找到匹配的 FAQ</h3>
+        <p>试试更换关键词、清空筛选条件，或直接点击右下角向 AI 顾问提问。</p>
+        <a class="od-btn-secondary" href="{{listUrl}}">查看全部问题</a>
+      </div>
+      {{/if}}
+    </div>
+  </div>
+</div>

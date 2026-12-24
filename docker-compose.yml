@@ -1,0 +1,133 @@
+name: omnidesk
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: omnidesk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-omnidesk}
+      POSTGRES_USER: ${POSTGRES_USER:-omnidesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-omnidesk_dev_pass}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54388}:5432"
+    volumes:
+      - omnidesk_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omnidesk} -d ${POSTGRES_DB:-omnidesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - omnidesk-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: omnidesk-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-omnidesk_redis_pass}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-omnidesk_redis_pass}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6388}:6379"
+    volumes:
+      - omnidesk_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - omnidesk-net
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: omnidesk-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-omnidesk}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-omnidesk_minio_pass}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9100}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - omnidesk_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - omnidesk-net
+
+  minio-init:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: omnidesk-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /usr/bin/mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
+        /usr/bin/mc mb --ignore-existing "local/$${MINIO_BUCKET}"
+        echo "MinIO bucket $${MINIO_BUCKET} is ready."
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-omnidesk}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-omnidesk_minio_pass}
+      MINIO_BUCKET: ${MINIO_BUCKET:-omnidesk-assets}
+    networks:
+      - omnidesk-net
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: omnidesk-gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "${GATEWAY_BIND_IP:-127.0.0.1}:${GATEWAY_PORT:-8788}:80"
+    environment:
+      CONSOLE_HOST_REGEX: ${CONSOLE_HOST_REGEX:-^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$}
+      API_UPSTREAM: ${API_UPSTREAM:-host.docker.internal:3100}
+      AI_ENGINE_UPSTREAM: ${AI_ENGINE_UPSTREAM:-host.docker.internal:8100}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./data/releases:/data/releases:ro
+      - ./apps/console/dist:/usr/share/nginx/html:ro
+      - ./prototype:/usr/share/nginx/prototype:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep -q ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - omnidesk-net
+
+networks:
+  omnidesk-net:
+    name: omnidesk-net
+    driver: bridge
+
+volumes:
+  omnidesk_postgres_data:
+  omnidesk_redis_data:
+  omnidesk_minio_data:

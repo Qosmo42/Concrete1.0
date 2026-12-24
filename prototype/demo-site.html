@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>猎看智能 · 前台正式官网示例（已接入猎看Agent客服系统 AIChat）</title>
+  <link rel="stylesheet" href="./demo-site.css" />
+</head>
+<body>
+  <!-- Sticky Official Website Header -->
+  <header class="site-header">
+    <div class="container site-header-in">
+      <a href="#/" class="brand-mark" data-route="/">
+        <span class="brand-badge" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
+        </span>
+        <strong>猎看智能<span class="brand-sub-text"> · AIChat Cloud</span></strong>
+      </a>
+
+      <nav class="site-nav" aria-label="官网主导航">
+        <button type="button" class="nav-route on" data-route="/">产品总览</button>
+        <button type="button" class="nav-route" data-route="/pricing">版本报价</button>
+        <button type="button" class="nav-route" data-route="/docs">开发者接入</button>
+        <button type="button" class="nav-route" data-route="/orders">客户自助示例</button>
+      </nav>
+
+      <div class="header-right">
+        <button type="button" class="btn btn-sm" id="btnToggleIdentity">登录模拟：林致远</button>
+        <a class="btn btn-soft btn-sm" href="./index.html">管理中台</a>
+        <a class="btn btn-sm hide-mobile" href="./widget-studio.html">交互实验室</a>
+      </div>
+    </div>
+    <nav class="mobile-route-bar" aria-label="移动端路由导航">
+      <button type="button" class="nav-route on" data-route="/">产品总览</button>
+      <button type="button" class="nav-route" data-route="/pricing">版本报价</button>
+      <button type="button" class="nav-route" data-route="/docs">开发者接入</button>
+      <button type="button" class="nav-route" data-route="/orders">客户自助</button>
+    </nav>
+  </header>
+
+  <!-- Live SDK Context & Route Bar (Shows how real host site talks to Shadow DOM widget) -->
+  <div class="demo-strip">
+    <div class="container demo-strip-in">
+      <div class="strip-pills">
+        <span class="tag tag-green">真实 Shadow DOM 客服已挂载</span>
+        <span>当前 SPA 路由：<strong id="stripRoute" style="font-family:var(--font-mono);color:var(--ink);">/</strong></span>
+        <span>访客身份：<strong id="stripUser" style="color:var(--ink);">匿名访客</strong></span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="btn btn-sm" id="btnWidgetThemeToggle">切换客服暗色</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnOpenWidgetTop">打开右下角 AI 客服</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Dynamic Official Website Surface -->
+  <main class="container page-view" id="siteMain"></main>
+
+  <footer class="site-footer">
+    <div class="container site-footer-in">
+      <span>© 2026 猎看智能 · 猎看Agent客服系统（AIChat）前台正式官网集成示例页</span>
+      <span>单行脚本接入 · Shadow DOM 样式隔离 · 实时路由上下文感知</span>
+    </div>
+  </footer>
+
+  <!-- Real Shadow DOM Embeddable AI Customer Service Widget -->
+  <script src="./omnidesk-embed.js" data-site-key="sk_live_corp_9f2a"></script>
+
+  <script>
+    (function () {
+      const state = {
+        route: "/",
+        loggedIn: false,
+        widgetDark: false
+      };
+
+      const ROUTE_LABELS = {
+        "/": "产品总览",
+        "/pricing": "版本与报价",
+        "/docs": "开发者接入文档",
+        "/orders": "客户自助服务"
+      };
+
+      const $ = (s) => document.querySelector(s);
+      const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+      function syncWidgetContext() {
+        $("#stripRoute").textContent = state.route;
+        $("#stripUser").textContent = state.loggedIn ? "林致远 · HMAC-SHA256 已验签" : "匿名访客";
+        $("#btnToggleIdentity").textContent = state.loggedIn ? "已登录：林致远 (点击退出)" : "登录模拟：林致远";
+        $$(".nav-route").forEach((b) => b.classList.toggle("on", b.dataset.route === state.route));
+
+        if (window.OmniDesk) {
+          window.OmniDesk.setContext({
+            path: state.route,
+            label: ROUTE_LABELS[state.route],
+            user: state.loggedIn ? { id: "usr_88421", name: "林致远", hmacVerified: true } : null
+          });
+        }
+      }
+
+      function renderOverview() {
+        return `
+          <section class="hero-split">
+            <div>
+              <span class="hero-eyebrow">多网页端自适应 AI 客服中台</span>
+              <h1 class="hero-title">一套 AI 客服中台，<br/>精准适配企业全部网页端</h1>
+              <p class="hero-sub">
+                通过单行异步脚本接入官网、SaaS 控制台、开发者文档站与电商商城。依托 Shadow DOM 样式隔离、Hybrid RAG 原位溯源、业务工具调用与无损转人工，将自助解决率提升至行业一线水准。
+              </p>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-primary" data-call-ai="企业版如何支持多个独立官网的白标部署？">呼叫右下角 AI 顾问</button>
+                <button type="button" class="btn" data-nav="/pricing">查看版本报价</button>
+                <button type="button" class="btn" data-nav="/orders">体验查订单与账单卡片</button>
+              </div>
+              <div class="hero-stats">
+                <div><strong class="num">78.4%</strong><span>平均 AI 独立解决率</span></div>
+                <div><strong class="num">1.2s</strong><span>首字流式响应时间</span></div>
+                <div><strong class="num">&lt; 8KB</strong><span>异步加载器体积</span></div>
+              </div>
+            </div>
+
+            <div class="arch-card">
+              <div class="arch-head">
+                <span>已接入多网页端实时状态</span>
+                <span class="tag tag-green">全部在线</span>
+              </div>
+              <div class="channel-row">
+                <div><strong>猎看企业官网</strong><small>www.liekan.ai · 亮色蓝白</small></div>
+                <span class="tag tag-blue num">84.6% 解决率</span>
+              </div>
+              <div class="channel-row">
+                <div><strong>SaaS 客户工作台</strong><small>app.liekan.ai · HMAC 验签</small></div>
+                <span class="tag tag-blue num">76.2% 解决率</span>
+              </div>
+              <div class="channel-row">
+                <div><strong>开发者文档中心</strong><small>docs.liekan.ai · 代码诊断</small></div>
+                <span class="tag tag-green num">88.1% 解决率</span>
+              </div>
+              <div class="channel-row">
+                <div><strong>严选课程商城</strong><small>shop.haoke.cn · 物流工具</small></div>
+                <span class="tag tag-amber num">64.9% 解决率</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="section-block">
+            <div class="section-head">
+              <h2>核心产品能力</h2>
+              <button type="button" class="btn btn-soft btn-sm" data-nav="/docs">查看单行接入代码</button>
+            </div>
+            <div class="cap-grid">
+              <div class="cap-card">
+                <div>
+                  <h3>Shadow DOM 双层样式隔离</h3>
+                  <p>悬浮气泡与对话面板独立封装，无视宿主网站 Tailwind / Bootstrap 全局样式重置，零重排阻塞。</p>
+                </div>
+                <div><button type="button" class="btn btn-sm" data-call-ai="Next.js 单页应用接入悬浮客服后如何自动同步路由？">向 AI 询问接入细节</button></div>
+              </div>
+              <div class="cap-card">
+                <div>
+                  <h3>Hybrid RAG 溯源与原位核验</h3>
+                  <p>按站点前置权限过滤知识切片，回答内联标注引用角标，点击直接在对话内展开原文摘录与匹配度。</p>
+                </div>
+                <div><button type="button" class="btn btn-sm" data-call-ai="企业版与专业版的核心差异是什么？">现场测试溯源问答</button></div>
+              </div>
+              <div class="cap-card">
+                <div>
+                  <h3>AOP 流程与生成式交互卡片</h3>
+                  <p>直连订单物流、账单计费与 CRM 系统，在对话流中直接呈现三段物流进度卡与高风险操作确认卡。</p>
+                </div>
+                <div><button type="button" class="btn btn-sm" data-call-ai="帮我查询订单 ORD-20261204 的物流进度">测试物流进度卡片</button></div>
+              </div>
+              <div class="cap-card">
+                <div>
+                  <h3>无损转人工与坐席 Copilot</h3>
+                  <p>命中低置信度、情绪预警或审批上限时，自动携带上下文包转接人工，顶部头像平滑切换至专属顾问。</p>
+                </div>
+                <div><button type="button" class="btn btn-sm" data-call-ai="帮我转接人工顾问">体验无损转人工</button></div>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
+      function renderPricing() {
+        return `
+          <div class="section-head">
+            <div>
+              <h2>版本与企业报价</h2>
+              <p style="color:var(--sub);margin-top:6px;">点击任意方案按钮，将携带对应版本上下文直接唤起右下角 AI 顾问。</p>
+            </div>
+            <span class="tag tag-blue">路由 /pricing 已同步至右下角客服</span>
+          </div>
+
+          <div class="pricing-grid">
+            <div class="price-card">
+              <span class="tag tag-blue" style="align-self:flex-start;">成长团队</span>
+              <h3 style="font-size:18px;margin-top:10px;">专业版</h3>
+              <div class="price-num num">¥1,990 <small>/ 月</small></div>
+              <p style="font-size:12.5px;color:var(--sub);">适合多官网与文档站快速落地 AI 自助接待</p>
+              <ul class="price-list">
+                <li>• 最多接入 5 个独立网站域名</li>
+                <li>• Hybrid RAG 知识库与定时站点爬虫</li>
+                <li>• 域名白名单与基础外观主题定制</li>
+                <li>• 3 个坐席协同席位 + 无损转人工</li>
+              </ul>
+              <button type="button" class="btn" data-call-ai="请问专业版（¥1,990/月）包含哪些核心功能和额度？">向 AI 咨询专业版</button>
+            </div>
+
+            <div class="price-card featured">
+              <span class="tag tag-green" style="align-self:flex-start;">企业推荐</span>
+              <h3 style="font-size:18px;margin-top:10px;">企业版</h3>
+              <div class="price-num num">¥5,990 <small>/ 月</small></div>
+              <p style="font-size:12.5px;color:var(--sub);">面向多品牌矩阵与深度业务系统对接</p>
+              <ul class="price-list">
+                <li>• 无限网站接入与全套白标皮肤定制</li>
+                <li>• HMAC-SHA256 登录态验签与 SPA 感知</li>
+                <li>• AOP 自然语言流程 + MCP/REST 工具调用</li>
+                <li>• 坐席 Copilot 辅助回复 + 全量自动质检</li>
+              </ul>
+              <button type="button" class="btn btn-primary" data-call-ai="我们有多个网站需要统一白标管理，请详细介绍企业版方案">向 AI 咨询企业版</button>
+            </div>
+
+            <div class="price-card">
+              <span class="tag tag-amber" style="align-self:flex-start;">定制交付</span>
+              <h3 style="font-size:18px;margin-top:10px;">私有化部署</h3>
+              <div class="price-num">定制授权</div>
+              <p style="font-size:12.5px;color:var(--sub);">满足金融、政企与集团数据不出域要求</p>
+              <ul class="price-list">
+                <li>• Docker / Kubernetes 独立集群交付</li>
+                <li>• 支持对接内网私有大模型网关</li>
+                <li>• 专属解决方案架构师与 SLA 保障</li>
+                <li>• 多法人主体合同与等保合规支持</li>
+              </ul>
+              <button type="button" class="btn" data-call-ai="我们需要私有化部署并对接内网模型，请转接人工顾问对接方案">预约架构师演示</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDocs() {
+        return `
+          <div class="section-head">
+            <div>
+              <h2>开发者快速接入</h2>
+              <p style="color:var(--sub);margin-top:6px;">本页面右下角的真实客服即通过下方相同模式挂载在 Shadow DOM 内运行。</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-call-ai="请解释 HMAC-SHA256 签名在 Node.js 后端怎么计算，以及如何防止重放攻击？">请 AI 解释验签代码</button>
+          </div>
+
+          <div class="docs-grid">
+            <div class="code-panel">
+              <div class="code-panel-head">
+                <span>1. 单行异步嵌入（任意网站通用）</span>
+                <span class="tag tag-green">Shadow DOM</span>
+              </div>
+              <pre>&lt;!-- 放置于宿主网页 &lt;/body&gt; 前 --&gt;
+&lt;script
+  async
+  src="https://cdn.omnidesk.ai/sdk/loader.js"
+  data-site-key="sk_live_corp_9f2a"
+&gt;&lt;/script&gt;</pre>
+            </div>
+
+            <div class="code-panel">
+              <div class="code-panel-head">
+                <span>2. 登录态 HMAC 验签与上下文同步</span>
+                <span class="tag tag-blue">Node.js</span>
+              </div>
+              <pre>const hmac = crypto
+  .createHmac("sha256", SITE_SECRET)
+  .update(\`\${user.id}:\${timestamp}\`)
+  .digest("hex");
+
+window.OmniDesk?.setContext({
+  path: location.pathname,
+  user: { id: user.id, name: user.name, hmac }
+});</pre>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderOrders() {
+        return `
+          <div class="section-head">
+            <div>
+              <h2>客户自助服务与业务联动示例</h2>
+              <p style="color:var(--sub);margin-top:6px;">点击下方卡片按钮，现场体验右下角 AI 客服调用工具、渲染物流进度卡与账单减免确认卡。</p>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" id="btnAuthInline">${state.loggedIn ? "当前已登录：林致远 (HMAC)" : "一键模拟登录态 (HMAC)"}</button>
+          </div>
+
+          <div class="self-grid">
+            <div class="order-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:16px;">训练营订单 · ORD-20261204</strong>
+                <span class="tag tag-green">已发货 · 顺丰</span>
+              </div>
+              <div class="kv-table">
+                <div class="kv-row"><span>商品名称</span><strong>GEO 实战训练营（含纸质教材）</strong></div>
+                <div class="kv-row"><span>订单金额</span><strong class="num">¥2,980.00</strong></div>
+                <div class="kv-row"><span>下单时间</span><strong class="num">2026-12-04 14:20</strong></div>
+              </div>
+              <div style="display:flex;gap:10px;">
+                <button type="button" class="btn btn-primary" data-call-ai="帮我查询订单 ORD-20261204 的物流进度">在客服中追踪物流</button>
+                <button type="button" class="btn" data-call-ai="帮我转接人工顾问">联系人工售后</button>
+              </div>
+            </div>
+
+            <div class="order-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:16px;">2026 年 12 月账单明细</strong>
+                <span class="tag tag-amber">超额调用提醒</span>
+              </div>
+              <div class="kv-table">
+                <div class="kv-row"><span>工作空间</span><strong>星澜科技 (ws_xinglan_01)</strong></div>
+                <div class="kv-row"><span>本月超额费</span><strong class="num" style="color:#E53E4E;">¥1,280.00</strong></div>
+                <div class="kv-row"><span>触发原因</span><strong>12月2日测试脚本调用 42,600 次</strong></div>
+              </div>
+              <div style="display:flex;gap:10px;">
+                <button type="button" class="btn btn-primary" data-call-ai="申请 12 月 1,280 元超额调用费的首次误触发减免">在客服中申请减免</button>
+                <button type="button" class="btn" data-nav="/docs">查看 API 限流文档</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function navigate(route) {
+        state.route = route;
+        renderPage();
+        syncWidgetContext();
+        if (route === "/pricing" && window.OmniDesk) {
+          window.OmniDesk.showNudge("对比版本有疑问？告诉我团队规模和接入网站数量，帮您直接测算。");
+        }
+      }
+
+      function renderPage() {
+        const main = $("#siteMain");
+        if (state.route === "/pricing") main.innerHTML = renderPricing();
+        else if (state.route === "/docs") main.innerHTML = renderDocs();
+        else if (state.route === "/orders") main.innerHTML = renderOrders();
+        else main.innerHTML = renderOverview();
+
+        $$("[data-nav]").forEach((b) => {
+          b.onclick = () => navigate(b.dataset.nav);
+        });
+        $$("[data-call-ai]").forEach((b) => {
+          b.onclick = () => window.OmniDesk?.open({ prompt: b.dataset.callAi });
+        });
+        if ($("#btnAuthInline")) {
+          $("#btnAuthInline").onclick = toggleIdentity;
+        }
+      }
+
+      function toggleIdentity() {
+        state.loggedIn = !state.loggedIn;
+        syncWidgetContext();
+        if (state.route === "/orders") renderPage();
+      }
+
+      $$("[data-route]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          navigate(el.dataset.route);
+        });
+      });
+
+      $("#btnToggleIdentity").addEventListener("click", toggleIdentity);
+      $("#btnOpenWidgetTop").addEventListener("click", () => window.OmniDesk?.open({ tab: "home" }));
+      $("#btnWidgetThemeToggle").addEventListener("click", () => {
+        state.widgetDark = !state.widgetDark;
+        window.OmniDesk?.setTheme(state.widgetDark ? "dark" : "light");
+        $("#btnWidgetThemeToggle").textContent = state.widgetDark ? "切换客服亮色" : "切换客服暗色";
+      });
+
+      renderPage();
+      setTimeout(syncWidgetContext, 60);
+    })();
+  </script>
+</body>
+</html>

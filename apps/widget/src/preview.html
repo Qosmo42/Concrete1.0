@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>客户真实对话体验页 · 猎看Agent客服系统 (AIChat)</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", Inter, sans-serif;
+        background: radial-gradient(circle at 12% 14%, #eef4ff 0%, #f8fafc 48%, #f1f5f9 100%);
+        color: #0f172a;
+        min-height: 100vh;
+      }
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.86);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        padding: 12px 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .brand-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: #0f62fe;
+        box-shadow: 0 0 0 4px rgba(15, 98, 254, 0.14);
+      }
+      .pill {
+        font-size: 12px;
+        color: #475569;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 999px;
+        padding: 4px 12px;
+      }
+      .route-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .route-btn {
+        border: 1px solid #e2e8f0;
+        background: #fff;
+        color: #334155;
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12.5px;
+        cursor: pointer;
+        transition: all 0.15s;
+      }
+      .route-btn.active {
+        background: #0f62fe;
+        border-color: #0f62fe;
+        color: #fff;
+      }
+      .hero {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 40px 456px 96px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      body.pos-left .hero {
+        padding: 40px 32px 96px 456px;
+      }
+      .status-banner {
+        display: none;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+        color: #9a3412;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      .status-banner.show {
+        display: block;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: rgba(15, 98, 254, 0.08);
+        color: #0f62fe;
+        font-size: 12.5px;
+        font-weight: 600;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 36px;
+        line-height: 1.24;
+        margin: 0 0 16px;
+        letter-spacing: -0.02em;
+      }
+      .desc {
+        font-size: 15.5px;
+        line-height: 1.72;
+        color: #475569;
+        margin: 0 0 26px;
+      }
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 34px;
+      }
+      .btn-main {
+        height: 44px;
+        padding: 0 20px;
+        border-radius: 12px;
+        border: none;
+        background: #0f62fe;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 10px 24px rgba(15, 98, 254, 0.25);
+      }
+      .btn-sec {
+        height: 44px;
+        padding: 0 18px;
+        border-radius: 12px;
+        border: 1px solid #cbd5e1;
+        background: #fff;
+        color: #1e293b;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.9);
+        border: 1px solid rgba(15, 23, 42, 0.07);
+        border-radius: 16px;
+        padding: 16px 18px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+      }
+      .card h3 {
+        margin: 0 0 6px;
+        font-size: 14.5px;
+      }
+      .card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #64748b;
+      }
+      .tips-box {
+        background: #fff;
+        border: 1px solid rgba(15, 23, 42, 0.07);
+        border-radius: 18px;
+        padding: 20px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+      }
+      .tips-box h4 {
+        margin: 0 0 12px;
+        font-size: 14px;
+        color: #0f172a;
+      }
+      .tips-box ol {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 13px;
+        line-height: 1.85;
+        color: #475569;
+      }
+      @media (max-width: 1080px) {
+        .hero,
+        body.pos-left .hero {
+          padding: 32px 18px 96px;
+        }
+        h1 {
+          font-size: 28px;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="brandDot"></span>
+        <span id="siteTitle">客户真实对话体验页</span>
+      </div>
+      <div class="route-bar" id="routeBar">
+        <button class="route-btn active" data-path="/">官网首页</button>
+        <button class="route-btn" data-path="/pricing">版本与报价</button>
+        <button class="route-btn" data-path="/docs">接入文档</button>
+      </div>
+      <span class="pill" id="siteKeyBadge">加载中…</span>
+    </header>
+
+    <main class="hero">
+      <div class="status-banner" id="statusBanner"></div>
+      <section>
+        <div class="badge" id="modeBadge">真实悬浮客服组件预览</div>
+        <h1 id="heroTitle">站在真实客户视角，体验零延迟 AI 顾问接待</h1>
+        <p class="desc" id="heroDesc">
+          此页面模拟客户的真实官网访问环境，右下角已自动加载并展开当前站点的正式悬浮客服组件（Shadow DOM 隔离 + SSE 流式输出 + 快捷按钮 + 留电闭环）。
+        </p>
+        <div class="cta-row">
+          <button class="btn-main" id="openBtn">打开 / 聚焦悬浮客服</button>
+          <button class="btn-sec" id="standaloneBtn">体验独立 AI 对话页 ↗</button>
+          <button class="btn-sec" id="resetBtn">刷新新对话（测试二次来访）</button>
+        </div>
+
+        <div class="cards">
+          <div class="card">
+            <h3>1. 真人化对话与零黑话</h3>
+            <p>支持在后台配置律师、老师、方案顾问等角色与说话语气，前台绝不暴露置信度、RAG 等后台术语。</p>
+          </div>
+          <div class="card">
+            <h3>2. 双模式回复与智能留电</h3>
+            <p>支持纯客服、营销留电、先答疑再留电三种策略；直接发手机号或点卡片均可一键入库线索池。</p>
+          </div>
+          <div class="card">
+            <h3>3. 快捷按钮与热线卡片</h3>
+            <p>点击输入框上方「咨询电话」秒出大字热线卡，支持一键拨号或复制，无需等待模型响应。</p>
+          </div>
+          <div class="card">
+            <h3>4. 刷新清空，后台留痕</h3>
+            <p>默认刷新页面即开启全新干净对话，后台「人工工作台」仍自动串联该访客 1/2/3 次完整来访记录。</p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="tips-box">
+        <h4>推荐验收步骤</h4>
+        <ol>
+          <li>在右下角聊天窗点击快捷问题，观察流式打字与后续推荐追问。</li>
+          <li>点击输入框上方「咨询电话」快捷按钮，体验 0 延迟热线卡与一键复制。</li>
+          <li>在对话中询问报价/方案或点击「预约免费诊断」，体验内联留电卡或直接输入手机号。</li>
+          <li>提交手机号后，回到管理后台 <strong>会话协作 → 留电线索</strong> 查看实时入库线索与多轮访客记录。</li>
+        </ol>
+      </aside>
+    </main>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var siteKey = params.get('siteKey') || 'sk_demo_zhiyun_01';
+        var apiBase = params.get('apiBase') || '/api/v1';
+
+        document.getElementById('siteKeyBadge').textContent = 'SiteKey: ' + siteKey;
+
+        // Fetch site metadata just to personalize preview backdrop (probe=1 avoids double-counting boot telemetry)
+        fetch(apiBase + '/widget/bootstrap?siteKey=' + encodeURIComponent(siteKey) + '&probe=1')
+          .then(function (r) {
+            if (!r.ok) {
+              return r.json().catch(function () { return {}; }).then(function (err) {
+                var banner = document.getElementById('statusBanner');
+                banner.textContent = '挂件未加载（HTTP ' + r.status + '）：' + (err.message || '请检查站点 Key 或域名白名单配置');
+                banner.classList.add('show');
+                return null;
+              });
+            }
+            return r.json();
+          })
+          .then(function (cfg) {
+            if (!cfg) return;
+            if (cfg.status === 'paused') {
+              var banner = document.getElementById('statusBanner');
+              banner.textContent = '当前站点「' + (cfg.name || siteKey) + '」处于「暂停服务」状态，挂件已按生产规则自动隐藏。请在管理后台「站点接入」恢复上线后再测试。';
+              banner.classList.add('show');
+              document.getElementById('siteTitle').textContent = (cfg.name || '站点') + ' · 已暂停';
+              return;
+            }
+            if (cfg.position === 'left') {
+              document.body.classList.add('pos-left');
+            }
+            var color = cfg.themeColor || '#0F62FE';
+            document.getElementById('brandDot').style.background = color;
+            document.getElementById('openBtn').style.background = color;
+            document.getElementById('siteTitle').textContent = (cfg.name || '站点') + ' · 客户体验页';
+            var modeMap = {
+              service: '专业客服模式',
+              marketing: '营销获客留电模式',
+              hybrid: '先答疑再留电 · 双效模式',
+            };
+            var m = cfg.marketingConfig || {};
+            document.getElementById('modeBadge').textContent =
+              (modeMap[cfg.chatMode] || '双效模式') +
+              ' · 当前人设：' +
+              (m.personaName || 'AI 顾问') +
+              '（' +
+              (m.personaTitle || '专属顾问') +
+              '）';
+          })
+          .catch(function () {});
+
+        // Route simulation buttons (tests SPA tracking & proactive rules)
+        var routeBtns = document.querySelectorAll('.route-btn');
+        routeBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            routeBtns.forEach(function (b) {
+              b.classList.remove('active');
+            });
+            btn.classList.add('active');
+            var path = btn.getAttribute('data-path') || '/';
+            try {
+              var nextUrl =
+                window.location.pathname +
+                '?siteKey=' +
+                encodeURIComponent(siteKey) +
+                '&mockRoute=' +
+                encodeURIComponent(path);
+              window.history.pushState({}, '', nextUrl);
+            } catch (_) {}
+          });
+        });
+
+        document.getElementById('openBtn').addEventListener('click', function () {
+          if (window.OmniDesk) window.OmniDesk.open();
+        });
+        document.getElementById('standaloneBtn').addEventListener('click', function () {
+          window.open('/chat/' + encodeURIComponent(siteKey) + '?from=' + encodeURIComponent(window.location.href), '_blank', 'noopener,noreferrer');
+        });
+        document.getElementById('resetBtn').addEventListener('click', function () {
+          if (window.OmniDesk) {
+            window.OmniDesk.reset();
+            window.OmniDesk.open();
+          }
+        });
+
+        // Dynamically embed real production widget SDK (force-embedded keeps preview page interactive even when site redirects to standalone chat)
+        var s = document.createElement('script');
+        s.src = '/widget/omnidesk.js';
+        s.async = true;
+        s.setAttribute('data-site-key', siteKey);
+        s.setAttribute('data-api-base', apiBase);
+        s.setAttribute('data-auto-open', 'true');
+        s.setAttribute('data-force-embedded', 'true');
+        document.body.appendChild(s);
+      })();
+    </script>
+  </body>
+</html>
