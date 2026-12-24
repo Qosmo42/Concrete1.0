@@ -1,0 +1,48 @@
+# BLE Proxy Master Control
+# Toggle all ESPHome BLE proxies on/off from one switch.
+# Use this before onboarding new devices via Bluetooth Improv.
+
+input_boolean:
+  ble_proxies_enabled:
+    name: "BLE Proxies"
+    icon: mdi:bluetooth-transfer
+
+automation:
+  - id: sync_ble_proxies_on
+    alias: "BLE Proxies - Enable All"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ble_proxies_enabled
+        to: "on"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id:
+            - switch.apollo_air_quality_sensor_nursery_ble_proxy
+            - switch.master_bath_apollo_ble_proxy
+            - switch.apollo_air_adri_bedroom_ble_proxy
+
+  - id: sync_ble_proxies_off
+    alias: "BLE Proxies - Disable All"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ble_proxies_enabled
+        to: "off"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id:
+            - switch.apollo_air_quality_sensor_nursery_ble_proxy
+            - switch.master_bath_apollo_ble_proxy
+            - switch.apollo_air_adri_bedroom_ble_proxy
+
+  - id: ble_proxies_default_on_startup
+    alias: "BLE Proxies - Default On at Startup"
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:01:00"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ble_proxies_enabled

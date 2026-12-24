@@ -1,0 +1,49 @@
+###############################################################################
+# Furnace room motion lights (2026-11-01)
+# Replaces the dondochaka blueprint automation (1740153600000), which watched
+# binary_sensor.furnace_room_motion_2 (UniFi A-34 motion - never reports).
+# Uses Frigate camera motion binary_sensor.furnace_room_motion instead.
+#  - motion -> light.furn_lights group on
+#  - no motion for 15 min -> group off
+# Frigate motion is pixel-change based, so the lights switching (and the
+# camera flipping to IR when they go off) can itself look like motion.
+# Motion within 30 s of the group changing state is ignored to stop the
+# off -> "motion" -> on loop.
+###############################################################################
+automation:
+  - id: furnace_room_motion_lights
+    alias: "Furnace room - lights on motion, off after 15 min"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.furnace_room_motion
+        from: 'off'
+        to: 'on'
+        id: motion
+      - trigger: state
+        entity_id: binary_sensor.furnace_room_motion
+        to: 'off'
+        for: "00:15:00"
+        id: idle
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: motion
+              - condition: template
+                value_template: >-
+                  {{ (now() - states.light.furn_lights.last_changed).total_seconds() > 30 }}
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.furn_lights
+          - conditions:
+              - condition: trigger
+                id: idle
+              - condition: state
+                entity_id: light.furn_lights
+                state: 'on'
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id: light.furn_lights

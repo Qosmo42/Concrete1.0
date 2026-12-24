@@ -1,0 +1,221 @@
+###############################################################################
+# Exterior "path lights": after dark, light the door when someone approaches,
+# then turn back off N minutes after the last activity. (2026-10-25)
+#  - Only turns OFF a light that THIS package turned on (input_boolean flag), so a
+#    porch light switched on by hand stays on.
+#  - Someone switching it off by hand cancels the auto cycle.
+#  - Laundry: relay is forced off at sunrise so the shaded photocell can't light it
+#    during the day. (Laundry relay = Sonoff ZBMINI-L, offline since 2026-03-16 ->
+#    this half is inert until it is re-paired.)
+#  - Laundry door activity = garage alarm panel zone 3 (*_stable). The Schlage
+#    lock is NOT used (removed 2026-11-21).
+###############################################################################
+input_boolean:
+  front_porch_light_auto:
+    name: Front porch light - on by motion
+    icon: mdi:motion-sensor
+  laundry_outdoor_light_auto:
+    name: Laundry outdoor light - on by motion
+    icon: mdi:motion-sensor
+
+input_number:
+  exterior_motion_light_minutes:
+    name: Exterior motion light on-time
+    min: 1
+    max: 15
+    step: 1
+    initial: 3
+    unit_of_measurement: min
+    icon: mdi:timer-outline
+
+timer:
+  front_porch_light:
+    name: Front porch light auto-off
+    restore: true
+  laundry_outdoor_light:
+    name: Laundry outdoor light auto-off
+    restore: true
+
+automation:
+  # ---------------------------------------------------------------- front porch
+  - id: front_porch_motion_light_on
+    alias: Front Porch - light on for arrivals after dark
+    mode: queued
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.front_door_person_occupancy   # Frigate person
+          - binary_sensor.doorbell_unifi_person_detected # doorbell AI person
+          - binary_sensor.front_door                     # door opened
+        to: 'on'
+      # ring (event entity; binary_sensor.doorbell_unifi_doorbell deprecated 2026-11)
+      - trigger: state
+        entity_id: event.doorbell_unifi_doorbell
+        not_from: unavailable
+        not_to:
+          - unavailable
+          - unknown
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    actions:
+      - if:
+          - condition: state
+            entity_id: switch.kauf_rgb_sw
+            state: 'off'
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.kauf_rgb_sw
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.front_porch_light_auto
+      - if:
+          - condition: state
+            entity_id: input_boolean.front_porch_light_auto
+            state: 'on'
+        then:
+          - action: timer.start
+            target:
+              entity_id: timer.front_porch_light
+            data:
+              duration: "{{ (states('input_number.exterior_motion_light_minutes') | int(3)) * 60 }}"
+
+  - id: front_porch_motion_light_off
+    alias: Front Porch - light off after quiet period
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.front_porch_light
+    conditions:
+      - condition: state
+        entity_id: input_boolean.front_porch_light_auto
+        state: 'on'
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.kauf_rgb_sw
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.front_porch_light_auto
+
+  - id: front_porch_motion_light_manual_off
+    alias: Front Porch - manual off cancels auto cycle
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.kauf_rgb_sw
+        to: 'off'
+    conditions:
+      - condition: state
+        entity_id: input_boolean.front_porch_light_auto
+        state: 'on'
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.front_porch_light
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.front_porch_light_auto
+
+  # ------------------------------------------------------------ laundry outdoor
+  - id: laundry_outdoor_motion_light_on
+    alias: Laundry Outdoor - light on for arrivals after dark
+    mode: queued
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.laundry_entrance_person_occupancy  # Frigate person
+          - binary_sensor.laundry_entrance_motion            # camera motion
+          - binary_sensor.laundry_outside_door_stable        # door opened
+        to: 'on'
+      # 2026-11-21: Schlage 'unlocked' trigger removed - Trevor does not want
+      # the Schlage used as a door signal; zone 3 above covers the door.
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    actions:
+      - if:
+          - condition: state
+            entity_id: switch.laundry_room_outdoor_lights_on_off
+            state: 'off'
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.laundry_room_outdoor_lights_on_off
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.laundry_outdoor_light_auto
+      - if:
+          - condition: state
+            entity_id: input_boolean.laundry_outdoor_light_auto
+            state: 'on'
+        then:
+          - action: timer.start
+            target:
+              entity_id: timer.laundry_outdoor_light
+            data:
+              duration: "{{ (states('input_number.exterior_motion_light_minutes') | int(3)) * 60 }}"
+
+  - id: laundry_outdoor_motion_light_off
+    alias: Laundry Outdoor - light off after quiet period
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.laundry_outdoor_light
+    conditions:
+      - condition: state
+        entity_id: input_boolean.laundry_outdoor_light_auto
+        state: 'on'
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.laundry_room_outdoor_lights_on_off
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.laundry_outdoor_light_auto
+
+  - id: laundry_outdoor_motion_light_manual_off
+    alias: Laundry Outdoor - manual off cancels auto cycle
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.laundry_room_outdoor_lights_on_off
+        to: 'off'
+    conditions:
+      - condition: state
+        entity_id: input_boolean.laundry_outdoor_light_auto
+        state: 'on'
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.laundry_outdoor_light
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.laundry_outdoor_light_auto
+
+  - id: laundry_outdoor_light_daylight_off
+    alias: Laundry Outdoor - relay off at sunrise (stop shaded photocell)
+    mode: single
+    triggers:
+      - trigger: sun
+        event: sunrise
+        offset: "00:15:00"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.laundry_room_outdoor_lights_on_off
+      - action: timer.cancel
+        target:
+          entity_id: timer.laundry_outdoor_light
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.laundry_outdoor_light_auto

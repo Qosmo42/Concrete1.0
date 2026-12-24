@@ -1,0 +1,29 @@
+# Tesla Home Charging Energy - Location-Aware
+# Only counts energy drawn while Moonraker is physically at home.
+# Uses charger power (kW) filtered by location, then integrates to kWh.
+
+template:
+  - sensor:
+      - name: "Moonraker Home Charger Power"
+        unique_id: moonraker_home_charger_power
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        icon: mdi:home-lightning-bolt
+        state: >
+          {% if is_state('device_tracker.moonraker_location_tracker', 'home') %}
+            {{ states('sensor.moonraker_charger_power') | float(0) }}
+          {% else %}
+            0
+          {% endif %}
+        availability: >
+          {{ states('sensor.moonraker_charger_power') not in ['unknown', 'unavailable'] }}
+
+sensor:
+  - platform: integration
+    name: "Moonraker Home Charging Energy"
+    unique_id: moonraker_home_charging_energy_integral
+    source: sensor.moonraker_home_charger_power
+    unit_time: h
+    method: left
+    round: 2

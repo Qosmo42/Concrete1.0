@@ -1,0 +1,53 @@
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: left_exit
+          - condition: state
+            entity_id: !input right_sensor
+            state: "on"
+        sequence:
+          - service: light.turn_on
+            target:
+              entity_id: !input target_light
+            data:
+              brightness: !input brightness
+              transition: !input transition_sec
+          - wait_for_trigger:
+              - platform: state
+                entity_id: !input left_sensor
+                to: "on"
+            timeout:
+              seconds: !input duration_sec
+            continue_on_timeout: true
+          - service: light.turn_off
+            target:
+              entity_id: !input target_light
+            data:
+              transition: !input transition_sec
+
+      - conditions:
+          - condition: trigger
+            id: right_exit
+          - condition: state
+            entity_id: !input left_sensor
+            state: "on"
+        sequence:
+          - service: light.turn_on
+            target:
+              entity_id: !input target_light
+            data:
+              brightness: !input brightness
+              transition: !input transition_sec
+          - wait_for_trigger:
+              - platform: state
+                entity_id: !input right_sensor
+                to: "on"
+            timeout:
+              seconds: !input duration_sec
+            continue_on_timeout: true
+          - service: light.turn_off
+            target:
+              entity_id: !input target_light
+            data:
+              transition: !input transition_sec

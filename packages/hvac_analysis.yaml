@@ -1,0 +1,372 @@
+# HVAC Room Cycle Analysis Package
+# Tracks temperature changes per room during heating or cooling cycles
+# Uses independent (non-Ecobee) temperature sensors only
+#
+# Sensors per room:
+#   dining_room: sensor.dining_room_temperature (Ecobee thermostat only)
+#   nursery: sensor.nursery_ht_temperature (primary), sensor.apollo_air_quality_sensor_sen55_temperature (secondary)
+#   upstairs: sensor.she_shed_hue_motion_temperature (Hue Motion sensor)
+#   guest_bath: sensor.guest_bath_temp_humidity_temperature
+#   master_bedroom: sensor.emily_bedside_temperature (moved from master bath display)
+#   master_bath: sensor.master_bath_snzb02_temperature (eWeLink TH01/SNZB-02)
+#   carolina_bedroom: sensor.adri_bedroom_temperature (eWeLink TH01, under desk)
+#   furnace_room: sensor.shellyflood_6bd33d_temperature
+#
+# NOT included (separate heating systems):
+#   breezeway: sensor.mysa_81f20c_current_temperature (baseboard heater, no forced air)
+#   garage: climate.garage_thermostat_zen (separate system)
+#
+#   workout_area: sensor.workout_area_temperature (eWeLink SNZB-02P)
+#
+# UNPOWERED - check on this:
+#   sensor.hvac_monitor_temperature_1/2/3 - physical HVAC duct sensors
+#   binary_sensor.hvac_monitor_heating/cooling/fan
+
+input_boolean:
+  hvac_cycle_tracking:
+    name: HVAC Cycle Tracking Active
+    icon: mdi:thermometer-lines
+
+input_datetime:
+  hvac_cycle_start_time:
+    name: HVAC Cycle Start Time
+    has_date: true
+    has_time: true
+
+input_number:
+  hvac_start_temp_dining_room:
+    name: Start Temp - Dining Room
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_nursery:
+    name: Start Temp - Nursery
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_upstairs:
+    name: Start Temp - Upstairs
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_guest_bath:
+    name: Start Temp - Guest Bath
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_master_bedroom:
+    name: Start Temp - Master Bedroom
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_master_bath:
+    name: Start Temp - Master Bath
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_adri_bedroom:
+    name: Start Temp - Adri Bedroom
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_workout_area:
+    name: Start Temp - Workout Area
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+  hvac_start_temp_furnace_room:
+    name: Start Temp - Furnace Room
+    min: 0
+    max: 120
+    step: 0.1
+    unit_of_measurement: "°F"
+    mode: box
+
+template:
+  - sensor:
+      # Equipment running - numeric for graphing
+      # 0=off, 1=fan only, 2=heat stage 1, 3=heat stage 2 (aux), 4=heat stage 1+2
+      - name: "HVAC Equipment Level"
+        unique_id: hvac_equipment_level
+        state_class: measurement
+        icon: mdi:hvac
+        state: >
+          {% set equip = state_attr('climate.dining_room', 'equipment_running') | default('') %}
+          {% if 'auxHeat' in equip and 'Heat1' in equip %}
+            4
+          {% elif 'auxHeat' in equip %}
+            3
+          {% elif 'Heat1' in equip or 'compHeat' in equip %}
+            2
+          {% elif 'fan' in equip %}
+            1
+          {% else %}
+            0
+          {% endif %}
+
+      # Equipment running as text
+      - name: "HVAC Equipment Running"
+        unique_id: hvac_equipment_running
+        icon: mdi:hvac
+        state: >
+          {{ state_attr('climate.dining_room', 'equipment_running') | default('off') }}
+
+      # Outdoor temperature (from weather entity, recorded for history)
+      - name: "Outdoor Temperature"
+        unique_id: hvac_outdoor_temperature
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:thermometer-low
+        state: >
+          {{ state_attr("weather.28582_westbrook", "temperature") | float(0) }}
+
+      # Sun elevation for solar gain correlation
+      - name: "Sun Elevation"
+        unique_id: hvac_sun_elevation
+        unit_of_measurement: "°"
+        state_class: measurement
+        icon: mdi:white-balance-sunny
+        state: >
+          {{ state_attr("sun.sun", "elevation") | float(0) }}
+
+
+      # Delta sensors per room
+      - name: "HVAC Delta - Dining Room"
+        unique_id: hvac_delta_dining_room
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.dining_room_temperature')|float(0) - states('input_number.hvac_start_temp_dining_room')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Nursery"
+        unique_id: hvac_delta_nursery
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.nursery_ht_temperature')|float(0) - states('input_number.hvac_start_temp_nursery')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Upstairs"
+        unique_id: hvac_delta_upstairs
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.she_shed_hue_motion_temperature')|float(0) - states('input_number.hvac_start_temp_upstairs')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Guest Bath"
+        unique_id: hvac_delta_guest_bath
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.guest_bath_temp_humidity_temperature')|float(0) - states('input_number.hvac_start_temp_guest_bath')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Master Bedroom"
+        unique_id: hvac_delta_master_bedroom
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.emily_bedside_temperature')|float(0) - states('input_number.hvac_start_temp_master_bedroom')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Master Bath"
+        unique_id: hvac_delta_master_bath
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.master_bath_snzb02_temperature')|float(0) - states('input_number.hvac_start_temp_master_bath')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Adri Bedroom"
+        unique_id: hvac_delta_carolina_bedroom
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.adri_bedroom_temperature')|float(0) - states('input_number.hvac_start_temp_adri_bedroom')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Workout Area"
+        unique_id: hvac_delta_workout_area
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.workout_area_temperature')|float(0) - states('input_number.hvac_start_temp_workout_area')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HVAC Delta - Furnace Room"
+        unique_id: hvac_delta_furnace_room
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ (states('sensor.shellyflood_6bd33d_temperature')|float(0) - states('input_number.hvac_start_temp_furnace_room')|float(0)) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      # Minutes since heating started
+      - name: "HVAC Cycle Duration"
+        unique_id: hvac_cycle_duration_minutes
+        unit_of_measurement: "min"
+        state_class: measurement
+        icon: mdi:timer-outline
+        state: >
+          {% if is_state('input_boolean.hvac_cycle_tracking', 'on') %}
+            {{ ((now().timestamp() - state_attr('input_datetime.hvac_cycle_start_time', 'timestamp') | float(0)) / 60) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+      # Temperature spread across all tracked rooms (excludes furnace room)
+      - name: "Room Temperature Spread"
+        unique_id: hvac_room_temp_spread
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer-alert
+        state: >
+          {% set temps = [
+            states('sensor.dining_room_temperature')|float(0),
+            states('sensor.nursery_ht_temperature')|float(0),
+            states('sensor.she_shed_hue_motion_temperature')|float(0),
+            states('sensor.guest_bath_temp_humidity_temperature')|float(0),
+            states('sensor.emily_bedside_temperature')|float(0),
+            states('sensor.master_bath_snzb02_temperature')|float(0),
+            states('sensor.workout_area_temperature')|float(0),
+            states('sensor.adri_bedroom_temperature')|float(0)
+          ] | reject('equalto', 0) | list %}
+          {% if temps | length > 0 %}
+            {{ (temps | max - temps | min) | round(1) }}
+          {% else %}
+            0
+          {% endif %}
+
+automation:
+  # When HVAC starts heating, snapshot all room temperatures
+  - id: hvac_cycle_start
+    alias: "HVAC Cycle - Start Tracking"
+    triggers:
+      - trigger: state
+        entity_id: climate.dining_room
+        attribute: hvac_action
+        to:
+          - "heating"
+          - "cooling"
+    actions:
+      - action: input_boolean.turn_on
+        entity_id: input_boolean.hvac_cycle_tracking
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.hvac_cycle_start_time
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_dining_room
+        data:
+          value: "{{ states('sensor.dining_room_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_nursery
+        data:
+          value: "{{ states('sensor.nursery_ht_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_upstairs
+        data:
+          value: "{{ states('sensor.she_shed_hue_motion_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_guest_bath
+        data:
+          value: "{{ states('sensor.guest_bath_temp_humidity_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_master_bedroom
+        data:
+          value: "{{ states('sensor.emily_bedside_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_master_bath
+        data:
+          value: "{{ states('sensor.master_bath_snzb02_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_adri_bedroom
+        data:
+          value: "{{ states('sensor.adri_bedroom_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_workout_area
+        data:
+          value: "{{ states('sensor.workout_area_temperature') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hvac_start_temp_furnace_room
+        data:
+          value: "{{ states('sensor.shellyflood_6bd33d_temperature') | float(0) }}"
+
+  # When HVAC stops heating, stop tracking
+  - id: hvac_cycle_stop
+    alias: "HVAC Cycle - Stop Tracking"
+    triggers:
+      - trigger: state
+        entity_id: climate.dining_room
+        attribute: hvac_action
+        from:
+          - "heating"
+          - "cooling"
+    actions:
+      - action: input_boolean.turn_off
+        entity_id: input_boolean.hvac_cycle_tracking

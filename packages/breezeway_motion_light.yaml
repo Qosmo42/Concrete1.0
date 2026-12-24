@@ -1,0 +1,103 @@
+###############################################################################
+# Breezeway light (2026-11-01)
+# ON  : Aqara motion (binary_sensor.breezeway_motion) OR any of the three doors
+#       opening (kitchen<->breezeway, garage<->breezeway, laundry<->outside,
+#       breezeway doorwall slider = binary_sensor.breezeway_doorwall, wired Alarm Panel Pro).
+#       Sun down -> 50 %, daytime -> 100 %. Only sets brightness if the light was
+#       off, so a manual brightness change is never overridden.
+# OFF : no motion AND every door closed for 3 min (Aqara self-clears ~2 min after
+#       the last movement -> ~5 min after you leave). Doors are spring-closed.
+#       A door open >= 5 min counts as PROPPED (Trevor props the garage door) and is
+#       ignored for the off decision, so the light then follows motion only.
+# Door entities are the *_stable copies (packages/door_sensors_stable.yaml) so the
+# flaky garage ESPHome panel can't fake an "open" on reconnect.
+# Replaces UI blueprint automation 1666054892213 (dead Hue SML001 -> light.light_7).
+# Aqara illuminance is stuck at 0, so no lux condition.
+###############################################################################
+automation:
+  - id: breezeway_motion_light
+    alias: Breezeway light - motion/doors on, off when quiet
+    description: Motion or any breezeway/laundry door opening turns the light on (50% after sunset); off after 3 min quiet with doors shut.
+    mode: queued
+    max_exceeded: silent
+    variables:
+      light: light.breezeway_light
+      evening_pct: 50
+      day_pct: 100
+      quiet_s: 170
+      propped_s: 300
+      doors:
+        - binary_sensor.kitchen_breezeway_door_stable
+        - binary_sensor.garage_breezeway_door_stable
+        - binary_sensor.laundry_outside_door_stable
+        - binary_sensor.breezeway_doorwall
+      watched:
+        - binary_sensor.breezeway_motion
+        - binary_sensor.kitchen_breezeway_door_stable
+        - binary_sensor.garage_breezeway_door_stable
+        - binary_sensor.laundry_outside_door_stable
+        - binary_sensor.breezeway_doorwall
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.breezeway_motion
+          - binary_sensor.kitchen_breezeway_door_stable
+          - binary_sensor.garage_breezeway_door_stable
+          - binary_sensor.laundry_outside_door_stable
+          - binary_sensor.breezeway_doorwall
+        from: 'off'
+        to: 'on'
+        id: activity
+      - trigger: state
+        entity_id:
+          - binary_sensor.breezeway_motion
+          - binary_sensor.kitchen_breezeway_door_stable
+          - binary_sensor.garage_breezeway_door_stable
+          - binary_sensor.laundry_outside_door_stable
+          - binary_sensor.breezeway_doorwall
+        to: 'off'
+        for: '00:03:00'
+        id: quiet
+      - trigger: state
+        entity_id:
+          - binary_sensor.kitchen_breezeway_door_stable
+          - binary_sensor.garage_breezeway_door_stable
+          - binary_sensor.laundry_outside_door_stable
+          - binary_sensor.breezeway_doorwall
+        to: 'on'
+        for: '00:05:00'
+        id: quiet
+    conditions:
+      - condition: template
+        value_template: "{{ states(light) not in ['unknown', 'unavailable'] }}"
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: activity
+              - condition: template
+                value_template: "{{ is_state(light, 'off') }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ light }}"
+                data:
+                  brightness_pct: "{{ evening_pct if is_state('sun.sun', 'below_horizon') else day_pct }}"
+          - conditions:
+              - condition: trigger
+                id: quiet
+              - condition: template
+                value_template: >-
+                  {% set ns = namespace(ok=true) %}
+                  {% for e in watched if states[e] is not none %}
+                    {% set age = (now() - states[e].last_changed).total_seconds() %}
+                    {% if e in doors and is_state(e, 'on') and age >= propped_s %}
+                    {% elif is_state(e, 'on') or age < quiet_s %}
+                      {% set ns.ok = false %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ ns.ok }}
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id: "{{ light }}"

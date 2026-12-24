@@ -1,0 +1,73 @@
+###############################################################################
+# Driveway: car arrival -> flood (after dark) + notify (NO qwen/VLM)
+# Uses Frigate occupancy: binary_sensor.drive_out_new_car_occupancy
+###############################################################################
+input_text:
+  driveway_last_car:
+    name: Driveway Last Car
+    max: 255
+    icon: mdi:car-info
+
+timer:
+  driveway_cooldown:
+    name: Driveway Alert Cooldown
+    duration: "00:10:00"
+
+automation:
+  - id: driveway_car_arrival
+    alias: "Driveway - Car Arrival (flood + Frigate notify)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.drive_out_new_car_occupancy
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: timer.driveway_cooldown
+        state: idle
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.driveway_cooldown
+      - variables:
+          dark: "{{ is_state('sun.sun','below_horizon') }}"
+      - if: "{{ dark }}"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.sonoff_100180dfe7
+          - delay: "00:00:02"
+      - action: camera.snapshot
+        target:
+          entity_id: camera.drive_out_new
+        data:
+          filename: /config/www/driveway_last.jpg
+        continue_on_error: true
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.driveway_last_car
+        data:
+          value: "Car (Frigate) - {{ now().strftime('%-I:%M %p') }}"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🚗 Car in the driveway"
+          message: "Frigate car occupancy on Drive Out New"
+          data:
+            tag: "driveway-car"
+            notification_icon: "mdi:car"
+            image: "/local/driveway_last.jpg"
+            clickAction: "/lovelace/driveway-alert"
+      - if: "{{ dark }}"
+        then:
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: binary_sensor.drive_out_new_car_occupancy
+                to: "off"
+                for: "00:02:00"
+            timeout: "01:00:00"
+            continue_on_timeout: true
+          - action: switch.turn_off
+            target:
+              entity_id: switch.sonoff_100180dfe7

@@ -1,0 +1,75 @@
+# Dawarich Location Tracking
+# Forwards Trevor's phone location to Dawarich for long-term history
+
+automation:
+  - id: dawarich_trevor_location_update
+    alias: "Dawarich - Trevor Location Update"
+    description: "Send Trevor's phone location to Dawarich whenever it changes"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: device_tracker.trevor_pixel_10_pro_fold
+        attribute: latitude
+      - trigger: state
+        entity_id: device_tracker.trevor_pixel_10_pro_fold
+        attribute: longitude
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.to_state.attributes.latitude is defined and
+             trigger.to_state.attributes.longitude is defined and
+             trigger.to_state.attributes.latitude | float(0) != 0 and
+             trigger.to_state.attributes.longitude | float(0) != 0 }}
+    actions:
+      - action: rest_command.dawarich_update_location
+        data:
+          latitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'latitude') }}"
+          longitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'longitude') }}"
+          accuracy: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'gps_accuracy') | int(0) }}"
+          altitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'altitude') | float(0) }}"
+          speed: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'speed') | float(0) }}"
+          battery: "{{ states('sensor.trevor_pixel_10_pro_fold_battery_level') | int(0) }}"
+
+  - id: dawarich_trevor_periodic_update
+    alias: "Dawarich - Trevor Periodic Update"
+    description: "Send Trevor's location every 5 minutes even if unchanged"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'latitude') is not none and
+             state_attr('device_tracker.trevor_pixel_10_pro_fold', 'latitude') | float(0) != 0 }}
+    actions:
+      - action: rest_command.dawarich_update_location
+        data:
+          latitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'latitude') }}"
+          longitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'longitude') }}"
+          accuracy: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'gps_accuracy') | int(0) }}"
+          altitude: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'altitude') | float(0) }}"
+          speed: "{{ state_attr('device_tracker.trevor_pixel_10_pro_fold', 'speed') | float(0) }}"
+          battery: "{{ states('sensor.trevor_pixel_10_pro_fold_battery_level') | int(0) }}"
+
+rest_command:
+  dawarich_update_location:
+    url: "http://192.168.1.131:3001/api/v1/owntracks/points"
+    method: POST
+    headers:
+      Authorization: !secret dawarich_auth_header
+      Content-Type: "application/json"
+    payload: >
+      {
+        "_type": "location",
+        "tid": "TD",
+        "lat": {{ latitude }},
+        "lon": {{ longitude }},
+        "acc": {{ accuracy }},
+        "alt": {{ altitude }},
+        "vel": {{ speed }},
+        "batt": {{ battery }},
+        "tst": {{ as_timestamp(now()) | int }},
+        "conn": "w"
+      }

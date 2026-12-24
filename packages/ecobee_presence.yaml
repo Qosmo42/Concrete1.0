@@ -1,0 +1,417 @@
+###############################################################################
+# Ecobee house comfort — presence + Emily-editable heat/cool + schedule
+#
+# Source of truth for numbers is HA helpers (not Ecobee Comfort Settings).
+# Presence / wake / bedtime pick Home, Away, or Sleep; then we set BOTH
+# heat (target_temp_low) and cool (target_temp_high) so we never collapse
+# auto mode to a single number.
+#
+# Do NOT climate.set_temperature a single `temperature:` — that was the old
+# "Away people Thermostat Automation" bug.
+#
+# Created: 2026-09-05  (presence presets)
+# Updated: 2026-09-09  (Emily setpoints + schedule on her dashboard)
+# Updated: 2026-11-16  (Adri counts as home via her iPhone tracker;
+#                       she has no person entity)
+# Updated: 2026-12-18  (switch to Auto before pushing the range. The ecobee
+#                       integration ignores target_temp_low/high unless it is
+#                       already in heat_cool, and ignores hvac_mode passed to
+#                       climate.set_temperature.)
+###############################################################################
+
+input_select:
+  ecobee_comfort:
+    name: House mode
+    options:
+      - home
+      - away
+      - sleep
+    initial: home
+    icon: mdi:thermostat
+
+input_number:
+  ecobee_home_heat:
+    name: Home heat
+    min: 55
+    max: 80
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:fire
+    mode: box
+    initial: 64
+  ecobee_home_cool:
+    name: Home cool
+    min: 60
+    max: 85
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:snowflake
+    mode: box
+    initial: 70
+  ecobee_away_heat:
+    name: Away heat
+    min: 55
+    max: 80
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:fire
+    mode: box
+    initial: 62
+  ecobee_away_cool:
+    name: Away cool
+    min: 60
+    max: 85
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:snowflake
+    mode: box
+    initial: 78
+  ecobee_sleep_heat:
+    name: Sleep heat
+    min: 55
+    max: 80
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:fire
+    mode: box
+    initial: 66
+  ecobee_sleep_cool:
+    name: Sleep cool
+    min: 60
+    max: 85
+    step: 1
+    unit_of_measurement: "°F"
+    icon: mdi:snowflake
+    mode: box
+    initial: 70
+
+input_datetime:
+  ecobee_morning:
+    name: Wake → Home
+    has_date: false
+    has_time: true
+    icon: mdi:weather-sunset-up
+    initial: "08:00:00"
+  ecobee_night:
+    name: Bedtime → Sleep
+    has_date: false
+    has_time: true
+    icon: mdi:weather-night
+    initial: "20:00:00"
+
+script:
+  ecobee_apply_temps:
+    alias: Ecobee apply heat/cool for current mode
+    description: >
+      Switch the ecobee to Auto, then push the current House mode heat+cool.
+      Do not pass hvac_mode to climate.set_temperature: the ecobee integration
+      ignores it, and drops a range unless the thermostat is already in Auto.
+    mode: restart
+    sequence:
+      - variables:
+          preset: "{{ states('input_select.ecobee_comfort') }}"
+          heat: >
+            {{ states('input_number.ecobee_' ~ states('input_select.ecobee_comfort') ~ '_heat') | float(64) }}
+          cool: >
+            {% set p = states('input_select.ecobee_comfort') %}
+            {% set h = states('input_number.ecobee_' ~ p ~ '_heat') | float(64) %}
+            {% set c = states('input_number.ecobee_' ~ p ~ '_cool') | float(70) %}
+            {{ [c, h + 5] | max }}
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: climate.dining_room
+                state: heat_cool
+        then:
+          - repeat:
+              sequence:
+                - action: climate.set_hvac_mode
+                  target:
+                    entity_id: climate.dining_room
+                  data:
+                    hvac_mode: heat_cool
+                - delay:
+                    seconds: 4
+                - action: homeassistant.update_entity
+                  target:
+                    entity_id: climate.dining_room
+              until:
+                - condition: or
+                  conditions:
+                    - condition: state
+                      entity_id: climate.dining_room
+                      state: heat_cool
+                    - condition: template
+                      value_template: "{{ repeat.index >= 4 }}"
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: climate.dining_room
+                state: heat_cool
+        then:
+          - action: logbook.log
+            data:
+              name: Ecobee
+              entity_id: climate.dining_room
+              message: >
+                Could not switch to Auto, so the dashboard setpoints were not applied.
+          - stop: "ecobee did not enter heat_cool"
+            error: true
+      - action: climate.set_temperature
+        target:
+          entity_id: climate.dining_room
+        data:
+          target_temp_low: "{{ heat }}"
+          target_temp_high: "{{ cool }}"
+      - delay:
+          seconds: 4
+      - action: homeassistant.update_entity
+        target:
+          entity_id: climate.dining_room
+
+  ecobee_apply_comfort:
+    alias: Apply house comfort
+    description: Switch Home/Away/Sleep (Ecobee sensors) then apply HA heat+cool.
+    mode: restart
+    fields:
+      preset:
+        name: Mode
+        required: true
+        selector:
+          select:
+            options:
+              - home
+              - away
+              - sleep
+    sequence:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ecobee_comfort
+        data:
+          option: "{{ preset }}"
+      - action: climate.set_preset_mode
+        target:
+          entity_id: climate.dining_room
+        data:
+          preset_mode: "{{ preset }}"
+      - delay:
+          seconds: 2
+      - action: script.ecobee_apply_temps
+
+automation:
+  - id: ecobee_presence_presets
+    alias: "Ecobee presence presets"
+    description: >
+      Home/Away/Sleep from who is in the house, using Emily's heat+cool
+      numbers. Occupied = Emily, Trevor, Adri (device_tracker.adris_iphone)
+      or Carolina home. Arrive after
+      bedtime or before wake -> sleep, else home. Last person leaves ->
+      away. Bedtime sleep / wake home if occupied.
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id:
+          - person.emily
+          - person.trevor_duke
+          - person.carolina
+          - device_tracker.adris_iphone
+        from: not_home
+        to: home
+        id: arrive
+      - trigger: state
+        entity_id:
+          - person.emily
+          - person.trevor_duke
+          - person.carolina
+          - device_tracker.adris_iphone
+        from: home
+        to: not_home
+        id: leave
+      - trigger: time
+        at: input_datetime.ecobee_night
+        id: night
+      - trigger: time
+        at: input_datetime.ecobee_morning
+        id: morning
+    actions:
+      - variables:
+          occupied: >
+            {{ is_state("person.emily", "home")
+               or is_state("person.trevor_duke", "home")
+               or is_state("person.carolina", "home")
+               or is_state("device_tracker.adris_iphone", "home") }}
+          night_hours: >
+            {% set morning = states("input_datetime.ecobee_morning") %}
+            {% set night = states("input_datetime.ecobee_night") %}
+            {% set now_t = now().strftime("%H:%M:%S") %}
+            {{ now_t >= night or now_t < morning }}
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: leave
+              - condition: template
+                value_template: "{{ not occupied }}"
+            sequence:
+              - action: script.ecobee_apply_comfort
+                data:
+                  preset: away
+          - conditions:
+              - condition: trigger
+                id: arrive
+              - condition: template
+                value_template: "{{ occupied and night_hours }}"
+            sequence:
+              - action: script.ecobee_apply_comfort
+                data:
+                  preset: sleep
+          - conditions:
+              - condition: trigger
+                id: arrive
+              - condition: template
+                value_template: "{{ occupied and not night_hours }}"
+            sequence:
+              - action: script.ecobee_apply_comfort
+                data:
+                  preset: home
+          - conditions:
+              - condition: trigger
+                id: night
+              - condition: template
+                value_template: "{{ occupied }}"
+            sequence:
+              - action: script.ecobee_apply_comfort
+                data:
+                  preset: sleep
+          - conditions:
+              - condition: trigger
+                id: morning
+              - condition: template
+                value_template: "{{ occupied }}"
+            sequence:
+              - action: script.ecobee_apply_comfort
+                data:
+                  preset: home
+
+  - id: ecobee_setpoints_to_thermostat
+    alias: Ecobee setpoints → thermostat
+    description: When Emily changes the current mode's heat/cool, push it now.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_number.ecobee_home_heat
+          - input_number.ecobee_home_cool
+          - input_number.ecobee_away_heat
+          - input_number.ecobee_away_cool
+          - input_number.ecobee_sleep_heat
+          - input_number.ecobee_sleep_cool
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.entity_id ==
+             'input_number.ecobee_' ~ states('input_select.ecobee_comfort') ~ '_heat'
+             or trigger.entity_id ==
+             'input_number.ecobee_' ~ states('input_select.ecobee_comfort') ~ '_cool' }}
+    actions:
+      - delay:
+          milliseconds: 800
+      - action: script.ecobee_apply_temps
+
+  - id: ecobee_slider_saves_preset
+    alias: Ecobee thermostat card saves to current mode
+    description: >
+      If someone drags the House thermostat card, keep those numbers as
+      the current Home/Away/Sleep setpoints.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: climate.dining_room
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.context.user_id is not none }}"
+      - condition: template
+        value_template: >
+          {{ state_attr('climate.dining_room', 'target_temp_low') is not none
+             and state_attr('climate.dining_room', 'target_temp_high') is not none }}
+      - condition: template
+        value_template: >
+          {% set p = states('input_select.ecobee_comfort') %}
+          {% set heat = state_attr('climate.dining_room', 'target_temp_low') | float(0) %}
+          {% set cool = state_attr('climate.dining_room', 'target_temp_high') | float(0) %}
+          {% set hheat = states('input_number.ecobee_' ~ p ~ '_heat') | float(0) %}
+          {% set hcool = states('input_number.ecobee_' ~ p ~ '_cool') | float(0) %}
+          {{ (heat - hheat) | abs > 0.4 or (cool - hcool) | abs > 0.4 }}
+    actions:
+      - delay:
+          seconds: 3
+      - condition: template
+        value_template: >
+          {% set ran = state_attr('script.ecobee_apply_temps', 'last_triggered') %}
+          {{ is_state('script.ecobee_apply_temps', 'off')
+             and (ran is none or (now() - ran).total_seconds() > 20) }}
+      - variables:
+          preset: "{{ states('input_select.ecobee_comfort') }}"
+          heat: "{{ state_attr('climate.dining_room', 'target_temp_low') | float }}"
+          cool: "{{ state_attr('climate.dining_room', 'target_temp_high') | float }}"
+      - action: input_number.set_value
+        target:
+          entity_id: "input_number.ecobee_{{ preset }}_heat"
+        data:
+          value: "{{ heat | round(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: "input_number.ecobee_{{ preset }}_cool"
+        data:
+          value: "{{ cool | round(0) }}"
+
+  - id: ecobee_setpoints_enforce
+    alias: Ecobee setpoints stay on Auto
+    description: >
+      If the ecobee is left in Heat or Cool, or Auto is holding the wrong
+      numbers, put it back on Auto at the current mode's dashboard setpoints.
+      Off is left alone until a setpoint change, presence, or the schedule.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: climate.dining_room
+      - trigger: time_pattern
+        minutes: "/10"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.platform == 'time_pattern'
+             or trigger.to_state.state != trigger.from_state.state
+             or trigger.to_state.attributes.temperature != trigger.from_state.attributes.temperature
+             or trigger.to_state.attributes.target_temp_low != trigger.from_state.attributes.target_temp_low
+             or trigger.to_state.attributes.target_temp_high != trigger.from_state.attributes.target_temp_high }}
+    actions:
+      - delay:
+          seconds: 20
+      - condition: state
+        entity_id: script.ecobee_apply_temps
+        state: "off"
+      - condition: state
+        entity_id: script.ecobee_apply_comfort
+        state: "off"
+      - condition: template
+        value_template: >
+          {% set mode = states('climate.dining_room') %}
+          {% if mode in ['unavailable', 'unknown', 'off'] %}
+            false
+          {% else %}
+            {% set p = states('input_select.ecobee_comfort') %}
+            {% set heat = states('input_number.ecobee_' ~ p ~ '_heat') | float(0) %}
+            {% set cool = [states('input_number.ecobee_' ~ p ~ '_cool') | float(0), heat + 5] | max %}
+            {% if mode != 'heat_cool' %}
+              true
+            {% else %}
+              {% set low = state_attr('climate.dining_room', 'target_temp_low') | float(0) %}
+              {% set high = state_attr('climate.dining_room', 'target_temp_high') | float(0) %}
+              {{ (low - heat) | abs > 0.4 or (high - cool) | abs > 0.4 }}
+            {% endif %}
+          {% endif %}
+      - action: script.ecobee_apply_temps

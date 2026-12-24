@@ -1,0 +1,102 @@
+---
+# Thermal Crib — AtomS3R-Ext + Unit Thermal (MLX90640, U016, I2C 0x33).
+# First flash is over USB. After that, updates go over Wi-Fi.
+# Crib-area occupancy is not in this image yet. This one proves the sensor
+# and serves the heat map used to aim it.
+#
+# The empty substitutions below are filled from secrets.yaml when this file
+# is installed on the Home Assistant ESPHome builder. Do not commit real
+# keys. On the builder the same fields use the secrets named here.
+
+substitutions:
+  name: thermal-crib
+  friendly_name: Thermal Crib
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  encryption:
+    key: !secret thermal_crib_api_key
+
+ota:
+  - platform: esphome
+    password: !secret thermal_crib_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Thermal Crib Fallback"
+    password: !secret thermal_crib_ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+
+i2c:
+  sda: GPIO2
+  scl: GPIO1
+  frequency: 400kHz
+  scan: true
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [mlx90640]
+
+mlx90640:
+  address: 0x33
+  update_interval: 2s
+  # Colour scale stays in Celsius. These only set blue and red (59 F to 104 F).
+  min_temp: 15.0
+  max_temp: 40.0
+  min_temperature:
+    name: "Min Temp"
+    unit_of_measurement: "\u00b0F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  max_temperature:
+    name: "Max Temp"
+    unit_of_measurement: "\u00b0F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  mean_temperature:
+    name: "Mean Temp"
+    unit_of_measurement: "\u00b0F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: status
+    name: "Status"
+    entity_category: diagnostic

@@ -1,0 +1,112 @@
+# Adri Lounge Upstairs KAUF RGB Switch - Status Indicators
+#
+# BIG  LED (full paddle face):
+#   - Soft blue when baby in crib
+#   - Amber when baby out of crib
+#   - Strobes red on/off when a nursery cam detects a cry
+# SMALL LED (corner dot):
+#   - Green = both Trevor + Emily home
+#   - Blue  = Trevor only
+#   - Pink  = Emily only
+#   - Red   = nobody home
+# Brightness dims to ~25% while baby is in the crib so it does not disturb
+# sleep. The cry strobe overrides dim and runs full brightness until the
+# nursery cry sensors clear.
+
+automation:
+  # ---- Status LEDs ----
+  - id: carolina_lounge_switch_status_leds
+    alias: "Adri Lounge Switch: Status LEDs"
+    description: >
+      Drives the two KAUF RGB LEDs based on baby-in-crib + presence.
+      Skipped while a cry strobe is active so the two automations
+      don't fight.
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.baby_in_crib
+          - person.trevor_duke
+          - person.emily
+          - binary_sensor.nursery_baby_cry_detected
+          - binary_sensor.nursery_cam_new_baby_cry_detected
+        to: ~
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.nursery_baby_cry_detected
+        state: 'off'
+      - condition: state
+        entity_id: binary_sensor.nursery_cam_new_baby_cry_detected
+        state: 'off'
+    variables:
+      in_crib: "{{ is_state('input_boolean.baby_in_crib', 'on') }}"
+      trevor_home: "{{ is_state('person.trevor_duke', 'home') }}"
+      emily_home: "{{ is_state('person.emily', 'home') }}"
+      bright: "{{ 64 if in_crib else 255 }}"
+      big_color: "{{ [80, 140, 255] if in_crib else [255, 140, 40] }}"
+      small_color: >-
+        {% if trevor_home and emily_home %}[0, 255, 0]
+        {% elif trevor_home %}[0, 120, 255]
+        {% elif emily_home %}[255, 80, 160]
+        {% else %}[255, 0, 0]{% endif %}
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id:
+            - light.upstairs_lounge_loghts_kauf_rgb_sw_big_light
+            - light.upstairs_lounge_loghts_kauf_rgb_sw_big_on_value
+        data:
+          rgb_color: "{{ big_color }}"
+          brightness: "{{ bright }}"
+      - action: light.turn_on
+        target:
+          entity_id:
+            - light.upstairs_lounge_loghts_kauf_rgb_sw_small_light
+            - light.upstairs_lounge_loghts_kauf_rgb_sw_small_on_value
+        data:
+          rgb_color: "{{ small_color }}"
+          brightness: "{{ bright }}"
+    mode: restart
+
+  # ---- Cry strobe (big LED only) ----
+  - id: carolina_lounge_switch_cry_strobe
+    alias: "Adri Lounge Switch: Cry Strobe"
+    description: >
+      Strobes the big LED red on/off (~300ms cadence) while any nursery
+      cam detects a baby cry. Small LED is left alone so presence info
+      stays visible. When the cry clears, restores normal status.
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.nursery_baby_cry_detected
+          - binary_sensor.nursery_cam_new_baby_cry_detected
+        to: 'on'
+    actions:
+      - repeat:
+          while:
+            - condition: or
+              conditions:
+                - condition: state
+                  entity_id: binary_sensor.nursery_baby_cry_detected
+                  state: 'on'
+                - condition: state
+                  entity_id: binary_sensor.nursery_cam_new_baby_cry_detected
+                  state: 'on'
+          sequence:
+            - action: light.turn_on
+              target:
+                entity_id: light.upstairs_lounge_loghts_kauf_rgb_sw_big_light
+              data:
+                rgb_color: [255, 0, 0]
+                brightness: 255
+            - delay: { milliseconds: 300 }
+            - action: light.turn_off
+              target:
+                entity_id: light.upstairs_lounge_loghts_kauf_rgb_sw_big_light
+            - delay: { milliseconds: 300 }
+      # Cry cleared: restore normal status
+      - action: automation.trigger
+        target:
+          entity_id: automation.adri_lounge_switch_status_leds
+    mode: single

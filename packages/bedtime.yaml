@@ -1,0 +1,164 @@
+###############################################################################
+# Bedtime Package
+# Self-contained configuration for bedtime routine
+# Created: 2026-01-23
+###############################################################################
+
+automation:
+  # Main trigger: Send bedtime notification at 9:30 PM
+  - id: bedtime_notification_930pm
+    alias: "Bedtime Notification - 9:30 PM"
+    description: "Send actionable notification for bedtime routine"
+    triggers:
+      - trigger: time
+        at: "21:30:00"
+    actions:
+      - data:
+          title: "🌙 Bedtime Routine"
+          message: "It's 9:30 PM. Turn off lights for bedtime?"
+          data:
+            actions:
+              - action: "BEDTIME_EXECUTE"
+                title: "💡 Turn Off Lights"
+              - action: "BEDTIME_SNOOZE"
+                title: "⏰ Snooze 30min"
+            tag: "bedtime-notification"
+            notification_icon: "mdi:sleep"
+            importance: high
+            sticky: false
+            vibrationPattern: "100, 200, 100"
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+  # Handle "Execute Now" button press
+  - id: bedtime_execute_now
+    alias: "Bedtime - Execute Lights Off"
+    description: "Turn off all bedtime lights when Execute button is pressed"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "BEDTIME_EXECUTE"
+    actions:
+      # Clear the notification
+      - data:
+          message: "clear_notification"
+          data:
+            tag: "bedtime-notification"
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+      # Send confirmation
+      - data:
+          title: "✅ Bedtime Routine"
+          message: "Turning off lights now..."
+          data:
+            notification_icon: "mdi:lightbulb-off"
+            importance: low
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+      # Turn off all the bedtime lights
+      - target:
+          entity_id:
+            # Living room lights (80% consistency)
+            - light.living_room_lights
+            - light.living_room_tall_lamp_top  # Tall lamp top
+            - light.living_room_tall_lamp_bottom  # Living room tall lower
+            - light.living_room_drum_lamp_hue    # Living room drum lamp
+            - light.living_room_bloom  # Living room Bloom
+            # Bedside lamps
+            - light.emily_bedside_lamp
+            - light.trevor_bedside_lamp
+            - light.master_bedroom_behind_tv_corner_light  # Hue Bloom behind TV
+            # Kitchen lights
+            - light.kitchen_lights
+            # Master bedroom WLED
+        data:
+          transition: 2  # 2 second fade out
+        action: light.turn_off
+
+  # Handle "Snooze 30min" button press
+  - id: bedtime_snooze_30min
+    alias: "Bedtime - Snooze 30 Minutes"
+    description: "Snooze bedtime notification for 30 minutes"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "BEDTIME_SNOOZE"
+    actions:
+      # Clear the original notification
+      - data:
+          message: "clear_notification"
+          data:
+            tag: "bedtime-notification"
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+      # Send snooze confirmation
+      - data:
+          title: "⏰ Bedtime Snoozed"
+          message: "I'll remind you again in 30 minutes"
+          data:
+            notification_icon: "mdi:sleep-off"
+            importance: low
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+      # Wait 30 minutes
+      - delay:
+          minutes: 30
+
+      # Send the notification again
+      - data:
+          title: "🌙 Bedtime Reminder"
+          message: "Snooze expired. Turn off lights for bedtime?"
+          data:
+            actions:
+              - action: "BEDTIME_EXECUTE"
+                title: "💡 Turn Off Lights"
+              - action: "BEDTIME_SNOOZE"
+                title: "⏰ Snooze 30min"
+            tag: "bedtime-notification"
+            notification_icon: "mdi:sleep"
+            importance: high
+            sticky: false
+            vibrationPattern: "100, 200, 100"
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+###############################################################################
+# Scripts
+###############################################################################
+script:
+  test_bedtime_notification:
+    alias: "Test Bedtime Notification"
+    description: "Manually trigger bedtime notification for testing"
+    sequence:
+      - data:
+          title: "🌙 Bedtime Routine (TEST)"
+          message: "It's bedtime. Turn off lights? (This is a test)"
+          data:
+            actions:
+              - action: "BEDTIME_EXECUTE"
+                title: "💡 Turn Off Lights"
+              - action: "BEDTIME_SNOOZE"
+                title: "⏰ Snooze 30min"
+            tag: "bedtime-notification"
+            notification_icon: "mdi:sleep"
+            importance: high
+        action: notify.mobile_app_trevor_pixel_10_pro_fold
+
+  bedtime_lights_off_manual:
+    alias: "Bedtime - Turn Off All Lights"
+    description: "Manually execute bedtime lights off routine"
+    sequence:
+      - target:
+          entity_id:
+            - light.living_room_lights
+            - light.living_room_tall_lamp_top
+            - light.living_room_tall_lamp_bottom
+            - light.living_room_drum_lamp_hue
+            - light.living_room_bloom
+            - light.emily_bedside_lamp
+            - light.trevor_bedside_lamp
+            - light.master_bedroom_behind_tv_corner_light
+            - light.kitchen_lights
+        data:
+          transition: 2
+        action: light.turn_off

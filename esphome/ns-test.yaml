@@ -1,0 +1,53 @@
+substitutions:
+  # Settings - Editable values
+  device_name: ns-test
+  friendly_name: NS Test
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  # CUSTOM TFT: Ecuador-ribbon background (picture 0 replaced) built from hmi/nspanel_us.HMI @ v2026041
+  # in Nextion Editor 1.67.1 on the win11 VM. Source/backup: ~/nsbg on tadco-p1g7.
+  # Re-upload: HA action esphome.ns_test_upload_tft  url: http://192.168.1.10:8123/local/nspanel_us_adri.tft
+  # Or set "Update TFT display - Model" = "Use nextion_update_url" and press "Update TFT display".
+  # WARNING: if you bump `ref` below, rebuild the TFT from the matching HMI or the panel will show a version mismatch.
+  nextion_update_url: "http://192.168.1.10:8123/local/nspanel_us_adri.tft"
+
+# Customization area
+##### My customization - Start #####
+# Adri's room ceiling (2026-11-01): the relays are PERMANENT POWER for the 4 Hue LCD006 bulbs
+# (relay 1 = bulbs 2+3, relay 2 = bulbs 1+4). Buttons are soft: blueprint -> HA -> ZHA group
+# light.adri_bedroom_lights. Bulb start-up behavior is "On" (needed for the fallback below).
+# Blueprint relay_1/2_local_fallback must stay FALSE - this replaces it for BOTH relays.
+# HA side: /config/packages/adri_ceiling_power.yaml (restores bulb state after a panel reboot).
+switch:
+  - id: !extend relay_1
+    restore_mode: ALWAYS_ON
+  - id: !extend relay_2
+    restore_mode: ALWAYS_ON
+
+script:
+  - id: !extend button_left_press_short
+    then:
+      - lambda: |-
+          // Power is cut (fallback used earlier) -> restore it; bulbs start up On.
+          if (!relay_1->state || !relay_2->state) {
+            ESP_LOGI("adri.ceiling", "Left button: relays were off -> power on");
+            relay_1->turn_on();
+            relay_2->turn_on();
+            return;
+          }
+          // HA / Wi-Fi unreachable -> hard power-off of all 4 bulbs.
+          if (!system_flags.api_ready || !system_flags.wifi_ready) {
+            ESP_LOGI("adri.ceiling", "Left button: HA offline -> power off ceiling");
+            relay_1->turn_off();
+            relay_2->turn_off();
+          }
+##### My customization - End #####
+
+# Core and optional configurations
+packages:
+  remote_package:
+    url: https://github.com/Blackymas/NSPanel_HA_Blueprint
+    ref: v2026041  # pinned: custom TFT built for this release
+    refresh: 300s
+    files:
+      - nspanel_esphome.yaml # Basic package

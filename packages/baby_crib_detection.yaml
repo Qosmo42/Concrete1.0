@@ -1,0 +1,498 @@
+###############################################################################
+# Baby Crib Detection Package
+# Live path: Frigate state model "crib" on nursery_g6_new
+#   sensor.nursery_g6_new_crib_classification -> input_boolean.baby_in_crib
+# LLM Vision automation below is the old path. Leave that automation off.
+# Created: 2026-02-19, Frigate path: 2026-11-07
+###############################################################################
+
+###############################################################################
+# Input Helpers
+###############################################################################
+input_boolean:
+  baby_in_crib:
+    name: "Baby In Crib"
+    icon: mdi:baby-face
+
+  baby_crib_detection_enabled:
+    name: "Baby Crib Detection Enabled"
+    icon: mdi:cctv
+
+  baby_crib_sync_enabled:
+    name: "Baby Crib Sync to Baby Buddy"
+    icon: mdi:sync
+
+  baby_crib_prev_empty:
+    name: "Baby Crib Prev Reading Empty"
+    icon: mdi:counter
+
+  baby_crib_prev_present:
+    name: "Baby Crib Prev Reading Present"
+    icon: mdi:counter
+
+mqtt:
+  sensor:
+    - name: Baby Crib Last Analysis
+      unique_id: baby_crib_last_analysis_mqtt
+      default_entity_id: sensor.baby_crib_last_analysis
+      state_topic: homeassistant/sensor/baby_crib_last_analysis/state
+      icon: mdi:text-box-outline
+
+input_datetime:
+  baby_crib_sleep_start:
+    name: "Baby Crib Sleep Start Time"
+    has_date: true
+    has_time: true
+    icon: mdi:clock-start
+
+
+###############################################################################
+# Template Sensors
+###############################################################################
+template:
+  - sensor:
+      - name: "Baby Crib Status"
+        unique_id: baby_crib_status
+        state: >
+          {% if is_state("input_boolean.baby_crib_detection_enabled", "off") %}
+            Disabled
+          {% elif is_state("input_boolean.baby_in_crib", "on") %}
+            In Crib
+          {% else %}
+            Not In Crib
+          {% endif %}
+        icon: >
+          {% if is_state("input_boolean.baby_in_crib", "on") %}
+            mdi:baby-face
+          {% else %}
+            mdi:baby-face-outline
+          {% endif %}
+
+      - name: "Baby In Crib Since"
+        unique_id: baby_in_crib_since
+        icon: mdi:clock-start
+        state: >
+          {% if is_state("input_boolean.baby_in_crib", "on") %}
+            {% set start = states('input_datetime.baby_crib_sleep_start') %}
+            {% if start not in ['unknown', 'unavailable'] %}
+              {{ as_timestamp(start) | timestamp_custom('%I:%M %p', true) | replace(' 0', ' ') }}
+            {% else %}
+              --
+            {% endif %}
+          {% else %}
+            --
+          {% endif %}
+
+
+###############################################################################
+# Automations
+###############################################################################
+automation:
+  # Main detection automation
+  - id: baby_crib_llm_check
+    alias: "Baby Crib - LLM Vision Check"
+    description: "Analyze nursery camera to detect if Thomas is in the crib"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/10"
+        id: periodic
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_new_motion
+        to: "on"
+        id: motion
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_new_person_detected
+        to: "on"
+        id: person
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_crib_detection_enabled
+        state: "on"
+    actions:
+      # Brief delay on motion/person triggers to let image stabilize
+      - if:
+          - condition: trigger
+            id:
+              - motion
+              - person
+        then:
+          - delay:
+              seconds: 3
+      # Call LLM Vision with structured JSON response
+      - action: llmvision.image_analyzer
+        data:
+          provider: 01KTCEB30AYYH5WHVNP32Q34GY
+          model: qwen3-vl:30b
+          # Prompt v3 (rebalanced) — selected 2026-05-15 after testing v1 vs v3
+          # on 273 real frames. v1 missed the baby 70% of the time when she was
+          # actually in the crib (FN=94, recall=30%). v3 brings recall to 100%
+          # at the cost of some false alarms (precision ~74%). For sleep
+          # tracking, that's the right bias.
+          message: >
+            You are watching a single frame from an overhead nursery camera. Decide whether the baby is currently in the crib.
+
+            Frame layout:
+            - The crib occupies roughly the center-to-right of the frame. It is the slatted rectangular bed with a fitted sheet (often patterned).
+            - A couch, lamp, or fan may be visible in the left foreground — IGNORE anything outside the crib.
+            - The image is often IR/night vision (grayscale, glowing rails). Skin in IR appears pale/silver, not pink.
+
+            The baby sleeps in a wearable blanket / sleep sack, so when present she is OFTEN just a body-shaped form lying on or under bedding. A clearly visible face is the EASY case; the realistic case is a small body silhouette with maybe a head shape at the top of the mattress.
+
+            What is NOT the baby:
+            - A small reddish/brown stuffed animal (often near the corner). Stuffed animals don't have human proportions.
+            - The patterned mattress sheet itself (folds in patterned fabric).
+            - Cords, monitors, or fan blades visible in or near the crib.
+
+            Decision rule — answer baby_in_crib=true if AT LEAST ONE of these is clearly true:
+              A. You can see a human head, face, ear, or hair on the mattress (even partial / in shadow).
+              B. You can see a hand, arm, foot, or leg distinct from bedding.
+              C. There is a body-length form (longer than ~12 inches / 30 cm) lying on or under bedding, with proportions matching a small child, and not explained by the stuffed animal.
+
+            Otherwise answer false.
+
+            Be honest about uncertainty in confidence. A sleeping baby fully under a blanket with only a body shape visible is medium-confidence TRUE, not FALSE.
+            In notes, briefly describe what you see in the crib (12 words or less).
+          image_entity:
+            - camera.nursery_cam_new_high_resolution_channel
+          max_tokens: 2000
+          target_width: 1280
+          include_filename: false
+          expose_images: true
+          response_format: json
+          structure: >
+            {"type": "object", "properties": {"baby_in_crib": {"type": "boolean", "description": "true if a baby is visible in the crib"}, "confidence": {"type": "string", "enum": ["high", "medium", "low"], "description": "how confident you are"}, "notes": {"type": "string", "description": "what you see in the crib in 12 words or less"}}, "required": ["baby_in_crib", "confidence", "notes"], "additionalProperties": false}
+        response_variable: llm_result
+      # Access structured_response fields directly (it's already a dict)
+      - variables:
+          baby_detected: "{{ llm_result.structured_response.baby_in_crib | default(false) }}"
+          confidence: "{{ llm_result.structured_response.confidence | default('low') }}"
+          notes: "{{ llm_result.structured_response.notes | default('') }}"
+          # Was this a scheduled (periodic) read? Motion/person reads don't count toward OFF.
+          is_periodic: "{{ (trigger.id | default('periodic')) == 'periodic' }}"
+      # Log the analysis result
+      - action: mqtt.publish
+        data:
+          topic: homeassistant/sensor/baby_crib_last_analysis/state
+          payload: "{{ confidence }}: {{ notes }} ({{ now().strftime('%H:%M') }})"
+          retain: true
+      # Archive labeled snapshot + sidecar JSON for offline review (every call, all confidences)
+      - action: shell_command.baby_crib_archive
+        data:
+          src: "{{ llm_result.key_frame | default('') }}"
+          dest_base: "{{ now().strftime('%Y-%m-%d_%H-%M-%S') }}_{{ 'TRUE' if baby_detected else 'FALSE' }}_{{ confidence }}"
+          json_b64: >-
+            {{ {
+              'timestamp': now().isoformat(),
+              'trigger_id': trigger.id | default('manual'),
+              'baby_in_crib': baby_detected,
+              'confidence': confidence,
+              'notes': notes,
+              'key_frame': llm_result.key_frame | default(''),
+              'model': 'qwen3-vl:30b',
+              'applied_to_state': confidence in ['high', 'medium']
+            } | to_json | base64_encode }}
+        continue_on_error: true
+      # Debounced state update (v2 — 2026-07-12, hardened against flapping):
+      # require TWO consecutive agreeing reads before flipping state, and only let
+      # PERIODIC reads count toward "empty" so a brief pickup or a parent leaning
+      # over the crib (a motion/person-triggered read) can't prematurely end a nap.
+      #   strong present (high/med) x2 in a row  -> ON
+      #   empty x2 in a row on PERIODIC reads     -> OFF (motion/person empties ignored)
+      #   low-confidence present                  -> neutral, lean present (block empty streak)
+      # prev_present / prev_empty are 1-read memory flags forming the two streaks.
+      - choose:
+          # Strong present: advance the ON streak (any trigger may confirm it).
+          - conditions: "{{ baby_detected and confidence in ['high', 'medium'] }}"
+            sequence:
+              - if: "{{ is_state('input_boolean.baby_crib_prev_present', 'on') }}"
+                then:
+                  - action: input_boolean.turn_on
+                    entity_id: input_boolean.baby_in_crib
+              - action: input_boolean.turn_on
+                entity_id: input_boolean.baby_crib_prev_present
+              - action: input_boolean.turn_off
+                entity_id: input_boolean.baby_crib_prev_empty
+          # Empty: break the ON streak; only PERIODIC empties advance toward OFF.
+          - conditions: "{{ not baby_detected }}"
+            sequence:
+              - action: input_boolean.turn_off
+                entity_id: input_boolean.baby_crib_prev_present
+              - if: "{{ is_periodic }}"
+                then:
+                  - if: "{{ is_state('input_boolean.baby_crib_prev_empty', 'on') }}"
+                    then:
+                      - action: input_boolean.turn_off
+                        entity_id: input_boolean.baby_in_crib
+                    else:
+                      - action: input_boolean.turn_on
+                        entity_id: input_boolean.baby_crib_prev_empty
+        # Low-confidence present: ambiguous -> lean present; block the empty streak,
+        # leave prev_present untouched (a low read between two strong reads still counts).
+        default:
+          - action: input_boolean.turn_off
+            entity_id: input_boolean.baby_crib_prev_empty
+
+  # Frigate state model. The sensor already requires 3 agreeing reads inside
+  # Frigate before it flips. Hold occupied for 1 min and empty for 2 min so a
+  # parent leaning in, or a one-frame miss, does not end a nap.
+  - id: baby_crib_frigate_state
+    alias: "Baby Crib - Frigate State"
+    description: "Drive baby_in_crib from the Frigate crib classifier"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: sensor.nursery_g6_new_crib_classification
+        to: "occupied"
+        for:
+          minutes: 1
+        id: occupied
+      - trigger: state
+        entity_id: sensor.nursery_g6_new_crib_classification
+        to: "empty"
+        for:
+          minutes: 2
+        id: empty
+      - trigger: state
+        entity_id: input_boolean.baby_crib_detection_enabled
+        to: "on"
+        id: enable
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_crib_detection_enabled
+        state: "on"
+    actions:
+      - variables:
+          reading: "{{ states('sensor.nursery_g6_new_crib_classification') }}"
+          became_occupied: "{{ trigger.id == 'occupied' and trigger.from_state.state == 'empty' }}"
+      - choose:
+          - conditions: "{{ (trigger.id == 'occupied' or trigger.id == 'enable') and reading == 'occupied' }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.baby_in_crib
+              - if: "{{ became_occupied }}"
+                then:
+                  - action: input_datetime.set_datetime
+                    target:
+                      entity_id: input_datetime.baby_crib_sleep_start
+                    data:
+                      datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+              - action: mqtt.publish
+                data:
+                  topic: homeassistant/sensor/baby_crib_last_analysis/state
+                  payload: "frigate: occupied ({{ now().strftime('%H:%M') }})"
+                  retain: true
+          - conditions: "{{ (trigger.id == 'empty' or trigger.id == 'enable') and reading == 'empty' }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.baby_in_crib
+              - action: mqtt.publish
+                data:
+                  topic: homeassistant/sensor/baby_crib_last_analysis/state
+                  payload: "frigate: empty ({{ now().strftime('%H:%M') }})"
+                  retain: true
+
+  # Notification when Thomas is placed in crib
+  - id: baby_crib_placed_notification
+    alias: "Baby Crib - Placed In Crib"
+    description: "Notify when Thomas is detected in the crib"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.baby_in_crib
+        from: "off"
+        to: "on"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Thomas is in the crib"
+          message: "{{ states('sensor.baby_crib_last_analysis') }}"
+          data:
+            tag: "baby-crib-status"
+            notification_icon: "mdi:baby-face"
+            importance: low
+
+  # Clear notification when Thomas is removed
+  - id: baby_crib_removed_notification
+    alias: "Baby Crib - Removed From Crib"
+    description: "Clear notification when Thomas leaves the crib"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.baby_in_crib
+        from: "on"
+        to: "off"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "baby-crib-status"
+
+  # Baby Buddy sync: record sleep start time
+  - id: baby_crib_sync_start
+    alias: "Baby Crib - Sync Sleep Start"
+    description: "Record start time when Thomas is placed in crib"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.baby_in_crib
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_crib_sync_enabled
+        state: "on"
+    actions:
+      - action: input_datetime.set_datetime
+        data:
+          entity_id: input_datetime.baby_crib_sleep_start
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+  # Baby Buddy sync: create sleep record on crib exit
+  - id: baby_crib_sync_end
+    alias: "Baby Crib - Sync Sleep to Baby Buddy"
+    description: "Create Baby Buddy sleep record when Thomas leaves the crib"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.baby_in_crib
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_crib_sync_enabled
+        state: "on"
+      # Only sync if we have a valid start time
+      - condition: template
+        value_template: >
+          {{ states('input_datetime.baby_crib_sleep_start') not in ['unknown', 'unavailable'] }}
+    actions:
+      - variables:
+          sleep_start: "{{ states('input_datetime.baby_crib_sleep_start') }}"
+          sleep_end: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+          start_ts: "{{ as_timestamp(sleep_start) }}"
+          end_ts: "{{ as_timestamp(now()) }}"
+          duration_min: "{{ ((end_ts - start_ts) / 60) | int }}"
+          # Nap if start hour is between 6 AM and 7 PM, otherwise night sleep
+          start_hour: "{{ as_timestamp(sleep_start) | timestamp_custom('%H') | int }}"
+          is_nap: "{{ 8 <= start_hour < 18 }}"
+          # JSON-safe boolean for rest_command payload
+          bb_nap: "{% if 8 <= start_hour < 18 %}true{% else %}false{% endif %}"
+          # Format times for Baby Buddy API (ISO 8601 with timezone)
+          bb_start: "{{ as_timestamp(sleep_start) | timestamp_custom('%Y-%m-%dT%H:%M:%S%z') }}"
+          bb_end: "{{ now().strftime('%Y-%m-%dT%H:%M:%S%z') }}"
+      # Skip if less than 10 minutes (likely a false detection)
+      - condition: template
+        value_template: "{{ duration_min | int >= 10 }}"
+      # Create Baby Buddy sleep record
+      - action: rest_command.baby_buddy_create_sleep
+        data:
+          start: "{{ bb_start }}"
+          end: "{{ bb_end }}"
+          nap: "{{ bb_nap }}"
+      # Log the sync
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Sleep logged to Baby Buddy"
+          message: >
+            {{ 'Nap' if is_nap else 'Night sleep' }}: {{ duration_min }} min
+            ({{ as_timestamp(sleep_start) | timestamp_custom('%I:%M %p') }} - {{ now().strftime('%I:%M %p') }})
+          data:
+            tag: "baby-crib-sync"
+            notification_icon: "mdi:sleep"
+            importance: low
+
+
+###############################################################################
+# Shell Commands
+###############################################################################
+shell_command:
+  # Positional args: src, dest_base, json_b64 (base64 of sidecar JSON)
+  # HA's shell_command runs argv directly (no shell), so we use a script and pass quoted args.
+  baby_crib_archive: /config/packages/baby_crib_archive.sh '{{ src }}' '{{ dest_base }}' '{{ json_b64 }}'
+
+
+###############################################################################
+# REST Commands
+###############################################################################
+rest_command:
+  baby_buddy_create_sleep:
+    url: "http://192.168.1.10:8009/api/sleep/"
+    method: POST
+    headers:
+      Authorization: !secret babybuddy_auth_header
+      Content-Type: "application/json"
+    payload: '{"child": 2, "start": "{{ start }}", "end": "{{ end }}", "nap": {{ nap }}, "notes": "Auto-logged by crib camera"}'
+    content_type: "application/json"
+
+
+###############################################################################
+# Scripts
+###############################################################################
+script:
+  test_baby_crib_check:
+    alias: "Test Baby Crib Detection"
+    description: "Manually trigger crib detection and send result to phone"
+    sequence:
+      - action: llmvision.image_analyzer
+        data:
+          provider: 01KTCEB30AYYH5WHVNP32Q34GY
+          model: qwen3-vl:30b
+          # Prompt v3 (rebalanced) — selected 2026-05-15 after testing v1 vs v3
+          # on 273 real frames. v1 missed the baby 70% of the time when she was
+          # actually in the crib (FN=94, recall=30%). v3 brings recall to 100%
+          # at the cost of some false alarms (precision ~74%). For sleep
+          # tracking, that's the right bias.
+          message: >
+            You are watching a single frame from an overhead nursery camera. Decide whether the baby is currently in the crib.
+
+            Frame layout:
+            - The crib occupies roughly the center-to-right of the frame. It is the slatted rectangular bed with a fitted sheet (often patterned).
+            - A couch, lamp, or fan may be visible in the left foreground — IGNORE anything outside the crib.
+            - The image is often IR/night vision (grayscale, glowing rails). Skin in IR appears pale/silver, not pink.
+
+            The baby sleeps in a wearable blanket / sleep sack, so when present she is OFTEN just a body-shaped form lying on or under bedding. A clearly visible face is the EASY case; the realistic case is a small body silhouette with maybe a head shape at the top of the mattress.
+
+            What is NOT the baby:
+            - A small reddish/brown stuffed animal (often near the corner). Stuffed animals don't have human proportions.
+            - The patterned mattress sheet itself (folds in patterned fabric).
+            - Cords, monitors, or fan blades visible in or near the crib.
+
+            Decision rule — answer baby_in_crib=true if AT LEAST ONE of these is clearly true:
+              A. You can see a human head, face, ear, or hair on the mattress (even partial / in shadow).
+              B. You can see a hand, arm, foot, or leg distinct from bedding.
+              C. There is a body-length form (longer than ~12 inches / 30 cm) lying on or under bedding, with proportions matching a small child, and not explained by the stuffed animal.
+
+            Otherwise answer false.
+
+            Be honest about uncertainty in confidence. A sleeping baby fully under a blanket with only a body shape visible is medium-confidence TRUE, not FALSE.
+            In notes, briefly describe what you see in the crib (12 words or less).
+          image_entity:
+            - camera.nursery_cam_new_high_resolution_channel
+          max_tokens: 2000
+          target_width: 1280
+          include_filename: false
+          expose_images: true
+          response_format: json
+          structure: >
+            {"type": "object", "properties": {"baby_in_crib": {"type": "boolean", "description": "true if a baby is visible in the crib"}, "confidence": {"type": "string", "enum": ["high", "medium", "low"], "description": "how confident you are"}, "notes": {"type": "string", "description": "what you see in the crib in 12 words or less"}}, "required": ["baby_in_crib", "confidence", "notes"], "additionalProperties": false}
+        response_variable: llm_result
+      - variables:
+          baby_detected: "{{ llm_result.structured_response.baby_in_crib | default(false) }}"
+          confidence: "{{ llm_result.structured_response.confidence | default('low') }}"
+          notes: "{{ llm_result.structured_response.notes | default('') }}"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Crib Detection Test"
+          message: >
+            Baby in crib: {{ baby_detected }}
+            Confidence: {{ confidence }}
+            Notes: {{ notes }}
+          data:
+            tag: "baby-crib-test"
+            notification_icon: "mdi:test-tube"
+            importance: high

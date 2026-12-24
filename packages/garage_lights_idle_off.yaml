@@ -1,0 +1,44 @@
+###############################################################################
+# Garage lights idle-off (2026-11-01)
+# Every garage light turns off once the garage PIR (binary_sensor.garage_motion,
+# alarm panel) has been quiet for 20 minutes. Turn-ON is still done by
+# "Garage lights motion" (automations.yaml, motion / breezeway door) and
+# "garage lights on with opening" (big door -> scene.bright_garage).
+# If the PIR goes unavailable nothing is turned off (fail-safe = lights stay).
+# Not included: light.hue_repeater_443 (a Hue bulb kept as a Zigbee repeater).
+###############################################################################
+automation:
+  - id: garage_lights_idle_off_20min
+    alias: "Garage - all lights off after 20 min no motion"
+    description: "Turns off every garage light when binary_sensor.garage_motion has been off for 20 minutes."
+    mode: single
+    variables:
+      lights:
+        - light.garage_deep_lights_athom
+        - light.garage_shallow_light_athom
+        - light.garage_workbench_lights
+        - light.garage_center_lights
+        - light.ratgdov25i_193647_light
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.garage_motion
+        to: 'off'
+        for: "00:20:00"
+      # catch-up: lights switched on by hand / door / app while nobody moved
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.garage_motion
+        state: 'off'
+        for: "00:20:00"
+      - condition: template
+        value_template: "{{ lights | select('is_state', 'on') | list | count > 0 }}"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ lights | select('is_state', 'on') | list }}"
+      - action: logbook.log
+        data:
+          name: Garage lights
+          message: "turned off after 20 min without garage motion"

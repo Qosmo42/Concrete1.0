@@ -1,0 +1,68 @@
+# Adri's room ceiling (2026-11-01)
+# NSPanel "ns-test" (Adri's Room Panel, 192.168.1.95) relays are
+# PERMANENT POWER for the 4 Hue LCD006 ceiling bulbs:
+#   relay 1 = bulbs 2+3, relay 2 = bulbs 1+4.
+# Firmware: restore_mode ALWAYS_ON; buttons are soft (blueprint ->
+# light.adri_bedroom_lights over ZHA). Fallback: with HA/Wi-Fi down the
+# left button cuts both relays; a press while relays are off restores power.
+# Bulb start-up behavior must stay "On" (fallback relies on it).
+
+automation:
+  - id: adri_ceiling_restore_after_panel_reboot
+    alias: "Adri ceiling: restore bulbs after panel reboot"
+    description: >-
+      A panel reboot/OTA drops the relays for ~1 s, so the bulbs
+      power-cycle and start up On at 100%. Put each bulb back to its
+      pre-reboot state.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.ns_test_relay_1
+        from: unavailable
+        to: "on"
+    variables:
+      bulbs: &bulbs
+        - light.signify_netherlands_b_v_lcd006
+        - light.signify_netherlands_b_v_lcd006_2
+        - light.signify_netherlands_b_v_lcd006_3
+        - light.signify_netherlands_b_v_lcd006_4
+      were_on: "{{ bulbs | select('is_state', 'on') | list }}"
+      were_off: "{{ bulbs | select('is_state', 'off') | list }}"
+    actions:
+      - if: "{{ were_on | count > 0 }}"
+        then:
+          - action: scene.create
+            data:
+              scene_id: adri_ceiling_before_reboot
+              snapshot_entities: "{{ were_on }}"
+      - delay: "00:00:20"
+      - if: "{{ were_off | count > 0 }}"
+        then:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ were_off }}"
+      - if: "{{ were_on | count > 0 }}"
+        then:
+          - action: scene.turn_on
+            target:
+              entity_id: scene.adri_ceiling_before_reboot
+
+  - id: adri_ceiling_power_restored_lights_on
+    alias: "Adri ceiling: power restored -> lights on"
+    description: >-
+      Relays went off -> on (power restored by the panel button after
+      an HA-outage fallback). Intent is "lights on"; re-assert it in
+      case the HA-side toggle raced the booting bulbs.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.ns_test_relay_1
+          - switch.ns_test_relay_2
+        from: "off"
+        to: "on"
+    actions:
+      - delay: "00:00:15"
+      - action: light.turn_on
+        target:
+          entity_id: *bulbs

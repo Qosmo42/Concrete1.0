@@ -1,0 +1,74 @@
+###############################################################################
+# Laundry Entrance camera automations
+#  #4 Welcome light (after dark) — unchanged
+#  #3 Package/delivery watch — NO qwen; Frigate person occupancy notify only
+#     (Frigate does not reliably detect cardboard packages; person pass is the signal)
+###############################################################################
+timer:
+  laundry_package_cooldown:
+    name: Laundry Package Check Cooldown
+    duration: "00:05:00"
+
+automation:
+  - id: laundry_entrance_welcome_light
+    alias: "Laundry Entrance - Welcome Light (after dark)"
+    description: "Approach the laundry entrance after dark -> turn on the room light, off 2 min after they leave"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.laundry_entrance_motion
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.laundry_entrance_is_dark
+        state: "on"
+      - condition: state
+        entity_id: light.laundry_under_cabinet_lights
+        state: "off"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.laundry_under_cabinet_lights
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: binary_sensor.laundry_entrance_motion
+            to: "off"
+            for: "00:02:00"
+        timeout: "00:10:00"
+        continue_on_timeout: true
+      - action: light.turn_off
+        target:
+          entity_id: light.laundry_under_cabinet_lights
+
+  - id: laundry_entrance_package_check
+    alias: "Laundry Entrance - Person Watch (Frigate)"
+    description: "Frigate person occupancy at laundry entrance -> notify with snapshot (replaces qwen package VLM)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.laundry_entrance_person_occupancy
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: timer.laundry_package_cooldown
+        state: idle
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.laundry_package_cooldown
+      - action: camera.snapshot
+        target:
+          entity_id: camera.laundry_entrance_high_resolution_channel
+        data:
+          filename: /config/www/laundry_last.jpg
+        continue_on_error: true
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🚪 Laundry entrance activity"
+          message: "Frigate person occupancy"
+          data:
+            tag: "laundry-package"
+            notification_icon: "mdi:door"
+            image: "/local/laundry_last.jpg"

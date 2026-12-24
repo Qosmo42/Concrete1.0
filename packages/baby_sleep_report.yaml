@@ -1,0 +1,368 @@
+###############################################################################
+# Baby Sleep Report Package
+# Tracks overnight crying and generates sleep quality scores
+# Created: 2026-02-04
+###############################################################################
+
+###############################################################################
+# Input Helpers
+###############################################################################
+input_datetime:
+  baby_sleep_overnight_start:
+    name: "Baby Sleep Overnight Start"
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunset-down
+
+  baby_sleep_overnight_end:
+    name: "Baby Sleep Overnight End"
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunset-up
+
+  baby_sleep_morning_notification_time:
+    name: "Baby Sleep Morning Notification Time"
+    has_time: true
+    has_date: false
+    icon: mdi:bell-ring
+
+  baby_sleep_report_date:
+    name: "Baby Sleep Report Date"
+    has_time: false
+    has_date: true
+    icon: mdi:calendar
+
+input_boolean:
+  baby_sleep_morning_notification_enabled:
+    name: "Baby Sleep Morning Notification"
+    icon: mdi:bell
+
+
+###############################################################################
+# History Stats Sensors
+# These track cry events during the overnight window
+###############################################################################
+sensor:
+  # Count of cry events overnight (7 PM to 7 AM)
+  - platform: history_stats
+    name: "Baby Cry Count Overnight"
+    unique_id: baby_cry_count_overnight
+    entity_id: binary_sensor.nursery_cam_new_baby_cry_detected
+    state: "on"
+    type: count
+    start: >
+      {% set overnight_start = states("input_datetime.baby_sleep_overnight_start") if has_value("input_datetime.baby_sleep_overnight_start") else "19:00:00" %}
+      {% if now().hour < 12 %}
+        {{ today_at(overnight_start) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(overnight_start) }}
+      {% endif %}
+    end: >
+      {% set overnight_end = states("input_datetime.baby_sleep_overnight_end") if has_value("input_datetime.baby_sleep_overnight_end") else "07:00:00" %}
+      {% if now().hour < 12 %}
+        {{ today_at(overnight_end) }}
+      {% else %}
+        {{ today_at(overnight_end) + timedelta(days=1) }}
+      {% endif %}
+
+  # Total time crying overnight (hours)
+  - platform: history_stats
+    name: "Baby Cry Duration Overnight"
+    unique_id: baby_cry_duration_overnight
+    entity_id: binary_sensor.nursery_cam_new_baby_cry_detected
+    state: "on"
+    type: time
+    start: >
+      {% set overnight_start = states("input_datetime.baby_sleep_overnight_start") if has_value("input_datetime.baby_sleep_overnight_start") else "19:00:00" %}
+      {% if now().hour < 12 %}
+        {{ today_at(overnight_start) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(overnight_start) }}
+      {% endif %}
+    end: >
+      {% set overnight_end = states("input_datetime.baby_sleep_overnight_end") if has_value("input_datetime.baby_sleep_overnight_end") else "07:00:00" %}
+      {% if now().hour < 12 %}
+        {{ today_at(overnight_end) }}
+      {% else %}
+        {{ today_at(overnight_end) + timedelta(days=1) }}
+      {% endif %}
+
+
+###############################################################################
+# Template Sensors
+###############################################################################
+template:
+  - sensor:
+      # Cry duration in minutes (for display)
+      - name: "Baby Cry Duration Minutes"
+        unique_id: baby_cry_duration_minutes
+        state: >
+          {% set hours = states("sensor.baby_cry_duration_overnight") | float(0) %}
+          {{ (hours * 60) | round(0) }}
+        unit_of_measurement: "min"
+        icon: mdi:timer
+
+      # Sleep quality score (0-100)
+      - name: "Baby Sleep Quality Score"
+        unique_id: baby_sleep_quality_score
+        state: >
+          {% set cry_count = states("sensor.baby_cry_count_overnight") | int(0) %}
+          {% set cry_minutes = states("sensor.baby_cry_duration_minutes") | float(0) %}
+          {% set longest_stretch = states("sensor.baby_longest_quiet_stretch") | float(0) %}
+
+          {# Penalties #}
+          {% set cry_penalty = [40, cry_minutes * 4] | min %}
+          {% set frequency_penalty = [30, cry_count * 3] | min %}
+          {% set stretch_penalty = [30 - (longest_stretch * 5), 0] | max %}
+
+          {% set score = 100 - cry_penalty - frequency_penalty - stretch_penalty %}
+          {{ [score, 0] | max | round(0) }}
+        unit_of_measurement: "score"
+        icon: mdi:sleep
+        attributes:
+          grade: >
+            {% set score = states("sensor.baby_sleep_quality_score") | int(0) %}
+            {% if score >= 90 %}Excellent
+            {% elif score >= 80 %}Great
+            {% elif score >= 70 %}Good
+            {% elif score >= 60 %}Fair
+            {% elif score >= 50 %}Poor
+            {% else %}Rough Night
+            {% endif %}
+          cry_count: >
+            {{ states("sensor.baby_cry_count_overnight") }}
+          cry_minutes: >
+            {{ states("sensor.baby_cry_duration_minutes") }}
+          longest_stretch: >
+            {{ states("sensor.baby_longest_quiet_stretch") }}
+
+      # Longest quiet stretch (hours between cry events)
+      - name: "Baby Longest Quiet Stretch"
+        unique_id: baby_longest_quiet_stretch
+        state: >
+          {# Estimate based on cry count - overnight hours divided by intervals #}
+          {% set cry_count = states("sensor.baby_cry_count_overnight") | int(0) %}
+          {% set overnight_hours = 12 %}
+          {% if cry_count == 0 %}
+            {{ overnight_hours }}
+          {% else %}
+            {{ (overnight_hours / (cry_count + 1)) | round(1) }}
+          {% endif %}
+        unit_of_measurement: "hours"
+        icon: mdi:clock-check
+
+      # First cry time (placeholder - requires history API)
+      - name: "Baby First Cry Time"
+        unique_id: baby_first_cry_time
+        state: >
+          {% set cry_count = states("sensor.baby_cry_count_overnight") | int(0) %}
+          {% if cry_count == 0 %}
+            None
+          {% else %}
+            unknown
+          {% endif %}
+        icon: mdi:clock-start
+
+      # Last cry time (placeholder - requires history API)
+      - name: "Baby Last Cry Time"
+        unique_id: baby_last_cry_time
+        state: >
+          {% set cry_count = states("sensor.baby_cry_count_overnight") | int(0) %}
+          {% if cry_count == 0 %}
+            None
+          {% else %}
+            unknown
+          {% endif %}
+        icon: mdi:clock-end
+
+      # Sleep summary text for notifications
+      - name: "Baby Sleep Summary"
+        unique_id: baby_sleep_summary
+        state: >
+          {% set score = states("sensor.baby_sleep_quality_score") | int(0) %}
+          {% set grade = state_attr("sensor.baby_sleep_quality_score", "grade") %}
+          {% set cry_count = states("sensor.baby_cry_count_overnight") | int(0) %}
+          {% set cry_mins = states("sensor.baby_cry_duration_minutes") | float(0) | round(0) %}
+          {% set stretch = states("sensor.baby_longest_quiet_stretch") | float(0) | round(1) %}
+          {% set heat_h = states("sensor.thermal_crib_overnight") | float(0) %}
+          {% set heat_hr = heat_h | int(0) %}
+          {% set heat_min = ((heat_h - heat_hr) * 60) | round(0) | int %}
+          {{ grade }} night ({{ score }}/100): {{ cry_count }} cries, {{ cry_mins }}min crying, heat {{ heat_hr }}h {{ heat_min }}m in crib, {{ stretch }}h quiet stretch
+        icon: mdi:clipboard-text
+
+
+###############################################################################
+# Automations
+###############################################################################
+automation:
+  # Morning sleep report notification
+  - id: baby_sleep_morning_report
+    alias: "Baby Sleep Morning Report"
+    description: "Send morning notification with overnight sleep stats"
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.baby_sleep_morning_notification_time
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_sleep_morning_notification_enabled
+        state: "on"
+    actions:
+      - variables:
+          score: "{{ states('sensor.baby_sleep_quality_score') | int(0) }}"
+          grade: "{{ state_attr('sensor.baby_sleep_quality_score', 'grade') }}"
+          cry_count: "{{ states('sensor.baby_cry_count_overnight') | int(0) }}"
+          cry_mins: "{{ states('sensor.baby_cry_duration_minutes') | float(0) | round(0) }}"
+          stretch: "{{ states('sensor.baby_longest_quiet_stretch') | float(0) | round(1) }}"
+          heat_h: "{{ states('sensor.thermal_crib_overnight') | float(0) }}"
+          nap_h: "{{ states('sensor.thermal_crib_naps') | float(0) }}"
+          puts: "{{ states('sensor.thermal_crib_put_downs') | int(0) }}"
+          heat: >-
+            {% set h = heat_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+          naps: >-
+            {% set h = nap_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Thomas Sleep Report"
+          message: >
+            {{ grade }} night! Score: {{ score }}/100
+
+            {{ cry_count }} cry events ({{ cry_mins }} min crying)
+            Longest quiet stretch: {{ stretch }} hours
+            Heat in crib: {{ heat }} ({{ puts }} put-downs)
+            Daytime heat: {{ naps }}
+          data:
+            actions:
+              - action: "SLEEP_REPORT_DISMISS"
+                title: "Got it"
+              - action: "SLEEP_REPORT_SNOOZE"
+                title: "Snooze 30min"
+            tag: "baby-sleep-report"
+            notification_icon: "mdi:sleep"
+            importance: default
+            color: >
+              {% if score >= 80 %}#4CAF50
+              {% elif score >= 60 %}#FF9800
+              {% else %}#F44336
+              {% endif %}
+
+  # Handle dismiss button
+  - id: baby_sleep_report_dismiss
+    alias: "Baby Sleep Report - Dismiss"
+    description: "Dismiss sleep report notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "SLEEP_REPORT_DISMISS"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "baby-sleep-report"
+
+  # Handle snooze button
+  - id: baby_sleep_report_snooze
+    alias: "Baby Sleep Report - Snooze"
+    description: "Snooze sleep report for 30 minutes"
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "SLEEP_REPORT_SNOOZE"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "baby-sleep-report"
+      - delay:
+          minutes: 30
+      - variables:
+          score: "{{ states('sensor.baby_sleep_quality_score') | int(0) }}"
+          grade: "{{ state_attr('sensor.baby_sleep_quality_score', 'grade') }}"
+          cry_count: "{{ states('sensor.baby_cry_count_overnight') | int(0) }}"
+          cry_mins: "{{ states('sensor.baby_cry_duration_minutes') | float(0) | round(0) }}"
+          stretch: "{{ states('sensor.baby_longest_quiet_stretch') | float(0) | round(1) }}"
+          heat_h: "{{ states('sensor.thermal_crib_overnight') | float(0) }}"
+          nap_h: "{{ states('sensor.thermal_crib_naps') | float(0) }}"
+          puts: "{{ states('sensor.thermal_crib_put_downs') | int(0) }}"
+          heat: >-
+            {% set h = heat_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+          naps: >-
+            {% set h = nap_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Thomas Sleep Report (Reminder)"
+          message: >
+            {{ grade }} night! Score: {{ score }}/100
+
+            {{ cry_count }} cry events ({{ cry_mins }} min crying)
+            Longest quiet stretch: {{ stretch }} hours
+            Heat in crib: {{ heat }} ({{ puts }} put-downs)
+            Daytime heat: {{ naps }}
+          data:
+            actions:
+              - action: "SLEEP_REPORT_DISMISS"
+                title: "Got it"
+              - action: "SLEEP_REPORT_SNOOZE"
+                title: "Snooze 30min"
+            tag: "baby-sleep-report"
+            notification_icon: "mdi:sleep"
+            importance: default
+
+
+###############################################################################
+# Scripts
+###############################################################################
+script:
+  test_baby_sleep_report:
+    alias: "Test Baby Sleep Report Notification"
+    description: "Manually trigger sleep report for testing"
+    sequence:
+      - variables:
+          score: "{{ states('sensor.baby_sleep_quality_score') | int(0) }}"
+          grade: "{{ state_attr('sensor.baby_sleep_quality_score', 'grade') }}"
+          cry_count: "{{ states('sensor.baby_cry_count_overnight') | int(0) }}"
+          cry_mins: "{{ states('sensor.baby_cry_duration_minutes') | float(0) | round(0) }}"
+          stretch: "{{ states('sensor.baby_longest_quiet_stretch') | float(0) | round(1) }}"
+          heat_h: "{{ states('sensor.thermal_crib_overnight') | float(0) }}"
+          nap_h: "{{ states('sensor.thermal_crib_naps') | float(0) }}"
+          puts: "{{ states('sensor.thermal_crib_put_downs') | int(0) }}"
+          heat: >-
+            {% set h = heat_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+          naps: >-
+            {% set h = nap_h | float(0) %}
+            {% set hr = h | int(0) %}
+            {{ hr }}h {{ ((h - hr) * 60) | round(0) | int }}m
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Thomas Sleep Report (TEST)"
+          message: >
+            {{ grade }} night! Score: {{ score }}/100
+
+            {{ cry_count }} cry events ({{ cry_mins }} min crying)
+            Longest quiet stretch: {{ stretch }} hours
+            Heat in crib: {{ heat }} ({{ puts }} put-downs)
+            Daytime heat: {{ naps }}
+          data:
+            actions:
+              - action: "SLEEP_REPORT_DISMISS"
+                title: "Got it"
+              - action: "SLEEP_REPORT_SNOOZE"
+                title: "Snooze 30min"
+            tag: "baby-sleep-report"
+            notification_icon: "mdi:sleep"
+            importance: high

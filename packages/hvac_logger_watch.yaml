@@ -1,0 +1,34 @@
+# Alerts if the marengo HVAC logger stops checking in.
+# sensor.hvac_logger_last_sync is written by hvac_logger.py after each successful poll.
+template:
+  - binary_sensor:
+      - name: HVAC logger stale
+        unique_id: hvac_logger_stale
+        device_class: problem
+        icon: mdi:database-alert
+        state: >
+          {% set t = as_datetime(states('sensor.hvac_logger_last_sync')) %}
+          {{ t is none or (now() - t).total_seconds() > 1500 }}
+
+automation:
+  - id: hvac_logger_stale_notify
+    alias: "HVAC logger stopped"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hvac_logger_stale
+        to: "on"
+        for: "00:10:00"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ this.attributes.last_triggered is none
+             or (now() - this.attributes.last_triggered).total_seconds() > 21600 }}
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: HVAC logger stopped
+          message: >
+            The 28582 room-temperature logger has not checked in since
+            {{ states('sensor.hvac_logger_last_sync') }}.
+            History for the heating model is not being recorded.

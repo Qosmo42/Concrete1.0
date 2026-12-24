@@ -1,0 +1,463 @@
+# yamllint disable rule:line-length
+###############################################################################
+# Adri Home Buttons (Adri's room) — HBTNS-2404-082-65A0E2
+# device_id: 7cc8a600ac29f466913f44798f9b7e42
+#
+# Layout (top -> bottom). Icons reflect state; they redraw when the remote
+# wakes (a press, or every sensor_interval minutes).
+#   1  Room lights     single: toggle            double: 100%
+#   2  Bedside lamp    single: toggle            double: 10% night light
+#   3  Night mode      single: room off, lamp 5% double: everything off
+#   4  Space heater    single: thermostat Heat <-> Off  double: off now
+#                     (climate.upstairs_space_heater; icon shows the set point,
+#                      see packages/adri_space_heater.yaml)
+#   5  Morning         single: room 60%, lamp off  double: lounge lights toggle
+#   6  Who's home      icon shows Trevor/Emily presence; press shows detail
+#
+# Based on Carolina's HA history May-Oct 2026: 70% of her taps were
+# light.adri_bedroom_lights, 12% light.adri_bedside_lamp, peak 6-11 PM
+# with a 2-4 AM bump (hence night light) and an 8 AM bump (morning).
+###############################################################################
+
+input_boolean:
+  adri_night_mode:
+    name: Adri Night Mode
+    icon: mdi:sleep
+
+automation:
+  # ===================== Button 1 — room lights =====================
+  - id: hb_adri_b1_single_room_toggle
+    alias: "HB Adri B1 — Room lights toggle"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_1
+        discovery_id: HBTNS-2404-082-65A0E2 button_1
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.adri_bedroom_lights
+
+  - id: hb_adri_b1_double_room_full
+    alias: "HB Adri B1 double — Room lights 100%"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_1
+        discovery_id: HBTNS-2404-082-65A0E2 button_1_double
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.adri_bedroom_lights
+        data:
+          brightness_pct: 100
+          color_temp_kelvin: 4000
+
+  # ===================== Button 2 — bedside lamp =====================
+  - id: hb_adri_b2_single_lamp_toggle
+    alias: "HB Adri B2 — Bedside lamp toggle"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_2
+        discovery_id: HBTNS-2404-082-65A0E2 button_2
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.adri_bedside_lamp
+
+  - id: hb_adri_b2_double_lamp_dim
+    alias: "HB Adri B2 double — Bedside lamp 10%"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_2
+        discovery_id: HBTNS-2404-082-65A0E2 button_2_double
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.adri_bedside_lamp
+        data:
+          brightness_pct: 10
+          color_temp_kelvin: 2200
+
+  # ===================== Button 3 — night mode =====================
+  - id: hb_adri_b3_single_night
+    alias: "HB Adri B3 — Night mode (room off, lamp 5%)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_3
+        discovery_id: HBTNS-2404-082-65A0E2 button_3
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id:
+            - light.signify_netherlands_b_v_lcd006
+            - light.signify_netherlands_b_v_lcd006_2
+            - light.signify_netherlands_b_v_lcd006_3
+            - light.signify_netherlands_b_v_lcd006_4
+      - action: light.turn_on
+        target:
+          entity_id: light.adri_bedside_lamp
+        data:
+          brightness_pct: 5
+          color_temp_kelvin: 2200
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.adri_night_mode
+
+  - id: hb_adri_b3_double_all_off
+    alias: "HB Adri B3 double — Everything off"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_3
+        discovery_id: HBTNS-2404-082-65A0E2 button_3_double
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.adri_bedroom_lights
+      # Leave the thermostat alone (night heat must survive "everything off" at
+      # bedtime); only stop the plug if it was switched on by hand.
+      - if:
+          - condition: state
+            entity_id: climate.upstairs_space_heater
+            state: "off"
+        then:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.adri_space_heater
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_night_mode
+
+  # ===================== Button 4 — space heater =====================
+  - id: hb_adri_b4_single_heater_toggle
+    alias: "HB Adri B4 — Space heater toggle"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_4
+        discovery_id: HBTNS-2404-082-65A0E2 button_4
+    actions:
+      - if:
+          - condition: state
+            entity_id: climate.upstairs_space_heater
+            state: "off"
+        then:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: climate.upstairs_space_heater
+            data:
+              hvac_mode: heat
+        else:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: climate.upstairs_space_heater
+            data:
+              hvac_mode: "off"
+
+  - id: hb_adri_b4_double_heater_off
+    alias: "HB Adri B4 double — Space heater off"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_4
+        discovery_id: HBTNS-2404-082-65A0E2 button_4_double
+    actions:
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.upstairs_space_heater
+        data:
+          hvac_mode: "off"
+      - action: switch.turn_off
+        target:
+          entity_id: switch.adri_space_heater
+
+  # The 2 h auto-off (id hb_adri_heater_auto_off) moved to
+  # packages/adri_space_heater.yaml with the rest of the heater safety logic.
+
+  # ===================== Button 5 — morning / lounge =====================
+  - id: hb_adri_b5_single_morning
+    alias: "HB Adri B5 — Morning (room 60%, lamp off)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_5
+        discovery_id: HBTNS-2404-082-65A0E2 button_5
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id:
+            - light.signify_netherlands_b_v_lcd006
+            - light.signify_netherlands_b_v_lcd006_2
+            - light.signify_netherlands_b_v_lcd006_3
+            - light.signify_netherlands_b_v_lcd006_4
+        data:
+          brightness_pct: 60
+          color_temp_kelvin: 4000
+      - action: light.turn_off
+        target:
+          entity_id: light.adri_bedside_lamp
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_night_mode
+
+  - id: hb_adri_b5_double_lounge_toggle
+    alias: "HB Adri B5 double — Upstairs lounge lights toggle"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_5
+        discovery_id: HBTNS-2404-082-65A0E2 button_5_double
+    actions:
+      - action: switch.toggle
+        target:
+          entity_id: switch.upstairs_lounge_loghts_kauf_rgb_sw
+
+  # ===================== Night mode housekeeping =====================
+  - id: hb_adri_night_mode_clear
+    alias: "Adri night mode — clear when room lights come on"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - light.signify_netherlands_b_v_lcd006
+          - light.signify_netherlands_b_v_lcd006_2
+          - light.signify_netherlands_b_v_lcd006_3
+          - light.signify_netherlands_b_v_lcd006_4
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.adri_night_mode
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_night_mode
+
+  # ===================== Icon sync (state -> e-paper labels) =====================
+  - id: hb_adri_label_sync
+    alias: "HB Adri — Sync button icons to state"
+    description: >-
+      Pushes the six label values (retained MQTT) whenever anything they depict
+      changes, plus on HA start and hourly as a safety net. The remote redraws
+      on its next wake.
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "7"
+      - trigger: state
+        entity_id:
+          - light.signify_netherlands_b_v_lcd006
+          - light.signify_netherlands_b_v_lcd006_2
+          - light.signify_netherlands_b_v_lcd006_3
+          - light.signify_netherlands_b_v_lcd006_4
+          - light.adri_bedside_lamp
+          - input_boolean.adri_night_mode
+          - switch.adri_space_heater
+          - climate.upstairs_space_heater
+          - switch.upstairs_lounge_loghts_kauf_rgb_sw
+          - person.trevor_duke
+          - person.emily
+        to: ~
+      - trigger: state
+        entity_id: climate.upstairs_space_heater
+        attribute: temperature
+    variables:
+      room_on: >-
+        {{ ['light.signify_netherlands_b_v_lcd006','light.signify_netherlands_b_v_lcd006_2',
+            'light.signify_netherlands_b_v_lcd006_3','light.signify_netherlands_b_v_lcd006_4']
+           | select('is_state','on') | list | count > 0 }}
+      lamp_on: "{{ is_state('light.adri_bedside_lamp','on') }}"
+      night_on: "{{ is_state('input_boolean.adri_night_mode','on') }}"
+      heater_on: "{{ is_state('switch.adri_space_heater','on') }}"
+      heat_mode: "{{ is_state('climate.upstairs_space_heater','heat') }}"
+      setpoint: >-
+        {{ state_attr('climate.upstairs_space_heater','temperature') | int(0) }}
+      lounge_on: "{{ is_state('switch.upstairs_lounge_loghts_kauf_rgb_sw','on') }}"
+      t_home: "{{ is_state('person.trevor_duke','home') }}"
+      e_home: "{{ is_state('person.emily','home') }}"
+      lbl1: "{{ 'mdi:ceiling-light' if room_on else 'mdi:ceiling-light-outline' }}"
+      lbl2: "{{ 'mdi:lamp' if lamp_on else 'mdi:lamp-outline' }}"
+      lbl3: "{{ 'mdi:sleep' if night_on else 'mdi:weather-night' }}"
+      lbl4: >-
+        {% if heat_mode %}mdi:radiator {{ setpoint }}
+        {% elif heater_on %}mdi:radiator
+        {% else %}mdi:radiator-off{% endif %}
+      lbl5: "{{ 'mdi:floor-lamp' if lounge_on else 'mdi:white-balance-sunny' }}"
+      lbl6: >-
+        {% if t_home and e_home %}mdi:account-multiple Both
+        {% elif t_home %}mdi:account Trevor
+        {% elif e_home %}mdi:account Emily
+        {% else %}mdi:home-off Nobody{% endif %}
+    actions:
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_1_label
+        data:
+          value: "{{ lbl1 }}"
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_2_label
+        data:
+          value: "{{ lbl2 }}"
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_3_label
+        data:
+          value: "{{ lbl3 }}"
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_4_label
+        data:
+          value: "{{ lbl4 | trim }}"
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_5_label
+        data:
+          value: "{{ lbl5 }}"
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_button_6_label
+        data:
+          value: "{{ lbl6 | trim }}"
+
+###############################################################################
+# Button 6 press — show the 28582 house calendar on the e-paper screen.
+# Single = tomorrow, double = today. The icon itself stays the Trevor/Emily
+# presence indicator (see hb_adri_label_sync).
+###############################################################################
+  - id: hb_adri_b6_single_schedule_tomorrow
+    alias: "HB Adri B6 — Show tomorrow's house schedule"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_short_press
+        subtype: button_6
+        discovery_id: HBTNS-2404-082-65A0E2 button_6
+    actions:
+      - action: script.adri_remote_show_schedule
+        data:
+          day_offset: 1
+
+  - id: hb_adri_b6_double_schedule_today
+    alias: "HB Adri B6 double — Show today's house schedule"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: 7cc8a600ac29f466913f44798f9b7e42
+        type: button_double_press
+        subtype: button_6
+        discovery_id: HBTNS-2404-082-65A0E2 button_6_double
+    actions:
+      - action: script.adri_remote_show_schedule
+        data:
+          day_offset: 0
+
+script:
+  adri_remote_show_schedule:
+    alias: "Adri remote — show house schedule"
+    mode: single
+    fields:
+      day_offset:
+        description: "0 = today, 1 = tomorrow"
+        default: 1
+    sequence:
+      - variables:
+          day: "{{ (now() + timedelta(days=day_offset | int)).date() }}"
+          start: "{{ day }}T00:00:00"
+          end: "{{ (now() + timedelta(days=(day_offset | int) + 1)).date() }}T00:00:00"
+      - action: calendar.get_events
+        target:
+          entity_id: calendar.28582_house_calendar
+        data:
+          start_date_time: "{{ start }}"
+          end_date_time: "{{ end }}"
+        response_variable: cal
+      - variables:
+          events: "{{ cal['calendar.28582_house_calendar']['events'] }}"
+          label: >-
+            {{ 'Today' if (day_offset | int) == 0 else ('Tmrw' if (day_offset | int) == 1 else '') }}
+            {{ as_datetime(day).strftime('%a %-m/%-d') }}
+          msg: >-
+            {%- set ns = namespace(out=label | trim, extra=0) -%}
+            {%- if events | count == 0 -%}
+              {%- set ns.out = ns.out ~ ': nothing on' -%}
+            {%- else -%}
+              {%- for e in events | sort(attribute='start') -%}
+                {%- set s = e.start -%}
+                {%- if 'T' in s -%}
+                  {%- set t = as_datetime(s) | as_local -%}
+                  {%- set tm = t.strftime('%-I') ~ (t.strftime(':%M') if t.minute else '') ~ t.strftime('%p')[0] | lower -%}
+                {%- else -%}
+                  {%- set tm = 'all day' -%}
+                {%- endif -%}
+                {%- set title = e.summary | regex_replace('\\s*\\(.*?\\)', '') -%}
+                {%- set title = title | replace("Trevor's Mom", 'Grandma D') | replace("Emily's Mom", 'Grandma Z') | regex_replace('(?i)\\bwatch(ing)?\\b', 'w/') | regex_replace('\\bThomas\\b', 'T') -%}
+                {%- set title = title | regex_replace('[^\\w\\s&/\\-]', '') | trim -%}
+                {%- set title = title[:22] -%}
+                {%- set piece = ' | ' ~ tm ~ ' ' ~ title -%}
+                {%- if (ns.out ~ piece) | length <= 56 -%}
+                  {%- set ns.out = ns.out ~ piece -%}
+                {%- else -%}
+                  {%- set ns.extra = ns.extra + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if ns.extra > 0 -%}{%- set ns.out = ns.out ~ ' +' ~ ns.extra ~ ' more' -%}{%- endif -%}
+            {%- endif -%}
+            {{ ns.out[:64] }}
+      - action: text.set_value
+        target:
+          entity_id: text.adri_home_buttons_show_message
+        data:
+          value: "{{ msg }}"

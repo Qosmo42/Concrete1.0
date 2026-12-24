@@ -1,0 +1,272 @@
+###############################################################################
+# Idle lights off — every zone with a WORKING motion/presence sensor.
+# (2026-10-31, Trevor: "turn off lights if no motion for 4 hrs", all zones incl.
+#  nursery night lights, bedrooms, basement-by-stair-sensor, and outdoor.)
+#
+# Every 10 min, per zone:
+#   - motion sensors that are unavailable/unknown are ignored; if NONE are live
+#     the zone is skipped (never turn off on a dead sensor)
+#   - zone is idle when every live sensor is 'off' AND unchanged for 4 h
+#   - then any light/switch in the zone that is on, and has been on >= 15 min,
+#     is turned off (the 15 min grace lets a remote/app turn-on stick briefly)
+#   - logbook entry "Idle lights off" lists what was turned off
+# NOTE: HA restart resets last_changed, so the 4 h clock restarts on reboot.
+# NOTE: sensors that never fired in the week before 2026-10-31 are deliberately
+#       NOT used (a stuck-'off' sensor would kill lights on people):
+#       IKEA Vallhorn (upstairs lounge -> zone omitted),
+#       UniFi furnace_room_motion_2,
+#       garage_motion_3, ratgdo motion, UniFi firewood_pavers_motion,
+#       UniFi laundry_entrance_motion, adri_bathroom_pir_motion (IAS).
+# Kill switch: input_boolean.idle_lights_off_enabled
+###############################################################################
+input_boolean:
+  idle_lights_off_enabled:
+    name: Idle lights off (4 h no motion)
+    icon: mdi:lightbulb-auto-outline
+
+automation:
+  - id: idle_lights_off_4h
+    alias: Idle lights off - no motion for 4 h
+    description: >-
+      Turns off lights in any zone whose motion sensors have all been clear for
+      4 hours. Zone map lives in packages/idle_lights_off.yaml.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/10"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.idle_lights_off_enabled
+        state: "on"
+    variables:
+      idle_hours: 4
+      grace_minutes: 15
+      zones:
+        # ------------------------------------------------------------ indoor
+        - name: Kitchen
+          motion:
+            - binary_sensor.screek_kitchen_screek_2a_352990_any_presence
+          lights:
+            - light.kitchen_overhead_lights
+            - light.kitchensink2
+            - light.kitchen_river
+            - light.kitchen_path_basement
+            - light.kitchen_path_breezeway
+            - light.coffee_bar_wled_2
+            - light.stove_left
+            - light.hue_color_lamp_1_4
+        - name: Living room
+          motion:
+            - binary_sensor.living_room_aqara_motion_motion_2
+            - binary_sensor.living_room_motion_detector_motion
+          lights:
+            - light.living_room_globe
+            - light.living_room_drum_lamp_hue
+            - light.living_room_tall_lamp_top
+            - light.living_room_tall_lamp_bottom
+            - light.living_room_bloom
+        - name: Dining room
+          motion:
+            - binary_sensor.zwave_pir_occupancy_motion_detection
+            - binary_sensor.dining_room_occupancy
+          lights:
+            - light.dining_room_chandelier
+        - name: Hallway
+          motion:
+            - binary_sensor.hall_motion
+          lights:
+            - light.hall_entry_south
+            - light.hall_bedroom_south
+            - light.hall_bedroom_two
+            - light.light_4
+            - light.garage_hall_bathroom_replacement
+        - name: Guest bathroom
+          motion:
+            - binary_sensor.screek_guest_bath_screek_any_presence
+          lights:
+            - light.guest_bath_ceiling_kauf
+            - light.hallway_restroom_shower_light
+            - light.hallway_bathroom_vanity_dimmer
+        - name: Office
+          motion:
+            - binary_sensor.office_pir_occupancy
+            - binary_sensor.screek_human_presence_sensor_1w_7c2234_presence
+          lights:
+            - light.office_light_switch
+            - switch.office_closet
+        - name: Laundry room
+          motion:
+            - binary_sensor.laundry_motion
+            - binary_sensor.lumi_lumi_sensor_motion_aq2_motion
+          lights:
+            - light.light_8
+            - light.laundry_under_cabinet_lights
+        - name: Basement
+          motion:
+            - binary_sensor.basement_stair_motion
+            - binary_sensor.workout_area_motion_motion_2
+          lights:
+            - light.basement_fireplace_left
+            - light.basement_fireplace_right
+            - light.basement_by_doorwall_lights
+            - light.basement_stairs_top2
+            - light.signify_netherlands_b_v_lwa003
+        - name: Furnace room
+          motion:
+            - binary_sensor.furnace_room_motion
+          lights:
+            - light.furnace_room_ne_light
+            - light.furnace_room_workshop_entrance
+            - light.furnace_room_athom_bulb
+            - light.furn_loght2
+        - name: Workshop
+          motion:
+            - binary_sensor.workshop_motion
+          lights:
+            - switch.workshop_recessed_lights
+            - switch.workshop_string_light_plug_switch
+            - switch.workshop_christmas_lights
+        - name: Garage
+          motion:
+            - binary_sensor.garage_motion
+          lights:
+            - light.garage_shallow_light_athom
+            - light.garage_deep_lights_athom
+            - light.garage_workbench_lights
+            - light.garage_center_lights
+            - light.ratgdov25i_193647_light
+        - name: Nursery
+          # Frigate occupancy on both nursery cameras (person + all).
+          # The result template drops one while its camera entity is
+          # unavailable, so a frozen detection on a dead camera is ignored.
+          motion:
+            - binary_sensor.nursery_q_sensor_motion_detection
+            - binary_sensor.nursery_cam_new_motion
+            - binary_sensor.nursery_person_occupancy
+            - binary_sensor.nursery_all_occupancy
+            - binary_sensor.nursery_g6_new_person_occupancy
+            - binary_sensor.nursery_g6_new_all_occupancy
+          lights:
+            - light.aqara_ceiling_light_main
+            - light.aqara_ceiling_light_ring
+            - light.nursery_table_go_lamp
+            - light.sailboat_light
+            - light.nursery_nautical
+            - light.tz3210_f8dqbuze_ts0501b
+            - light.wled_2
+        - name: Master bedroom
+          motion:
+            - binary_sensor.master_bedroom_motion
+            - binary_sensor.master_bedroom_motion_occupancy
+          lights:
+            - light.master_bedroom_recessed_center
+            - light.master_bedroom_recessed_north
+            - light.master_bedroom_recessed_south
+            - light.trevor_bedside_lamp
+            - light.emily_bedside_lamp
+            - light.bedroom_high_light_str
+            - light.master_bedroom_behind_tv_corner_light
+            - light.under_master_bed_wled
+            - light.master_bed_above_blinds_wled
+        - name: Master bath
+          motion:
+            - binary_sensor.apollo_msr_1_db1480_radar_target
+            - binary_sensor.master_bath_apollo_radar_zone_occupancy
+            - binary_sensor.master_bathroom_presence_presence
+          lights:
+            - light.master_bath_vanity_left
+            - light.master_bath_vanity_center
+            - light.master_bath_vanity_right
+        - name: Adri bedroom
+          motion:
+            - binary_sensor.invisoutlet_occupancy_2
+          lights:
+            - light.invisoutlet_light_3_2
+            - light.signify_netherlands_b_v_lcd006
+            - light.signify_netherlands_b_v_lcd006_2
+            - light.signify_netherlands_b_v_lcd006_3
+            - light.signify_netherlands_b_v_lcd006_4
+            - light.adri_bedside_lamp
+        - name: Upstairs bathroom
+          motion:
+            - binary_sensor.adri_bathroom_pir_motion_occupancy
+          lights:
+            - light.jasco_products_43080
+            - light.upstairs_bath_left_nightlight
+            - light.upstairs_bath_nightlight_heat
+        # ----------------------------------------------------------- outdoor
+        - name: Front porch
+          motion:
+            - binary_sensor.doorbell_unifi_motion
+            - binary_sensor.front_door_person_occupancy
+          lights:
+            - switch.kauf_rgb_sw
+        - name: Patio
+          motion:
+            - binary_sensor.back_deck_motion
+            - binary_sensor.porch_seating_motion
+            - binary_sensor.firewood_pavers_motion_2
+          lights:
+            - light.porch_north_lights
+        - name: Laundry entrance (outdoor)
+          motion:
+            - binary_sensor.laundry_entrance_motion_2
+            - binary_sensor.laundry_entrance_person_occupancy
+          lights:
+            - switch.laundry_room_outdoor_lights_on_off
+      result: >-
+        {% set ns = namespace(ents=[], names=[]) %}
+        {% set cam_for = {
+          'binary_sensor.nursery_person_occupancy': 'camera.nursery',
+          'binary_sensor.nursery_all_occupancy': 'camera.nursery',
+          'binary_sensor.nursery_g6_new_person_occupancy': 'camera.nursery_g6_new',
+          'binary_sensor.nursery_g6_new_all_occupancy': 'camera.nursery_g6_new'
+        } %}
+        {% for z in zones %}
+          {% set raw = z.motion | select('has_value') | list %}
+          {% set ns_live = namespace(s=[]) %}
+          {% for m in raw %}
+            {% set cam = cam_for.get(m) %}
+            {% if not cam or states(cam) not in ['unavailable', 'unknown', 'none'] %}
+              {% set ns_live.s = ns_live.s + [m] %}
+            {% endif %}
+          {% endfor %}
+          {% set live = ns_live.s %}
+          {% set b = namespace(busy=false) %}
+          {% for m in live %}
+            {% set age = now() - states[m].last_changed %}
+            {% if is_state(m, 'on') or age < timedelta(hours=idle_hours) %}
+              {% set b.busy = true %}
+            {% endif %}
+          {% endfor %}
+          {% if live | count > 0 and not b.busy %}
+            {% set o = namespace(l=[]) %}
+            {% for l in z.lights %}
+              {% if is_state(l, 'on')
+                    and now() - states[l].last_changed
+                        >= timedelta(minutes=grace_minutes) %}
+                {% set o.l = o.l + [l] %}
+              {% endif %}
+            {% endfor %}
+            {% if o.l | count > 0 %}
+              {% set ns.ents = ns.ents + o.l %}
+              {% set label = z.name ~ ' (' ~ (o.l | count) ~ ')' %}
+              {% set ns.names = ns.names + [label] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ {'entities': ns.ents, 'zones': ns.names} }}
+    actions:
+      - condition: template
+        value_template: "{{ result.entities | count > 0 }}"
+      - action: homeassistant.turn_off
+        target:
+          entity_id: "{{ result.entities }}"
+      - action: logbook.log
+        data:
+          name: Idle lights off
+          message: >-
+            No motion for {{ idle_hours }} h - turned off
+            {{ result.entities | count }} light(s):
+            {{ result.zones | join(', ') }}

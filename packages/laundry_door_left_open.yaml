@@ -1,0 +1,60 @@
+###############################################################################
+# Exterior doors left open (2026-11-01)
+# Doors that open to the outside:
+#   - Breezeway doorwall slider  binary_sensor.breezeway_doorwall
+#     (wired Alarm Panel Pro)
+# Alert after 5 min open, repeat every 10 min until closed, then clear the
+# notification. One run per door in parallel, each with its own
+# notification tag.
+# Interior doors (kitchen/garage<->breezeway) intentionally have NO alert.
+# 2026-11-06: Schlage status removed from the message - the lock (Z-Wave node 3)
+# has been dead since 2026-10-31 and has no door-position sensor; zone 3 of the
+# garage alarm panel is the only door sensor.
+# 2026-11-21: Trevor: never use the Schlage for open status; the laundry door
+# sensor is zone 3 of the garage alarm panel.
+# 2026-12-18: Laundry outside door removed. Trevor: the HA left-open
+# notification is nothing but false positives (zone 3 reads open while the
+# door is shut). Do not add binary_sensor.laundry_outside_door_stable back
+# here. Lights may still use that sensor.
+# NOTE: auto-relock (automation.schlage_auto_relock_after_30_min_unlocked) is
+# intentionally OFF - Trevor does not want the Schlage auto-locked.
+###############################################################################
+automation:
+  - id: laundry_outside_door_left_open
+    alias: Exterior door - left open alert
+    mode: parallel
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.breezeway_doorwall
+        to: 'on'
+        for: '00:05:00'
+    variables:
+      door: "{{ trigger.entity_id }}"
+      label: Breezeway doorwall
+      tag: "{{ door.split('.')[1] }}_open"
+    actions:
+      - repeat:
+          sequence:
+            - action: notify.mobile_app_trevor_pixel_10_pro_fold
+              data:
+                title: "{{ label }} left open"
+                message: >-
+                  {%- set since = states[door].last_changed -%}
+                  {%- set m = ((now() - since).total_seconds() / 60) | int -%}
+                  {{ label }} has been open {{ m }} min.
+                data:
+                  tag: "{{ tag }}"
+                  channel: Security
+                  priority: high
+            - wait_template: "{{ is_state(door, 'off') }}"
+              timeout: '00:10:00'
+          until:
+            - condition: template
+              value_template: "{{ is_state(door, 'off') }}"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: clear_notification
+          data:
+            tag: "{{ tag }}"

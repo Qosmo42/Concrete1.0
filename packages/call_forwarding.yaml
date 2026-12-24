@@ -1,0 +1,64 @@
+###############################################################################
+# Call Forwarding Package
+# Cell (Verizon) → office DID 248-476-5382 (ext 1104)
+#   *72<DID> all calls, *71<DID> unanswered/busy, *73 off
+#
+# 2026-10-22: DukePhone (Android, ~/dukephone/android) does the dialing now,
+# replacing the Tasker profile. DukePhone is the source of truth:
+#   - its Quick Settings tile / app dials, then POSTs this webhook so the
+#     input_boolean mirrors it;
+#   - toggling the input_boolean here (dashboard, voice) sends DukePhone an
+#     explicit broadcast. DukePhone ignores a request for the state it already
+#     set, so the mirror can't loop.
+# Created: 2026-01-31 (Tasker version, backup call_forwarding.yaml.bak-20261022)
+###############################################################################
+
+input_boolean:
+  call_forwarding:
+    name: "Cell Call Forwarding"
+    icon: mdi:phone-forward
+
+automation:
+  - id: call_forwarding_enable
+    alias: "Call Forwarding - Enable"
+    description: "Ask DukePhone to forward cell calls to the office (it dials *72/*71)"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.call_forwarding
+        to: "on"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "command_broadcast_intent"
+          data:
+            intent_package_name: "com.thomasduke.dukephone"
+            intent_action: "com.thomasduke.dukephone.FORWARD_ON"
+
+  - id: call_forwarding_disable
+    alias: "Call Forwarding - Disable"
+    description: "Ask DukePhone to turn cell call forwarding off (it dials *73)"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.call_forwarding
+        to: "off"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "command_broadcast_intent"
+          data:
+            intent_package_name: "com.thomasduke.dukephone"
+            intent_action: "com.thomasduke.dukephone.FORWARD_OFF"
+
+  - id: call_forwarding_mirror_from_dukephone
+    alias: "Call Forwarding - Mirror from DukePhone"
+    description: "DukePhone reports what it dialed; keep the input_boolean in step"
+    triggers:
+      - trigger: webhook
+        webhook_id: redacted
+        allowed_methods: [POST]
+        local_only: false
+    actions:
+      - action: >-
+          {{ 'input_boolean.turn_on' if trigger.json.state == 'on' else 'input_boolean.turn_off' }}
+        target:
+          entity_id: input_boolean.call_forwarding

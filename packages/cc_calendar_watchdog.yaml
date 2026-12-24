@@ -1,0 +1,200 @@
+# yamllint disable rule:line-length
+###############################################################################
+# CC calendar watchdog (added 2026-11-14)
+#
+# cc.trevorduke.com (coffee-computers on marengo) shows two HA calendars:
+#   calendar.trevor_calendar       Microsoft 365 / Outlook (trevor@thomasduke.com), "Trevor"
+#   calendar.28582_house_calendar  Google, "28582"
+# 2026-11-13 05:42 HA restarted while Microsoft Graph was returning 502s. The
+# ms365_calendar entry failed setup (setup_error) and HA never retries that by
+# itself, so every Outlook event silently vanished from the site until a manual
+# reload on 2026-11-14 10:04.
+#
+#   * A watched calendar unavailable for 15+ min -> script.cc_calendar_repair
+#     reloads its integration. Retries at most every 30 min while it stays down.
+#   * Still unavailable 5 min after a reload -> ONE push to Trevor, plus a
+#     persistent notification that is refreshed on every retry.
+#   * Both calendars available again -> notification cleared, "back" push if
+#     an alert was sent.
+#
+# The 5-min poll is required: when setup fails during startup, HA writes the
+# restored "unavailable" state at homeassistant_start, BEFORE automations attach
+# their triggers (homeassistant_started), so the state trigger never sees it.
+#
+# Self-test without touching real calendars: set a dummy state
+#   POST /api/states/calendar.cc_watchdog_selftest {"state": "unavailable"}
+# then call script.cc_calendar_repair with
+#   calendars: [calendar.cc_watchdog_selftest], push: false
+# (a dummy has no config entry, so nothing is reloaded and no push is sent).
+###############################################################################
+
+input_boolean:
+  cc_calendar_watchdog_alerted:
+    name: "CC calendar watchdog: alert sent"
+    icon: mdi:calendar-alert
+
+script:
+  cc_calendar_repair:
+    alias: "CC calendar watchdog: reload dead calendars"
+    description: >-
+      Reload the integration behind each unavailable calendar, wait up to
+      5 min for it to come back, and alert Trevor once if it doesn't.
+    icon: mdi:calendar-refresh
+    mode: single
+    max_exceeded: silent
+    fields:
+      calendars:
+        name: Calendars
+        description: Calendars to repair. Default = the two cc.trevorduke.com calendars.
+        selector:
+          entity:
+            domain: calendar
+            multiple: true
+      push:
+        name: Push to phone
+        description: Send the phone alert if the reload doesn't fix it (off for self-tests).
+        default: true
+        selector:
+          boolean:
+    sequence:
+      - variables:
+          labels:
+            calendar.trevor_calendar: "Trevor's Outlook calendar"
+            calendar.28582_house_calendar: "28582 house calendar"
+          targets: >-
+            {{ (calendars if calendars is defined and calendars
+                else ['calendar.trevor_calendar', 'calendar.28582_house_calendar'])
+               | select('is_state', 'unavailable') | list }}
+          entries: "{{ targets | map('config_entry_id') | reject('none') | unique | list }}"
+          send_push: "{{ push | default(true) | bool }}"
+      - condition: template
+        value_template: "{{ targets | count > 0 }}"
+      - repeat:
+          for_each: "{{ entries }}"
+          sequence:
+            - action: homeassistant.reload_config_entry
+              data:
+                entry_id: "{{ repeat.item }}"
+              continue_on_error: true
+      - wait_template: "{{ targets | select('is_state', 'unavailable') | list | count == 0 }}"
+        timeout: "00:05:00"
+        continue_on_timeout: true
+      - variables:
+          still_down: "{{ targets | select('is_state', 'unavailable') | list }}"
+          names: >-
+            {% set ns = namespace(n=[]) %}
+            {% for e in still_down %}{% set ns.n = ns.n + [labels.get(e, e)] %}{% endfor %}
+            {{ ns.n | join(' and ') }}
+      - if:
+          - condition: template
+            value_template: "{{ still_down | count == 0 }}"
+        then:
+          - action: logbook.log
+            data:
+              name: CC calendar watchdog
+              message: "reloaded {{ targets | join(', ') }}; back online"
+        else:
+          - action: persistent_notification.create
+            data:
+              notification_id: cc_calendar_watchdog
+              title: "Calendar offline: {{ names }}"
+              message: >-
+                {{ names }} has been unavailable for 15+ minutes and reloading its
+                integration didn't bring it back (last try {{ now().strftime('%a %-I:%M %p') }}).
+                Its events are missing from cc.trevorduke.com. The watchdog retries
+                every 30 minutes. If it stays down, check Settings → Devices &
+                services; it may need to be re-authenticated.
+          - if:
+              - condition: template
+                value_template: "{{ send_push and is_state('input_boolean.cc_calendar_watchdog_alerted', 'off') }}"
+            then:
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  title: "📅 Calendar offline: {{ names }}"
+                  message: >-
+                    Unavailable for 15+ min and a reload didn't fix it, so its events
+                    are missing from cc.trevorduke.com. Retrying every 30 min. It may
+                    need re-authentication in Settings → Devices & services.
+                  data:
+                    tag: cc_calendar_watchdog
+                    clickAction: /config/integrations/dashboard
+                    url: /config/integrations/dashboard
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.cc_calendar_watchdog_alerted
+
+automation:
+  - id: cc_calendar_watchdog
+    alias: "CC calendar watchdog: reload a dead calendar"
+    description: >-
+      Reload a cc.trevorduke.com calendar that has been unavailable for 15+ min
+      (package cc_calendar_watchdog.yaml).
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id:
+          - calendar.trevor_calendar
+          - calendar.28582_house_calendar
+        to: "unavailable"
+        for: "00:15:00"
+      # Catches a failed setup at startup (see header).
+      - trigger: time_pattern
+        minutes: "/5"
+    variables:
+      down: >-
+        {{ expand('calendar.trevor_calendar', 'calendar.28582_house_calendar')
+           | selectattr('state', 'eq', 'unavailable')
+           | selectattr('last_changed', 'lt', now() - timedelta(minutes=15))
+           | map(attribute='entity_id') | list }}
+    conditions:
+      - condition: template
+        value_template: "{{ down | count > 0 }}"
+      # Back off: at most one repair attempt per 30 min while a calendar stays down.
+      - condition: template
+        value_template: >-
+          {{ as_timestamp(now()) - as_timestamp(this.attributes.last_triggered, 0) >= 1800 }}
+    actions:
+      - action: script.cc_calendar_repair
+        data:
+          calendars: "{{ down }}"
+
+  - id: cc_calendar_watchdog_recovered
+    alias: "CC calendar watchdog: calendars back"
+    description: >-
+      Clear the watchdog alert once both cc.trevorduke.com calendars are
+      available again (package cc_calendar_watchdog.yaml).
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - calendar.trevor_calendar
+          - calendar.28582_house_calendar
+        from: "unavailable"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ ['calendar.trevor_calendar', 'calendar.28582_house_calendar']
+             | select('is_state', 'unavailable') | list | count == 0 }}
+    actions:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: cc_calendar_watchdog
+      - if:
+          - condition: state
+            entity_id: input_boolean.cc_calendar_watchdog_alerted
+            state: "on"
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.cc_calendar_watchdog_alerted
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "✅ Calendars back"
+              message: >-
+                Both cc.trevorduke.com calendars are loading again. The site
+                catches up within a minute.
+              data:
+                tag: cc_calendar_watchdog

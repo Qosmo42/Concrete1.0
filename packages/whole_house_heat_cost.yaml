@@ -1,0 +1,120 @@
+# Electric cost of whole-house heat: IotaWatt furnace + outdoor condenser.
+# Gas is not included. Rates stay in packages/energy.yaml.
+template:
+  - sensor:
+      - name: "Whole house heat power"
+        unique_id: whole_house_heat_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {{ (states('sensor.furnace') | float(0) + states('sensor.condenser') | float(0)) | round(1) }}
+
+      - name: "Whole house heat cost rate"
+        unique_id: whole_house_heat_cost_rate
+        unit_of_measurement: "USD/h"
+        icon: mdi:cash-clock
+        state: >
+          {% set w = states('sensor.furnace') | float(0) + states('sensor.condenser') | float(0) %}
+          {% set p = states('sensor.dte_current_price') | float(0) %}
+          {{ (w / 1000 * p) | round(4) }}
+        attributes:
+          tariff: "{{ states('sensor.dte_dpp_period') }}"
+          furnace_w: "{{ states('sensor.furnace') | float(0) | round(1) }}"
+          condenser_w: "{{ states('sensor.condenser') | float(0) | round(1) }}"
+          price_usd_per_kwh: "{{ states('sensor.dte_current_price') | float(0) }}"
+          cents_per_hour: >
+            {% set w = states('sensor.furnace') | float(0) + states('sensor.condenser') | float(0) %}
+            {% set p = states('sensor.dte_current_price') | float(0) %}
+            {{ (w / 1000 * p * 100) | round(1) }}
+
+      - name: "Whole house heat cost today"
+        unique_id: whole_house_heat_cost_today
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash
+        state: >
+          {% set p = 'sensor.dte_current_price' %}
+          {% set wh = states('sensor.furnace_energy_daily_off_peak') | float(0)
+                    + states('sensor.condenser_energy_daily_off_peak') | float(0) %}
+          {% set wm = states('sensor.furnace_energy_daily_mid_peak') | float(0)
+                    + states('sensor.condenser_energy_daily_mid_peak') | float(0) %}
+          {% set wo = states('sensor.furnace_energy_daily_on_peak') | float(0)
+                    + states('sensor.condenser_energy_daily_on_peak') | float(0) %}
+          {% set wc = states('sensor.furnace_energy_daily_critical_peak') | float(0)
+                    + states('sensor.condenser_energy_daily_critical_peak') | float(0) %}
+          {{ ((wh * state_attr(p, 'off_peak') | float(0)
+              + wm * state_attr(p, 'mid_peak') | float(0)
+              + wo * state_attr(p, 'on_peak') | float(0)
+              + wc * state_attr(p, 'critical_peak') | float(0)) / 1000) | round(4) }}
+
+      - name: "Whole house heat cost this month"
+        unique_id: whole_house_heat_cost_this_month
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-multiple
+        state: >
+          {% set p = 'sensor.dte_current_price' %}
+          {% set wh = states('sensor.furnace_energy_monthly_off_peak') | float(0)
+                    + states('sensor.condenser_energy_monthly_off_peak') | float(0) %}
+          {% set wm = states('sensor.furnace_energy_monthly_mid_peak') | float(0)
+                    + states('sensor.condenser_energy_monthly_mid_peak') | float(0) %}
+          {% set wo = states('sensor.furnace_energy_monthly_on_peak') | float(0)
+                    + states('sensor.condenser_energy_monthly_on_peak') | float(0) %}
+          {% set wc = states('sensor.furnace_energy_monthly_critical_peak') | float(0)
+                    + states('sensor.condenser_energy_monthly_critical_peak') | float(0) %}
+          {{ ((wh * state_attr(p, 'off_peak') | float(0)
+              + wm * state_attr(p, 'mid_peak') | float(0)
+              + wo * state_attr(p, 'on_peak') | float(0)
+              + wc * state_attr(p, 'critical_peak') | float(0)) / 1000) | round(4) }}
+
+utility_meter:
+  furnace_energy_daily:
+    name: Furnace energy today
+    source: sensor.furnace_wh
+    cycle: daily
+    tariffs: [off_peak, mid_peak, on_peak, critical_peak]
+  condenser_energy_daily:
+    name: Condenser energy today
+    source: sensor.condenser_wh
+    cycle: daily
+    tariffs: [off_peak, mid_peak, on_peak, critical_peak]
+  furnace_energy_monthly:
+    name: Furnace energy this month
+    source: sensor.furnace_wh
+    cycle: monthly
+    tariffs: [off_peak, mid_peak, on_peak, critical_peak]
+  condenser_energy_monthly:
+    name: Condenser energy this month
+    source: sensor.condenser_wh
+    cycle: monthly
+    tariffs: [off_peak, mid_peak, on_peak, critical_peak]
+
+automation:
+  - id: whole_house_heat_dte_tariff
+    alias: "Furnace and condenser -> follow DTE tariff"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.dte_dpp_period
+        not_to: [unknown, unavailable]
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ states('sensor.dte_dpp_period') in ['off_peak', 'mid_peak', 'on_peak', 'critical_peak'] }}
+    actions:
+      - action: select.select_option
+        target:
+          entity_id:
+            - select.furnace_energy_daily
+            - select.condenser_energy_daily
+            - select.furnace_energy_monthly
+            - select.condenser_energy_monthly
+        data:
+          option: "{{ states('sensor.dte_dpp_period') }}"

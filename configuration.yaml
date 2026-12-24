@@ -1,0 +1,187 @@
+# Default Home Assistant Configuration
+default_config:
+
+frontend:
+  themes: !include_dir_merge_named themes
+  extra_module_url:
+    - /local/community/lovelace-card-mod/card-mod.js
+
+# Text to Speech
+tts:
+  - platform: google_translate
+
+# External Access
+homeassistant:
+  external_url: !secret external_url
+  packages: !include_dir_named packages
+
+# Grouping & Organization
+group: !include groups.yaml
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+sensor: !include sensors.yaml
+template: !include templates.yaml
+# cover: !include covers.yaml  # moved to templates.yaml
+switch: !include switches.yaml
+# tariff_chart: !include tariff_chart.yaml  # integration not found
+utility_meter: !include utility_meters.yaml
+climate: !include climate.yaml
+
+python_script:
+
+# Notifications
+notify:
+  - name: phone_group_notification
+    platform: group
+    services:
+      - service: mobile_app_trevor_pixel_10_pro_fold
+      - service: mobile_app_pixel_8_pro
+
+# Logging Configuration
+logger:
+  default: info
+  logs:
+    homeassistant.core: warning
+    homeassistant.components.mqtt.entity: error
+    homeassistant.components.spotify.coordinator: critical
+    homeassistant.components.zha: warning
+    bellows.zigbee.application: warning
+    bellows.ezsp: warning
+    zigpy: warning
+    frigate.record.maintainer: warning
+
+# Integrations
+sonoff:
+  username: !secret sonoff_username
+  password: !secret sonoff_password
+  sensors: [power, current, voltage]
+  mode: local
+  reload: Always
+
+# ZHA Toolkit (HACS) — used to set Zigbee attribute-reporting intervals
+zha_toolkit:
+
+zha:
+  zigpy_config:
+    ota:
+      otau_directory: /config/peanutplugfirmware
+
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams) o365:
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)   accounts:
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)     - account_name: TADco
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       client_id: !secret tadco_client_ID
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       client_secret: !secret tadco_client_secret
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       alt_auth_method: False
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       enable_update: False
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       email_sensor:
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)         - name: inbox
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)           max_items: 2
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)           is_unread: True
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)       status_sensors:
+# REMOVED-2026-06-13 (migrated to ms365_mail + ms365_teams)         - name: "User Teams Status"
+
+# REMOVED-2026-05-09 (migrated to official) miele:
+# REMOVED-2026-05-09 (migrated to official)   client_id: !secret miele_client_id
+# REMOVED-2026-05-09 (migrated to official)   client_secret: !secret miele_client_secret
+# REMOVED-2026-05-09 (migrated to official)   lang: en
+# REMOVED-2026-05-09 (migrated to official)   cache_path: /config/.miele-token-cache
+
+spotcast:
+  sp_dc: !secret sp_dc
+  sp_key: !secret sp_key
+  country: US
+
+# Recorder (Database Exclusions)
+recorder:
+  db_url: !secret recorder_db_url
+  purge_keep_days: 365
+  commit_interval: 30
+  exclude:
+    entity_globs:
+      - "sensor.jellyfin_*"
+      - "sensor.dukejellyfin_*"
+      - "binary_sensor.pve_jellyfin"
+      - "sensor.*_last_seen"
+      - "sensor.*_linkquality"  # Zigbee signal strength
+      - "sensor.*_rssi"          # WiFi signal strength
+      - "sensor.*_radar_*"        # Apollo MSR-1 mmWave telemetry
+      - "sensor.screek_*_target*" # Screek mmWave coordinates
+      - "sensor.*_ac_frequency"
+      - "sensor.*_power_factor"
+      - "sensor.*_reactive_power"
+      - "sensor.*_apparent_power"
+      - "sensor.*_rms_voltage"
+      - "sensor.*_rms_current"
+      - "sensor.sonoff_*_voltage"
+      - "sensor.sonoff_*_current"
+      - "sensor.kauf_plug_*_voltage"
+      - "sensor.kauf_plug_*_current"
+      - "sensor.athom_smart_plug_*_voltage"
+      - "sensor.athom_smart_plug_*_current"
+      - "sensor.third_reality_*_voltage"
+      - "sensor.third_reality_*_current"
+      - "sensor.shelly_plug_*_voltage"
+      - "sensor.shelly_plug_*_current"
+      - "sensor.carolina_space_heater_voltage"
+      - "sensor.carolina_space_heater_current"
+    entities:
+      # 0.1 W jitter, ~1 row/8s, ignores Zigbee reporting config; recorded via
+      # sensor.third_reality_plug_power_1m instead (packages/recorder_tuning.yaml)
+      - sensor.third_reality_inc_3rsp02028bz_power
+      - "sensor.toshiba_ac_plug_voltage"
+      - "sensor.toshiba_ac_plug_current"
+      - "sensor.washer_plug_current"
+      - "sensor.workshop_string_light_plug_voltage"
+      - "sensor.workshop_string_light_plug_current"
+
+# Amcrest Camera
+# REMOVED-2026-05-09 (dead device) amcrest:
+# REMOVED-2026-05-09 (dead device)   - host: !secret amcrest_ip
+# REMOVED-2026-05-09 (dead device)     username: !secret amcrest_user
+# REMOVED-2026-05-09 (dead device)     password: !secret amcrest_password
+
+# Input Helpers
+input_text:
+input_datetime:
+  bottle_time_reminder_manual:
+    name: "Bottle Time Reminder (manual)"
+    has_time: true
+    has_date: false
+
+# Cloudflare Tunnel Proxy
+
+shell_command:                                                                                                        
+  restart_cloudflared: "curl -s http://192.168.1.111:8222/restart"                                                  
+  fix_proxmox_route: "curl -s http://192.168.1.111:8222/fix-route"
+
+# Joan E-ink Dashboard (YAML-managed)
+lovelace:
+  mode: storage
+  dashboards:
+    joan-eink:
+      mode: yaml
+      title: Joan E-ink
+      icon: mdi:monitor
+      filename: dashboards/joan-eink.yaml
+      show_in_sidebar: true
+      require_admin: false
+    dukebites-meals:
+      mode: yaml
+      title: DukeBites
+      icon: mdi:food-apple
+      filename: dashboards/dukebites.yaml
+      show_in_sidebar: true
+      require_admin: false
+
+# Conference Room Schedule (Graph API via o365 token)
+command_line:
+  - sensor:
+      name: "TAD Conf Room Schedule"
+      unique_id: tad_conf_room_schedule
+      command: "python3 /config/scripts/conf_room_schedule.py"
+      value_template: "{{ value_json.status }}"
+      json_attributes:
+        - events
+        - updated
+      scan_interval: 300

@@ -1,0 +1,76 @@
+# Distance Sensors (migrated from legacy format)
+- sensor:
+  - name: "Distance between Trevor and Emily (km)"
+    unique_id: trevor_emily_distance_km
+    unit_of_measurement: "km"
+    state: "{{ distance('person.trevor_duke', 'person.emily') | round(2) }}"
+
+  - name: "Distance between Trevor and Emily (mi)"
+    unique_id: trevor_emily_distance_mi
+    unit_of_measurement: "mi"
+    state: "{{ (distance('person.trevor_duke', 'person.emily') * 0.621371) | round(2) }}"
+
+  - name: "Distance between Trevor and Emily (ft)"
+    unique_id: trevor_emily_distance_ft
+    unit_of_measurement: "ft"
+    state: "{{ (distance('person.trevor_duke', 'person.emily') * 3280.84) | round(2) }}"
+
+# Baby/Feeding Sensors
+- sensor:
+  - name: "Baby Age"
+    unique_id: baby_age
+    state: >
+      {% set birth_date = '2025-02-02' | as_datetime | as_local %}
+      {% set now = now() %}
+      {% set total_months = (now.year - birth_date.year) * 12 + (now.month - birth_date.month) - (1 if now.day < birth_date.day else 0) %}
+      {% set days_old = (now - birth_date).days %}
+      {% if total_months < 1 %}
+        {{ days_old }} day{{ 's' if days_old != 1 }}
+      {% elif total_months < 24 %}
+        {{ total_months }} month{{ 's' if total_months != 1 }}
+      {% else %}
+        {% set years = total_months // 12 %}
+        {% set months = total_months % 12 %}
+        {{ years }} year{{ 's' if years != 1 }}{% if months > 0 %}, {{ months }} month{{ 's' if months != 1 }}{% endif %}
+      {% endif %}
+
+# Tesla Sensor
+- sensor:
+  - name: "Tesla End of Charging"
+    unique_id: tesla_end_of_charging
+    device_class: timestamp
+    availability: "{{ has_value('sensor.tesla_time_to_full_charge') }}"
+    state: "{{ now() + timedelta(hours=states('sensor.tesla_time_to_full_charge') | float(0)) }}"
+
+# Weight/Health Sensors
+- sensor:
+  - name: "Garmin weight lbs Trevor Duke"
+    unique_id: garmin_weight_lbs_trevor
+    unit_of_measurement: "lbs"
+    state: >-
+      {{ (states('sensor.weight') | float(0) * 2.20462262185) | round(2, default=0) }}
+    icon: "mdi:weight-pound"
+
+# Bubble Card Storage
+- triggers:
+  - trigger: event
+    event_type: bubble_card_update_modules
+  sensor:
+  - name: "Bubble Card Modules"
+    unique_id: bubble_card_modules
+    icon: mdi:puzzle
+    state: "saved"
+    attributes:
+      modules: "{{ trigger.event.data.modules }}"
+      last_updated: "{{ trigger.event.data.last_updated }}"
+
+# Note: Garage Door Cover and Relay are defined in packages/garage.yaml
+
+# Sump Pump Running Detection (uses both IoTaWatt and Peanut ZHA plug for redundancy)
+- binary_sensor:
+  - name: "Sump Pump Running"
+    unique_id: sump_pump_running
+    icon: mdi:water-pump
+    state: >
+      {{ states('sensor.sumppump') | float(0) > 50
+         or states('sensor.sump_pump_peanut_electrical_measurement_2') | float(0) > 50 }}

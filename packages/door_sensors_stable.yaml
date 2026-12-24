@@ -1,0 +1,60 @@
+###############################################################################
+# Stable door sensors (2026-11-01)
+# The garage ESPHome panel ("garage alarm 6 2", 192.168.1.163, Wi-Fi) drops its API
+# connection ~70-330x/day for 1-2 s. Each drop makes the raw door sensors go
+# unavailable -> back, which (a) reset every `for:` timer (the 15-min left-open
+# alert could practically never fire) and (b) re-fired `to: 'on'` triggers if a
+# door happened to be open at reconnect.
+# These trigger-based copies ignore unavailable/unknown and keep the last real
+# state (restored across restarts), so last_changed only moves on a real
+# open/close. Use *_stable in automations. Alarmo still uses the raw sensors.
+###############################################################################
+template:
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.kitchen_breezeway_door
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    binary_sensor:
+      - name: Kitchen Breezeway Door (stable)
+        unique_id: kitchen_breezeway_door_stable
+        default_entity_id: binary_sensor.kitchen_breezeway_door_stable
+        device_class: door
+        state: >-
+          {% set s = states('binary_sensor.kitchen_breezeway_door') %}
+          {{ s == 'on' if s in ['on', 'off'] else this.state == 'on' }}
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.garage_breezeway_door
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    binary_sensor:
+      - name: Garage Breezeway Door (stable)
+        unique_id: garage_breezeway_door_stable
+        default_entity_id: binary_sensor.garage_breezeway_door_stable
+        device_class: door
+        state: >-
+          {% set s = states('binary_sensor.garage_breezeway_door') %}
+          {{ s == 'on' if s in ['on', 'off'] else this.state == 'on' }}
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.laundry_outside_door
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    binary_sensor:
+      - name: Laundry Room Outside Door (stable)
+        unique_id: laundry_outside_door_stable
+        default_entity_id: binary_sensor.laundry_outside_door_stable
+        device_class: door
+        state: >-
+          {% set s = states('binary_sensor.laundry_outside_door') %}
+          {{ s == 'on' if s in ['on', 'off'] else this.state == 'on' }}

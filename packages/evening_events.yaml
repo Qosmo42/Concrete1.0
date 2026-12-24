@@ -1,0 +1,220 @@
+# yamllint disable rule:line-length
+# (long one-line Jinja templates below are intentional)
+###############################################################################
+# Evening Work Events Package
+# Monitors work calendar (calendar.trevor_calendar / MS365) for new weekday
+# events between 5pm-9pm, and ANY timed weekend event, and prompts to add them
+# to the family calendar.
+#
+# CHANGE 2026-11-14:
+#  - Weekends (Sat/Sun): every timed event prompts, not just 5-9 PM.
+#    All-day (date-only) entries and 24h+ blocks are still skipped.
+#  - Events that have already ended are no longer prompted.
+#
+# FIX 2026-08-02:
+#  - Target calendar changed to Google "28582 House Calendar"
+#    (calendar.28582_house_calendar). Its OAuth is healthy again and it reports
+#    supported_features=3, so native calendar.create_event works.
+#  - Dropped the Graph shell write to MS365 "28582FamCal".
+#    (evening_events_graph.py still handles append_fp for fingerprints.)
+#
+# FIX 2026-07-20:
+#  - HA MS365 calendar.trevor_28582famcal is read-only (supported_features=0);
+#    creates failed with 500.
+#  - Google calendar.28582_house_calendar is currently setup_error (OAuth 400),
+#    so HA Google writes are also dead.
+#  - "Add to Family" now uses Microsoft Graph via evening_events_graph.py to
+#    write the real MS365 calendar "28582FamCal" (canEdit=True).
+#  - Fingerprints append via the same Python helper (shell echo was leaving
+#    evening_notified.txt empty, so the same events re-notified every 30 min).
+#
+# Storage: /config/packages/evening_notified.txt
+# Secrets: graph_tenant_id, graph_client_id, graph_client_secret, graph_mailbox in secrets.yaml
+###############################################################################
+
+shell_command:
+  evening_notified_read: "cat /config/packages/evening_notified.txt 2>/dev/null || true"
+  evening_notified_append: "python3 /config/packages/evening_events_graph.py append_fp '{{ fp }}'"
+  evening_notified_clear: "echo -n '' > /config/packages/evening_notified.txt && echo cleared"
+  evening_family_create: "python3 /config/packages/evening_events_graph.py create '{{ summary }}' '{{ start }}' '{{ end }}'"
+
+script:
+  check_evening_work_events:
+    alias: "Check Evening Work Events"
+    description: >-
+      Scan work calendar for new 5pm-9pm weekday events and any timed
+      weekend event
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - action: shell_command.evening_notified_read
+        response_variable: notified_result
+
+      - action: calendar.get_events
+        data:
+          start_date_time: "{{ now().strftime('%Y-%m-%dT00:00:00') }}"
+          end_date_time: "{{ (now() + timedelta(days=14)).strftime('%Y-%m-%dT23:59:59') }}"
+        target:
+          entity_id: calendar.trevor_calendar
+        response_variable: work_events
+
+      # Duplicate check against the Google '28582 House Calendar' (writable, supported_features=3)
+      - action: calendar.get_events
+        data:
+          start_date_time: "{{ now().strftime('%Y-%m-%dT00:00:00') }}"
+          end_date_time: "{{ (now() + timedelta(days=14)).strftime('%Y-%m-%dT23:59:59') }}"
+        target:
+          entity_id: calendar.28582_house_calendar
+        response_variable: family_events
+
+      - variables:
+          notified_ids: >
+            {{ notified_result.stdout.split('\n') | select('ne', '') | list }}
+          family_summaries: >
+            {{ family_events['calendar.28582_house_calendar']['events']
+               | map(attribute='summary') | map('lower') | list }}
+
+      - repeat:
+          for_each: "{{ work_events['calendar.trevor_calendar']['events'] }}"
+          sequence:
+            - condition: template
+              value_template: >
+                {% set s = as_datetime(repeat.item.start) | as_local %}
+                {% set e = as_datetime(repeat.item.end) | as_local %}
+                {% set fp = (as_datetime(repeat.item.start).strftime('%Y%m%d%H%M') ~ (repeat.item.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) %}
+                {% set is_weekday = s.weekday() < 5 %}
+                {% set starts_in_window = s.hour >= 17 and s.hour < 21 %}
+                {% set spans_into_window = s.hour < 17 and e.hour > 17 %}
+                {% set in_window = starts_in_window or spans_into_window %}
+                {% set timed = 'T' in (repeat.item.start | string)
+                   and (e - s).total_seconds() < 86400 %}
+                {% set wanted = (is_weekday and in_window)
+                   or (not is_weekday and timed) %}
+                {% set not_over = e > now() %}
+                {% set not_notified = fp not in notified_ids %}
+                {% set not_in_family = (repeat.item.summary | lower) not in family_summaries %}
+                {{ wanted and not_over and not_notified and not_in_family }}
+
+            - event: evening_work_event_found
+              event_data:
+                fp: "{{ (as_datetime(repeat.item.start).strftime('%Y%m%d%H%M') ~ (repeat.item.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) }}"
+                summary: "{{ repeat.item.summary }}"
+                start: "{{ repeat.item.start }}"
+                end: "{{ repeat.item.end }}"
+
+            - action: shell_command.evening_notified_append
+              data:
+                fp: "{{ (as_datetime(repeat.item.start).strftime('%Y%m%d%H%M') ~ (repeat.item.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) }}"
+
+automation:
+  - id: evening_events_poll_interval
+    alias: "Evening Work Events - Poll Every 30min"
+    triggers:
+      - trigger: time_pattern
+        minutes: "/30"
+    actions:
+      - action: script.check_evening_work_events
+
+  - id: evening_events_notify
+    alias: "Evening Work Events - Send Notification"
+    triggers:
+      - trigger: event
+        event_type: evening_work_event_found
+    variables:
+      fp: "{{ trigger.event.data.fp }}"
+      summary: "{{ trigger.event.data.summary }}"
+      evt_time: >
+        {{ as_datetime(trigger.event.data.start) | as_local | as_timestamp | timestamp_custom('%a %-m/%-d %-I:%M %p') }}
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Add to Family Calendar?"
+          message: "{{ summary }} — {{ evt_time }}"
+          data:
+            actions:
+              - action: "EVT_ADD_{{ fp }}"
+                title: "Add to Family"
+              - action: "EVT_SKIP_{{ fp }}"
+                title: "Skip"
+            tag: "evening_work_{{ fp }}"
+            persistent: true
+            url: /lovelace/calendar
+
+  - id: evening_events_add_to_family
+    alias: "Evening Work Events - Add to Family Calendar"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.action.startswith('EVT_ADD_') }}"
+    variables:
+      fp: "{{ trigger.event.data.action[8:] }}"
+    actions:
+      - action: calendar.get_events
+        data:
+          start_date_time: "{{ now().strftime('%Y-%m-%dT00:00:00') }}"
+          end_date_time: "{{ (now() + timedelta(days=21)).strftime('%Y-%m-%dT23:59:59') }}"
+        target:
+          entity_id: calendar.trevor_calendar
+        response_variable: work_events
+
+      - variables:
+          ev_summary: >
+            {% for ev in work_events['calendar.trevor_calendar']['events'] %}
+              {% if (as_datetime(ev.start).strftime('%Y%m%d%H%M') ~ (ev.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) == fp %}{{ ev.summary }}{% endif %}
+            {% endfor %}
+          ev_start: >
+            {% for ev in work_events['calendar.trevor_calendar']['events'] %}
+              {% if (as_datetime(ev.start).strftime('%Y%m%d%H%M') ~ (ev.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) == fp %}{{ ev.start }}{% endif %}
+            {% endfor %}
+          ev_end: >
+            {% for ev in work_events['calendar.trevor_calendar']['events'] %}
+              {% if (as_datetime(ev.start).strftime('%Y%m%d%H%M') ~ (ev.summary|lower|regex_replace('[^a-z0-9]',''))[:8]) == fp %}{{ ev.end }}{% endif %}
+            {% endfor %}
+
+      - condition: template
+        value_template: "{{ ev_summary | trim != '' }}"
+
+      # Write to the Google "28582 House Calendar" (supported_features=3 = create+delete)
+      - action: calendar.create_event
+        target:
+          entity_id: calendar.28582_house_calendar
+        data:
+          summary: "{{ ev_summary | trim }}"
+          start_date_time: "{{ as_datetime(ev_start | trim) | as_local }}"
+          end_date_time: "{{ as_datetime(ev_end | trim) | as_local }}"
+
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Added to 28582 House Calendar"
+          message: "{{ ev_summary | trim }}"
+          data:
+            tag: "evening_work_{{ fp }}"
+
+  - id: evening_events_skip
+    alias: "Evening Work Events - Skip"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.action.startswith('EVT_SKIP_') }}"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: clear_notification
+          data:
+            tag: "evening_work_{{ trigger.event.data.action[9:] }}"
+
+  - id: evening_events_weekly_cleanup
+    alias: "Evening Work Events - Weekly Fingerprint Cleanup"
+    triggers:
+      - trigger: time
+        at: "03:00:00"
+    conditions:
+      - condition: time
+        weekday:
+          - mon
+    actions:
+      - action: shell_command.evening_notified_clear

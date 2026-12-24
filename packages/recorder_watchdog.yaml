@@ -1,0 +1,92 @@
+# Recorder freshness watchdog (added 2026-10-08)
+# History silently stopped 2026-09-10 -> 2026-10-08 because the MariaDB recorder on
+# marengo (ha-recorder-db) lost its port binding; nightly dumps kept "succeeding".
+# marengo:~/ha-recorder/freshness.sh (cron */15) checks max(states.last_updated_ts)
+# and POSTs here when the newest state is >30 min old or the DB is unreachable.
+automation:
+  - id: recorder_stale_alert
+    alias: "Recorder DB stale alert"
+    description: "Webhook from marengo freshness.sh when HA history stops being written"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: webhook
+        webhook_id: redacted
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "⚠️ Home Assistant history not recording"
+          message: >-
+            {{ trigger.json.reason | default('Recorder DB stale') }}
+            (last state write: {{ trigger.json.last_write | default('unknown') }}).
+            Check ha-recorder-db on marengo.
+      - action: persistent_notification.create
+        data:
+          notification_id: recorder_stale
+          title: "Recorder DB stale"
+          message: "{{ trigger.json.reason | default('Recorder DB stale') }} — last write {{ trigger.json.last_write | default('unknown') }}"
+  - id: recorder_db_unreachable_alert
+    alias: "Recorder DB unreachable (marengo down?)"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.recorder_db_reachable
+        to: 'off'
+        for: "00:10:00"
+        id: down
+      - trigger: state
+        entity_id: binary_sensor.recorder_db_reachable
+        from: 'off'
+        to: 'on'
+        id: up
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: down
+            sequence:
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  title: "⚠️ marengo / recorder DB unreachable"
+                  message: >-
+                    MariaDB on marengo (192.168.1.131:3306) has not answered for 10 min.
+                    History is not being recorded and Frigate is probably down too.
+                  data:
+                    tag: recorder_db
+              - action: persistent_notification.create
+                data:
+                  notification_id: recorder_db_down
+                  title: Recorder DB unreachable
+                  message: "marengo 192.168.1.131:3306 down since {{ now().strftime('%b %-d %H:%M') }}"
+          - conditions:
+              - condition: trigger
+                id: up
+            sequence:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: recorder_db_down
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  title: "✅ Recorder DB back"
+                  message: >-
+                    marengo's MariaDB is answering again. If history graphs are still frozen,
+                    restart Home Assistant so the recorder reconnects.
+                  data:
+                    tag: recorder_db
+
+# --- HA-side check (added 2026-10-25) --------------------------------------------
+# On 2026-10-25 marengo itself went down (link lost 11:57), so freshness.sh - which runs
+# ON marengo - could not report anything. This probe runs inside HA instead and watches
+# the MariaDB port directly.
+command_line:
+  - binary_sensor:
+      name: Recorder DB reachable
+      unique_id: recorder_db_reachable
+      device_class: connectivity
+      scan_interval: 60
+      command_timeout: 10
+      command: >-
+        python3 -c "import socket; socket.create_connection(('192.168.1.131', 3306), 4)"
+        >/dev/null 2>&1 && echo ON || echo OFF

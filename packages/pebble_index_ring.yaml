@@ -1,0 +1,46 @@
+# Pebble Index 01 ring → trevclaw (Telegram DM).
+# Phone app still POSTs the transcription to the HA webhook (Nabu Casa URL);
+# this rest_command forwards it over LAN to trevclaw:18791, which echoes into
+# Trevor's existing OpenClaw Telegram chat and runs an agent turn there.
+rest_command:
+  trevclaw_pebble:
+    url: "http://192.168.1.192:18791/pebble"
+    method: POST
+    timeout: 8
+    content_type: application/json
+    headers:
+      Authorization: !secret trevclaw_pebble_bearer
+    payload: '{"transcription": {{ transcription | tojson }}}'
+
+automation:
+  - id: pebble_index_ring_78582757acde00be99b3
+    alias: "Pebble Index Ring → trevclaw (Telegram)"
+    description: >-
+      Double-click-and-hold on the Pebble Index 01 ring fires the app's webhook with
+      the spoken transcription. HA forwards it over LAN to trevclaw (OpenClaw), which
+      echoes into Trevor's Telegram DM and runs an agent turn there. The phone→HA
+      secret rides in the ?token= query param (headers aren't exposed to webhook
+      triggers). App payload mode must be 'Transcription only'.
+    mode: queued
+    max: 10
+    variables:
+      expected_token: !secret pebble_webhook_token
+    triggers:
+      - trigger: webhook
+        webhook_id: redacted
+        allowed_methods: [POST]
+        local_only: false
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.query.get('token', '') == expected_token }}"
+      - condition: template
+        value_template: "{{ (trigger.data.get('transcription', '') | trim | length) > 0 }}"
+    actions:
+      - action: rest_command.trevclaw_pebble
+        data:
+          transcription: "{{ trigger.data.get('transcription', '') | trim }}"
+      - action: logbook.log
+        data:
+          name: Pebble Ring
+          message: >-
+            heard “{{ trigger.data.get('transcription', '') | trim }}” → sent to trevclaw / Telegram

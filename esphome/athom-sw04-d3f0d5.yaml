@@ -1,0 +1,123 @@
+# Athom SW04 4-gang touch switch — garage (Light1 workbench, Light3 shallow, Light4 deep).
+# Taken under local control 2026-10-27. Pins/timings from athom-tech/athom-configs athom-sw04.yaml,
+# BUT entity names are kept as the factory 1.1 firmware had them ("Athom SW04 ..."): HA keys
+# entity unique_ids on these names — renaming = orphaned entities + broken automations.
+# Hostname must stay athom-sw04-d3f0d5 (old template said athom-4gang-switch = HA loses the device).
+substitutions:
+  name: athom-sw04-d3f0d5
+  restore: RESTORE_DEFAULT_OFF
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+  comment: Garage 4-gang touch switch
+  project:
+    name: "China Athom Technology.4Gang Switch"
+    version: "local-1"
+  platformio_options:
+    board_upload.flash_size: 2MB
+    board_upload.maximum_size: 2097152
+    board_build.ldscript: eagle.flash.2m.ld
+
+esp8266:
+  board: esp8285
+  restore_from_flash: true
+
+preferences:
+  flash_write_interval: 1min
+
+api:
+  encryption:
+    key: !secret athom_sw04_d3f0d5_api_key
+
+ota:
+  - platform: esphome
+    password: !secret athom_sw04_d3f0d5_ota_password
+
+logger:
+  baud_rate: 0   # GPIO3 (RX) is touch button 2
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Athom-SW04 Fallback"
+    password: !secret athom_sw04_d3f0d5_ota_password
+
+captive_portal:
+
+binary_sensor:
+  - platform: status
+    name: "Athom SW04 Status"
+  - platform: gpio
+    pin: {number: GPIO12, inverted: true}
+    name: "Athom SW04 Button 1"
+    disabled_by_default: true
+    on_multi_click:
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.2s
+        then:
+          - light.toggle: light1
+      - timing:
+          - ON for at least 4s
+        then:
+          - button.press: factory_reset_btn
+  - platform: gpio
+    pin: {number: GPIO3, inverted: true}
+    name: "Athom SW04 Button 2"
+    disabled_by_default: true
+    on_click:
+      max_length: 0.5s
+      then:
+        - light.toggle: light2
+  - platform: gpio
+    pin: {number: GPIO5, inverted: true}
+    name: "Athom SW04 Button 3"
+    disabled_by_default: true
+    on_click:
+      max_length: 0.5s
+      then:
+        - light.toggle: light3
+  - platform: gpio
+    pin: {number: GPIO16, inverted: true}
+    name: "Athom SW04 Button 4"
+    disabled_by_default: true
+    on_click:
+      max_length: 0.5s
+      then:
+        - light.toggle: light4
+
+sensor:
+  - platform: uptime
+    name: "Athom SW04 Uptime"
+    update_interval: 300s
+  - platform: wifi_signal
+    name: "Athom SW04 WiFi Signal"
+    update_interval: 60s
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "Athom SW04 IP Address"
+
+button:
+  - platform: factory_reset
+    id: factory_reset_btn
+    name: "Restart with Factory Default Settings"
+
+output:
+  - {platform: gpio, pin: GPIO13, id: relay1}
+  - {platform: gpio, pin: GPIO4, id: relay2}
+  - {platform: gpio, pin: GPIO15, id: relay3}
+  - {platform: gpio, pin: GPIO14, id: relay4}
+
+light:
+  - platform: status_led
+    name: "Athom SW04 Status LED"
+    disabled_by_default: true
+    pin: {number: GPIO0, inverted: true}
+  - {platform: binary, name: "Athom SW04 Light 1", id: light1, output: relay1, restore_mode: "${restore}"}
+  - {platform: binary, name: "Athom SW04 Light 2", id: light2, output: relay2, restore_mode: "${restore}"}
+  - {platform: binary, name: "Athom SW04 Light 3", id: light3, output: relay3, restore_mode: "${restore}"}
+  - {platform: binary, name: "Athom SW04 Light 4", id: light4, output: relay4, restore_mode: "${restore}"}

@@ -1,0 +1,90 @@
+###############################################################################
+# Guest (hallway) bathroom motion lights — ONE automation (2026-11-01).
+# Replaces automations.yaml ids 1688254360427 (motion bright),
+# 1688254433222 (motion dim), 1723916277560 (vanity daytime bright),
+# 1723923274866 (vanity OFF no occupancy), 1712502609542 (area occupancy,
+# disabled since 2024). Originals: /config/_archive/2026-11-01/.
+#
+# Presence: binary_sensor.screek_guest_bath_screek_zone1_presence (room box; Zout1 hallway excluded)
+# Lights:   light.guest_bath_ceiling_kauf        (Kauf RGBWW, ESPHome, Wi-Fi)
+#           light.hallway_bathroom_vanity_dimmer (Tapo S505D, Matter)
+#
+# Occupied:
+#   07:00-21:00  ceiling 100%            (vanity 100% instead if Kauf offline)
+#   09:00-21:00  + vanity 100%           (kept from the 2024 daytime automation)
+#   21:00-07:00  ceiling 50%, 3 s fade   (vanity 50% instead if Kauf offline)
+# Empty 30 s:    ceiling + vanity off (2 s fade)
+###############################################################################
+automation:
+  - id: guest_bath_lights
+    alias: Guest bath lights
+    description: >-
+      Presence turns on the guest bath ceiling Kauf (100% 07-21, 50% 21-07) plus
+      the vanity 09-21; vanity substitutes at the same level when the Kauf is
+      offline. Everything off 30 s after the room is empty.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.screek_guest_bath_screek_zone1_presence
+        to: "on"
+        id: occupied
+      - trigger: state
+        entity_id: binary_sensor.screek_guest_bath_screek_zone1_presence
+        to: "off"
+        for:
+          seconds: 30
+        id: vacant
+    variables:
+      ceiling: light.guest_bath_ceiling_kauf
+      vanity: light.hallway_bathroom_vanity_dimmer
+      main_light: >-
+        {{ vanity if states(ceiling) in ['unavailable', 'unknown'] else ceiling }}
+    actions:
+      - choose:
+          - alias: Room empty 30 s -> all off
+            conditions:
+              - condition: trigger
+                id: vacant
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id:
+                    - light.guest_bath_ceiling_kauf
+                    - light.hallway_bathroom_vanity_dimmer
+                data:
+                  transition: 2
+                continue_on_error: true
+          - alias: Daytime 07-21 -> bright
+            conditions:
+              - condition: time
+                after: "07:00:00"
+                before: "21:00:00"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ main_light }}"
+                data:
+                  brightness: 255
+                  transition: 0
+                continue_on_error: true
+              - if:
+                  - condition: time
+                    after: "09:00:00"
+                    before: "21:00:00"
+                then:
+                  - action: light.turn_on
+                    target:
+                      entity_id: light.hallway_bathroom_vanity_dimmer
+                    data:
+                      brightness: 255
+                      transition: 0
+                    continue_on_error: true
+        default:
+          - alias: Night 21-07 -> 50%
+            action: light.turn_on
+            target:
+              entity_id: "{{ main_light }}"
+            data:
+              brightness_pct: 50
+              transition: 3
+            continue_on_error: true

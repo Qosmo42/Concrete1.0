@@ -1,0 +1,120 @@
+###############################################################################
+# Front Door: visitor + package notifies (NO qwen/VLM)
+# Person: Frigate occupancy on camera.front_door
+# Package: UniFi Protect package detect on doorbell package cam
+# Frigate blueprints still exist but use stale camera names — these use live entities.
+###############################################################################
+input_text:
+  front_door_last_event:
+    name: Front Door Last Event
+    max: 255
+    icon: mdi:door
+
+timer:
+  front_door_cooldown:
+    name: Front Door Visitor Cooldown
+    duration: "00:01:00"
+
+automation:
+  - id: front_door_visitor
+    alias: "Front Door - Visitor (Frigate)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.front_door_person_occupancy
+        from: "off"
+        to: "on"
+        id: frigate_person
+      - trigger: state
+        entity_id: binary_sensor.doorbell_unifi_person_detected
+        from: "off"
+        to: "on"
+        id: unifi_person
+      # 2026-08-08 FIX: was `trigger: event / event_type: state_changed` on
+      # event.doorbell_unifi_doorbell. That raw bus trigger fired on EVERY state
+      # change of that entity -- including -> unavailable / -> unknown whenever the
+      # UniFi Protect integration reconnected -- producing false high-priority
+      # "Someone rang the doorbell" alerts (7 of them Aug 4-8, several at 3 AM).
+      # 2026-11-05: binary_sensor.doorbell_unifi_doorbell is deprecated (UniFi Protect
+      # repair) -> back on event.doorbell_unifi_doorbell, but as a STATE trigger that
+      # ignores reconnect transitions (from unavailable / to unavailable|unknown).
+      - trigger: state
+        entity_id: event.doorbell_unifi_doorbell
+        not_from: unavailable
+        not_to:
+          - unavailable
+          - unknown
+        id: ring
+    conditions:
+      - or:
+          - condition: trigger
+            id: ring
+          - condition: state
+            entity_id: timer.front_door_cooldown
+            state: idle
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.front_door_cooldown
+      - variables:
+          rang: "{{ trigger.id == 'ring' }}"
+          src: "{{ 'Frigate' if trigger.id == 'frigate_person' else ('UniFi' if trigger.id == 'unifi_person' else 'Doorbell') }}"
+      - action: camera.snapshot
+        target:
+          entity_id: camera.doorbell_unifi_medium_resolution_channel
+        data:
+          filename: /config/www/front_door_last.jpg
+        continue_on_error: true
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.front_door_last_event
+        data:
+          value: >-
+            {{ '🔔 Rang' if rang else '👤 Person' }} ({{ src }}) - {{ now().strftime('%-I:%M %p') }}
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "{{ '🔔 Someone rang the doorbell' if rang else '👤 Someone at the front door' }}"
+          message: "{{ src }} person/doorbell event"
+          data:
+            tag: "front-door-visitor"
+            notification_icon: "mdi:doorbell-video"
+            importance: "{{ 'high' if rang else 'default' }}"
+            image: "/local/front_door_last.jpg"
+            clickAction: "/lovelace/front-door-alert"
+
+  - id: front_door_package
+    alias: "Front Door - Package Delivered (UniFi)"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      # binary_sensor.doorbell_unifi_package_detected no longer exists (UniFi Protect
+      # moved smart detections to event entities) — repointed 2026-10-08
+      - trigger: state
+        entity_id: event.front_yard_front_door_bell_package
+        not_from: unavailable
+        not_to: unavailable
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.attributes.event_type == 'detected' }}"
+    actions:
+      - action: camera.snapshot
+        target:
+          entity_id: camera.doorbell_unifi_package_camera
+        data:
+          filename: /config/www/front_door_last.jpg
+        continue_on_error: true
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.front_door_last_event
+        data:
+          value: "📦 Package (UniFi) - {{ now().strftime('%-I:%M %p') }}"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "📦 Package at the front door"
+          message: "UniFi package detection"
+          data:
+            tag: "front-door-package"
+            notification_icon: "mdi:package-variant-closed"
+            image: "/local/front_door_last.jpg"
+            clickAction: "/lovelace/front-door-alert"

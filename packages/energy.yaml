@@ -1,0 +1,253 @@
+###############################################################################
+# Energy Package — DTE Residential DYNAMIC PEAK PRICING (DPP) energy + cost
+#
+# 2026-10-13: rebuilt for DPP. The account is on "Residential Dynamic Peak
+#   Pricing" (Sep 24 2026 bill), NOT TOD 3-7 as this package assumed. These
+#   windows reproduce that bill's kWh split exactly (1004.936 / 838.762 /
+#   237.578) when Labor Day is treated as off-peak.
+#
+#   off_peak      : weekdays 23:00-07:00, all weekend, DTE holidays
+#   mid_peak      : weekdays 07:00-15:00 and 19:00-23:00
+#   on_peak       : weekdays 15:00-19:00
+#   critical_peak : on_peak hours while input_boolean.dte_critical_peak_event
+#                   is on (DTE calls events a day ahead; flip it manually)
+#   Holidays (assumed, only Labor Day verified vs bill): New Year's, Memorial
+#   Day, Jul 4, Labor Day, Thanksgiving, Christmas. No "observed" shifting.
+#
+# Prices are ALL-IN $/kWh derived from the bill:
+#   tier supply (capacity + non-capacity)
+#   + PSCR 0.01877 + distribution 0.09726
+#   + other supply/delivery volumetric surcharges (4.42+20.25)/2081.276
+#   x 1.04 MI sales tax
+#   off 0.180662 | mid 0.225392 | on 0.311858 | critical 1.123848 (from $1.05)
+# Fixed per month: $8.50 service x 1.04 + $1.50 LIEAF = $10.34 (0.34/day).
+# Check: Sep 24 bill recomputes to $455.04 vs $455.02 actual.
+# Update the rates in sensor.dte_current_price when DTE changes them
+# (PSCR moves often; a rate case order is expected ~Feb 2027).
+#
+# History: 2026-01-23 created; 2026-05-09 utility_meter+tariff automations;
+#   2026-10-13 DPP rebuild (backup: /config/backups/energy-dpp-*).
+###############################################################################
+
+input_boolean:
+  dte_critical_peak_event:
+    name: "DTE Critical Peak Event Today"
+    icon: mdi:flash-alert
+
+utility_meter:
+  # Master meter — select.dte_tod_meter + one sensor per tariff:
+  #   sensor.dte_tod_meter_{off_peak,mid_peak,on_peak,critical_peak}
+  # (name kept from the TOD era so on/off-peak history continues)
+  dte_tod_meter:
+    source: sensor.main_wh
+    tariffs:
+      - off_peak
+      - mid_peak
+      - on_peak
+      - critical_peak
+
+template:
+  - sensor:
+      - name: "DTE DPP Period"
+        unique_id: dte_dpp_period
+        icon: mdi:clock-time-four-outline
+        state: >
+          {%- set n = now() -%}
+          {%- set m = n.month -%}{%- set dd = n.day -%}
+          {%- set wd = n.weekday() -%}{%- set h = n.hour -%}
+          {%- set holiday = (m == 1 and dd == 1) or (m == 7 and dd == 4)
+               or (m == 12 and dd == 25)
+               or (m == 5 and wd == 0 and dd >= 25)
+               or (m == 9 and wd == 0 and dd <= 7)
+               or (m == 11 and wd == 3 and dd >= 22 and dd <= 28) -%}
+          {%- if wd >= 5 or holiday or h >= 23 or h < 7 -%}off_peak
+          {%- elif h >= 15 and h < 19 -%}
+            {{- 'critical_peak' if is_state('input_boolean.dte_critical_peak_event', 'on') else 'on_peak' -}}
+          {%- else -%}mid_peak
+          {%- endif -%}
+        attributes:
+          holiday: >
+            {%- set n = now() -%}
+            {%- set m = n.month -%}{%- set dd = n.day -%}{%- set wd = n.weekday() -%}
+            {{ (m == 1 and dd == 1) or (m == 7 and dd == 4) or (m == 12 and dd == 25)
+               or (m == 5 and wd == 0 and dd >= 25) or (m == 9 and wd == 0 and dd <= 7)
+               or (m == 11 and wd == 3 and dd >= 22 and dd <= 28) }}
+
+      # Live all-in price — used by the Energy dashboard (grid price entity)
+      - name: "DTE Current Price"
+        unique_id: dte_current_price
+        unit_of_measurement: "USD/kWh"
+        icon: mdi:cash-clock
+        state: >
+          {%- set r = {'off_peak': 0.180662, 'mid_peak': 0.225392,
+                       'on_peak': 0.311858, 'critical_peak': 1.123848} -%}
+          {{ r.get(states('sensor.dte_dpp_period'), 0.225392) }}
+        attributes:
+          off_peak: 0.180662
+          mid_peak: 0.225392
+          on_peak: 0.311858
+          critical_peak: 1.123848
+          fixed_monthly: 10.34
+          rate_source: "DTE bill 2026-09-24 (D1.8 Dynamic Peak Pricing), all-in incl. 4% tax"
+
+      # Homepage chip (Trevor Overview + Emily Dashboard badges)
+      - name: "DTE Energy Status"
+        unique_id: dte_energy_status
+        icon: >
+          {{ {'off_peak': 'mdi:leaf', 'mid_peak': 'mdi:flash',
+              'on_peak': 'mdi:flash-alert', 'critical_peak': 'mdi:alert-octagon'}
+             .get(states('sensor.dte_dpp_period'), 'mdi:flash') }}
+        state: >
+          {{ {'off_peak': 'Off-peak', 'mid_peak': 'Mid-peak',
+              'on_peak': 'Peak', 'critical_peak': 'Critical peak'}
+             .get(states('sensor.dte_dpp_period'), 'Unknown') }}
+        attributes:
+          color: >
+            {{ {'off_peak': 'green', 'mid_peak': 'amber',
+                'on_peak': 'red', 'critical_peak': 'purple'}
+               .get(states('sensor.dte_dpp_period'), 'grey') }}
+          price_cents: "{{ (states('sensor.dte_current_price') | float(0) * 100) | round(1) }}"
+          power_kw: "{{ (states('sensor.main') | float(0) / 1000) | round(1) }}"
+          cost_today: "{{ states('sensor.dte_cost_today') | float(0) | round(2) }}"
+          next_change: >
+            {%- set p = states('sensor.dte_dpp_period') -%}
+            {%- set n = now() -%}{%- set h = n.hour -%}
+            {%- set tmr_wd = (n + timedelta(days=1)).weekday() < 5 -%}
+            {%- if p in ['on_peak', 'critical_peak'] -%}until 7 PM
+            {%- elif p == 'mid_peak' -%}{{ 'peak at 3 PM' if h < 15 else 'off-peak at 11 PM' }}
+            {%- elif n.weekday() < 5 and h < 7 and not state_attr('sensor.dte_dpp_period', 'holiday') -%}until 7 AM
+            {%- elif n.weekday() < 5 and h >= 23 and tmr_wd -%}until 7 AM
+            {%- elif n.weekday() == 4 and h >= 23 -%}all weekend
+            {%- else -%}{{ 'until 7 AM' if tmr_wd else 'all weekend' }}
+            {%- endif -%}
+
+      - name: "DTE Current Tariff"
+        unique_id: dte_current_tariff
+        icon: mdi:cash-clock
+        state: "{{ states('select.dte_tod_meter') }}"
+
+      # Daily / monthly costs = period energy x that tier's price.
+      # (Replaces the old lifetime-cost x fixed-price sensors, which spiked
+      #  every time a price changed.)
+      - name: "Daily Off Peak Cost"
+        unique_id: dte_daily_off_peak_cost
+        default_entity_id: sensor.daily_off_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.daily_off_peak_energy') | float(0) / 1000 * 0.180662) | round(2) }}"
+      - name: "Daily Mid Peak Cost"
+        unique_id: dte_daily_mid_peak_cost
+        default_entity_id: sensor.daily_mid_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.daily_mid_peak_energy') | float(0) / 1000 * 0.225392) | round(2) }}"
+      - name: "Daily On Peak Cost"
+        unique_id: dte_daily_on_peak_cost
+        default_entity_id: sensor.daily_on_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.daily_on_peak_energy') | float(0) / 1000 * 0.311858) | round(2) }}"
+      - name: "Daily Critical Peak Cost"
+        unique_id: dte_daily_critical_peak_cost
+        default_entity_id: sensor.daily_critical_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.daily_critical_peak_energy') | float(0) / 1000 * 1.123848) | round(2) }}"
+
+      - name: "Monthly Off Peak Cost"
+        unique_id: dte_monthly_off_peak_cost
+        default_entity_id: sensor.monthly_off_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.monthly_off_peak_energy') | float(0) / 1000 * 0.180662) | round(2) }}"
+      - name: "Monthly Mid Peak Cost"
+        unique_id: dte_monthly_mid_peak_cost
+        default_entity_id: sensor.monthly_mid_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.monthly_mid_peak_energy') | float(0) / 1000 * 0.225392) | round(2) }}"
+      - name: "Monthly On Peak Cost"
+        unique_id: dte_monthly_on_peak_cost
+        default_entity_id: sensor.monthly_on_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.monthly_on_peak_energy') | float(0) / 1000 * 0.311858) | round(2) }}"
+      - name: "Monthly Critical Peak Cost"
+        unique_id: dte_monthly_critical_peak_cost
+        default_entity_id: sensor.monthly_critical_peak_cost
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        state: "{{ (states('sensor.monthly_critical_peak_energy') | float(0) / 1000 * 1.123848) | round(2) }}"
+
+      - name: "DTE Cost Today"
+        unique_id: dte_cost_today
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash
+        state: >
+          {{ (states('sensor.daily_off_peak_cost') | float(0)
+              + states('sensor.daily_mid_peak_cost') | float(0)
+              + states('sensor.daily_on_peak_cost') | float(0)
+              + states('sensor.daily_critical_peak_cost') | float(0)
+              + 0.34) | round(2) }}
+      - name: "DTE Cost This Month"
+        unique_id: dte_cost_this_month
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-multiple
+        state: >
+          {{ (states('sensor.monthly_off_peak_cost') | float(0)
+              + states('sensor.monthly_mid_peak_cost') | float(0)
+              + states('sensor.monthly_on_peak_cost') | float(0)
+              + states('sensor.monthly_critical_peak_cost') | float(0)
+              + 10.34) | round(2) }}
+
+automation:
+  - id: dte_dpp_set_tariff_20261013
+    alias: "DTE DPP -> set utility meter tariff"
+    description: "Keeps select.dte_tod_meter on the current DPP period (package energy.yaml)"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.dte_dpp_period
+        not_to: [unknown, unavailable]
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ states('sensor.dte_dpp_period') in state_attr('select.dte_tod_meter', 'options')
+             and states('sensor.dte_dpp_period') != states('select.dte_tod_meter') }}
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.dte_tod_meter
+        data:
+          option: "{{ states('sensor.dte_dpp_period') }}"
+
+  - id: dte_dpp_critical_event_reset_20261013
+    alias: "DTE DPP -> clear critical peak flag after 19:00"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "19:01:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.dte_critical_peak_event
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dte_critical_peak_event

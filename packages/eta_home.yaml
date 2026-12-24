@@ -1,0 +1,575 @@
+###############################################################################
+# ETA Home Package
+# Broadcast ETA, track Trevor's trip home with LIVE updates
+# Created: 2026-02-09
+# Upgraded: 2026-07-13 — 1-min live updates + progress + GPS triggers
+# 2026-11-16: recipients are now Adri (iPhone) + Emily (+ Marcia when home);
+#             Carolina removed (no longer the au pair).
+#
+# Triggers:
+#   1. Auto-ask when leaving TADco (after 2 PM on weekdays)
+#   2. Manual: run script.announce_eta_home (scripts.yaml) or script.eta_live_push
+#
+# Live notification stack:
+#   - Android 16+: Live Update (pinned shade / AOD / status-bar chip + chronometer)
+#   - iOS 17.2+: Live Activity when Companion Labs/TestFlight enabled (same live_update field)
+#   - Updates every 1 minute + on phone GPS move while tracking
+#   - Forces Waze refresh before each push for fresher ETA
+#   - Trip progress bar from start distance → remaining
+#   - Auto-clears when Trevor arrives / cancel / 2h timeout
+###############################################################################
+
+input_boolean:
+  eta_tracking_active:
+    name: "ETA Tracking Active"
+    icon: mdi:car-arrow-right
+
+input_number:
+  eta_trip_start_distance:
+    name: "ETA Trip Start Distance"
+    icon: mdi:map-marker-distance
+    min: 0
+    max: 500
+    step: 0.1
+    unit_of_measurement: "mi"
+    mode: box
+  eta_trip_start_minutes:
+    name: "ETA Trip Start Minutes"
+    icon: mdi:timer-outline
+    min: 0
+    max: 600
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+
+###############################################################################
+# Scripts — shared live push (used by automations; works even if scripts.yaml
+# still has the older announce_eta_home entry point)
+###############################################################################
+script:
+  eta_live_push:
+    alias: "ETA Live Push"
+    description: "Refresh Waze, then push/update live ETA notifications (same tag = in-place)"
+    icon: mdi:car-clock
+    mode: single
+    fields:
+      is_start:
+        name: Is start of trip
+        description: True = first alert (time-sensitive / high). False = quiet live update.
+        required: false
+        default: false
+        selector:
+          boolean:
+    sequence:
+      # Fresh traffic ETA from Waze (default integration poll is slow)
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.waze_trevor_to_home
+      - delay:
+          seconds: 2
+      - variables:
+          is_start: "{{ is_start | default(false) | bool }}"
+          eta_minutes: "{{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }}"
+          eta_distance: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }}"
+          eta_route: "{{ state_attr('sensor.waze_trevor_to_home', 'route') | default('usual route') }}"
+          maps_url: "https://www.google.com/maps?q={{ state_attr('person.trevor_duke', 'latitude') }},{{ state_attr('person.trevor_duke', 'longitude') }}"
+          geocoded: "{{ states('sensor.trevor_pixel_10_pro_fold_geocoded_location') | default('unknown location') }}"
+          eta_secs: "{{ [1, (states('sensor.waze_trevor_to_home') | float(0) | round(0) | int) * 60] | max }}"
+          arrive_clock: "{{ (now().timestamp() + ([1, (states('sensor.waze_trevor_to_home') | float(0) | round(0) | int) * 60] | max)) | timestamp_custom('%-I:%M %p') }}"
+          start_dist: "{{ states('input_number.eta_trip_start_distance') | float(0) }}"
+          curr_dist: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) }}"
+          # Trip progress 0–99 while en route; bar fills as miles drop
+          progress_pct: >-
+            {% set s = states('input_number.eta_trip_start_distance') | float(0) %}
+            {% set c = state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) %}
+            {% if s > 0.2 %}
+              {{ [[0, ((s - c) / s * 100) | round(0) | int] | max, 99] | min }}
+            {% else %}
+              0
+            {% endif %}
+          speed_mph: >-
+            {% set sp = state_attr('device_tracker.trevor_pixel_10_pro_fold', 'speed') %}
+            {% if sp is number and sp | float(0) > 0 %}
+              {{ (sp | float * 2.23694) | round(0) }}
+            {% else %}
+              —
+            {% endif %}
+          map_img: >-
+            https://static-maps.yandex.ru/1.x/?ll={{ state_attr('person.trevor_duke', 'longitude') }},{{ state_attr('person.trevor_duke', 'latitude') }}&z=12&size=520,280&l=map&pt={{ state_attr('person.trevor_duke', 'longitude') }},{{ state_attr('person.trevor_duke', 'latitude') }},pm2rdm
+          title_family: >-
+            {% if is_start | default(false) | bool %}
+              🚗 Trevor is heading home
+            {% else %}
+              🚗 Trevor — {{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }} min away
+            {% endif %}
+          body_family: >-
+            {{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }} mi via {{ state_attr('sensor.waze_trevor_to_home', 'route') | default('usual route') }}
+            • ~{{ (now().timestamp() + ([1, (states('sensor.waze_trevor_to_home') | float(0) | round(0) | int) * 60] | max)) | timestamp_custom('%-I:%M %p') }}
+            • {{ states('sensor.trevor_pixel_10_pro_fold_geocoded_location') | default('en route') }}
+
+      # Capture trip baseline on start (for progress bar)
+      - if:
+          - condition: template
+            value_template: "{{ is_start | default(false) | bool }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.eta_trip_start_distance
+            data:
+              value: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.eta_trip_start_minutes
+            data:
+              value: "{{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }}"
+
+      - action: persistent_notification.create
+        data:
+          notification_id: "trevor_eta_home"
+          title: "🚗 Trevor is heading home"
+          message: >-
+            **ETA:** {{ eta_minutes }} min ({{ eta_distance }} mi) · arrive ~{{ arrive_clock }}
+            **Route:** {{ eta_route }}
+            **Near:** {{ geocoded }}
+            **Progress:** {{ progress_pct }}%
+            **Updated:** {{ now().strftime('%-I:%M %p') }}
+
+            [📍 Live map]({{ maps_url }})
+
+      # ------------------------------------------------------------------
+      # Adri — iPhone (au pair; replaced Carolina 2026-11-16)
+      # live_update → Live Activity (Labs/TestFlight) or rich lock-screen
+      # ------------------------------------------------------------------
+      - action: notify.mobile_app_adris_iphone
+        data:
+          title: "{{ title_family }}"
+          message: "{{ body_family }}"
+          data:
+            tag: "trevor-eta-home"
+            group: "eta"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            progress: "{{ progress_pct }}"
+            progress_max: 100
+            subtitle: "{{ eta_distance }} mi · {{ progress_pct }}%"
+            url: "{{ maps_url }}"
+            notification_icon: "mdi:car-arrow-right"
+            notification_icon_color: "#03A9F4"
+            color: "#03A9F4"
+            progress_bar_color: "#03A9F4"
+            background_color: "#0B1E2D"
+            text_color: "#F5FBFF"
+            silent: "{{ not (is_start | default(false) | bool) }}"
+            attachment:
+              url: "{{ map_img }}"
+              content-type: "image/png"
+            push:
+              interruption-level: "{{ 'time-sensitive' if (is_start | default(false) | bool) else 'passive' }}"
+              sound: "{{ 'default' if (is_start | default(false) | bool) else 'none' }}"
+            actions:
+              - action: "ETA_DISMISS"
+                title: "👍 Got it"
+
+      # ------------------------------------------------------------------
+      # Emily — Pixel (Android 16 Live Update)
+      # ------------------------------------------------------------------
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          title: "{{ title_family }}"
+          message: "{{ body_family }}"
+          data:
+            tag: "trevor-eta-home"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            progress: "{{ progress_pct }}"
+            progress_max: 100
+            sticky: "true"
+            notification_icon: "mdi:car-arrow-right"
+            notification_icon_color: "#03A9F4"
+            color: "#03A9F4"
+            progress_bar_color: "#03A9F4"
+            importance: "{{ 'high' if (is_start | default(false) | bool) else 'low' }}"
+            channel: "ETA Updates"
+            alert_once: true
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "ETA_DISMISS"
+                title: "👍 Got it"
+
+      # ------------------------------------------------------------------
+      # Marcia — Galaxy S23 (only when she is at the house)
+      # ------------------------------------------------------------------
+      - if:
+          - condition: zone
+            entity_id: person.marcia
+            zone: zone.home
+        then:
+          - action: notify.mobile_app_marcia_sm_s911u
+            data:
+              title: "{{ title_family }}"
+              message: "{{ body_family }}"
+              data:
+                tag: "trevor-eta-home"
+                live_update: true
+                critical_text: "{{ eta_minutes }} min"
+                chronometer: true
+                when: "{{ eta_secs }}"
+                when_relative: true
+                progress: "{{ progress_pct }}"
+                progress_max: 100
+                sticky: "true"
+                notification_icon: "mdi:car-arrow-right"
+                notification_icon_color: "#03A9F4"
+                color: "#03A9F4"
+                progress_bar_color: "#03A9F4"
+                importance: "{{ 'high' if (is_start | default(false) | bool) else 'low' }}"
+                channel: "ETA Updates"
+                alert_once: true
+                clickAction: "{{ maps_url }}"
+                actions:
+                  - action: "ETA_DISMISS"
+                    title: "👍 Got it"
+
+      # ------------------------------------------------------------------
+      # Trevor — Pixel Fold (own live chip + cancel)
+      # ------------------------------------------------------------------
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🏠 Heading home — {{ eta_minutes }} min"
+          message: >-
+            Live with Adri & Emily{% if is_state('person.marcia', 'home') or is_state('person.marcia', '28582 Westbrook') %} & Marcia{% endif %} · {{ eta_distance }} mi · {{ progress_pct }}% · {{ geocoded }}
+          data:
+            tag: "trevor-eta-self"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            progress: "{{ progress_pct }}"
+            progress_max: 100
+            sticky: "true"
+            notification_icon: "mdi:car-arrow-right"
+            notification_icon_color: "#03A9F4"
+            color: "#03A9F4"
+            progress_bar_color: "#03A9F4"
+            importance: low
+            channel: "ETA Updates"
+            alert_once: true
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "ETA_CANCEL"
+                title: "❌ Cancel tracking"
+
+###############################################################################
+# Automations
+###############################################################################
+automation:
+  # =========================================================================
+  # Auto-ask when leaving TADco (weekdays after 2 PM)
+  # =========================================================================
+  - id: eta_ask_when_leaving_work
+    alias: "ETA - Ask When Leaving Work"
+    description: "When Trevor leaves TADco after 2 PM on weekdays, ask if he wants to send ETA"
+    triggers:
+      - trigger: zone
+        entity_id: person.trevor_duke
+        zone: zone.tadco
+        event: leave
+    conditions:
+      - condition: time
+        weekday:
+          - mon
+          - tue
+          - wed
+          - thu
+          - fri
+      - condition: time
+        after: "14:00:00"
+      - condition: state
+        entity_id: input_boolean.eta_tracking_active
+        state: "off"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🏠 Heading home?"
+          message: >-
+            You left the office. Send live ETA to Adri & Emily{% if is_state('person.marcia', 'home') or is_state('person.marcia', '28582 Westbrook') %} & Marcia{% endif %}?
+            ({{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }} min via {{ state_attr('sensor.waze_trevor_to_home', 'route') | default('usual route') }})
+          data:
+            tag: "eta-ask"
+            notification_icon: "mdi:home-clock"
+            importance: high
+            sticky: false
+            timeout: 600
+            actions:
+              - action: "ETA_SEND_YES"
+                title: "✅ Yes, send ETA"
+              - action: "ETA_SEND_NO"
+                title: "❌ No"
+
+  - id: eta_ask_confirmed
+    alias: "ETA - Ask Confirmed"
+    description: "Trevor confirmed sending ETA from leave-work notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "ETA_SEND_YES"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "eta-ask"
+      # Tracking-on automation owns the live start push (avoids double-send)
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.eta_tracking_active
+
+  - id: eta_ask_declined
+    alias: "ETA - Ask Declined"
+    description: "Trevor declined sending ETA"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "ETA_SEND_NO"
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "eta-ask"
+
+  # =========================================================================
+  # When tracking turns on (dashboard / old script.announce_eta_home / yes button)
+  # Capture baseline + ensure a rich live start push lands
+  # =========================================================================
+  - id: eta_tracking_started
+    alias: "ETA Tracker - Started"
+    description: "On tracking enable: baseline trip distance and ensure live start notification"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.eta_tracking_active
+        to: "on"
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.waze_trevor_to_home
+      - delay:
+          seconds: 2
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.eta_trip_start_distance
+        data:
+          value: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.eta_trip_start_minutes
+        data:
+          value: "{{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }}"
+      # Re-push rich live payload so even the legacy announce_eta_home
+      # entry point upgrades into Live Update / Live Activity (same tags)
+      - delay:
+          seconds: 1
+      - action: script.eta_live_push
+        data:
+          is_start: true
+
+  # LIVE updates live in automations.yaml (id: eta_tracker_update) → script.eta_live_push
+
+  # =========================================================================
+  # Trevor arrived home
+  # =========================================================================
+  - id: eta_tracker_arrived
+    alias: "ETA Tracker - Trevor Arrived Home"
+    description: "Announce arrival and clear all ETA notifications"
+    triggers:
+      - trigger: zone
+        entity_id: person.trevor_duke
+        zone: zone.home
+        event: enter
+    conditions:
+      - condition: state
+        entity_id: input_boolean.eta_tracking_active
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.eta_tracking_active
+
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "trevor_eta_home"
+
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-self"
+
+      - action: notify.mobile_app_adris_iphone
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+
+      - action: notify.mobile_app_marcia_sm_s911u
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+
+      - action: notify.mobile_app_adris_iphone
+        data:
+          title: "🏠 Trevor is home!"
+          message: "Trevor has arrived."
+          data:
+            group: "eta"
+            push:
+              interruption-level: active
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          title: "🏠 Trevor is home!"
+          message: "Trevor has arrived."
+          data:
+            notification_icon: "mdi:home-account"
+            importance: default
+            timeout: 300
+
+      - if:
+          - condition: zone
+            entity_id: person.marcia
+            zone: zone.home
+        then:
+          - action: notify.mobile_app_marcia_sm_s911u
+            data:
+              title: "🏠 Trevor is home!"
+              message: "Trevor has arrived."
+              data:
+                notification_icon: "mdi:home-account"
+                importance: default
+                timeout: 300
+
+  - id: eta_tracker_dismiss
+    alias: "ETA Tracker - Dismiss"
+    description: "Handle dismiss action from recipient notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "ETA_DISMISS"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.eta_tracking_active
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "trevor_eta_home"
+      - action: notify.mobile_app_adris_iphone
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_marcia_sm_s911u
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-self"
+
+  - id: eta_tracker_cancel
+    alias: "ETA Tracker - Cancel by Trevor"
+    description: "Trevor cancelled tracking from his notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "ETA_CANCEL"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.eta_tracking_active
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "trevor_eta_home"
+      - action: notify.mobile_app_adris_iphone
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_marcia_sm_s911u
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-self"
+
+  - id: eta_tracker_timeout
+    alias: "ETA Tracker - Timeout"
+    description: "Auto-cancel tracking after 2 hours as a safety measure"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.eta_tracking_active
+        to: "on"
+        for:
+          hours: 2
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.eta_tracking_active
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "trevor_eta_home"
+      - action: notify.mobile_app_adris_iphone
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_marcia_sm_s911u
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-home"
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "trevor-eta-self"

@@ -1,0 +1,51 @@
+###############################################################################
+# Upstairs: all lights off (one-tap tile on Adri's dashboard, Home view)
+#
+# Floor "Upstairs" = Adri's Room (area carolina_bedroom), Upstairs Bathroom,
+# Upstairs Lounge. The nursery is on the MAIN floor and is NOT included.
+#
+# Explicit list on purpose (not floor_id targeting): the upstairs areas also
+# hold things that must not be switched off:
+#   - light.upstairs_lounge_loghts_kauf_rgb_sw_big_light / _small_light are
+#     the KAUF paddle LEDs (crib status / cry strobe / presence, see
+#     packages/adri_lounge_switch.yaml), not room lights
+#   - light.adri_bedroom_atom_lite_status_led, Apollo AIR-1 RGB = status LEDs
+#   - switch.ns_test_relay_1/2 = permanent power for the Adri ceiling bulbs
+#   - plugs, space heater, A/C, bathroom fan
+# Unavailable entities are skipped by HA; continue_on_error keeps one
+# unresponsive Zigbee/Z-Wave device from stopping the rest.
+###############################################################################
+
+script:
+  upstairs_lights_off:
+    alias: "Upstairs — all lights off"
+    description: >-
+      Turns off every light upstairs: Adri's room, upstairs bathroom
+      (including the heat lamp) and the upstairs lounge / stairs.
+    icon: mdi:lightbulb-group-off
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - action: light.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            # Adri's room (group = the 4 ceiling Hue bulbs + bedside lamp)
+            - light.adri_bedroom_lights
+            - light.adri_bedside_lamp
+            - light.invisoutlet_light_3_2  # nightlight
+            # Upstairs bathroom
+            - light.jasco_products_43080  # vanity
+            - light.upstairs_bath_left_nightlight
+            - light.upstairs_bath_nightlight_heat  # nightlight (ZEN30 dimmer)
+            # Lounge / stairs
+            - light.signify_netherlands_b_v_lwb006  # top of stairs (capped)
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            - switch.upstairs_lounge_middle_lights_switch  # Adri closet light
+            - switch.upstairs_bath_nightlight_heat  # bathroom heat lamp
+            - switch.upstairs_lounge_loghts_kauf_rgb_sw  # lounge lights relay
+            - switch.mancave_east_lights_switch  # playroom nook
+            - switch.upstairs_lounge_center_lights_on_off  # lounge center

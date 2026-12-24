@@ -1,0 +1,82 @@
+###############################################################################
+# Family ETA: how far Trevor and Emily are from home, from their phones.
+# Created 2026-11-16 for Adri's dashboard (dashboard-adri > Home, section
+# "Trevor & Emily": one tile per person + a map while someone is away).
+#
+# Drive times come from the Waze Travel Time integration (UI config entries,
+# origin = person.*, destination = the house, refreshed every 5 min):
+#   sensor.waze_trevor_to_home   entry "trevor waze to home"
+#   sensor.emily_waze_to_home    entry "emily waze to home"
+# While Trevor shares a live ETA (input_boolean.eta_tracking_active,
+# packages/eta_home.yaml) his Waze sensor refreshes every minute and his tile
+# says "On the way".
+#
+# A Waze time is the drive time IF they left now, not a promise that they are
+# coming, so the tile says "15 min away" (plus the place when they are in a
+# zone, e.g. "15 min away · TADco") and only Trevor's live share says
+# "On the way".
+###############################################################################
+template:
+  - sensor:
+      - name: "Trevor ETA home"
+        unique_id: family_eta_trevor_home
+        icon: mdi:car-clock
+        picture: "{{ state_attr('person.trevor_duke', 'entity_picture') }}"
+        state: >-
+          {%- set p = states('person.trevor_duke') -%}
+          {%- set w = states('sensor.waze_trevor_to_home') -%}
+          {%- set away = p in ['not_home', 'unknown', 'unavailable'] -%}
+          {%- if p == 'home' -%}
+            Home
+          {%- elif not is_number(w) -%}
+            {{ 'Away' if away else 'At ' ~ p }}
+          {%- else -%}
+            {%- set m = [1, w | float(0) | round(0) | int] | max -%}
+            {%- if is_state('input_boolean.eta_tracking_active', 'on') -%}
+              {%- set t = now() + timedelta(minutes=m) -%}
+              On the way · {{ m }} min (~{{ t.strftime('%-I:%M %p') }})
+            {%- else -%}
+              {{ m }} min away{{ '' if away else ' · ' ~ p }}
+            {%- endif -%}
+          {%- endif -%}
+        attributes:
+          minutes: >-
+            {%- set w = states('sensor.waze_trevor_to_home') -%}
+            {%- set h = is_state('person.trevor_duke', 'home') -%}
+            {{ (w | float(0) | round(0) | int)
+               if is_number(w) and not h else none }}
+          miles: >-
+            {%- set d = state_attr('sensor.waze_trevor_to_home', 'distance') -%}
+            {%- set h = is_state('person.trevor_duke', 'home') -%}
+            {{ (d | float(0) | round(1))
+               if is_number(d) and not h else none }}
+          sharing_eta: >-
+            {{ is_state('input_boolean.eta_tracking_active', 'on') }}
+
+      - name: "Emily ETA home"
+        unique_id: family_eta_emily_home
+        icon: mdi:car-clock
+        picture: "{{ state_attr('person.emily', 'entity_picture') }}"
+        state: >-
+          {%- set p = states('person.emily') -%}
+          {%- set w = states('sensor.emily_waze_to_home') -%}
+          {%- set away = p in ['not_home', 'unknown', 'unavailable'] -%}
+          {%- if p == 'home' -%}
+            Home
+          {%- elif not is_number(w) -%}
+            {{ 'Away' if away else 'At ' ~ p }}
+          {%- else -%}
+            {%- set m = [1, w | float(0) | round(0) | int] | max -%}
+            {{ m }} min away{{ '' if away else ' · ' ~ p }}
+          {%- endif -%}
+        attributes:
+          minutes: >-
+            {%- set w = states('sensor.emily_waze_to_home') -%}
+            {%- set h = is_state('person.emily', 'home') -%}
+            {{ (w | float(0) | round(0) | int)
+               if is_number(w) and not h else none }}
+          miles: >-
+            {%- set d = state_attr('sensor.emily_waze_to_home', 'distance') -%}
+            {%- set h = is_state('person.emily', 'home') -%}
+            {{ (d | float(0) | round(1))
+               if is_number(d) and not h else none }}

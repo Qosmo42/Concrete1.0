@@ -1,0 +1,251 @@
+esphome:
+  name: m5paper-s3
+  friendly_name: M5Paper S3
+  platformio_options:
+    build_flags: "-DBOARD_HAS_PSRAM"
+  libraries:
+    - EPDIY=https://github.com/Frogy76/epdiy
+  on_boot:
+    then:
+      - delay: 3s
+      - component.update: epaper
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    version: latest
+    sdkconfig_options:
+      CONFIG_EPD_OUTPUT_LUT_ASSEMBLY: "y"
+      CONFIG_ESP32S3_INSTRUCTION_SET_AI_DSP: "y"
+      CONFIG_ESP32S3_VECTOR_INSTRUCTIONS_SUPPORT: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  encryption:
+    key: !secret m5paper_s3_api_key
+  reboot_timeout: 6h
+
+ota:
+  - platform: esphome
+    password: !secret m5paper_s3_ota_password
+
+wifi:
+  networks:
+    - ssid: "Trev p9p"
+      password: !secret wifi_trev_p9p_password
+    - ssid: "Trevor ipad10"
+      password: !secret wifi_trevor_ipad10_password
+    - ssid: "28582westbrook"
+      password: !secret wifi_password
+  reboot_timeout: 6h
+  ap:
+    ssid: "M5Paper Fallback"
+    password: !secret m5paper_s3_ap_password
+
+captive_portal:
+
+external_components:
+  - source: github://patrick3399/esphome_components
+
+# ── I2C (Touch GT911 + RTC PCF8563) ─────────────────────────────────────────
+i2c:
+  sda: GPIO41
+  scl: GPIO42
+  scan: true
+  id: bus_internal
+  frequency: 200kHz
+
+# ── Touchscreen ──────────────────────────────────────────────────────────────
+touchscreen:
+  platform: gt911
+  id: ts
+  interrupt_pin: GPIO48
+  transform:
+    mirror_x: true
+    mirror_y: true
+    swap_xy: false
+  on_touch:
+    - lambda: |-
+        ESP_LOGI("touch", "Touch at x=%d y=%d", touch.x, touch.y);
+    - component.update: epaper
+
+# ── RTC + Time ───────────────────────────────────────────────────────────────
+time:
+  - platform: pcf8563
+    id: rtc_time
+    address: 0x51
+    timezone: America/Chicago
+    update_interval: never
+
+  - platform: homeassistant
+    id: ha_time
+    timezone: America/Chicago
+    update_interval: 1h
+    on_time_sync:
+      then:
+        pcf8563.write_time:
+          id: rtc_time
+    on_time:
+      - seconds: 0
+        minutes: /5
+        then:
+          - component.update: epaper
+
+# ── Sensors ──────────────────────────────────────────────────────────────────
+sensor:
+  - platform: adc
+    pin: GPIO3
+    name: "Battery Voltage"
+    id: battery_voltage
+    update_interval: 60s
+    attenuation: 12db
+    filters:
+      - multiply: 2.0
+
+  - platform: template
+    name: "Battery Level"
+    id: battery_level
+    unit_of_measurement: "%"
+    device_class: battery
+    icon: "mdi:battery"
+    lambda: 'return id(battery_voltage).state;'
+    update_interval: 60s
+    filters:
+      - calibrate_linear:
+          - 4.15 -> 100.0
+          - 3.30 -> 0.0
+      - clamp:
+          min_value: 0
+          max_value: 100
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO4
+      inverted: true
+    name: "Charging"
+    device_class: battery_charging
+
+# ── Fonts ─────────────────────────────────────────────────────────────────────
+font:
+  - file: "gfonts://Roboto@700"
+    id: font_date
+    size: 28
+  - file: "gfonts://Roboto@700"
+    id: font_big
+    size: 52
+  - file: "gfonts://Roboto@700"
+    id: font_mid
+    size: 22
+  - file: "gfonts://Roboto@700"
+    id: font_small
+    size: 18
+  - file: "gfonts://Roboto"
+    id: font_label
+    size: 14
+
+# ── Display (ED047TC2 via I80 parallel, 960×540 landscape) ───────────────────
+display:
+  - platform: ed047tc1
+    id: epaper
+    pwr_pin: GPIO45
+    bst_en_pin: GPIO46
+    xstl_pin: GPIO13
+    xle_pin: GPIO15
+    spv_pin: GPIO17
+    ckv_pin: GPIO18
+    pclk_pin: GPIO16
+    d0_pin: GPIO6
+    d1_pin: GPIO14
+    d2_pin: GPIO7
+    d3_pin: GPIO12
+    d4_pin: GPIO9
+    d5_pin: GPIO11
+    d6_pin: GPIO8
+    d7_pin: GPIO10
+    rotation: 90
+    update_interval: never
+    lambda: |-
+      // Display canvas: 540 wide × 960 tall (portrait, rotation:90 swaps dims)
+      const int W = 540;
+      const int H = 960;
+
+      // ── Mock recipe data (DukeCook sample) ───────────────────────────
+      const char *recipe_name = "Classic Beef Stew";
+      const char *recipe_meta = "Serves 6  |  Prep 20 min  |  Cook 2.5 hr";
+
+      const char *ingredients[] = {
+        "2 lbs beef chuck, cubed",
+        "4 medium carrots, sliced",
+        "3 Yukon Gold potatoes, cubed",
+        "1 large onion, diced",
+        "3 garlic cloves, minced",
+        "3 cups beef broth",
+        "2 tbsp tomato paste",
+        "1 tsp fresh thyme",
+      };
+      const char *steps[] = {
+        "Season beef with salt and pepper.",
+        "Brown in batches over high heat.",
+        "Saute onion and garlic until soft.",
+        "Stir in tomato paste; cook 2 min.",
+        "Add broth; return beef to pot.",
+        "Simmer covered for 1 hour.",
+        "Add vegetables; cook 30 min more.",
+        "Season to taste and serve hot.",
+      };
+
+      // ── Header ────────────────────────────────────────────────────────
+      auto now = id(ha_time).now();
+      if (!now.is_valid()) now = id(rtc_time).now();
+      if (now.is_valid()) {
+        struct tm ti = now.to_c_tm();
+        char time_str[10];
+        strftime(time_str, sizeof(time_str), "%I:%M %p", &ti);
+        it.printf(16, 12, id(font_date), TextAlign::TOP_LEFT, "%s", time_str);
+
+        const char *months[] = {"Jan","Feb","Mar","Apr","May","Jun",
+                                "Jul","Aug","Sep","Oct","Nov","Dec"};
+        it.printf(W - 16, 12, id(font_date), TextAlign::TOP_RIGHT,
+                  "%s %d", months[ti.tm_mon], ti.tm_mday);
+      }
+      it.printf(W / 2, 12, id(font_date), TextAlign::TOP_CENTER, "DukeCook");
+      it.filled_rectangle(0, 50, W, 2);
+
+      // ── Recipe title & meta ───────────────────────────────────────────
+      it.printf(20, 62, id(font_big), TextAlign::TOP_LEFT, "%s", recipe_name);
+      it.printf(20, 126, id(font_small), TextAlign::TOP_LEFT, "%s", recipe_meta);
+      it.filled_rectangle(0, 154, W, 2);
+
+      // ── Ingredients ───────────────────────────────────────────────────
+      it.printf(20, 164, id(font_mid), TextAlign::TOP_LEFT, "INGREDIENTS");
+      it.filled_rectangle(20, 189, 200, 1);
+      for (int i = 0; i < 8; i++) {
+        it.printf(20, 197 + i * 32, id(font_small), TextAlign::TOP_LEFT,
+                  "- %s", ingredients[i]);
+      }
+      it.filled_rectangle(0, 454, W, 2);
+
+      // ── Instructions ──────────────────────────────────────────────────
+      it.printf(20, 464, id(font_mid), TextAlign::TOP_LEFT, "INSTRUCTIONS");
+      it.filled_rectangle(20, 489, 220, 1);
+      for (int i = 0; i < 8; i++) {
+        it.printf(20, 497 + i * 32, id(font_small), TextAlign::TOP_LEFT,
+                  "%d. %s", i + 1, steps[i]);
+      }
+
+      // ── Footer (bottom of 960px display) ─────────────────────────────
+      it.filled_rectangle(0, 932, W, 2);
+      it.printf(16, 944, id(font_label),
+                "Battery: %.0f%%  (%.2fV)", id(battery_level).state, id(battery_voltage).state);
+      it.printf(W - 16, 944, id(font_label), TextAlign::TOP_RIGHT, "cook.trevorduke.com");

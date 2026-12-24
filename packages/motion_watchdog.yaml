@@ -1,0 +1,123 @@
+###############################################################################
+# Motion sensor watchdog (2026-10-25)
+# sensor.motion_watchdog remembers the last time each motion sensor reported motion
+# (restart-proof: trigger-based template entities restore their attributes).
+# A sensor is "down" when it has not reported motion for 7 days (14 for rooms that
+# are legitimately quiet) - covers offline/dead batteries, unpaired, stuck-on and
+# blocked/covered sensors. Phone alert at 9:00 only for NEWLY down sensors; a sensor
+# that recovers and fails again alerts again.
+#   Seed history: event motion_watchdog_seed {last_on: {entity: iso_ts}}
+#   Add a sensor: add it to the list below (anchor mw_sensors).
+###############################################################################
+template:
+  - triggers:
+      - trigger: state
+        entity_id: &mw_sensors
+          - binary_sensor.hall_motion
+          - binary_sensor.basement_stair_motion
+          - binary_sensor.garage_motion
+          - binary_sensor.laundry_motion
+          - binary_sensor.workshop_motion
+          - binary_sensor.office_pir_occupancy
+          - binary_sensor.zwave_pir_occupancy_motion_detection
+          - binary_sensor.dining_room_occupancy
+          - binary_sensor.screek_kitchen_screek_2a_352990_any_presence
+          - binary_sensor.screek_guest_bath_screek_any_presence
+          - binary_sensor.master_bath_apollo_radar_zone_occupancy
+          - binary_sensor.living_room_aqara_motion_motion_2
+          - binary_sensor.master_bedroom_motion
+          - binary_sensor.nursery_q_sensor_motion_detection
+          - binary_sensor.adri_bathroom_pir_motion
+          - binary_sensor.ikea_of_sweden_vallhorn_wireless_motion_sensor
+          - binary_sensor.invisoutlet_occupancy_2
+          - binary_sensor.breezeway_motion
+          - binary_sensor.she_shed_hue_motion_motion
+          - binary_sensor.master_bathroom_presence_presence
+          - binary_sensor.screek_human_presence_sensor_1w_7c2234_presence
+          - binary_sensor.screek_human_presence_sensor_1w_7b0b08_presence
+          - binary_sensor.lumi_lumi_sensor_motion_aq2_821ef807_occupancy
+          - binary_sensor.master_bath_motion_35zh_ias_zone
+          - binary_sensor.lumi_lumi_sensor_motion_aq2_motion
+          - binary_sensor.workout_area_motion_motion_2
+        to: 'on'
+        id: motion
+      - trigger: event
+        event_type: motion_watchdog_seed
+        id: seed
+      - trigger: event
+        event_type: motion_watchdog_notified
+        id: notified
+      - trigger: time_pattern
+        minutes: 7
+        id: tick
+      - trigger: homeassistant
+        event: start
+        id: tick
+    actions:
+      - variables:
+          tracked: *mw_sensors
+          default_days: 7
+          quiet_days:
+            binary_sensor.workshop_motion: 14
+            binary_sensor.basement_stair_motion: 14
+          since: "{{ state_attr('sensor.motion_watchdog', 'tracking_since') or now().isoformat() }}"
+          prev: "{{ state_attr('sensor.motion_watchdog', 'last_on') or {} }}"
+      - variables:
+          last_on: >-
+            {% set d = dict(prev) %}
+            {% if trigger.id == 'motion' %}{% set d = dict(d, **{trigger.entity_id: now().isoformat()}) %}
+            {% elif trigger.id == 'seed' %}{% set d = dict(d, **trigger.event.data.last_on) %}{% endif %}
+            {{ d }}
+          notified: >-
+            {% if trigger.id == 'notified' %}{{ trigger.event.data.entities | list }}
+            {% else %}{{ state_attr('sensor.motion_watchdog', 'notified') or [] }}{% endif %}
+      - variables:
+          stale: >-
+            {% set ns = namespace(s=[]) %}
+            {% for e in tracked %}
+              {% set t = as_timestamp(last_on.get(e, since), 0) %}
+              {% if now().timestamp() - t > quiet_days.get(e, default_days) * 86400 %}{% set ns.s = ns.s + [e] %}{% endif %}
+            {% endfor %}
+            {{ ns.s }}
+    sensor:
+      - name: Motion Watchdog
+        unique_id: motion_watchdog
+        icon: mdi:motion-sensor-off
+        state: "{{ stale | count }}"
+        attributes:
+          tracking_since: "{{ since }}"
+          tracked: "{{ tracked | count }}"
+          stale: "{{ stale }}"
+          new: "{{ stale | reject('in', notified) | list }}"
+          notified: "{{ notified }}"
+          last_on: "{{ last_on }}"
+
+automation:
+  - id: motion_watchdog_daily_alert
+    alias: Motion Watchdog - alert when a motion sensor stops working
+    mode: single
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    actions:
+      - variables:
+          stale: "{{ state_attr('sensor.motion_watchdog', 'stale') or [] }}"
+          new: "{{ state_attr('sensor.motion_watchdog', 'new') or [] }}"
+          last_on: "{{ state_attr('sensor.motion_watchdog', 'last_on') or {} }}"
+      - if: "{{ new | count > 0 }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "Motion sensor{{ 's' if new | count > 1 else '' }} not working"
+              message: >-
+                {% for e in new -%}
+                {{ state_attr(e, 'friendly_name') or e }}{{ ' (' ~ area_name(e) ~ ')' if area_name(e) else '' }} -
+                {{ 'offline' if states(e) in ['unavailable', 'unknown'] else 'stuck on' if is_state(e, 'on') else 'no motion' }}
+                since {{ as_timestamp(last_on.get(e, 0), 0) | timestamp_custom('%b %-d', true) if last_on.get(e) else 'setup' }}
+                {% endfor %}
+              data:
+                tag: motion_watchdog
+                notification_icon: mdi:motion-sensor-off
+      - event: motion_watchdog_notified
+        event_data:
+          entities: "{{ stale }}"

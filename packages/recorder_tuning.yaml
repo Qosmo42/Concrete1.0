@@ -1,0 +1,18 @@
+# Recorder load reduction (2026-10-08)
+# The Third Reality Zigbee plug flaps 1.0 <-> 1.1 W every few seconds (~13k rows/day)
+# and ignores its ZCL reporting config (set to min 30 s via zha_toolkit). The raw
+# entity is excluded from the recorder in configuration.yaml; this 1-minute,
+# whole-watt copy is what gets history + long-term statistics.
+# ESPHome plugs / Apollo AIR-1 were fixed in firmware instead (60 s update_interval).
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    sensor:
+      - name: "Third Reality Plug Power (1 min)"
+        unique_id: third_reality_plug_power_1m
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: "{{ has_value('sensor.third_reality_inc_3rsp02028bz_power') }}"
+        state: "{{ states('sensor.third_reality_inc_3rsp02028bz_power') | float(0) | round(0) }}"

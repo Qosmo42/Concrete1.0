@@ -1,0 +1,192 @@
+# Room temperatures for the upstairs floor plan.
+# Average of live sensors in the room. Offline sensors are skipped.
+# Toshiba indoor_temperature is the same reading as sensor.151732606247023_indoor_temperature,
+# so only the template sensor is included. She-shed motion is not in the lounge.
+template:
+  - sensor:
+      - name: Adri room temperature
+        unique_id: adri_room_temperature_avg
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        availability: >
+          {% set ids = [
+            'sensor.adri_bedroom_temperature',
+            'sensor.invisoutlet_temperature_2',
+            'sensor.adri_home_buttons_temperature',
+            'sensor.ns_test_temperature',
+            'sensor.adri_bedroom_atom_lite_temperature',
+            'sensor.151732606247023_indoor_temperature',
+          ] %}
+          {{ ids | select('has_value') | list | count > 0 }}
+        state: >
+          {% set ids = [
+            'sensor.adri_bedroom_temperature',
+            'sensor.invisoutlet_temperature_2',
+            'sensor.adri_home_buttons_temperature',
+            'sensor.ns_test_temperature',
+            'sensor.adri_bedroom_atom_lite_temperature',
+            'sensor.151732606247023_indoor_temperature',
+          ] %}
+          {% set ns = namespace(vals=[]) %}
+          {% for s in ids if has_value(s) %}
+            {% set ns.vals = ns.vals + [states(s) | float] %}
+          {% endfor %}
+          {{ (ns.vals | sum / ns.vals | length) | round(1) }}
+        attributes:
+          sensors_used: >
+            {% set ids = [
+              'sensor.adri_bedroom_temperature',
+              'sensor.invisoutlet_temperature_2',
+              'sensor.adri_home_buttons_temperature',
+              'sensor.ns_test_temperature',
+              'sensor.adri_bedroom_atom_lite_temperature',
+              'sensor.151732606247023_indoor_temperature',
+            ] %}
+            {% set ns = namespace(used=[]) %}
+            {% for s in ids if has_value(s) %}
+              {% set ns.used = ns.used + [state_attr(s, 'friendly_name') ~ ' ' ~ (states(s) | float | round(1))] %}
+            {% endfor %}
+            {{ ns.used | join(', ') }}
+          sensor_count: >
+            {% set ids = [
+              'sensor.adri_bedroom_temperature',
+              'sensor.invisoutlet_temperature_2',
+              'sensor.adri_home_buttons_temperature',
+              'sensor.ns_test_temperature',
+              'sensor.adri_bedroom_atom_lite_temperature',
+              'sensor.151732606247023_indoor_temperature',
+            ] %}
+            {{ ids | select('has_value') | list | count }}
+
+      - name: Upstairs bath temperature
+        unique_id: upstairs_bath_temperature_avg
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ has_value('sensor.nursery_ht_temperature') }}"
+        state: "{{ states('sensor.nursery_ht_temperature') | float | round(1) }}"
+        attributes:
+          sensors_used: "{{ state_attr('sensor.nursery_ht_temperature', 'friendly_name') }} {{ states('sensor.nursery_ht_temperature') | float | round(1) }}"
+          sensor_count: 1
+
+      - name: Upstairs lounge temperature
+        unique_id: upstairs_lounge_temperature_avg
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        availability: >
+          {% set ids = [
+            'sensor.upstairs_aqara_temp_humidity_temperature',
+            'sensor.she_shed_hue_motion_temperature',
+          ] %}
+          {{ ids | select('has_value') | list | count > 0 }}
+        state: >
+          {% set ids = [
+            'sensor.upstairs_aqara_temp_humidity_temperature',
+            'sensor.she_shed_hue_motion_temperature',
+          ] %}
+          {% set ns = namespace(vals=[]) %}
+          {% for s in ids if has_value(s) %}
+            {% set ns.vals = ns.vals + [states(s) | float] %}
+          {% endfor %}
+          {{ (ns.vals | sum / ns.vals | length) | round(1) }}
+        attributes:
+          sensors_used: >
+            {% set ids = [
+              'sensor.upstairs_aqara_temp_humidity_temperature',
+              'sensor.she_shed_hue_motion_temperature',
+            ] %}
+            {% set ns = namespace(used=[]) %}
+            {% for s in ids if has_value(s) %}
+              {% set ns.used = ns.used + [state_attr(s, 'friendly_name') ~ ' ' ~ (states(s) | float | round(1))] %}
+            {% endfor %}
+            {{ ns.used | join(', ') }}
+          sensor_count: >
+            {% set ids = [
+              'sensor.upstairs_aqara_temp_humidity_temperature',
+              'sensor.she_shed_hue_motion_temperature',
+            ] %}
+            {{ ids | select('has_value') | list | count }}
+
+      - name: Nursery temperature
+        unique_id: nursery_temperature_avg
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        availability: >
+          {% set ids = [
+            'sensor.nursery_shelly_display_temp_almond',
+            'sensor.nursery_q_sensor_air_temperature',
+            'sensor.apollo_air_quality_sensor_sen55_temperature',
+          ] %}
+          {{ ids | select('has_value') | list | count > 0 }}
+        state: >
+          {% set ids = [
+            'sensor.nursery_shelly_display_temp_almond',
+            'sensor.nursery_q_sensor_air_temperature',
+            'sensor.apollo_air_quality_sensor_sen55_temperature',
+          ] %}
+          {% set ns = namespace(vals=[]) %}
+          {% for s in ids if has_value(s) %}
+            {% set ns.vals = ns.vals + [states(s) | float] %}
+          {% endfor %}
+          {{ (ns.vals | sum / ns.vals | length) | round(1) }}
+        attributes:
+          sensors_used: >
+            {% set ids = [
+              'sensor.nursery_shelly_display_temp_almond',
+              'sensor.nursery_q_sensor_air_temperature',
+              'sensor.apollo_air_quality_sensor_sen55_temperature',
+            ] %}
+            {% set ns = namespace(used=[]) %}
+            {% for s in ids if has_value(s) %}
+              {% set ns.used = ns.used + [state_attr(s, 'friendly_name') ~ ' ' ~ (states(s) | float | round(1))] %}
+            {% endfor %}
+            {{ ns.used | join(', ') }}
+          sensor_count: >
+            {% set ids = [
+              'sensor.nursery_shelly_display_temp_almond',
+              'sensor.nursery_q_sensor_air_temperature',
+              'sensor.apollo_air_quality_sensor_sen55_temperature',
+            ] %}
+            {{ ids | select('has_value') | list | count }}
+
+      - name: Master bedroom temperature
+        unique_id: master_bedroom_temperature_avg
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+        availability: >
+          {% set ids = [
+            'sensor.emily_bedside_temperature',
+            'sensor.home_buttons_6_4781ed_home_buttons_4781ed_temperature',
+          ] %}
+          {{ ids | select('has_value') | list | count > 0 }}
+        state: >
+          {% set ids = [
+            'sensor.emily_bedside_temperature',
+            'sensor.home_buttons_6_4781ed_home_buttons_4781ed_temperature',
+          ] %}
+          {% set ns = namespace(vals=[]) %}
+          {% for s in ids if has_value(s) %}
+            {% set ns.vals = ns.vals + [states(s) | float] %}
+          {% endfor %}
+          {{ (ns.vals | sum / ns.vals | length) | round(1) }}
+        attributes:
+          sensors_used: >
+            {% set ids = [
+              'sensor.emily_bedside_temperature',
+              'sensor.home_buttons_6_4781ed_home_buttons_4781ed_temperature',
+            ] %}
+            {% set ns = namespace(used=[]) %}
+            {% for s in ids if has_value(s) %}
+              {% set ns.used = ns.used + [state_attr(s, 'friendly_name') ~ ' ' ~ (states(s) | float | round(1))] %}
+            {% endfor %}
+            {{ ns.used | join(', ') }}
+          sensor_count: >
+            {% set ids = [
+              'sensor.emily_bedside_temperature',
+              'sensor.home_buttons_6_4781ed_home_buttons_4781ed_temperature',
+            ] %}
+            {{ ids | select('has_value') | list | count }}

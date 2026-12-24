@@ -1,0 +1,170 @@
+###############################################################################
+# Nursery ZEN37 remote — crescendo that actually takes the requested time.
+#
+# Why this exists:
+#   light.turn_on transition: 60/300 on light.nursery_lights is a no-op for the
+#   light that matters. The Aqara Ceiling Light T1M (overhead main + ring) has
+#   OnTransitionTime / OnOffTransitionTime = 15 tenths = 1.5s and OnLevel = 254.
+#   Off → on therefore slams to 100% in ~1.5s, regardless of HA's transition=.
+#   The dim scene also turns the overhead MAIN off, and the old automation
+#   skipped the 1% seed whenever any other member was still lit — so B2 then B3
+#   was exactly "off overhead → full blast in 1.5s".
+#
+#   Tuya TS0501B (sailboat / changing table) also ignore long transitions.
+#
+# Fix: seed any off/near-off member at 1%, then climb in 10s wall-clock chunks
+# (once the T1M is already on, Move-to-Level over ~10s is honoured).
+#
+# Gotchas (2026-08-23 / 2026-08-24):
+#   - HA script *variables* stringify lists. Never store expand()/map() in a
+#     variable and then feed it to repeat.for_each or target.entity_id — you
+#     get "Repeat 'for_each' must be a list of items". Put the list template
+#     directly on for_each and turn_on each entity_id.
+#   - start from MIN live brightness (off=0), not max. Nautical-on + overhead
+#     off would otherwise seed 1% then immediately command 100%.
+#   - `omit` is undefined in script action templates. Do not use
+#     `else omit` for color_temp_kelvin — choose a kelvin turn_on vs a
+#     brightness-only turn_on. Tuya TS0501B is xy-only.
+###############################################################################
+
+script:
+  nursery_crescendo_on:
+    alias: Nursery crescendo on
+    description: Wall-clock ramp of live nursery_lights members to 100%.
+    mode: restart
+    fields:
+      duration:
+        description: Total ramp time in seconds (60 = single, 300 = double)
+        example: 60
+        default: 60
+        selector:
+          number:
+            min: 10
+            max: 600
+            unit_of_measurement: seconds
+    sequence:
+      - variables:
+          chunk: 10
+          start_bri: >-
+            {% set bri = expand('light.nursery_lights')
+               | rejectattr('state', 'eq', 'unavailable')
+               | map(attribute='attributes')
+               | map(attribute='brightness', default=0)
+               | map('int', 0)
+               | list %}
+            {{ bri | min if bri else 0 }}
+          start_pct: "{{ [1, (start_bri | int(0) / 2.55) | int] | max }}"
+          steps: "{{ [1, ((duration | int(60)) / 10) | int] | max }}"
+      - condition: template
+        value_template: "{{ expand('light.nursery_lights') | rejectattr('state', 'eq', 'unavailable') | list | count > 0 }}"
+      - alias: Seed off / near-off members at 1% so T1M is already ON
+        repeat:
+          for_each: "{{ expand('light.nursery_lights') | rejectattr('state', 'eq', 'unavailable') | map(attribute='entity_id') | list }}"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ states(repeat.item) != 'on'
+                       or (state_attr(repeat.item, 'brightness') or 0) | int < 8 }}
+              then:
+                - choose:
+                    - conditions:
+                        - condition: template
+                          value_template: >-
+                            {{ (start_bri | int(0) < 8)
+                               and 'color_temp' in (state_attr(repeat.item, 'supported_color_modes') or []) }}
+                      sequence:
+                        - continue_on_error: true
+                          action: light.turn_on
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            brightness_pct: 1
+                            transition: 0
+                            color_temp_kelvin: 2200
+                  default:
+                    - continue_on_error: true
+                      action: light.turn_on
+                      target:
+                        entity_id: "{{ repeat.item }}"
+                      data:
+                        brightness_pct: 1
+                        transition: 0
+      - delay:
+          milliseconds: 800
+      - alias: Climb in 10s chunks (wall-clock, not device transition)
+        repeat:
+          count: "{{ steps }}"
+          sequence:
+            - variables:
+                pct: >-
+                  {{ [100,
+                      (start_pct | int
+                       + (100 - start_pct | int) * repeat.index / steps) | round(0) | int]
+                     | min }}
+            - repeat:
+                for_each: "{{ expand('light.nursery_lights') | rejectattr('state', 'eq', 'unavailable') | map(attribute='entity_id') | list }}"
+                sequence:
+                  - choose:
+                      - conditions:
+                          - condition: template
+                            value_template: >-
+                              {{ (start_bri | int(0) < 8)
+                                 and 'color_temp' in (state_attr(repeat.item, 'supported_color_modes') or []) }}
+                        sequence:
+                          - continue_on_error: true
+                            action: light.turn_on
+                            target:
+                              entity_id: "{{ repeat.item }}"
+                            data:
+                              brightness_pct: "{{ pct }}"
+                              transition: "{{ chunk }}"
+                              color_temp_kelvin: 2700
+                    default:
+                      - continue_on_error: true
+                        action: light.turn_on
+                        target:
+                          entity_id: "{{ repeat.item }}"
+                        data:
+                          brightness_pct: "{{ pct }}"
+                          transition: "{{ chunk }}"
+            - delay:
+                seconds: "{{ chunk }}"
+
+# 2026-11-23: nothing used to stop a running crescendo, so for its 1-5 min
+# it kept climbing and undid Dim / Bright / fade-off (Emily, 19:59: B3 twice
+# then Dim three times; same on 11-04, 11-06, 11-10 at nap time). The remote
+# automations (B1, B2, B4 in automations.yaml) now stop it first. This one
+# covers the dashboard chips (Overview, Emily, Adri) and voice: picking a
+# nursery scene while it climbs stops it and applies the scene once more, in
+# case a ramp step landed after the scene.
+automation:
+  - id: nursery_crescendo_stop_on_scene
+    alias: "Nursery crescendo — stop when a nursery scene is picked"
+    description: >-
+      While script.nursery_crescendo_on is climbing, any nursery scene
+      (bright, dim, off, red light) stops it and is applied again so the
+      climb cannot undo it. The ZEN37 buttons stop it themselves before
+      applying their scene, so this does not run for them.
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id:
+          - scene.nursery_bright
+          - scene.nursery_dim
+          - scene.nursery_off
+          - scene.nursery_red_light
+    conditions:
+      - condition: state
+        entity_id: script.nursery_crescendo_on
+        state: "on"
+    actions:
+      - action: script.turn_off
+        target:
+          entity_id: script.nursery_crescendo_on
+      - action: scene.turn_on
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+        data:
+          transition: 2

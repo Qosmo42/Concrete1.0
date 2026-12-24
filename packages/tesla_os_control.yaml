@@ -1,0 +1,611 @@
+# ====================================================================
+# Tesla OS — CONTROL for Moonraker (2018 Model 3).
+# Commands go through TeslaFi; feedback comes from TeslaMate.
+# Source: ~/tesla-os/tesla_os_control.yaml on tadco-b650
+#   -> /config/packages/tesla_os_control.yaml
+# Logging, models, frost check: packages/tesla_optimal_start.yaml
+#
+# Morning auto warm-up (automation.tesla_os_auto_warm_up), weekdays:
+#  - Departure target follows the 14-day weekday leave median, minus
+#    input_number.moonraker_departure_lead (default 15 min). That time is
+#    sensor.moonraker_departure_target and is copied onto
+#    input_datetime.moonraker_auto_warmup_time so the helper stays in sync.
+#    Heat starts then: wake, climate on, wait until the cabin is within
+#    2 °F of the setpoint, keep heating input_number.moonraker_soak
+#    minutes, then climate OFF so the cabin coasts until you leave.
+#  - Frost (binary_sensor.moonraker_frost_likely): start
+#    input_number.moonraker_frost_lead minutes earlier in max defrost and
+#    switch off at the departure target. At or below 32 °F it stays on
+#    (normal heat) until you drive off, capped at 60 min, so meltwater
+#    can't refreeze on the glass.
+#  - Runs only when auto warm-up is on, "skip next" is off, Trevor's
+#    phone is home, and the car is home, parked, with the climate off.
+#  - Hands off (binary_sensor.moonraker_auto_warmup_yield) once you get
+#    in, drive, switch the climate off, or press the deck/bedside button.
+# Safety: automation.tesla_os_auto_warm_up_safety_off switches off an
+#   auto session whose controller died (HA restart mid-run) after
+#   25 min (60 on frost mornings).
+# Sentry: automation.tesla_os_sentry_on_at_home tells Trevor once a day
+#   if Sentry stays armed at home. The car's own Exclude Home setting
+#   does the excluding: the API can't set it, and switching Sentry off
+#   by API turns it off everywhere (it would not re-arm at work).
+# ====================================================================
+
+input_boolean:
+  moonraker_auto_warmup:
+    name: "Moonraker auto warm-up"
+    icon: mdi:car-clock
+  moonraker_auto_weekends:
+    name: "Moonraker auto warm-up on weekends"
+    icon: mdi:calendar-weekend
+  moonraker_auto_skip_next:
+    name: "Skip next auto warm-up"
+    icon: mdi:calendar-remove
+
+input_datetime:
+  moonraker_auto_warmup_time:
+    name: "Moonraker departure target"
+    has_date: false
+    has_time: true
+    icon: mdi:clock-start
+
+input_number:
+  moonraker_soak:
+    name: "Keep heating after warm"
+    min: 0
+    max: 20
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-sand
+  moonraker_departure_lead:
+    name: "Minutes before typical leave"
+    min: 0
+    max: 45
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:clock-minus
+    initial: 15
+  moonraker_frost_lead:
+    name: "Frost: start earlier by"
+    min: 0
+    max: 45
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:snowflake-melt
+
+template:
+  - sensor:
+      # 14-day weekday median leave, minus the lead. This is when heat
+      # starts. Re-arms for the next day at midnight.
+      - name: "Moonraker Departure Target"
+        default_entity_id: sensor.moonraker_departure_target
+        unique_id: tos_moonraker_departure_target
+        device_class: timestamp
+        icon: mdi:clock-start
+        state: >-
+          {%- set trend = states('sensor.moonraker_typical_weekday_departure') -%}
+          {%- set manual = states('input_datetime.moonraker_auto_warmup_time') -%}
+          {%- set lead = states('input_number.moonraker_departure_lead') | int(15) -%}
+          {%- if trend.count(':') >= 1 -%}
+            {%- set base = trend -%}
+          {%- elif manual.count(':') >= 1 -%}
+            {%- set base = manual -%}
+            {%- set lead = 0 -%}
+          {%- else -%}
+            {%- set base = '07:15:00' -%}
+            {%- set lead = 0 -%}
+          {%- endif -%}
+          {%- set parts = base.split(':') -%}
+          {%- set mins = (parts[0] | int) * 60 + (parts[1] | int) - lead -%}
+          {%- set mins = [mins, 240] | max -%}
+          {%- set mins = [mins, 600] | min -%}
+          {{ today_at('%02d:%02d:00' | format(mins // 60, mins % 60)).isoformat() }}
+        attributes:
+          trend: "{{ states('sensor.moonraker_typical_weekday_departure') }}"
+          lead_min: "{{ states('input_number.moonraker_departure_lead') | int(15) }}"
+          window: "{{ state_attr('sensor.moonraker_typical_weekday_departure', 'window') }}"
+          note: >-
+            Heat starts this many minutes before the 14-day weekday
+            median leave. The helper clock is a copy; change the lead,
+            not the clock, or the next trend update overwrites it.
+
+      # Today's departure target minus the frost lead: the early time
+      # trigger. Re-arms for the next day at midnight.
+      - name: "Moonraker Auto Frost Start"
+        default_entity_id: sensor.moonraker_auto_frost_start
+        unique_id: tos_moonraker_auto_frost_start
+        device_class: timestamp
+        icon: mdi:snowflake-melt
+        availability: >-
+          {{ states('sensor.moonraker_departure_target')
+             not in ['unknown', 'unavailable', 'none', ''] }}
+        state: >-
+          {%- set t = states('sensor.moonraker_departure_target') -%}
+          {%- set m = states('input_number.moonraker_frost_lead') | int(0) -%}
+          {%- if t not in ['unknown', 'unavailable', 'none', ''] -%}
+            {{ (as_datetime(t) - timedelta(minutes=m)).isoformat() }}
+          {%- else -%}{{ none }}{%- endif -%}
+
+      # Next auto start for the dashboard: "Thu 07:35",
+      # "Fri 07:35 (skipping Thu)" or "off".
+      - name: "Moonraker Auto Warm-up Next"
+        default_entity_id: sensor.moonraker_auto_warmup_next
+        unique_id: tos_moonraker_auto_warmup_next
+        icon: mdi:car-clock
+        state: >-
+          {%- set raw = states('sensor.moonraker_departure_target') -%}
+          {%- set t = (as_datetime(raw) | as_local).strftime('%H:%M:%S')
+             if raw not in ['unknown', 'unavailable', 'none', '']
+             else '' -%}
+          {%- if not is_state('input_boolean.moonraker_auto_warmup', 'on') -%}
+            off
+          {%- elif t.count(':') < 1 -%}
+            none
+          {%- else -%}
+            {%- set we = is_state('input_boolean.moonraker_auto_weekends',
+                                  'on') -%}
+            {%- set lt = state_attr('automation.tesla_os_auto_warm_up',
+                                    'last_triggered') -%}
+            {%- set ran = lt is not none
+                          and (lt | as_local).date() == now().date() -%}
+            {%- set ns = namespace(days=[]) -%}
+            {%- for i in range(0, 9) if ns.days | count < 2 -%}
+              {%- set day = today_at(t) + timedelta(days=i) -%}
+              {%- if (we or day.weekday() < 5) and day > now()
+                     and not (i == 0 and ran) -%}
+                {%- set ns.days = ns.days + [day] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set skip = is_state('input_boolean.moonraker_auto_skip_next',
+                                    'on') -%}
+            {%- if ns.days | count < 2 -%}none
+            {%- elif skip -%}
+              {{ ns.days[1].strftime('%a %H:%M') ~ ' (skipping '
+                 ~ ns.days[0].strftime('%a') ~ ')' }}
+            {%- else -%}{{ ns.days[0].strftime('%a %H:%M') }}{%- endif -%}
+          {%- endif -%}
+
+  - binary_sensor:
+      # on = the auto warm-up must leave the car alone: driving, someone
+      # got in after the auto start (a stale "present" doesn't count),
+      # climate off, or the deck / bedside button was pressed since the
+      # auto start.
+      - name: "Moonraker Auto Warm-up Yield"
+        default_entity_id: binary_sensor.moonraker_auto_warmup_yield
+        unique_id: tos_moonraker_auto_warmup_yield
+        icon: mdi:hand-back-left
+        state: >-
+          {%- set t0 = state_attr('automation.tesla_os_auto_warm_up',
+                                  'last_triggered') | as_timestamp(0) -%}
+          {%- set dk = state_attr('script.moonraker_climate_on',
+                                  'last_triggered') | as_timestamp(0) -%}
+          {%- set hb = state_attr('automation.hb6_b6_car_climate_moonraker',
+                                  'last_triggered') | as_timestamp(0) -%}
+          {%- set up = states.binary_sensor.moonraker_user_present_tm -%}
+          {%- set got_in = up is not none and up.state == 'on'
+                           and as_timestamp(up.last_changed) > t0 -%}
+          {{ states('sensor.moonraker_state_tm') == 'driving' or got_in
+             or states('binary_sensor.moonraker_is_climate_on_tm') != 'on'
+             or dk > t0 or hb > t0 }}
+        attributes:
+          why: >-
+            {%- set t0 = state_attr('automation.tesla_os_auto_warm_up',
+                                    'last_triggered') | as_timestamp(0) -%}
+            {%- set dk = state_attr('script.moonraker_climate_on',
+                                    'last_triggered') | as_timestamp(0) -%}
+            {%- set hb = state_attr('automation.hb6_b6_car_climate_moonraker',
+                                    'last_triggered') | as_timestamp(0) -%}
+            {%- set up = states.binary_sensor.moonraker_user_present_tm -%}
+            {%- set got_in = up is not none and up.state == 'on'
+                             and as_timestamp(up.last_changed) > t0 -%}
+            {%- if states('sensor.moonraker_state_tm') == 'driving' -%}driving
+            {%- elif got_in -%}someone got in
+            {%- elif states('binary_sensor.moonraker_is_climate_on_tm')
+                     != 'on' -%}climate off
+            {%- elif dk > t0 -%}deck button
+            {%- elif hb > t0 -%}bedside button
+            {%- else -%}none{%- endif -%}
+
+automation:
+  - id: tos_auto_warmup
+    alias: "Tesla OS — auto warm-up"
+    description: >-
+      Morning warm-up for Moonraker; switches off once warm so it coasts.
+      See packages/tesla_os_control.yaml.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time
+        at: sensor.moonraker_departure_target
+        id: normal
+      - trigger: time
+        at: sensor.moonraker_auto_frost_start
+        id: frost
+    variables:
+      frost: "{{ is_state('binary_sensor.moonraker_frost_likely', 'on') }}"
+      lead: "{{ states('input_number.moonraker_frost_lead') | int(0) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.moonraker_auto_warmup
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.moonraker_auto_skip_next
+        state: "off"
+      - condition: state
+        entity_id: person.trevor_duke
+        state: home
+      - alias: "Weekday, 04-10 h, not run today; early trigger only on frost"
+        condition: template
+        value_template: >-
+          {%- set lt = state_attr('automation.tesla_os_auto_warm_up',
+                                  'last_triggered') -%}
+          {{ (now().weekday() < 5
+              or is_state('input_boolean.moonraker_auto_weekends', 'on'))
+             and 4 <= now().hour < 10
+             and (lt is none or (lt | as_local).date() != now().date())
+             and (trigger.id != 'frost' or (frost and lead > 0)) }}
+      - alias: "Car home, parked, climate off, battery at least 10 %"
+        condition: template
+        value_template: >-
+          {%- set lat = states('sensor.moonraker_latitude_tm') | float(0) -%}
+          {%- set lon = states('sensor.moonraker_longitude_tm') | float(0) -%}
+          {{ (is_state('device_tracker.moonraker_location_tracker', 'home')
+              or (distance(lat, lon) or 99) < 0.15)
+             and states('sensor.moonraker_state_tm') != 'driving'
+             and states('binary_sensor.moonraker_is_climate_on_tm') != 'on'
+             and states('sensor.moonraker_battery_level_tm') | int(50) >= 10 }}
+    actions:
+      - variables:
+          on_tm: binary_sensor.moonraker_is_climate_on_tm
+          yld: binary_sensor.moonraker_auto_warmup_yield
+          car: sensor.moonraker_state_tm
+          usr: binary_sensor.moonraker_user_present_tm
+          t_start: "{{ now().timestamp() | round(0) }}"
+          normal_at: >-
+            {%- set t = states('sensor.moonraker_departure_target') -%}
+            {{ as_timestamp(t) | round(0) if t not in ['unknown', 'unavailable', 'none', ''] else now().timestamp() | round(0) }}
+          soak_s: >-
+            {%- set m = states('input_number.moonraker_soak') | int(3) -%}
+            {{ [m * 60, 1] | max }}
+
+      # ---- 1. start (max defrost on frost mornings); confirm, retry once
+      - repeat:
+          sequence:
+            - action: button.press
+              target:
+                entity_id: button.garage_moonraker_wake_up
+              continue_on_error: true
+            - delay:
+                seconds: 8
+            - if:
+                - condition: template
+                  value_template: "{{ frost }}"
+              then:
+                - action: climate.set_preset_mode
+                  target:
+                    entity_id: climate.garage_moonraker_climate
+                  data:
+                    preset_mode: boost
+                  continue_on_error: true
+              else:
+                - action: climate.set_hvac_mode
+                  target:
+                    entity_id: climate.garage_moonraker_climate
+                  data:
+                    hvac_mode: auto
+                  continue_on_error: true
+            - wait_template: "{{ is_state(on_tm, 'on') }}"
+              timeout: "00:03:00"
+              continue_on_timeout: true
+          until:
+            - condition: template
+              value_template: "{{ is_state(on_tm, 'on') or repeat.index >= 2 }}"
+      - if:
+          - condition: template
+            value_template: "{{ not is_state(on_tm, 'on') }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "Moonraker auto warm-up didn't start"
+              message: >-
+                Sent climate {{ 'defrost' if frost else 'on' }} twice, but
+                TeslaMate never showed the climate on. Check the car in the
+                Tesla app (TeslaFi or TeslaMate may be down).
+              data:
+                tag: moonraker-auto-warmup
+                notification_icon: mdi:car-off
+          - stop: "Climate did not come on"
+      # let the yield sensor catch up with "climate on" before it is used
+      - wait_template: "{{ is_state(yld, 'off') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ frost }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "❄️ Moonraker is defrosting"
+              message: >-
+                {%- set fl = 'binary_sensor.moonraker_frost_likely' -%}
+                Frost likely ({{ state_attr(fl, 'reason') }}). Max defrost
+                until {{ normal_at | timestamp_custom('%-I:%M') }}. At or
+                below 32°F it stays on until you leave; otherwise it
+                switches off and coasts.
+              data:
+                tag: moonraker-auto-warmup
+                notification_icon: mdi:car-defrost-front
+
+      # ---- 2. frost: max defrost until the normal start time
+      - if:
+          - condition: template
+            value_template: "{{ frost and now().timestamp() < normal_at }}"
+        then:
+          - wait_template: "{{ is_state(yld, 'on') }}"
+            timeout: "{{ [normal_at - now().timestamp(), 1] | max | int }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ wait.completed }}"
+            then:
+              - stop: "Hands off during defrost"
+
+      # ---- 3. wait until the cabin is warm (warm-up session = ready)
+      - wait_template: >-
+          {{ is_state('sensor.moonraker_warmup_session', 'ready')
+             or is_state(yld, 'on') }}
+        timeout: "00:15:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ is_state(yld, 'on') }}"
+        then:
+          - stop: "Hands off while warming"
+
+      # ---- 4. keep heating a few minutes (frost runs already heated 10+)
+      - if:
+          - condition: template
+            value_template: >-
+              {{ not (frost and now().timestamp() - t_start >= 600) }}
+        then:
+          - wait_template: "{{ is_state(yld, 'on') }}"
+            timeout: "{{ soak_s }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ wait.completed }}"
+            then:
+              - stop: "Hands off while heating"
+
+      # ---- 5. frost at or below 32 °F: normal heat until you drive off
+      #         (cap 60 min from the start)
+      - variables:
+          oat_now: >-
+            {%- set k = states('sensor.outdoor_temperature_kvll')
+                        | float(none) -%}
+            {%- set c = states.sensor.moonraker_outside_temp_tm -%}
+            {%- set cv = (c.state | float(none)) if c is not none
+                and (now() - c.last_reported).total_seconds() < 1800
+                else none -%}
+            {%- set v = [k, cv] | select('number') | list -%}
+            {{ v | min if v | count > 0 else none }}
+          hold: "{{ frost and oat_now is number and oat_now <= 32 }}"
+      - if:
+          - condition: template
+            value_template: "{{ hold }}"
+        then:
+          # Leave max defrost but keep heating. TeslaFi only sends
+          # "defrost off" when it believes defrost is on, so set boost (a
+          # harmless repeat) and then none.
+          - action: climate.set_preset_mode
+            target:
+              entity_id: climate.garage_moonraker_climate
+            data:
+              preset_mode: boost
+            continue_on_error: true
+          - action: climate.set_preset_mode
+            target:
+              entity_id: climate.garage_moonraker_climate
+            data:
+              preset_mode: none
+            continue_on_error: true
+          - delay:
+              seconds: 30
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ not is_state(on_tm, 'on') and states(car) != 'driving' }}
+            then:
+              - action: climate.set_hvac_mode
+                target:
+                  entity_id: climate.garage_moonraker_climate
+                data:
+                  hvac_mode: auto
+                continue_on_error: true
+              - wait_template: "{{ is_state(on_tm, 'on') }}"
+                timeout: "00:02:00"
+                continue_on_timeout: true
+          - wait_template: "{{ is_state(yld, 'on') }}"
+            timeout: >-
+              {{ [t_start + 3600 - now().timestamp(), 60] | max | int }}
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ wait.completed }}"
+            then:
+              - stop: "Kept warm until you left"
+
+      # ---- 6. switch off and let it coast; confirm, retry once
+      - if:
+          - condition: template
+            value_template: "{{ is_state(yld, 'on') }}"
+        then:
+          - stop: "Hands off before switching off"
+      - repeat:
+          sequence:
+            - action: climate.set_hvac_mode
+              target:
+                entity_id: climate.garage_moonraker_climate
+              data:
+                hvac_mode: "off"
+              continue_on_error: true
+            - wait_template: "{{ not is_state(on_tm, 'on') }}"
+              timeout: "00:02:00"
+              continue_on_timeout: true
+          until:
+            - condition: template
+              value_template: >-
+                {{ not is_state(on_tm, 'on') or repeat.index >= 2
+                   or states(car) == 'driving' or is_state(usr, 'on') }}
+      - if:
+          - condition: template
+            value_template: >-
+              {{ is_state(on_tm, 'on') and states(car) != 'driving'
+                 and not is_state(usr, 'on') }}
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "Moonraker climate is still on"
+              message: >-
+                The auto warm-up sent climate off twice but TeslaMate still
+                shows it on.
+              data:
+                tag: moonraker-auto-warmup
+                notification_icon: mdi:car-off
+
+  - id: tos_auto_warmup_safety_off
+    alias: "Tesla OS — auto warm-up safety off"
+    description: >-
+      Switches off an auto warm-up whose controller stopped (HA restart or
+      reload mid-run): after 25 min, 60 on frost mornings.
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: template
+        value_template: >-
+          {%- set s = states.sensor.moonraker_warmup_session -%}
+          {%- set a = s.attributes if s is not none else {} -%}
+          {%- set t0 = a.get('start_ts') -%}
+          {%- set age = ((now().timestamp() - t0) / 60)
+                        if t0 is number else 0 -%}
+          {%- set running = state_attr('automation.tesla_os_auto_warm_up',
+                                       'current') | int(0) -%}
+          {{ s is not none and s.state in ['warming', 'ready']
+             and a.get('source') == 'auto' and running == 0
+             and is_state('binary_sensor.moonraker_auto_warmup_yield', 'off')
+             and age > (60 if a.get('frost') else 25) }}
+    actions:
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.garage_moonraker_climate
+        data:
+          hvac_mode: "off"
+        continue_on_error: true
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Moonraker climate switched off"
+          message: >-
+            {%- set t0 = state_attr('sensor.moonraker_warmup_session',
+                                    'start_ts') | float(0) -%}
+            The auto warm-up lost track of the car (Home Assistant
+            restarted?), so its climate was switched off after
+            {{ ((now().timestamp() - t0) / 60) | round(0) | int }} min.
+          data:
+            tag: moonraker-auto-warmup
+            notification_icon: mdi:car-off
+
+  - id: tos_auto_warmup_skip_reset
+    alias: "Tesla OS — auto warm-up skip used"
+    description: "Clears 'Skip next auto warm-up' once that morning passed."
+    mode: single
+    triggers:
+      - trigger: time
+        at: "10:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.moonraker_auto_skip_next
+        state: "on"
+      - condition: template
+        value_template: >-
+          {%- set raw = states('sensor.moonraker_departure_target') -%}
+          {%- set s = states.input_boolean.moonraker_auto_skip_next -%}
+          {{ (now().weekday() < 5
+              or is_state('input_boolean.moonraker_auto_weekends', 'on'))
+             and raw not in ['unknown', 'unavailable', 'none', '']
+             and s is not none
+             and s.last_changed < as_datetime(raw) }}
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.moonraker_auto_skip_next
+
+  - id: tos_departure_target_sync
+    alias: "Tesla OS — departure target sync"
+    description: >-
+      Copies the trend-based departure target onto the helper clock so
+      the dashboard matches the automation. A hand edit of the helper
+      lasts until the trend or the lead changes.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.moonraker_departure_target
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {%- set raw = states('sensor.moonraker_departure_target') -%}
+          {%- if raw in ['unknown', 'unavailable', 'none', ''] -%}false
+          {%- else -%}
+            {{ states('input_datetime.moonraker_auto_warmup_time')
+               != (as_datetime(raw) | as_local).strftime('%H:%M:%S') }}
+          {%- endif -%}
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.moonraker_auto_warmup_time
+        data:
+          time: >-
+            {{ (as_datetime(states('sensor.moonraker_departure_target')) | as_local).strftime('%H:%M:%S') }}
+
+  - id: tos_sentry_on_at_home
+    alias: "Tesla OS — Sentry on at home"
+    description: >-
+      Once a day: tell Trevor if Moonraker's Sentry Mode stays armed at
+      home (Exclude Home not set, or Home not saved in the car).
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.moonraker_sentry_mode_tm
+        to: "on"
+        for: "00:15:00"
+    conditions:
+      - condition: state
+        entity_id: person.trevor_duke
+        state: home
+      - condition: template
+        value_template: >-
+          {%- set lt = this.attributes.last_triggered -%}
+          {%- set lat = states('sensor.moonraker_latitude_tm') | float(0) -%}
+          {%- set lon = states('sensor.moonraker_longitude_tm') | float(0) -%}
+          {{ (is_state('device_tracker.moonraker_location_tracker', 'home')
+              or (distance(lat, lon) or 99) < 0.15)
+             and states('sensor.moonraker_state_tm') != 'driving'
+             and (lt is none or (now() - lt).total_seconds() > 72000) }}
+    actions:
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Moonraker: Sentry is on at home"
+          message: >-
+            Sentry has been armed in the driveway for 15 min (about 0.8 mi
+            of range an hour). To skip it at home: in the car, Controls >
+            Safety > Sentry Mode > tick Exclude Home. Home has to be saved
+            in Navigation.
+          data:
+            tag: moonraker-sentry-home
+            notification_icon: mdi:shield-car

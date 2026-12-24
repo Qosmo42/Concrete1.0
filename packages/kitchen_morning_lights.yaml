@@ -1,0 +1,41 @@
+###############################################################################
+# Kitchen morning lights (2026-11-01) - twin of living_room_morning_lights.yaml
+# 05:00-08:00: kitchen presence (Screek mmWave) turns the kitchen ACCENT lights
+# on at 10%, warm 2200K. Only fires when ALL of them are off, so it never
+# dims lights someone set. Unavailable members (stove Hue, mid-migration) are
+# skipped by HA automatically.
+# Deliberately NOT included: kitchen chandelier (white-only overhead),
+# dining room chandelier (it's in the Kitchen Lights group), coffee bar WLED
+# (often left on overnight, would block the "all off" check).
+###############################################################################
+automation:
+  - id: kitchen_morning_motion_lights
+    alias: "Kitchen - morning motion lights 10%"
+    description: "5-8 AM: kitchen presence turns the kitchen accent lights on at 10%, 2200K, if they are all off."
+    mode: single
+    variables:
+      lights:
+        - light.kitchensink2
+        - light.kitchen_river
+        - light.kitchen_path_basement
+        - light.kitchen_path_breezeway
+        - light.stove_left
+        - light.hue_color_lamp_1_4
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.screek_kitchen_screek_2a_352990_any_presence
+        from: 'off'
+        to: 'on'
+    conditions:
+      - condition: time
+        after: "05:00:00"
+        before: "08:00:00"
+      - condition: template
+        value_template: "{{ lights | select('is_state', 'on') | list | count == 0 }}"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: "{{ lights }}"
+        data:
+          brightness_pct: 10
+          color_temp_kelvin: 2200

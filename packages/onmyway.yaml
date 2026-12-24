@@ -1,0 +1,393 @@
+###############################################################################
+# On My Way Home — Manual Location Sharing for Emily
+# Created: 2026-03-01
+#
+# Trevor taps a phone widget → Emily gets a sticky notification with
+# Google Maps link + live ETA. Updates every 5 min until arrival.
+# Separate from eta_home.yaml (manual vs auto, Emily only).
+###############################################################################
+
+input_boolean:
+  onmyway_active:
+    name: "On My Way Active"
+    icon: mdi:map-marker-path
+
+###############################################################################
+# Script — Trevor triggers this from phone widget
+###############################################################################
+script:
+  onmyway_start:
+    alias: "On My Way Home"
+    description: "Tell Emily I am heading home with live location tracking"
+    icon: mdi:home-map-marker
+    sequence:
+      # Guard: bail if already home — avoids stranded boolean and confusing
+      # "on my way" notification when Trevor is literally at home.
+      - if:
+          - condition: state
+            entity_id: person.trevor_duke
+            state: home
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "OMW skipped"
+              message: "You're already home — not sending."
+              data:
+                tag: "omw-trevor-self"
+                importance: low
+                timeout: 30
+          - stop: "Trevor is already home"
+
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.onmyway_active
+
+      - variables:
+          eta_minutes: "{{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }}"
+          eta_distance: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }}"
+          eta_route: "{{ state_attr('sensor.waze_trevor_to_home', 'route') | default('usual route') }}"
+          maps_url: "https://www.google.com/maps?q={{ state_attr('person.trevor_duke', 'latitude') }},{{ state_attr('person.trevor_duke', 'longitude') }}"
+          geocoded: "{{ states('sensor.trevor_pixel_10_pro_fold_geocoded_location') | default('unknown location') }}"
+          eta_secs: "{{ (eta_minutes * 60) | int }}"
+
+      # Notify Emily — Android 16 Live Update (pinned, live countdown, in-place via tag)
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          title: "🚗 Trevor is on his way home!"
+          message: >-
+            ~{{ eta_minutes }} min ({{ eta_distance }} mi) via {{ eta_route }}
+            From: {{ geocoded }}
+          data:
+            tag: "omw-trevor-home"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            sticky: "true"
+            notification_icon: "mdi:car-arrow-right"
+            importance: high
+            channel: "On My Way"
+            color: "#03A9F4"
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "OMW_EMILY_DISMISS"
+                title: "Got it"
+
+      # Confirm to Trevor — own live countdown + cancel
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🏠 On My Way — {{ eta_minutes }} min"
+          message: >-
+            Emily notified. ~{{ eta_minutes }} min via {{ eta_route }}.
+          data:
+            tag: "omw-trevor-self"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            notification_icon: "mdi:car-arrow-right"
+            importance: high
+            sticky: "true"
+            channel: "On My Way"
+            color: "#03A9F4"
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "OMW_TREVOR_CANCEL"
+                title: "Cancel sharing"
+
+###############################################################################
+# Automations
+###############################################################################
+automation:
+  # =========================================================================
+  # Update BOTH phones every 2 min with a freshly-polled ETA + map link
+  # =========================================================================
+  - id: omw_update_notifications
+    alias: "OMW - Update Notifications"
+    description: >-
+      Refresh Emily's AND Trevor's notifications every 2 min while On My Way is
+      active. Forces a live Waze poll first so the ETA reflects current traffic
+      instead of whatever the 5-min background cycle last left behind.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/2"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.onmyway_active
+        state: "on"
+      - condition: not
+        conditions:
+          - condition: zone
+            entity_id: person.trevor_duke
+            zone: zone.home
+    actions:
+      # Force an on-demand Waze refresh, then let the new state land before
+      # reading it. Without this we render a value up to 5 min stale.
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.waze_trevor_to_home
+      - delay:
+          seconds: 3
+
+      - variables:
+          eta_minutes: "{{ states('sensor.waze_trevor_to_home') | float(0) | round(0) | int }}"
+          eta_distance: "{{ state_attr('sensor.waze_trevor_to_home', 'distance') | float(0) | round(1) }}"
+          eta_route: "{{ state_attr('sensor.waze_trevor_to_home', 'route') | default('usual route') }}"
+          maps_url: "https://www.google.com/maps?q={{ state_attr('person.trevor_duke', 'latitude') }},{{ state_attr('person.trevor_duke', 'longitude') }}"
+          eta_secs: "{{ (eta_minutes * 60) | int }}"
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          title: "🚗 Trevor - ~{{ eta_minutes }} min away"
+          message: >-
+            {{ eta_distance }} mi via {{ eta_route }} • arriving ~{{ (now().timestamp() + eta_secs) | timestamp_custom('%I:%M %p') }}
+          data:
+            tag: "omw-trevor-home"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            sticky: "true"
+            notification_icon: "mdi:car-arrow-right"
+            importance: low
+            channel: "On My Way"
+            color: "#03A9F4"
+            alert_once: true
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "OMW_EMILY_DISMISS"
+                title: "Got it"
+
+      # Refresh Trevor's own copy — same fresh vars, own tag + cancel action.
+      # importance/alert_once are lowered vs the start push so the 2-min
+      # refresh updates silently instead of buzzing while driving.
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "🏠 On My Way — {{ eta_minutes }} min"
+          message: >-
+            {{ eta_distance }} mi via {{ eta_route }} • arriving ~{{ (now().timestamp() + eta_secs) | timestamp_custom('%I:%M %p') }}
+          data:
+            tag: "omw-trevor-self"
+            live_update: true
+            critical_text: "{{ eta_minutes }} min"
+            chronometer: true
+            when: "{{ eta_secs }}"
+            when_relative: true
+            sticky: "true"
+            notification_icon: "mdi:car-arrow-right"
+            importance: low
+            channel: "On My Way"
+            color: "#03A9F4"
+            alert_once: true
+            clickAction: "{{ maps_url }}"
+            actions:
+              - action: "OMW_TREVOR_CANCEL"
+                title: "Cancel sharing"
+
+  # =========================================================================
+  # High-accuracy GPS while sharing
+  # =========================================================================
+  # The companion app throttles location hard when it thinks you're stationary,
+  # which staled the origin Waze computes from. Bind high-accuracy mode to the
+  # lifetime of the share so it's only active during an actual trip (it is a
+  # battery cost, so it must always be turned back off).
+  - id: omw_high_accuracy
+    alias: "OMW - High Accuracy GPS"
+    description: "Enable high-accuracy location while On My Way is active, disable after"
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.onmyway_active
+        to: "on"
+        id: "on"
+      - trigger: state
+        entity_id: input_boolean.onmyway_active
+        to: "off"
+        id: "off"
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: "on"
+            sequence:
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  message: "command_high_accuracy_mode"
+                  data:
+                    command: "turn_on"
+          - conditions:
+              - condition: trigger
+                id: "off"
+            sequence:
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  message: "command_high_accuracy_mode"
+                  data:
+                    command: "turn_off"
+
+  # =========================================================================
+  # Trevor arrived home
+  # =========================================================================
+  - id: omw_arrived_home
+    alias: "OMW - Trevor Arrived Home"
+    description: "Trevor entered home zone — notify Emily and stop tracking"
+    triggers:
+      - trigger: zone
+        entity_id: person.trevor_duke
+        zone: zone.home
+        event: enter
+    conditions:
+      - condition: state
+        entity_id: input_boolean.onmyway_active
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.onmyway_active
+
+      # Clear Trevor's self-notification
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-self"
+
+      # Send arrival to Emily (auto-dismiss 5 min)
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          title: "Trevor is home!"
+          message: "He just pulled in."
+          data:
+            tag: "omw-trevor-home"
+            notification_icon: "mdi:home-account"
+            importance: default
+            timeout: 300
+
+  # =========================================================================
+  # Emily taps "Got it"
+  # =========================================================================
+  - id: omw_emily_dismiss
+    alias: "OMW - Emily Dismissed"
+    description: "Emily tapped Got it — stop tracking"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "OMW_EMILY_DISMISS"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.onmyway_active
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-home"
+
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-self"
+
+  # =========================================================================
+  # Trevor taps "Cancel sharing"
+  # =========================================================================
+  - id: omw_trevor_cancel
+    alias: "OMW - Trevor Cancelled"
+    description: "Trevor cancelled sharing from his notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "OMW_TREVOR_CANCEL"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.onmyway_active
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-home"
+
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-self"
+
+  # =========================================================================
+  # Safety timeout — 2 hours
+  # =========================================================================
+  - id: omw_timeout
+    alias: "OMW - Timeout"
+    description: "Auto-cancel after 2 hours as safety net"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.onmyway_active
+        to: "on"
+        for:
+          hours: 2
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.onmyway_active
+
+      - action: notify.mobile_app_pixel_8_pro
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-home"
+
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          message: "clear_notification"
+          data:
+            tag: "omw-trevor-self"
+
+  # =========================================================================
+  # Dismiss ETA map on TVs
+  # =========================================================================
+  - id: omw_map_dismiss_tvs
+    alias: "OMW Map - Dismiss TVs"
+    description: "Turn off TV map display when On My Way ends or Trevor arrives home"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.onmyway_active
+        to: 'off'
+    actions:
+      - delay:
+          seconds: 90
+      - if:
+          - condition: template
+            value_template: "{{ 'Home Assistant' in (state_attr('media_player.living_room_tv_onn','app_name') or '') }}"
+        then:
+          - continue_on_error: true
+            action: media_player.turn_off
+            target:
+              entity_id: media_player.living_room_tv_onn
+      - if:
+          - condition: template
+            value_template: "{{ 'Home Assistant' in (state_attr('media_player.living_room_tv','app_name') or '') }}"
+        then:
+          - continue_on_error: true
+            action: media_player.turn_off
+            target:
+              entity_id: media_player.living_room_tv
+      - if:
+          - condition: template
+            value_template: "{{ 'Home Assistant' in (state_attr('media_player.chromecast0674','app_name') or '') }}"
+        then:
+          - continue_on_error: true
+            action: media_player.turn_off
+            target:
+              entity_id: media_player.chromecast0674

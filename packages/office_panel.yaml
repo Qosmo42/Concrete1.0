@@ -1,0 +1,39 @@
+# Office NSPanel Pro 86 (192.168.1.190, driveway camera kiosk): screen off when the office
+# is empty, to avoid image retention from the static driveway view. Added 2026-10-25.
+# Screen control = HA Android Debug Bridge integration (androidtv) -> KEYCODE_SLEEP/WAKEUP.
+# The kiosk app (dev.trevor.panelkiosk) restarts the WebRTC stream on wake.
+automation:
+  - id: office_panel_screen_off_when_empty
+    alias: "Office panel - screen off when office empty"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.office_pir_occupancy
+        to: "off"
+        for: "00:20:00"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.office_pir_occupancy
+        state: "off"
+        for: "00:20:00"
+    actions:
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.android_tv_192_168_1_190
+        data:
+          command: "input keyevent 223"
+  - id: office_panel_screen_on_motion
+    alias: "Office panel - screen on with office motion"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.office_pir_occupancy
+        to: "on"
+    actions:
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.android_tv_192_168_1_190
+        data:
+          command: "input keyevent 224"

@@ -1,0 +1,167 @@
+###############################################################################
+# Adri's Room Panel (NSPanel "ns_test"): house calendar on the wall panel
+#
+# Home-page custom button 6 (mdi:calendar-month) is set in the blueprint
+# automation "NSPanel - Adri's Room" (automations.yaml id
+# nspanel_audrey_room) and runs script.adri_panel_show_schedule, which:
+#   1. reads calendar.28582_house_calendar (rest of today + next 2 days)
+#   2. formats it for the panel's notification page (US portrait TFT:
+#      ~23 chars per line, ~12 lines at font 3, 512-byte text limit;
+#      we use at most 10 lines + a "+N more" line)
+#   3. shows it with esphome.ns_test_notification_show, left/top-aligned
+#   4. clears it as soon as the panel leaves that page (back / X / check /
+#      60 s sleep), so no stale "unread" icon is left on the home page.
+# Nothing else uses this panel's notification page (checked 2026-11-10).
+#
+# Title shortening matches the Adri Home Buttons B6 script
+# (home_buttons_adri.yaml): Trevor's Mom -> Grandma D, Emily's Mom ->
+# Grandma Z, watch/watching -> w/, Thomas -> T, emoji + (parentheticals)
+# dropped. Times: "7a", "8:30a"; events of 3 h+ show a range
+# ("7:30a-5:30p"); in-progress events show "til 6p"; all-day events show
+# "all day" (or "thru Fri" when they span several days).
+###############################################################################
+
+script:
+  adri_panel_show_schedule:
+    alias: "Adri panel — show house calendar"
+    description: >-
+      Shows the next few days of the 28582 house calendar on Adri's NSPanel
+      (notification page). Wired to home-page button 6 on the panel.
+    icon: mdi:calendar-month
+    mode: restart
+    sequence:
+      - action: calendar.get_events
+        target:
+          entity_id: calendar.28582_house_calendar
+        data:
+          start_date_time: "{{ now().isoformat() }}"
+          end_date_time: >-
+            {{ (today_at() + timedelta(days=3)).isoformat() }}
+        response_variable: cal
+      - variables:
+          msg: >-
+            {%- set NL = '\\r' -%}
+            {%- set W = 23 -%}
+            {%- set MAXL = 10 -%}
+            {%- set evs = cal['calendar.28582_house_calendar'].events -%}
+            {%- set t0 = today_at() -%}
+            {%- set nowt = now() -%}
+            {%- macro hm(t) -%}
+              {{- t.strftime('%-I') -}}
+              {{- t.strftime(':%M') if t.minute else '' -}}
+              {{- 'a' if t.hour < 12 else 'p' -}}
+            {%- endmacro -%}
+            {%- set ns = namespace(lines=[], used=0, more=0) -%}
+            {%- for d in range(3) -%}
+              {%- set ds = t0 + timedelta(days=d) -%}
+              {%- set de = t0 + timedelta(days=d + 1) -%}
+              {%- set dstr = ds.date() | string -%}
+              {%- set day = namespace(items=[]) -%}
+              {%- for e in evs -%}
+                {%- set s_raw = e.start | string -%}
+                {%- set e_raw = e.end | string -%}
+                {%- set sm = e.summary | default('') -%}
+                {%- if 'T' not in s_raw -%}
+                  {%- set first = [s_raw, t0.date() | string] | max -%}
+                  {%- if first == dstr and e_raw > dstr -%}
+                    {%- set lastd = strptime(e_raw, '%Y-%m-%d')
+                                    - timedelta(days=1) -%}
+                    {%- set multi = (lastd.date() | string) > dstr -%}
+                    {%- set tm = ('thru ' ~ lastd.strftime('%a'))
+                                 if multi else 'all day' -%}
+                    {%- set day.items = day.items
+                          + [{'k': '0', 't': tm, 's': sm}] -%}
+                  {%- endif -%}
+                {%- else -%}
+                  {%- set s = as_datetime(s_raw) | as_local -%}
+                  {%- set en = as_datetime(e_raw) | as_local -%}
+                  {%- set first = [s, nowt] | max -%}
+                  {%- if ds <= first and first < de -%}
+                    {%- if s <= ds and en >= de -%}
+                      {%- set tm = 'all day' -%}
+                      {%- set k = '0' -%}
+                    {%- elif s < nowt -%}
+                      {%- set tm = 'til ' ~ (hm(en) if en <= de
+                                              else en.strftime('%a')) -%}
+                      {%- set k = '1' -%}
+                    {%- elif en <= de and (en - s).total_seconds() >= 10800 -%}
+                      {%- set tm = hm(s) ~ '-' ~ hm(en) -%}
+                      {%- set k = '2' ~ (s.timestamp() | int) -%}
+                    {%- else -%}
+                      {%- set tm = hm(s) -%}
+                      {%- set k = '2' ~ (s.timestamp() | int) -%}
+                    {%- endif -%}
+                    {%- set day.items = day.items
+                          + [{'k': k, 't': tm, 's': sm}] -%}
+                  {%- endif -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set items = day.items | sort(attribute='k') -%}
+              {%- set hdr = ['TODAY ', 'TOMORROW ', ''][d]
+                            ~ ds.strftime('%a %-m/%-d') -%}
+              {%- set hdr = hdr | upper -%}
+              {%- if items | count == 0 -%}
+                {%- if d < 2 and ns.used + 2 <= MAXL -%}
+                  {%- set none_txt = 'nothing else today' if d == 0
+                                     else 'nothing scheduled' -%}
+                  {%- set ns.lines = ns.lines + [hdr, none_txt] -%}
+                  {%- set ns.used = ns.used + 2 -%}
+                {%- endif -%}
+              {%- elif ns.used + 2 > MAXL -%}
+                {%- set ns.more = ns.more + (items | count) -%}
+              {%- else -%}
+                {%- set ns.lines = ns.lines + [hdr] -%}
+                {%- set ns.used = ns.used + 1 -%}
+                {%- for it in items -%}
+                  {%- set title = it.s | regex_replace('\\s*\\(.*?\\)', '') -%}
+                  {%- set title = title
+                        | replace("Trevor's Mom", 'Grandma D')
+                        | replace("Emily's Mom", 'Grandma Z')
+                        | regex_replace('(?i)\\bwatch(ing)?\\b', 'w/')
+                        | regex_replace('\\bThomas\\b', 'T')
+                        | regex_replace("[^\\w\\s&/,.:+'-]", '')
+                        | regex_replace('\\s+', ' ') | trim -%}
+                  {%- set line = (it.t ~ ' ' ~ title)
+                        | truncate(2 * W, false, '', 0) | trim -%}
+                  {%- set vl = ((line | length) + W - 1) // W -%}
+                  {%- if ns.used + vl <= MAXL -%}
+                    {%- set ns.lines = ns.lines + [line] -%}
+                    {%- set ns.used = ns.used + vl -%}
+                  {%- else -%}
+                    {%- set ns.more = ns.more + 1 -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- if ns.more > 0 -%}
+              {%- set ns.lines = ns.lines + ['+' ~ ns.more ~ ' more'] -%}
+            {%- endif -%}
+            {{ (ns.lines | join(NL))[:500] }}
+      - action: esphome.ns_test_notification_show
+        data:
+          label: "House calendar"
+          message: "{{ msg }}"
+      # The notification page centers its text; left/top-align it for a list.
+      - wait_template: >-
+          {{ is_state('sensor.ns_test_current_page', 'notification') }}
+        timeout: 5
+        continue_on_timeout: true
+      - if: "{{ wait.completed }}"
+        then:
+          - action: esphome.ns_test_command
+            continue_on_error: true
+            data:
+              cmd: notifi_text01.xcen=0
+          - action: esphome.ns_test_command
+            continue_on_error: true
+            data:
+              cmd: notifi_text01.ycen=0
+          # Leave it up until the panel moves off the page (it is excluded
+          # from the 15 s page timeout; the 60 s sleep takes it away).
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: sensor.ns_test_current_page
+                from: notification
+            timeout: "00:10:00"
+      - action: esphome.ns_test_notification_clear
+        continue_on_error: true

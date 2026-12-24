@@ -1,0 +1,98 @@
+# Adri's space heater, priced on the live DTE Dynamic Peak Pricing rate.
+# Rates stay in packages/energy.yaml (sensor.dte_current_price).
+# Daily and monthly meters split kWh by the same off/mid/on/critical windows
+# as the house meter. They only count energy from the moment they are created.
+template:
+  - sensor:
+      - name: "Adri space heater cost rate"
+        unique_id: adri_space_heater_cost_rate
+        unit_of_measurement: "USD/h"
+        icon: mdi:cash-clock
+        state: >
+          {% set w = states('sensor.adri_space_heater_power') | float(0) %}
+          {% set p = states('sensor.dte_current_price') | float(0) %}
+          {{ (w / 1000 * p) | round(4) }}
+        attributes:
+          tariff: "{{ states('sensor.dte_dpp_period') }}"
+          price_usd_per_kwh: "{{ states('sensor.dte_current_price') | float(0) }}"
+          power_w: "{{ states('sensor.adri_space_heater_power') | float(0) | round(1) }}"
+          cents_per_hour: >
+            {% set w = states('sensor.adri_space_heater_power') | float(0) %}
+            {% set p = states('sensor.dte_current_price') | float(0) %}
+            {{ (w / 1000 * p * 100) | round(1) }}
+
+      - name: "Adri space heater cost today"
+        unique_id: adri_space_heater_cost_today
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash
+        state: >
+          {% set p = 'sensor.dte_current_price' %}
+          {{ (
+            states('sensor.adri_space_heater_daily_off_peak') | float(0) * state_attr(p, 'off_peak') | float(0)
+            + states('sensor.adri_space_heater_daily_mid_peak') | float(0) * state_attr(p, 'mid_peak') | float(0)
+            + states('sensor.adri_space_heater_daily_on_peak') | float(0) * state_attr(p, 'on_peak') | float(0)
+            + states('sensor.adri_space_heater_daily_critical_peak') | float(0) * state_attr(p, 'critical_peak') | float(0)
+          ) | round(4) }}
+
+      - name: "Adri space heater cost this month"
+        unique_id: adri_space_heater_cost_this_month
+        unit_of_measurement: "USD"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-multiple
+        state: >
+          {% set p = 'sensor.dte_current_price' %}
+          {{ (
+            states('sensor.adri_space_heater_monthly_off_peak') | float(0) * state_attr(p, 'off_peak') | float(0)
+            + states('sensor.adri_space_heater_monthly_mid_peak') | float(0) * state_attr(p, 'mid_peak') | float(0)
+            + states('sensor.adri_space_heater_monthly_on_peak') | float(0) * state_attr(p, 'on_peak') | float(0)
+            + states('sensor.adri_space_heater_monthly_critical_peak') | float(0) * state_attr(p, 'critical_peak') | float(0)
+          ) | round(4) }}
+
+utility_meter:
+  adri_space_heater_daily:
+    name: Adri space heater energy today
+    source: sensor.adri_space_heater_summation_delivered
+    cycle: daily
+    tariffs:
+      - off_peak
+      - mid_peak
+      - on_peak
+      - critical_peak
+  adri_space_heater_monthly:
+    name: Adri space heater energy this month
+    source: sensor.adri_space_heater_summation_delivered
+    cycle: monthly
+    tariffs:
+      - off_peak
+      - mid_peak
+      - on_peak
+      - critical_peak
+
+automation:
+  - id: adri_heater_dte_tariff
+    alias: "Adri heater -> follow DTE tariff"
+    description: "Keeps the heater's daily and monthly meters on the current DPP period"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.dte_dpp_period
+        not_to: [unknown, unavailable]
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ states('sensor.dte_dpp_period') in ['off_peak', 'mid_peak', 'on_peak', 'critical_peak'] }}
+    actions:
+      - action: select.select_option
+        target:
+          entity_id:
+            - select.adri_space_heater_daily
+            - select.adri_space_heater_monthly
+        data:
+          option: "{{ states('sensor.dte_dpp_period') }}"

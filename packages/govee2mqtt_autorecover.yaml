@@ -1,0 +1,62 @@
+# yamllint disable rule:line-length
+###############################################################################
+# Govee2MQTT auto-recover (added 2026-11-23)
+#
+# The govee2mqtt add-on (b9845f46_govee2mqtt) only registers the H619A ledge
+# strip over the bed if it can reach it when the add-on starts. After a rack
+# power cut the network switch comes up ~3 min after Home Assistant, so the
+# add-on starts blind and light.h619a_371a stays unavailable until someone
+# restarts the add-on (2026-11-23: unavailable from 06:36, restarted by hand
+# at 07:59). The cloud copy of the same strip, light.bedroom_high_light_str
+# (goveelife), is not affected.
+#
+# This restarts the add-on once light.h619a_371a has been unavailable for
+# 5 min, but only while:
+#   * the add-on is running (binary_sensor.govee_to_mqtt_bridge_running, a
+#     Supervisor entity that is disabled by default and was enabled for this),
+#     so a deliberately stopped add-on stays stopped;
+#   * the internet is up (binary_sensor.remote_ui = Nabu Casa connected), so it
+#     does not restart the add-on into the same dead network;
+#   * it has not restarted the add-on in the last hour.
+#
+# The 5-min poll is needed because a restored "unavailable" state is written at
+# startup before automations attach, so the state trigger alone never sees it
+# (same as cc_calendar_watchdog.yaml).
+###############################################################################
+
+automation:
+  - id: govee2mqtt_autorecover
+    alias: "Govee2MQTT auto-recover"
+    description: >-
+      Restart the govee2mqtt add-on when the H619A bed strip (light.h619a_371a)
+      has been unavailable for 5 min while the add-on is running and the
+      internet is up. At most once an hour. See
+      packages/govee2mqtt_autorecover.yaml.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: light.h619a_371a
+        to: unavailable
+        for: "00:05:00"
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: light.h619a_371a
+        state: unavailable
+        for: "00:05:00"
+      - condition: state
+        entity_id: binary_sensor.govee_to_mqtt_bridge_running
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.remote_ui
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(hours=1) }}
+    actions:
+      - action: hassio.app_restart
+        data:
+          app: b9845f46_govee2mqtt

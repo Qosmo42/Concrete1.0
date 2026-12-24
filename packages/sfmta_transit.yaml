@@ -1,0 +1,47 @@
+# SFMTA Transit Arrivals - J Church at 22nd St
+# Uses 511.org API via Python script
+
+command_line:
+  - sensor:
+      name: "J Church Inbound"
+      unique_id: j_church_inbound_2026
+      command: python3 /config/scripts/fetch_511.py 13994
+      value_template: >
+        {% set sd = value_json.get('ServiceDelivery', {}) if value_json is mapping else {} %}
+        {% set visits = (sd.get('StopMonitoringDelivery') or {}).get('MonitoredStopVisit') or [] %}
+        {% if visits | length > 0 %}
+          {% set arrival = visits[0].MonitoredVehicleJourney.MonitoredCall.ExpectedArrivalTime %}
+          {% if arrival %}
+            {% set mins = ((as_timestamp(arrival) - as_timestamp(now())) / 60) | round(0) %}
+            {{ [mins, 0] | max }}
+          {% else %}
+            -1
+          {% endif %}
+        {% else %}
+          -1
+        {% endif %}
+      unit_of_measurement: "min"
+      scan_interval: 120  # 511.org free key = 60 req/hr; 2 sensors x 120s = 60/hr
+      command_timeout: 30
+
+  - sensor:
+      name: "J Church Outbound"
+      unique_id: j_church_outbound_2026
+      command: python3 /config/scripts/fetch_511.py 16218
+      value_template: >
+        {% set sd = value_json.get('ServiceDelivery', {}) if value_json is mapping else {} %}
+        {% set visits = (sd.get('StopMonitoringDelivery') or {}).get('MonitoredStopVisit') or [] %}
+        {% if visits | length > 0 %}
+          {% set arrival = visits[0].MonitoredVehicleJourney.MonitoredCall.ExpectedArrivalTime %}
+          {% if arrival %}
+            {% set mins = ((as_timestamp(arrival) - as_timestamp(now())) / 60) | round(0) %}
+            {{ [mins, 0] | max }}
+          {% else %}
+            -1
+          {% endif %}
+        {% else %}
+          -1
+        {% endif %}
+      unit_of_measurement: "min"
+      scan_interval: 120  # 511.org free key = 60 req/hr; 2 sensors x 120s = 60/hr
+      command_timeout: 30

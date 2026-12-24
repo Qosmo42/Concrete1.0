@@ -1,0 +1,40 @@
+# Office Motion-Activated Lighting
+# Motion sensor: binary_sensor.office_pir (eWeLink SNZB-03P)
+# Light: light.office_light_switch (Matter)
+
+automation:
+  - id: office_motion_light_on
+    alias: "Office Light - Motion On"
+    description: "Turn on office light when motion detected"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.office_pir
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: light.office_light_switch
+        state: "off"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.office_light_switch
+
+  - id: office_motion_light_off
+    alias: "Office Light - No Motion Off"
+    description: "Turn off office light after 1 hour of no motion"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.office_pir
+        to: "off"
+        for:
+          hours: 1
+    conditions:
+      - condition: state
+        entity_id: light.office_light_switch
+        state: "on"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.office_light_switch

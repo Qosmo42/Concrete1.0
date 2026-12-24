@@ -1,0 +1,3431 @@
+- id: '1651413873486'
+  alias: TTS on door opening with persons at home
+  description: ''
+  use_blueprint:
+    path: rokam/tts-door-opening.yaml
+    input:
+      door_sensor: binary_sensor.laundry_outside_door_stable
+      minutes: 1
+      persons: person.trevor_duke
+      message-single: Welcome Home <person>
+      message-multiple: E
+      target: media_player.bedroom_speaker
+- id: '1669859786107'
+  alias: Wake up REBILLET
+  description: ''
+  triggers:
+  - trigger: time
+    at: 07:00:00
+  conditions:
+  - condition: zone
+    entity_id: person.trevor_duke
+    zone: zone.home
+  actions:
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.chromecast0674
+    data:
+      media_content_id: media-source://tts/tts.piper?message=Time+to+wake+up&language=en_US&voice=en_US-amy-low
+      media_content_type: provider
+    metadata:
+      title: Time to wake up
+      thumbnail: https://brands.home-assistant.io/_/tts/logo.png
+      media_class: app
+      children_media_class:
+      navigateIds:
+      - {}
+      - media_content_type: app
+        media_content_id: media-source://tts
+      - media_content_type: provider
+        media_content_id: media-source://tts/tts.piper?message=Time+to+wake+up&language=en_US&voice=en_US-amy-low
+  mode: single
+- id: '1680375116775'
+  alias: basement motion lights 2
+  description: Turn on basement lights on motion or door open, off after 45 min of
+    no activity
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.workshop_motion
+    - binary_sensor.basement_stair_motion
+    - binary_sensor.basement_door
+    - binary_sensor.workout_area_motion_motion_2
+    to: 'on'
+  actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.basement_lights
+  - delay:
+      minutes: 45
+  - action: light.turn_off
+    target:
+      entity_id: light.basement_lights
+  mode: restart
+- id: '1680468278439'
+  alias: Garage lights motion
+  description: Turn on garage lights on motion or door open. Turn-off is handled by
+    packages/garage_lights_idle_off.yaml (20 min no motion).
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.garage_motion
+    - binary_sensor.garage_breezeway_door_stable
+    to: 'on'
+  actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.all_garage_lights
+  mode: single
+- id: '1683472637191'
+  alias: Furnace filter reminder
+  description: ''
+  triggers:
+  - platform: time
+    at: '13:00:00'
+  actions:
+  - target:
+      entity_id: input_boolean.change_furnace_filter
+    action: input_boolean.turn_off
+  - alias: Notify until the medication has been take
+    repeat:
+      while:
+      - condition: state
+        entity_id: input_boolean.change_furnace_filter
+        state: 'off'
+      sequence:
+      - choose:
+        - conditions: '{{ true }}'
+          sequence: []
+      - action: notify.send_message
+        target:
+          entity_id: notify.trevor_pixel_10_pro_fold
+        data:
+          message: It has been 90days since furnace filter changed
+          title: Time to change furnace filter
+          data:
+            actions:
+            - title: Changed
+              action: taken
+            - title: Ask later
+              action: later
+            - title: Skip
+              action: skip
+            tag: input_boolean.change_furnace_filter
+      - wait_for_trigger:
+          platform: event
+          event_type: mobile_app_notification_action
+          event_data:
+            tag: input_boolean.change_furnace_filter
+        timeout:
+          minutes: 1440
+      - choose:
+        - conditions: '{{ wait.trigger and wait.trigger.event.data.actionName == ''taken''
+            }}'
+          sequence:
+          - target:
+              entity_id: input_boolean.change_furnace_filter
+            action: input_boolean.turn_on
+        - conditions: '{{ wait.trigger and wait.trigger.event.data.actionName == ''later''
+            }}'
+          sequence:
+          - delay:
+              minutes: 1440
+        - conditions: '{{ wait.trigger and wait.trigger.event.data.actionName == ''skip''
+            }}'
+          sequence:
+          - target:
+              entity_id: input_boolean.change_furnace_filter
+            action: input_boolean.turn_on
+        default:
+        - action: notify.send_message
+          target:
+            entity_id: notify.trevor_pixel_10_pro_fold
+          data:
+            message: clear_notification
+            data:
+              tag: input_boolean.change_furnace_filter
+  mode: restart
+- id: '1688208815734'
+  alias: Hall motion dim
+  description: Hall motion → 5% night light while the sun is down. 3 min timeout.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.hall_motion
+    from: 'off'
+    to: 'on'
+  conditions:
+  - condition: state
+    entity_id: sun.sun
+    state: below_horizon
+  actions:
+  - target:
+      entity_id:
+      - light.hallway
+      - light.garage_hall_bathroom_replacement
+    data:
+      brightness: 12
+      transition: 3
+    action: light.turn_on
+  - delay:
+      hours: 0
+      minutes: 3
+      seconds: 0
+      milliseconds: 0
+  - target:
+      entity_id:
+      - light.hallway
+      - light.garage_hall_bathroom_replacement
+    data: {}
+    action: light.turn_off
+  mode: restart
+- id: '1688209581245'
+  alias: hall motion bright
+  description: Hall motion → 100% + foyer chandelier while the sun is up. 5 min timeout.
+  triggers:
+  - entity_id: binary_sensor.hall_motion
+    from: 'off'
+    to: 'on'
+    trigger: state
+  conditions:
+  - condition: state
+    entity_id: sun.sun
+    state: above_horizon
+  actions:
+  - target:
+      entity_id:
+      - light.hallway
+      - light.garage_hall_bathroom_replacement
+    data:
+      brightness: 255
+      transition: 0
+    action: light.turn_on
+  - action: switch.turn_on
+    target:
+      entity_id: switch.foyer_chandelier
+  - delay:
+      hours: 0
+      minutes: 5
+      seconds: 0
+      milliseconds: 0
+  - target:
+      entity_id:
+      - light.hallway
+      - light.garage_hall_bathroom_replacement
+    data: {}
+    action: light.turn_off
+  - action: switch.turn_off
+    target:
+      entity_id: switch.foyer_chandelier
+  mode: restart
+- id: '1688338508639'
+  alias: dryer done notification
+  description: Dryer complete cycle
+  triggers:
+  - entity_id: sensor.sonoff_100147b919_power
+    for:
+      minutes: 5
+    above: 5
+    trigger: numeric_state
+  conditions: []
+  actions:
+  - wait_for_trigger:
+    - entity_id: sensor.sonoff_100147b919_power
+      below: 5
+      for:
+        minutes: 4
+      trigger: numeric_state
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Dryer power has ceased
+  mode: single
+  max_exceeded: silent
+- id: '1689764483863'
+  alias: dinner home buttons
+  description: ''
+  triggers:
+  - domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_short_press
+    subtype: button_1
+    discovery_id: HBTNS-2305-087-823C16 button_1
+    trigger: device
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Dinner is Ready!
+      title: Dinner
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Dinner is Ready!
+      title: Dinner
+  - action: notify.mobile_app_adri_thinksmart
+    metadata: {}
+    data:
+      message: Dinner is Ready!
+      title: Dinner Time
+  mode: single
+- id: '1689764696127'
+  alias: garage home buttons
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_short_press
+    subtype: button_2
+    discovery_id: HBTNS-2305-087-823C16 button_2
+  conditions: []
+  actions:
+  - action: cover.toggle
+    target:
+      entity_id: cover.garage_door
+    data: {}
+  mode: single
+- id: '1689764752215'
+  alias: love home button1
+  description: ''
+  triggers:
+  - domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_short_press
+    subtype: button_3
+    discovery_id: HBTNS-2305-087-823C16 button_3
+    trigger: device
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Love message from Emily!
+      title: I Love you
+  mode: single
+- id: '1689764793183'
+  alias: urgent love home buttons
+  description: ''
+  triggers:
+  - domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_triple_press
+    subtype: button_3
+    discovery_id: HBTNS-2305-087-823C16 button_3_triple
+    trigger: device
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: I WANT TO LOVE YOU RIGHT NOW
+      title: URGENT LOVE MESSAGE
+  mode: single
+- id: '1689764871364'
+  alias: trash home button1
+  description: ''
+  triggers:
+  - domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_short_press
+    subtype: button_4
+    discovery_id: HBTNS-2305-087-823C16 button_4
+    trigger: device
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: WOULD you please take out the trash when you have a chance
+      title: Trash
+  mode: single
+- id: '1689764921167'
+  alias: trash 2 home buttons
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: a78f33f4e28cfa778395d4c2a3f9593b
+    type: button_double_press
+    subtype: button_4
+    discovery_id: HBTNS-2305-087-823C16 button_4_double
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: 'COULD you please take out the trash SOON? '
+      title: Trash DEFCON 3
+  mode: single
+- id: '1692564356045'
+  alias: Garage toggle after 1s
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: switch.garage_door_opener_nuevo
+    to: 'on'
+  conditions: []
+  actions:
+  - delay:
+      hours: 0
+      minutes: 0
+      seconds: 1
+      milliseconds: 0
+  - action: switch.turn_off
+    target:
+      entity_id: switch.garage_door_opener_nuevo
+  mode: single
+- id: '1692569158007'
+  alias: garage lights on with opening
+  description: ''
+  triggers:
+  - entity_id:
+    - cover.garage_door
+    to:
+    - opening
+    - open
+    trigger: state
+  conditions: []
+  actions:
+  - target:
+      entity_id: scene.bright_garage
+    metadata: {}
+    action: scene.turn_on
+  - delay:
+      hours: 0
+      minutes: 20
+      seconds: 0
+      milliseconds: 0
+  mode: single
+- id: '1693077076184'
+  alias: shelly flood wet notification
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.shelly_flood1_flood
+    to: 'on'
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: BAsement is wet!!!!
+      title: Shelly flood wet
+  mode: single
+- id: '1693162554089'
+  alias: Konnected launrdy lights
+  description: ''
+  use_blueprint:
+    path: homeassistant/motion_light.yaml
+    input:
+      motion_entity: binary_sensor.laundry_motion
+      light_target:
+        entity_id:
+        - light.laundry_under_cabinet_lights
+        - light.light_8
+      no_motion_wait: 300
+- id: '1693168806601'
+  alias: Dryer complete vibration
+  description: ''
+  triggers:
+  - platform: state
+    entity_id: binary_sensor.lumi_lumi_vibration_aq1_vibration
+    to: 'on'
+    for:
+      minutes: 5
+  conditions: []
+  actions:
+  - wait_for_trigger:
+    - platform: state
+      entity_id: binary_sensor.lumi_lumi_vibration_aq1_vibration
+      to: 'off'
+      for:
+        minutes: 5
+  - choose: []
+    default:
+    - device_id: 7ab020a6fded754f109e57c8533722f3
+      domain: mobile_app
+      type: notify
+      message: Dryer has stopped vibrating for 5 minutes
+      title: Dry dried all the drying
+    - action: notify.send_message
+      target:
+        entity_id: notify.trevor_pixel_10_pro_fold
+      data:
+        message: Dryer has stopped vibrating for 5 minutes
+        title: Dry dried all the drying
+  mode: single
+  max_exceeded: silent
+- id: '1693170210999'
+  alias: when trevor leaves work
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: person.trevor_duke
+    from: zone.tadco
+    to: not_home
+  conditions:
+  - condition: time
+    after: '16:30:00'
+    before: '20:00:00'
+    weekday:
+    - mon
+    - tue
+    - thu
+    - fri
+    - wed
+  actions:
+  - data:
+      message: Trevor is leaving the office
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+- id: '1693358094107'
+  alias: Wake-up light alarm with sunrise effect bedroom
+  description: ''
+  use_blueprint:
+    path: sbyx/wake-up-light-alarm-with-sunrise-effect.yaml
+    input:
+      manual_time: 06:30:00
+      light_entity: light.bedroom_high_light_str_2
+      sunrise_duration: 15
+      post_sunrise_actions:
+      - target:
+          entity_id: scene.bedroom_all_on
+        metadata: {}
+        action: scene.turn_on
+        data: {}
+      min_mired: 0
+- id: '1693359994107'
+  alias: Emily enters Woodcreek Proper
+  description: ''
+  triggers:
+  - entity_id: person.emily
+    zone: zone.woodcreek_proper
+    event: enter
+    trigger: zone
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Emily has entered woodcreek
+      title: Emily has entered woodcreek
+  mode: single
+- id: '1699814872459'
+  alias: Set Car Climate to Auto
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_short_press
+    subtype: button_1
+    discovery_id: HBTNS-2308-017-4781ED button_1
+  actions:
+  - action: climate.set_hvac_mode
+    target:
+      entity_id: climate.moonraker_hvac_climate_system
+    data:
+      hvac_mode: heat_cool
+  mode: single
+- id: '1699815817280'
+  alias: Turn on trevor bedside HB6-3
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_short_press
+    subtype: button_3
+    discovery_id: HBTNS-2308-017-4781ED button_3
+  conditions: []
+  actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.trevor_bedside_lamp
+  mode: single
+- id: '1699815846262'
+  alias: turn off trevor Bedside HB6-3
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_double_press
+    subtype: button_3
+    discovery_id: HBTNS-2308-017-4781ED button_3_double
+  conditions: []
+  actions:
+  - action: light.turn_off
+    target:
+      entity_id: light.trevor_bedside_lamp
+  mode: single
+- id: '1699816098932'
+  alias: Trigger Front Door Motion to TVs HB6-5
+  description: ''
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_short_press
+    subtype: button_5
+    discovery_id: HBTNS-2308-017-4781ED button_5
+  actions:
+  - action: automation.trigger
+    data:
+      skip_condition: true
+    target:
+      entity_id: automation.front_door_motion_to_master_bedroom
+  mode: single
+- id: '1700335956102'
+  alias: laundry room water detected
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.shellyflood_6bd33d_flood
+    to: 'on'
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Laundry room wet
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Laundry Room water sensor
+      title: Water was detected on floor in laundry room
+  mode: single
+- id: '1700349880920'
+  alias: HB2-1 Open Master blinds
+  description: Master button 2 open master blinds
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_short_press
+    subtype: button_2
+    discovery_id: HBTNS-2308-017-4781ED button_2
+  conditions: []
+  actions:
+  - action: cover.open_cover
+    target:
+      entity_id: cover.both_master_bed_somfy_blinds_2
+  mode: single
+- id: '1700350331337'
+  alias: HB2-2 close master blinds
+  description: Master button 2 double click close master blinds
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_double_press
+    subtype: button_2
+    discovery_id: HBTNS-2308-017-4781ED button_2_double
+  conditions: []
+  actions:
+  - action: cover.close_cover
+    target:
+      entity_id: cover.both_master_bed_somfy_blinds_2
+  mode: single
+- id: '1700352147816'
+  alias: HB6-4 Turn on moccamaster
+  description: ''
+  triggers:
+  - domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_short_press
+    subtype: button_4
+    discovery_id: HBTNS-2308-017-4781ED button_4
+    trigger: device
+  conditions: []
+  actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.moccamaster_plug_switch
+  - delay:
+      hours: 0
+      minutes: 10
+      seconds: 0
+      milliseconds: 0
+  - action: switch.turn_off
+    target:
+      entity_id: switch.moccamaster_plug_switch
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Coffee is done
+  mode: single
+- id: '1700353704806'
+  alias: HB6-5dbl turn off bedroom TV
+  description: 'Turn off bedroom tv via G assist API if button 5 dbl cliccked
+
+    '
+  triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: bde87a50972f4c12560281b7ac1db6a9
+    type: button_double_press
+    subtype: button_5
+    discovery_id: HBTNS-2308-017-4781ED button_5_double
+  conditions: []
+  actions:
+  - action: google_assistant_sdk.send_text_command
+    data:
+      command: Turn off bedroom tv
+  mode: single
+- id: '1700357451441'
+  alias: Manage Kitchen Lights Based on Motion
+  description: Automatically manages kitchen lights based on motion, with brightness
+    based on time. Turns off after 10 mins without motion. Skips if manually controlled
+    within 2 hours.
+  triggers:
+  - entity_id:
+    - binary_sensor.screek_human_presence_sensor_1w_7b0b08_presence
+    - binary_sensor.zwave_pir_occupancy_motion_detection
+    to: 'on'
+    trigger: state
+  - trigger: state
+    entity_id: binary_sensor.screek_kitchen_screek_2a_352990_any_presence
+    to: 'on'
+  - trigger: state
+    entity_id: binary_sensor.zwave_pir_occupancy_motion_detection
+    to: 'on'
+  conditions:
+  - condition: template
+    value_template: '{% set last_changed = states.light.all_kitchen.last_changed %}
+      {{ (now() - last_changed).total_seconds() > 7200 }}'
+  actions:
+  - target:
+      entity_id: light.all_kitchen
+    data: {}
+    action: light.turn_on
+  - wait_for_trigger:
+    - entity_id:
+      - binary_sensor.screek_human_presence_sensor_1w_7b0b08_presence
+      - binary_sensor.zwave_pir_occupancy_motion_detection
+      to: 'off'
+      for: 00:10:00
+      trigger: state
+  - target:
+      entity_id: light.all_kitchen
+    action: light.turn_off
+  mode: restart
+- id: '1700744208668'
+  alias: Link guest room lights
+  description: ''
+  use_blueprint:
+    path: aderusha/link_multiple_devices.yaml
+    input:
+      linked_entities:
+      - light.hue_play_1
+      - light.hall_bedroom
+- id: '1702143735239'
+  alias: Laundry NFC Trevor leaving house
+  description: ''
+  triggers:
+  - trigger: tag
+    tag_id: 60ef8e47-6c11-442d-b5b4-76a4272643fa
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Trevor is leaving the house
+  - action: script.calculate_eta
+    data:
+      person: person.trevor_duke
+      destination: 28582 Westbrook ct, Farmington Hills, MI
+  mode: single
+- id: '1707272654653'
+  alias: Emily bedside after 1 button
+  description: ''
+  triggers:
+  - device_id: 2af42611a9e23bcc8074b6cfe0e3f2c8
+    domain: zha
+    type: remote_button_short_press
+    subtype: remote_button_short_press
+    trigger: device
+  conditions: []
+  actions:
+  - metadata: {}
+    data:
+      brightness_pct: 50
+    action: light.toggle
+    target:
+      entity_id: light.master_bedroom_lights_group
+  mode: single
+- id: '1707272750803'
+  alias: Emily bedside 2 master bedroom lights
+  description: ''
+  triggers:
+  - device_id: 2af42611a9e23bcc8074b6cfe0e3f2c8
+    domain: zha
+    trigger: device
+    type: remote_button_double_press
+    subtype: remote_button_double_press
+  conditions: []
+  actions:
+  - action: light.toggle
+    metadata: {}
+    data: {}
+    target:
+      entity_id: light.master_bedroom_lights_group
+  mode: single
+- id: '1710192482033'
+  alias: Emily leaving parnell
+  description: Notify Trevor and show live ETA map on TVs when Emily leaves work
+  triggers:
+  - entity_id: person.emily
+    zone: zone.parnell
+    event: leave
+    trigger: zone
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Emily is leaving Parnell
+      title: Emily leaving Work
+  - action: media_player.turn_on
+    target:
+      entity_id:
+      - media_player.living_room_tv
+      - media_player.living_room_tv_onn
+  - delay:
+      seconds: 8
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.living_room_tv
+    data:
+      media_content_id: http://192.168.1.131/eta-map.html?who=emily
+      media_content_type: cast
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.living_room_tv_onn
+    data:
+      media_content_id: http://192.168.1.131/eta-map.html?who=emily
+      media_content_type: cast
+  mode: single
+- id: '1711500030796'
+  alias: Apollo CO level >500ppm
+  description: ''
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.apollo_air_quality_sensor_co2
+    above: 1000
+  conditions: []
+  actions:
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Carbon Monoxide level detected above 1000ppm
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Carbon Monoxide level detected above 1000ppm
+  mode: single
+- id: '1712179252194'
+  alias: Frigate Notifications back deck camera
+  use_blueprint:
+    path: SgtBatten/Stable.yaml
+    input:
+      camera: camera.porch_seating
+      base_url: https://example.ui.nabu.casa
+      message: A Person was detected on Back Deck.
+      alert_once: false
+      update_thumbnail: true
+      labels:
+      - person
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      attachment: snapshot
+- id: '1712179445393'
+  alias: Frigate Notifications furnace room camera
+  use_blueprint:
+    path: SgtBatten/Stable.yaml
+    input:
+      camera: camera.furnace_room
+      base_url: https://example.ui.nabu.casa
+      message: A Person was detected in Furnace Room.
+      alert_once: false
+      update_thumbnail: true
+      labels:
+      - person
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      attachment: snapshot
+- id: '1712179491915'
+  alias: Frigate Notifications garage camera
+  use_blueprint:
+    path: SgtBatten/Stable.yaml
+    input:
+      camera: camera.axis_garage_front
+      base_url: https://example.ui.nabu.casa
+      message: A Person was detected in Garage.
+      alert_once: false
+      update_thumbnail: true
+      labels:
+      - person
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      attachment: snapshot
+- id: '1712179588642'
+  alias: Frigate Notifications south yard camera
+  use_blueprint:
+    path: SgtBatten/Stable.yaml
+    input:
+      camera: camera.south_yard
+      base_url: https://example.ui.nabu.casa
+      message: A Person was detected in South Yard.
+      alert_once: false
+      update_thumbnail: true
+      labels:
+      - person
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      attachment: snapshot
+- id: '1712179631556'
+  alias: Frigate Notifications under pavers camera
+  use_blueprint:
+    path: SgtBatten/Stable.yaml
+    input:
+      camera: camera.firewood_pavers
+      base_url: https://example.ui.nabu.casa
+      message: A Person was detected at Under Pavers
+      alert_once: false
+      update_thumbnail: true
+      labels:
+      - person
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      attachment: snapshot
+      presence_filter: person.trevor_duke
+- id: '1712447828082'
+  alias: Garage is open nag
+  use_blueprint:
+    path: pavax/nagging_alert_notification.yaml
+    input:
+      sensor_entity: cover.garage_door
+      alert_state: open
+      initial_delay: 900
+      repeat_delay: 900
+      notify_device: 73b70707c8768c745b96b6ebd1c7a167
+      notify_message: Garage Door is open
+      resolved_message: Garage door has been closed
+- id: '1712670523066'
+  alias: Alarmo Arm/Disarm Automation
+  description: ''
+  triggers:
+  - trigger: zone
+    entity_id: device_tracker.emily_pixel_8_pro
+    zone: zone.home
+    event: leave
+    id: Emily Leaves Home Zone
+  - trigger: zone
+    entity_id: device_tracker.trevor_pixel_10_pro_fold
+    zone: zone.116_egl
+    event: enter
+    id: Trevor Leaves Home Zone
+  - trigger: zone
+    entity_id: device_tracker.trevor_pixel_10_pro_fold
+    zone: zone.116_egl
+    event: enter
+    id: Trevor Enters Home Zone
+  - trigger: zone
+    entity_id: device_tracker.emily_pixel_8_pro
+    zone: zone.home
+    event: enter
+    id: Emily Enters Home Zone
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: and
+        conditions:
+        - condition: trigger
+          id:
+          - Emily Leaves Home Zone
+          - Trevor Leaves Home Zone
+        - condition: state
+          entity_id: device_tracker.trevor_pixel_10_pro_fold
+          state: not_home
+        - condition: state
+          entity_id: device_tracker.emily_pixel_8_pro
+          state: not_home
+      sequence:
+      - metadata: {}
+        data:
+          mode: away
+          skip_delay: true
+          force: true
+          entity_id: alarm_control_panel.alarmo
+          code: !secret alarmo_code
+        action: alarmo.arm
+    - conditions:
+      - condition: and
+        conditions:
+        - condition: trigger
+          id:
+          - Trevor Enters Home Zone
+          - Emily Enters Home Zone
+      sequence:
+      - data:
+          entity_id: alarm_control_panel.alarmo
+          code: !secret alarmo_code
+        action: alarmo.disarm
+  mode: single
+- id: '1713660394724'
+  alias: trevor finished peloton to trevor phone
+  description: ''
+  triggers:
+  - entity_id: binary_sensor.trevor_on_peloton_workout
+    from: 'on'
+    to: 'off'
+    trigger: state
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      message: Trevor finished a Peloton! Total output was {{ states.sensor.trevor_on_peloton_total_output.state
+        }} kj
+  mode: single
+- id: '1713875055347'
+  alias: Notify if trevor leaves house and shed door is open
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: cover.shed_ratgdo
+    to: open
+  conditions:
+  - condition: state
+    entity_id: person.trevor_duke
+    state: not_home
+    for:
+      hours: 0
+      minutes: 15
+      seconds: 0
+  actions:
+  - metadata: {}
+    data:
+      message: Shed Garage door left open
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+  mode: single
+- id: '1713916595391'
+  alias: Sump pump has not run 2hrs
+  description: ''
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.sump_pump_peanut_electrical_measurement_2
+    below: 200
+    for:
+      hours: 2
+      minutes: 0
+      seconds: 0
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    metadata: {}
+    data:
+      message: 'The sump pump has not run for 2 hrs. '
+  mode: single
+- id: '1720387505569'
+  alias: Front Doorbell Notification Sonos
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: event.doorbell_unifi_doorbell
+    not_from: unavailable
+    not_to:
+    - unavailable
+    - unknown
+  conditions: []
+  actions:
+  - metadata: {}
+    data:
+      cache: true
+      media_player_entity_id: media_player.all_sonos_media_player_group
+      message: Someone is detect at front door bell.
+    target:
+      entity_id: tts.home_assistant_cloud
+    action: tts.speak
+  - action: tts.speak
+    metadata: {}
+    data:
+      cache: true
+      media_player_entity_id: media_player.master_bedside_voice_preview_media_player
+      message: 'Someone is at the front door. '
+  mode: single
+- id: '1720397396067'
+  alias: Calendar on tv in morning
+  description: Cast cinematic morning dashboard to Kitchen TV at 6:30 AM
+  triggers:
+  - trigger: time
+    at: 06:30:00
+  conditions: []
+  actions:
+  - data:
+      entity_id: media_player.chromecast4606
+      dashboard_path: calendar-dashboard
+      view_path: home
+    action: cast.show_lovelace_view
+  mode: single
+- id: '1722534189234'
+  alias: Frigate Notification On/Off
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: armed_vacation
+    from:
+    id: Alarm Armed Vacation
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: armed_home
+    from:
+    id: Alarm Armed Home
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: armed_away
+    from:
+    id: Alarm Armed Away
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: armed_night
+    from:
+    id: Alarm Armed Night
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: armed_custom_bypass
+    from:
+    id: Alarm Armed Custom
+  - trigger: state
+    entity_id:
+    - alarm_control_panel.alarmo
+    to: disarmed
+    from:
+    id: Disarmed
+  - trigger: state
+    entity_id:
+    - input_boolean.frigate_notification
+    from: 'off'
+    to: 'on'
+    id: Toggle On
+  - trigger: state
+    entity_id:
+    - input_boolean.frigate_notification
+    from: 'on'
+    to: 'off'
+    id: Toggle Off
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id:
+        - Alarm Armed Vacation
+        - Alarm Armed Home
+        - Alarm Armed Away
+        - Alarm Armed Night
+        - Alarm Armed Custom
+        - Toggle On
+      sequence:
+      - action: automation.turn_on
+        metadata: {}
+        data: {}
+        target:
+          entity_id:
+          - automation.frigate_notifications_back_deck_camera
+          - automation.frigate_notifications_furnace_room_camera
+          - automation.frigate_notifications_garage_camera
+          - automation.frigate_notifications_south_yard_camera
+      - action: input_boolean.turn_on
+        metadata: {}
+        data: {}
+        target:
+          entity_id: input_boolean.frigate_notification
+    - conditions:
+      - condition: trigger
+        id:
+        - Disarmed
+        - Toggle Off
+      sequence:
+      - action: automation.turn_off
+        target:
+          entity_id:
+          - automation.frigate_notifications_back_deck_camera
+          - automation.frigate_notifications_furnace_room_camera
+          - automation.frigate_notifications_garage_camera
+          - automation.frigate_notifications_south_yard_camera
+        data:
+          stop_actions: true
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+          - input_boolean.frigate_notification
+        data: {}
+  mode: single
+- id: '1736987060031'
+  alias: friendly1
+  description: ''
+  use_blueprint:
+    path: Blackymas/nspanel_blueprint.yaml
+    input:
+      nspanel_name: e27d4ed2a2d2ed7c3c7d7683d34bad8c
+      date_format: '%A, %-m/%-d'
+      timezone: America/Detroit (EST5EDT,M3.2.0,M11.1.0)
+      weather_entity: weather.28582_westbrook
+      indoortemp: sensor.dining_room_temperature
+      home_value01: light.nursery_lights
+      home_value01_icon: mdi:baby
+      home_value02: light.hallway
+      home_value02_icon: mdi:image-frame
+      climate: climate.dining_room
+      climate_chip_always_visible: true
+      qrcode_enabled: false
+      qrcode_label: Wifi
+      utilities_enabled: false
+- id: '1736987893982'
+  alias: friendly blueprignt1
+  description: ''
+  use_blueprint:
+    path: Blackymas/nspanel_blueprint.yaml
+    input:
+      nspanel_name: 812413e89f09d4b0442eef451be02b8c
+      timezone: America/Detroit (EST5EDT,M3.2.0,M11.1.0)
+      weather_entity: weather.28582_westbrook
+      home_value01: person.trevor_duke
+      home_value01_icon: mdi:face-man
+      home_value02: person.emily
+      chip01: sensor.garage_deep_camera_car_count
+      chip01_icon: mdi:car
+      chip02: cover.garage_door
+      chip02_icon: mdi:garage
+      climate: climate.dining_room
+      climate_chip_always_visible: true
+      left_button_entity: light.nursery_lights
+      left_button_name: Nursery Lights
+      right_button_entity: light.hallway
+      right_button_name: Hall lights
+      date_format: '%A, %-m/%-d'
+      time_format: '%-I:%M %p'
+      outdoortemp: sensor.moonraker_temperature_outside
+      home_value02_icon: mdi:face-woman
+      chip_font_size: '8'
+      utilities_enabled: true
+      utilities_page01_home_value1: sensor.mains1
+      utilities_page01_home_value2: sensor.mains2
+- id: '1737600326489'
+  alias: NSPanel Configuration
+  description: ''
+  use_blueprint:
+    path: Blackymas/nspanel_blueprint.yaml
+    input:
+      nspanel_name: 4257681e74a7b3dd1eb1d99aab4d8f9e
+      weather_entity: weather.28582_westbrook
+      home_value01: person.trevor_duke
+      home_value01_label_color:
+      - 43
+      - 66
+      - 182
+      home_value01_icon: mdi:face-man
+      home_value02: person.emily
+      home_value02_label_color:
+      - 200
+      - 0
+      - 240
+      home_value02_icon: mdi:face-woman
+      home_value03: light.nursery_lights
+      home_value03_label_color:
+      - 0
+      - 204
+      - 0
+      home_value03_icon: mdi:lamps
+      home_custom_button01: light.nursery_lights
+      home_custom_button02: light.nursery_overhead_light_white
+      home_custom_button03: light.nursery_overhead_light_rgb
+      left_button_entity: light.nursery_lights
+      left_button_name: Nursery Lights Button
+      right_button_entity: light.nursery_overhead_light_white
+      right_button_name: Nurs Overhead
+- id: '1738643082286'
+  alias: Nursery ZWave Remote 1 Automation
+  description: ''
+  triggers:
+  - device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '001'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 001
+    trigger: device
+    value: 0
+    id: 001 Single
+  - device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '001'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 001
+    trigger: device
+    value: 3
+    id: 001 Double
+  conditions: []
+  actions:
+  - action: script.turn_off
+    target:
+      entity_id: script.nursery_crescendo_on
+    alias: Stop a running crescendo first (it would undo this)
+  - choose:
+    - conditions:
+      - condition: trigger
+        id:
+        - 001 Single
+      sequence:
+      - action: scene.turn_on
+        metadata: {}
+        data: {}
+        target:
+          entity_id: scene.nursery_bright
+    - conditions:
+      - condition: trigger
+        id:
+        - 001 Double
+      sequence:
+      - action: scene.turn_on
+        metadata: {}
+        data: {}
+        target:
+          entity_id: scene.nursery_off
+  mode: single
+- id: '1738708821303'
+  alias: Nursery Button 2 Dim
+  description: ''
+  triggers:
+  - device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '002'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 002
+    trigger: device
+    id: 002 Single
+    value: 0
+  - device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '002'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 002
+    trigger: device
+    id: 002 Double
+    value: 3
+  conditions: []
+  actions:
+  - action: script.turn_off
+    target:
+      entity_id: script.nursery_crescendo_on
+    alias: Stop a running crescendo first (it would undo this)
+  - choose:
+    - conditions:
+      - condition: trigger
+        id:
+        - 002 Single
+      sequence:
+      - action: scene.turn_on
+        metadata: {}
+        data:
+          transition: 5
+        target:
+          entity_id: scene.nursery_dim
+    - conditions:
+      - condition: trigger
+        id:
+        - 002 Double
+      sequence:
+      - action: scene.turn_on
+        metadata: {}
+        data:
+          transition: 3
+        target:
+          entity_id: scene.nursery_off
+  mode: single
+- id: '1741471078807'
+  alias: Garage Heater Lockout When Door is Open
+  description: ''
+  triggers:
+  - entity_id: cover.garage_door
+    to:
+    - open
+    - opening
+    - closed
+    trigger: state
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: "{{ states('cover.garage_door') in ['open', 'opening'] }}"
+      sequence:
+      - target:
+          entity_id: climate.garage_thermostat_zen_thermostat
+        action: climate.turn_off
+    - conditions:
+      - condition: state
+        entity_id: cover.garage_door
+        state: closed
+      sequence:
+      - target:
+          entity_id: climate.garage_thermostat_zen_thermostat
+        action: climate.turn_on
+  mode: queued
+  max: 5
+- id: '1742074173524'
+  alias: Manual set bottom time reminder
+  description: ''
+  triggers:
+  - trigger: time
+    at: input_datetime.bottle_time_reminder_manual
+  conditions:
+  - condition: template
+    value_template: '{{ (now() - states.input_datetime.bottle_time_reminder_manual.last_changed)
+      <= timedelta(hours=4) }}'
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    metadata: {}
+    data:
+      message: "\U0001F37C It's time for Buddy's {{ states('input_number.number_of_ozs_for_next_bobttle')
+        | float | round(1) }} oz bottle at {{ states('input_datetime.bottle_time_reminder_manual')
+        }}!"
+      title: "\U0001F37C Bottle Reminder"
+  mode: single
+- id: '1742126212875'
+  alias: Dishwasher - Notify Emily I'm Emptying
+  description: Notify Emily when I've claimed dishwasher emptying.
+  triggers:
+  - event_type: mobile_app_notification_action
+    event_data:
+      action: CLAIM_EMPTY
+    trigger: event
+  actions:
+  - data:
+      message: "Trevor will empty the dishwasher! \U0001F44D"
+    action: notify.mobile_app_emily_pixel_8_pro
+  mode: single
+- id: '1742135204595'
+  alias: Master Shower Motion Lighting
+  description: Turns on master shower light based on motion and adjusts brightness
+    depending on time. Turns off after 90 seconds without motion.
+  triggers:
+  - entity_id:
+    - binary_sensor.apollo_msr_1_db1480_radar_target
+    - binary_sensor.apollo_msr_1_db1480_radar_still_target
+    to: 'on'
+    trigger: state
+  conditions:
+  - condition: state
+    state:
+    - 'off'
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_both
+  actions:
+  - target:
+      entity_id:
+      - light.master_shower_light
+    data:
+      brightness_pct: "{% set now = now() %} {% set sunset = state_attr('sun.sun','next_setting')
+        | as_datetime %} {% set sunrise = state_attr('sun.sun','next_rising') | as_datetime
+        %} {% if sunrise < now < sunset %}\n  100\n{% elif sunset <= now <= (sunset
+        + timedelta(hours=1)) %}\n  50\n{% else %}\n  25\n{% endif %}"
+      color_temp_kelvin: 2000
+    action: light.turn_on
+  - wait_for_trigger:
+    - entity_id:
+      - binary_sensor.apollo_msr_1_db1480_radar_target
+      - binary_sensor.apollo_msr_1_db1480_radar_still_target
+      to: 'off'
+      for: 00:01:30
+      trigger: state
+  - target:
+      entity_id:
+      - light.master_shower_light
+    action: light.turn_off
+    data:
+      transition: 5
+  mode: restart
+- id: '1742143473202'
+  alias: Sump Pump Failure Alert
+  description: Alert if sump pump hasn't drawn over 100W in the past 24 hours.
+  triggers:
+  - at: '12:00:00'
+    trigger: time
+  conditions:
+  - condition: numeric_state
+    entity_id: sensor.sump_pump_active_last_24hr
+    below: 0.01
+  actions:
+  - data:
+      title: ⚠️ Sump Pump Alert
+      message: Your sump pump hasn't run (above 100W) in the past 24 hours. Please
+        check immediately!
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+  mode: single
+- id: '1742776994460'
+  alias: Washer Done Notification
+  description: Sends a notification when the washer finishes based on power usage.
+  triggers:
+  - trigger: numeric_state
+    entity_id:
+    - sensor.washer_plug_power
+    above: 5
+  conditions: []
+  actions:
+  - wait_for_trigger:
+    - entity_id: sensor.washer_plug_power
+      below: 5
+      for:
+        minutes: 3
+      trigger: numeric_state
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      message: Washer is done!
+      title: Laundry Time
+  mode: single
+- id: '1748296314834'
+  alias: Notify on Doorbell Press (with Snapshot & TTS)
+  description: Notifies Trevor when doorbell is pressed, with snapshot and TTS
+  triggers:
+  - entity_id: event.doorbell_unifi_doorbell
+    not_from: unavailable
+    not_to:
+    - unavailable
+    - unknown
+    trigger: state
+  conditions: []
+  actions:
+  - action: camera.snapshot
+    data:
+      entity_id: camera.front_doorbell_hirez
+      filename: /config/www/snapshots/doorbell.jpg
+  - delay: 00:00:01
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: "\U0001F514 Doorbell Pressed"
+      message: Someone is at the front door.
+      data:
+        image: https://example.ui.nabu.casa/local/snapshots/doorbell.jpg
+        actions:
+        - action: URI_CAMERA
+          title: "\U0001F4F9 View Camera"
+          uri: https://example.ui.nabu.casa/lovelace/c
+        - action: DISMISS
+          title: ❌ Dismiss
+  mode: single
+- id: '1753144186993'
+  alias: Nursery Button 3 - Crescendo On (single=1m / double=5m)
+  description: Single press = 1-min crescendo on. Double press = 5-min crescendo on.
+  triggers:
+  - id: single
+    device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '003'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 003
+    trigger: device
+    value: 0
+  - id: double
+    device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '003'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 003
+    trigger: device
+    value: 3
+  conditions: []
+  actions:
+  - action: script.turn_on
+    target:
+      entity_id: script.nursery_crescendo_on
+    data:
+      variables:
+        duration: '{{ 60 if trigger.id == ''single'' else 300 }}'
+  mode: restart
+- id: '1753629111069'
+  alias: 'Bedside Dial: Toggle & Brightness Control'
+  description: ''
+  triggers:
+  - topic: zigbee2mqtt/Emily Bedside Dial
+    trigger: mqtt
+  actions:
+  - choose:
+    - conditions:
+      - '{{ trigger.payload_json.action == ''single'' }}'
+      sequence:
+      - target:
+          entity_id: light.master_bedroom_lights_group
+        action: light.toggle
+    - conditions:
+      - '{{ trigger.payload_json.action == ''brightness_move_up'' }}'
+      sequence:
+      - data:
+          entity_id: light.master_bedroom_lights_group
+          brightness_step_pct: 10
+        action: light.turn_on
+    - conditions:
+      - '{{ trigger.payload_json.action == ''brightness_move_down'' }}'
+      sequence:
+      - data:
+          entity_id: light.master_bedroom_lights_group
+          brightness_step_pct: -10
+        action: light.turn_on
+    default: []
+  mode: single
+- id: '1756692927865'
+  alias: Under-bed Path Light (Left gets up)
+  description: ''
+  triggers:
+  - entity_id:
+    - binary_sensor.bed_occupied_trevor
+    from: 'on'
+    to: 'off'
+    trigger: state
+  conditions:
+  - condition: time
+    after: '20:00:00'
+    before: 06:00:00
+  - condition: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_right
+    state: 'on'
+  actions:
+  - target:
+      entity_id: light.under_master_bed_wled
+    data:
+      brightness: 15
+      transition: 0.5
+    action: light.turn_on
+  - wait_for_trigger:
+    - entity_id: binary_sensor.bed_presence_330c54_bed_occupied_left
+      to: 'on'
+      trigger: state
+    timeout:
+      minutes: 5
+    continue_on_timeout: true
+  - condition: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_left
+    state: 'off'
+  - target:
+      entity_id: light.under_master_bed_wled
+    data:
+      transition: 0.5
+    action: light.turn_off
+  mode: restart
+- id: '1756693691544'
+  alias: Out of bed turn on bathroom lights in AM
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.bed_presence_330c54_bed_occupied_both
+    from: 'on'
+    to: 'off'
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 2
+  conditions:
+  - condition: time
+    after: 05:00:00
+    before: 09:00:00
+    weekday:
+    - sat
+    - fri
+    - thu
+    - wed
+    - tue
+    - mon
+    - sun
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      transition: 10
+    target:
+      area_id: master_bath
+      entity_id: light.under_master_bed_wled
+  mode: single
+- id: '1756694658193'
+  alias: Under-bed Path Light (Right gets up)
+  description: ''
+  triggers:
+  - entity_id:
+    - binary_sensor.bed_occupied_emily
+    from: 'on'
+    to: 'off'
+    trigger: state
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 3
+  conditions:
+  - condition: time
+    after: '20:00:00'
+    before: 06:00:00
+  actions:
+  - target:
+      entity_id: light.under_master_bed_wled
+    data:
+      brightness: 15
+      transition: 0.5
+    action: light.turn_on
+  - wait_for_trigger:
+    - entity_id:
+      - binary_sensor.bed_presence_330c54_bed_occupied_right
+      to: 'on'
+      trigger: state
+      from: 'off'
+    timeout:
+      minutes: 5
+    continue_on_timeout: true
+  - condition: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_right
+    state: 'off'
+  - target:
+      entity_id: light.under_master_bed_wled
+    data:
+      transition: 0.5
+    action: light.turn_off
+  mode: restart
+- id: '1756768006774'
+  alias: Workshop lights with motion
+  description: Turn workshop lights on/off based on motion
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.workshop_motion
+    to: 'on'
+  - trigger: state
+    entity_id: binary_sensor.workshop_motion
+    to: 'off'
+    for: 00:15:00
+  conditions: []
+  actions:
+  - action: homeassistant.turn_{{ states('binary_sensor.workshop_motion') }}
+    target:
+      entity_id:
+      - switch.workshop_recessed_lights
+      - switch.workshop_string_light_plug_switch
+      - switch.workshop_christmas_lights
+  mode: restart
+- id: '1756852042727'
+  alias: Upstairs motion to turn on bathroom lights
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.she_shed_hue_motion_motion
+    from: 'off'
+    to: 'on'
+  - trigger: state
+    entity_id: binary_sensor.adri_bathroom_pir_motion_occupancy
+    to: 'on'
+  conditions: []
+  actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.jasco_products_43080
+    data:
+      brightness_pct: 25
+  - delay:
+      minutes: 7
+  - action: light.turn_off
+    target:
+      entity_id: light.jasco_products_43080
+    data: {}
+  mode: restart
+- id: '1756901709678'
+  alias: Bed presence morning lights control
+  description: Turn lights on/off based on bed presence in the morning
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.bed_presence_330c54_bed_occupied_both
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 2
+  conditions:
+  - condition: time
+    after: 05:00:00
+    before: 09:00:00
+    weekday:
+    - sat
+    - fri
+    - thu
+    - wed
+    - tue
+    - mon
+    - sun
+  actions:
+  - choose:
+    - conditions:
+      - condition: state
+        entity_id: binary_sensor.bed_presence_330c54_bed_occupied_both
+        state: 'off'
+      sequence:
+      - action: light.turn_on
+        metadata: {}
+        data:
+          transition: 10
+        target:
+          area_id: master_bath
+          entity_id: light.under_master_bed_wled
+    - conditions:
+      - condition: state
+        entity_id: binary_sensor.bed_presence_330c54_bed_occupied_both
+        state: 'on'
+      sequence:
+      - action: light.turn_off
+        metadata: {}
+        data:
+          transition: 10
+        target:
+          area_id: master_bath
+          entity_id: light.under_master_bed_wled
+  mode: single
+- id: '1757772493193'
+  alias: Baby cry to trevor phone
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.nursery_cam_new_baby_cry_detected
+    to: 'on'
+  conditions: []
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    metadata: {}
+    data:
+      message: Baby cry
+  - action: notify.mobile_app_pixel_8_pro
+    metadata: {}
+    data:
+      message: Baby cry
+  mode: single
+- id: '1757897220444'
+  alias: Trevor home notification for Adri
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id:
+    - person.trevor_duke
+    from:
+    to: home
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 10
+  conditions: []
+  actions:
+  - action: notify.mobile_app_adri_thinksmart
+    metadata: {}
+    data:
+      message: Trevor is home!
+  mode: single
+- id: '1758383363577'
+  alias: 'Bed: Underlight ON (either exits) then OFF when re-occupied'
+  description: ''
+  triggers:
+  - value_template: '{% set lp = states(''sensor.bed_presence_330c54_left_pressure'')|float(0)
+      %} {% set lt = states(''number.bed_presence_330c54_left_trigger_pressure'')|float(0)
+      %} {{ lp < lt }}
+
+      '
+    for: 00:00:12
+    trigger: template
+  - value_template: '{% set rp = states(''sensor.bed_presence_330c54_right_pressure'')|float(0)
+      %} {% set rt = states(''number.bed_presence_330c54_right_trigger_pressure'')|float(0)
+      %} {{ rp < rt }}
+
+      '
+    for: 00:00:12
+    trigger: template
+  conditions:
+  - condition: state
+    entity_id: light.under_master_bed_wled
+    state: 'off'
+  - condition: or
+    conditions:
+    - condition: sun
+      after: sunset
+    - condition: time
+      after: '21:30:00'
+      before: 08:00:00
+  actions:
+  - target:
+      entity_id: light.under_master_bed_wled
+    action: light.turn_on
+    data:
+      brightness_pct: 1
+  - target:
+      entity_id: light.under_master_bed_wled
+    data:
+      brightness_pct: 1
+      effect: Solid
+    action: light.turn_on
+  - wait_for_trigger:
+    - value_template: '{% set lp = states(''sensor.bed_presence_330c54_left_pressure'')|float(0)
+        %} {% set lt = states(''number.bed_presence_330c54_left_trigger_pressure'')|float(0)
+        %} {% set rp = states(''sensor.bed_presence_330c54_right_pressure'')|float(0)
+        %} {% set rt = states(''number.bed_presence_330c54_right_trigger_pressure'')|float(0)
+        %} {{ lp >= lt and rp >= rt }}
+
+        '
+      for: 00:00:20
+      trigger: template
+    timeout: 00:10:00
+    continue_on_timeout: true
+  - target:
+      entity_id: light.under_master_bed_wled
+    action: light.turn_off
+  mode: restart
+- id: '1759710479061'
+  alias: Coffee Motion-activated Light
+  description: ''
+  use_blueprint:
+    path: homeassistant/motion_light.yaml
+    input:
+      motion_entity: binary_sensor.zwave_pir_occupancy_motion_detection
+      light_target:
+        device_id: 144b7d5f18287cccc49594508575cbe1
+      no_motion_wait: 300
+- id: under_bed_wled_motion_not_in_bed
+  alias: Under-bed WLED on bedroom motion unless bed occupied
+  description: ''
+  triggers:
+  - entity_id: binary_sensor.presence_sensor_fp2_f80a_presence_sensor_1
+    to: 'on'
+    trigger: state
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_either
+    state: 'off'
+  actions:
+  - target:
+      entity_id: light.under_master_bed_wled
+    action: light.turn_on
+  - wait_for_trigger:
+    - entity_id: binary_sensor.presence_sensor_fp2_f80a_presence_sensor_1
+      to: 'off'
+      trigger: state
+  - delay: 00:10:00
+  - target:
+      entity_id: light.under_master_bed_wled
+    action: light.turn_off
+  mode: restart
+- id: '1763827978909'
+  alias: Turn on Master under bed light when motion but no one in bed
+  description: ''
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.presence_sensor_fp2_f80a_presence_sensor_1
+    from:
+    - 'off'
+    to:
+    - 'on'
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_either
+    state:
+    - 'off'
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      brightness_pct: 75
+    target:
+      entity_id: light.under_master_bed_wled
+  - delay:
+      hours: 0
+      minutes: 5
+      seconds: 0
+      milliseconds: 0
+  - action: light.turn_off
+    metadata: {}
+    data: {}
+    target:
+      entity_id: light.under_master_bed_wled
+  mode: single
+- id: eta_tracker_update
+  alias: ETA Tracker - Update Notifications
+  description: Live-update ETA via script.eta_live_push while Trevor is en route (includes
+    Marcia when home)
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: time_pattern
+    minutes: /1
+  - trigger: state
+    entity_id: device_tracker.trevor_pixel_10_pro_fold
+    attribute: latitude
+  conditions:
+  - condition: state
+    entity_id: input_boolean.eta_tracking_active
+    state: 'on'
+  - condition: not
+    conditions:
+    - condition: zone
+      entity_id: person.trevor_duke
+      zone: zone.home
+  actions:
+  - action: script.eta_live_push
+    data:
+      is_start: false
+  - delay:
+      seconds: 20
+- id: carolina_hours_calculator
+  alias: 'Adri: Calculate Work Hours'
+  description: Adri's au pair hours from 'Adri Watching Thomas' / 'Adri Work' events
+    on the 28582 house calendar. Backup-coverage events ('Peggy Watching Thomas (Adri
+    Backup)') are not counted. Week = Sun-Sat. Feeds the Nursery dashboard AP tab
+    and Adri's NSPanel. Rewritten 2026-11-11 (was matching 'Adri Work' only).
+  triggers:
+  - trigger: time_pattern
+    minutes: /15
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: calendar.28582_house_calendar
+  actions:
+  - variables:
+      week_start: '{{ (today_at(''00:00'') - timedelta(days=(now().weekday() + 1)
+        % 7)).isoformat() }}'
+  - action: calendar.get_events
+    target:
+      entity_id: calendar.28582_house_calendar
+    data:
+      start_date_time: '{{ week_start }}'
+      end_date_time: '{{ (as_datetime(week_start) + timedelta(days=7)).isoformat()
+        }}'
+    response_variable: week_resp
+  - variables:
+      shifts: "{%- set ns = namespace(out=[]) -%}\n{%- for e in week_resp['calendar.28582_house_calendar'].events\n
+        \     if (e.summary | lower) is match('adri (watch|work)') and 'T' in (e.start
+        | string) -%}\n  {%- set s = as_datetime(e.start) -%}\n  {%- set f = as_datetime(e.end)
+        -%}\n  {%- set h = (f - s).total_seconds() / 3600 -%}\n  {%- if 0 < h < 24
+        -%}\n    {%- set ns.out = ns.out + [{'start': s.isoformat(), 'end': f.isoformat(),\n
+        \       'date': s.date() | string, 'month': s.strftime('%Y-%m'), 'hours':
+        h | round(2)}] -%}\n  {%- endif -%}\n{%- endfor -%}\n{{ ns.out }}"
+  - variables:
+      week_total: '{{ shifts | map(attribute=''hours'') | sum | round(1) }}'
+      week_days: '{{ shifts | map(attribute=''date'') | unique | list | count }}'
+      today_hours: '{{ shifts | selectattr(''date'', ''eq'', now().date() | string)
+        | map(attribute=''hours'') | sum | round(1) }}'
+      longest_day: "{%- set ns = namespace(m=0) -%}\n{%- for d in shifts | map(attribute='date')
+        | unique -%}\n  {%- set t = shifts | selectattr('date', 'eq', d) | map(attribute='hours')
+        | sum -%}\n  {%- if t > ns.m -%}{%- set ns.m = t -%}{%- endif -%}\n{%- endfor
+        -%}\n{{ ns.m | round(1) }}"
+      week_worked: "{%- set ns = namespace(t=0) -%}\n{%- for x in shifts -%}\n  {%-
+        set s = as_datetime(x.start) -%}\n  {%- set f = as_datetime(x.end) -%}\n  {%-
+        if f <= now() -%}{%- set ns.t = ns.t + x.hours -%}\n  {%- elif s < now() -%}{%-
+        set ns.t = ns.t + (now() - s).total_seconds() / 3600 -%}\n  {%- endif -%}\n{%-
+        endfor -%}\n{{ ns.t | round(1) }}"
+      working_now: "{%- set ns = namespace(on=false) -%}\n{%- for x in shifts -%}\n
+        \ {%- if as_datetime(x.start) <= now() < as_datetime(x.end) -%}{%- set ns.on
+        = true -%}{%- endif -%}\n{%- endfor -%}\n{{ ns.on }}"
+      weekday_hours: "{%- set names = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+        -%}\n{%- set ns = namespace(parts=[]) -%}\n{%- for i in range(7) -%}\n  {%-
+        set d = (as_datetime(week_start) + timedelta(days=i)).date() | string -%}\n
+        \ {%- set t = shifts | selectattr('date', 'eq', d) | map(attribute='hours')
+        | sum -%}\n  {%- set ns.parts = ns.parts + ['\"' ~ names[i] ~ '\":' ~ (t |
+        round(1))] -%}\n{%- endfor -%}\n{{ '{' ~ ns.parts | join(',') ~ '}' }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_hours_this_week
+    data:
+      value: '{{ week_total }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_days_this_week
+    data:
+      value: '{{ week_days }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_hours_today
+    data:
+      value: '{{ today_hours }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_longest_day_this_week
+    data:
+      value: '{{ longest_day }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_hours_worked_this_week
+    data:
+      value: '{{ week_worked }}'
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/adri_weekday_hours/state
+      payload: '{{ weekday_hours }}'
+      retain: true
+  - action: '{{ ''input_boolean.turn_on'' if working_now else ''input_boolean.turn_off''
+      }}'
+    target:
+      entity_id: input_boolean.adri_working
+  - action: calendar.get_events
+    target:
+      entity_id: calendar.28582_house_calendar
+    data:
+      start_date_time: '{{ (as_datetime(week_start) - timedelta(days=7)).isoformat()
+        }}'
+      end_date_time: '{{ week_start }}'
+    response_variable: last_resp
+  - variables:
+      shifts: "{%- set ns = namespace(out=[]) -%}\n{%- for e in last_resp['calendar.28582_house_calendar'].events\n
+        \     if (e.summary | lower) is match('adri (watch|work)') and 'T' in (e.start
+        | string) -%}\n  {%- set s = as_datetime(e.start) -%}\n  {%- set f = as_datetime(e.end)
+        -%}\n  {%- set h = (f - s).total_seconds() / 3600 -%}\n  {%- if 0 < h < 24
+        -%}\n    {%- set ns.out = ns.out + [{'start': s.isoformat(), 'end': f.isoformat(),\n
+        \       'date': s.date() | string, 'month': s.strftime('%Y-%m'), 'hours':
+        h | round(2)}] -%}\n  {%- endif -%}\n{%- endfor -%}\n{{ ns.out }}"
+  - variables:
+      last_week: '{{ shifts | map(attribute=''hours'') | sum | round(1) }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_hours_last_week
+    data:
+      value: '{{ last_week }}'
+  - action: calendar.get_events
+    target:
+      entity_id: calendar.28582_house_calendar
+    data:
+      start_date_time: '{{ today_at(''00:00'').replace(day=1).isoformat() }}'
+      end_date_time: '{{ (today_at(''00:00'') + timedelta(days=1)).isoformat() }}'
+    response_variable: month_resp
+  - variables:
+      shifts: "{%- set ns = namespace(out=[]) -%}\n{%- for e in month_resp['calendar.28582_house_calendar'].events\n
+        \     if (e.summary | lower) is match('adri (watch|work)') and 'T' in (e.start
+        | string) -%}\n  {%- set s = as_datetime(e.start) -%}\n  {%- set f = as_datetime(e.end)
+        -%}\n  {%- set h = (f - s).total_seconds() / 3600 -%}\n  {%- if 0 < h < 24
+        -%}\n    {%- set ns.out = ns.out + [{'start': s.isoformat(), 'end': f.isoformat(),\n
+        \       'date': s.date() | string, 'month': s.strftime('%Y-%m'), 'hours':
+        h | round(2)}] -%}\n  {%- endif -%}\n{%- endfor -%}\n{{ ns.out }}"
+  - variables:
+      month_total: '{{ shifts | map(attribute=''hours'') | sum | round(1) }}'
+      month_days: '{{ shifts | map(attribute=''date'') | unique | list | count }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_hours_this_month
+    data:
+      value: '{{ month_total }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_days_this_month
+    data:
+      value: '{{ month_days }}'
+  mode: queued
+  max: 3
+- id: carolina_monthly_history
+  alias: 'Adri: Calculate Monthly History'
+  description: 'Hourly: Adri''s hours/days per month across her placement (input_datetime.adri_placement_start
+    .. adri_placement_end) and placement totals worked so far. Same event matching
+    as ''Adri: Calculate Work Hours''. Rewritten 2026-11-11 (was fixed to Carolina''s
+    Apr 2025-Apr 2026 placement).'
+  triggers:
+  - trigger: time_pattern
+    minutes: 5
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id:
+    - input_datetime.adri_placement_start
+    - input_datetime.adri_placement_end
+  actions:
+  - variables:
+      p_start: '{{ states(''input_datetime.adri_placement_start'') }}'
+      p_end: '{{ states(''input_datetime.adri_placement_end'') }}'
+  - condition: template
+    value_template: '{{ p_start is match(''\\d{4}-\\d{2}-\\d{2}$'') and p_end is match(''\\d{4}-\\d{2}-\\d{2}$'')
+      and p_end > p_start }}'
+  - action: calendar.get_events
+    target:
+      entity_id: calendar.28582_house_calendar
+    data:
+      start_date_time: '{{ p_start }} 00:00:00'
+      end_date_time: '{{ p_end }} 23:59:59'
+    response_variable: full_resp
+  - variables:
+      shifts: "{%- set ns = namespace(out=[]) -%}\n{%- for e in full_resp['calendar.28582_house_calendar'].events\n
+        \     if (e.summary | lower) is match('adri (watch|work)') and 'T' in (e.start
+        | string) -%}\n  {%- set s = as_datetime(e.start) -%}\n  {%- set f = as_datetime(e.end)
+        -%}\n  {%- set h = (f - s).total_seconds() / 3600 -%}\n  {%- if 0 < h < 24
+        -%}\n    {%- set ns.out = ns.out + [{'start': s.isoformat(), 'end': f.isoformat(),\n
+        \       'date': s.date() | string, 'month': s.strftime('%Y-%m'), 'hours':
+        h | round(2)}] -%}\n  {%- endif -%}\n{%- endfor -%}\n{{ ns.out }}"
+      months: "{%- set ns = namespace(out=[]) -%}\n{%- set y = p_start[:4] | int -%}{%-
+        set m = p_start[5:7] | int -%}\n{%- set n = ((p_end[:4] | int) - y) * 12 +
+        (p_end[5:7] | int) - m + 1 -%}\n{%- for i in range([[n, 1] | max, 14] | min)
+        -%}\n  {%- set k = y * 12 + m - 1 + i -%}\n  {%- set ns.out = ns.out + ['%04d-%02d'
+        | format(k // 12, k % 12 + 1)] -%}\n{%- endfor -%}\n{{ ns.out }}"
+  - variables:
+      monthly_hours: "{%- set ns = namespace(parts=[]) -%}\n{%- for mo in months -%}\n
+        \ {%- set t = shifts | selectattr('month', 'eq', mo) | map(attribute='hours')
+        | sum -%}\n  {%- set ns.parts = ns.parts + ['\"' ~ mo ~ '\":' ~ (t | round(1))]
+        -%}\n{%- endfor -%}\n{{ '{' ~ ns.parts | join(',') ~ '}' }}"
+      monthly_days: "{%- set ns = namespace(parts=[]) -%}\n{%- for mo in months -%}\n
+        \ {%- set t = shifts | selectattr('month', 'eq', mo) | map(attribute='date')
+        | unique | list | count -%}\n  {%- set ns.parts = ns.parts + ['\"' ~ mo ~
+        '\":' ~ t] -%}\n{%- endfor -%}\n{{ '{' ~ ns.parts | join(',') ~ '}' }}"
+      total_hours: "{%- set ns = namespace(t=0) -%}\n{%- for x in shifts -%}\n  {%-
+        set s = as_datetime(x.start) -%}\n  {%- set f = as_datetime(x.end) -%}\n  {%-
+        if f <= now() -%}{%- set ns.t = ns.t + x.hours -%}\n  {%- elif s < now() -%}{%-
+        set ns.t = ns.t + (now() - s).total_seconds() / 3600 -%}\n  {%- endif -%}\n{%-
+        endfor -%}\n{{ ns.t | round(1) }}"
+      total_days: "{%- set ns = namespace(d=[]) -%}\n{%- for x in shifts if as_datetime(x.start)
+        <= now() -%}\n  {%- set ns.d = ns.d + [x.date] -%}\n{%- endfor -%}\n{{ ns.d
+        | unique | list | count }}"
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/adri_monthly_hours/state
+      payload: '{{ monthly_hours }}'
+      retain: true
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/adri_monthly_days/state
+      payload: '{{ monthly_days }}'
+      retain: true
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_placement_total_hours
+    data:
+      value: '{{ total_hours }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.adri_placement_total_days
+    data:
+      value: '{{ total_days }}'
+  mode: queued
+  max: 2
+- id: wled_crib_turn_off_on_reconnect
+  alias: WLED Crib - Turn Off When Available
+  description: 'Temporary: turns crib WLED off whenever it reconnects. Delete after
+    WiFi is stable.'
+  triggers:
+  - trigger: state
+    entity_id: light.wled_2
+    from: unavailable
+  conditions:
+  - condition: state
+    entity_id: light.wled_2
+    state: 'on'
+  actions:
+  - action: light.turn_off
+    target:
+      entity_id: light.wled_2
+  mode: single
+- id: '1740700000001'
+  alias: Morning display on living room TV
+  description: Cast cinematic morning dashboard to living room TV at 6:30 AM
+  triggers:
+  - trigger: time
+    at: 06:30:00
+  conditions: []
+  actions:
+  - target:
+      entity_id: media_player.living_room_tv_onn
+    data:
+      media_content_type: cast
+      media_content_id: '{"app_name":"dashcast","media_id":"http://192.168.1.131/morning.html"}'
+    action: media_player.play_media
+  mode: single
+- id: eta_map_show_on_tvs
+  initial_state: false
+  alias: ETA Map - Show on TVs
+  description: Cast the live ETA map to living room TVs when ETA tracking starts
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.eta_tracking_active
+    to: 'on'
+  conditions: []
+  actions:
+  - continue_on_error: true
+    target:
+      entity_id:
+      - media_player.living_room_tv
+      - media_player.living_room_tv_onn
+    action: media_player.turn_on
+  - delay:
+      seconds: 8
+  - continue_on_error: true
+    target:
+      entity_id: media_player.living_room_tv
+    data:
+      media_content_id: http://192.168.1.131/eta-map.html
+      media_content_type: cast
+    action: media_player.play_media
+  - continue_on_error: true
+    target:
+      entity_id: media_player.living_room_tv_onn
+    data:
+      media_content_id: http://192.168.1.131/eta-map.html
+      media_content_type: cast
+    action: media_player.play_media
+  mode: single
+- id: eta_map_dismiss_tvs
+  initial_state: false
+  alias: ETA Map - Dismiss TVs
+  description: Turn off the ETA map display on TVs when Trevor arrives home or tracking
+    stops
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.eta_tracking_active
+    to: 'off'
+  - trigger: state
+    entity_id: person.trevor_duke
+    to: home
+  conditions: []
+  actions:
+  - delay:
+      seconds: 90
+  - continue_on_error: true
+    target:
+      entity_id:
+      - media_player.living_room_tv
+      - media_player.living_room_tv_onn
+    action: media_player.turn_off
+  mode: single
+- id: eta_map_dismiss_emily
+  initial_state: false
+  alias: ETA Map - Dismiss TVs (Emily)
+  description: Turn off TV map display when Emily arrives home
+  triggers:
+  - trigger: state
+    entity_id: person.emily
+    to: home
+  conditions: []
+  actions:
+  - delay:
+      seconds: 90
+  - target:
+      entity_id:
+      - media_player.living_room_tv
+      - media_player.living_room_tv_onn
+    action: media_player.turn_off
+  mode: single
+- id: master_bedroom_morning_lights
+  alias: Master Bedroom - Morning Lights On (Weekdays 6:30am)
+  description: Gently turn on master bedroom lights at 6:30am on weekdays, notify
+    with pause/cancel
+  triggers:
+  - trigger: time
+    at: 06:30:00
+  conditions:
+  - condition: time
+    weekday:
+    - mon
+    - tue
+    - wed
+    - thu
+    - fri
+  actions:
+  - parallel:
+    - data:
+        title: Good Morning
+        message: Bedroom lights are gently turning on
+        data:
+          notification_icon: mdi:weather-sunny
+          channel: silent
+          importance: low
+          ttl: 0
+          priority: high
+          actions:
+          - action: MORNING_LIGHTS_PAUSE
+            title: Pause
+          - action: MORNING_LIGHTS_CANCEL
+            title: Cancel
+      action: notify.mobile_app_trevor_pixel_10_pro_fold
+    - data:
+        title: Good Morning
+        message: Bedroom lights are gently turning on
+        data:
+          notification_icon: mdi:weather-sunny
+          channel: silent
+          importance: low
+          ttl: 0
+          priority: high
+          actions:
+          - action: MORNING_LIGHTS_PAUSE
+            title: Pause
+          - action: MORNING_LIGHTS_CANCEL
+            title: Cancel
+      action: notify.mobile_app_pixel_8_pro
+    - target:
+        entity_id: light.master_bedroom_lights_group
+      data:
+        brightness_pct: 50
+        transition: 120
+        color_temp_kelvin: 2700
+      action: light.turn_on
+  mode: single
+- id: master_bedroom_morning_lights_action
+  alias: Master Bedroom - Morning Lights Notification Action
+  description: Handle Pause/Cancel taps from morning lights notification
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: MORNING_LIGHTS_PAUSE
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: MORNING_LIGHTS_CANCEL
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.action == ''MORNING_LIGHTS_PAUSE''
+          }}'
+      sequence:
+      - target:
+          entity_id: light.master_bedroom_lights_group
+        data:
+          brightness: '{{ state_attr(''light.master_bedroom_lights_group'', ''brightness'')
+            | int(128) }}'
+          transition: 0
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.action == ''MORNING_LIGHTS_CANCEL''
+          }}'
+      sequence:
+      - target:
+          entity_id: light.master_bedroom_lights_group
+        action: light.turn_off
+  mode: single
+- id: nursery_button_4_slow_off
+  alias: Nursery Button 4 - Crescendo Off (single=1m / double=5m)
+  description: Single press = 1-min fade off. Double press = 5-min fade off.
+  triggers:
+  - id: single
+    device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '004'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 004
+    trigger: device
+    value: 0
+  - id: double
+    device_id: 3535e871e11496bc624bea93f31a1c16
+    domain: zwave_js
+    type: event.value_notification.central_scene
+    property: scene
+    property_key: '004'
+    endpoint: 0
+    command_class: 91
+    subtype: Endpoint 0 Scene 004
+    trigger: device
+    value: 3
+  conditions: []
+  actions:
+  - action: script.turn_off
+    target:
+      entity_id: script.nursery_crescendo_on
+    alias: Stop a running crescendo first (it would undo this)
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: single
+      sequence:
+      - target:
+          entity_id: light.nursery_lights
+        data:
+          transition: 60
+        action: light.turn_off
+    - conditions:
+      - condition: trigger
+        id: double
+      sequence:
+      - target:
+          entity_id: light.nursery_lights
+        data:
+          transition: 300
+        action: light.turn_off
+  mode: restart
+- id: bed_occupied_both_lights_check
+  alias: "\U0001F6CF️ Both in bed - lights check"
+  description: When both Trevor and Emily are in bed, ask about lower-level lights
+    and report main floor lights status — only if something is actually on
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.bed_presence_330c54_bed_occupied_both
+    to: 'on'
+    for:
+      seconds: 30
+  conditions:
+  - condition: template
+    value_template: '{{ ["light.basement_lights","light.basement_fireplace_left","light.basement_fireplace_right","light.basement_stairs_top2","light.kitchen_path_basement","light.basement_by_doorwall_lights","light.furn_lights","light.furn_loght2","light.furnlight1","light.furnace_room_ne_light","light.furnace_room_workshop_entrance","switch.workshop_christmas_lights","switch.workshop_string_light_plug_switch"]
+      | select("is_state", "on") | list | count > 0 }}'
+  actions:
+  - data:
+      title: "\U0001F6CF️ Both in bed"
+      message: '{% set bsmt = ["light.basement_lights","light.basement_fireplace_left","light.basement_fireplace_right","light.basement_stairs_top2","light.kitchen_path_basement","light.basement_by_doorwall_lights"]
+        %}{% set furn = ["light.furn_lights","light.furn_loght2","light.furnlight1","light.furnace_room_ne_light","light.furnace_room_workshop_entrance"]
+        %}{% set wksp = ["switch.workshop_christmas_lights","switch.workshop_string_light_plug_switch"]
+        %}{% set lower_on = namespace(names=[]) %}{% for e in bsmt + furn + wksp %}{%
+        if states(e) == "on" %}{% set lower_on.names = lower_on.names + [(state_attr(e,
+        "friendly_name") or e)] %}{% endif %}{% endfor %}{% set main = ["light.kitchen_lights","light.kitchen_overhead_lights","light.kitchen_river","light.kitchensink2","light.stove_lights","light.kitchen_path_breezeway","light.living_room_lights","light.living_room_globe","light.dining_room_chandelier","light.hallway","light.hall_entry","light.office_light_switch","light.guest_bath_ceiling_kauf","light.hallway_bathroom_vanity_dimmer"]
+        %}{% set main_on = namespace(names=[]) %}{% for e in main %}{% if states(e)
+        == "on" %}{% set main_on.names = main_on.names + [(state_attr(e, "friendly_name")
+        or e)] %}{% endif %}{% endfor %}Lower lights on: {{ lower_on.names | join(",
+        ") }}{% if main_on.names | length > 0 %} | Main floor: {{ main_on.names |
+        join(", ") }}{% endif %}'
+      data:
+        actions:
+        - action: TURN_OFF_LOWER_LIGHTS
+          title: Turn Off All
+        - action: DISMISS_LOWER_LIGHTS
+          title: Leave On
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+  mode: single
+- id: bed_lights_off_response
+  alias: "\U0001F6CF️ Both in bed - turn off lower lights"
+  description: Handles notification action to turn off all basement, furnace room,
+    and workshop lights
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: TURN_OFF_LOWER_LIGHTS
+  conditions: []
+  actions:
+  - target:
+      entity_id:
+      - light.basement_lights
+      - light.basement_fireplace_left
+      - light.basement_fireplace_right
+      - light.basement_stairs_top2
+      - light.kitchen_path_basement
+      - light.basement_by_doorwall_lights
+      - light.furn_lights
+      - light.furn_loght2
+      - light.furnace_room_ne_light
+      - light.furnace_room_workshop_entrance
+    action: light.turn_off
+  - target:
+      entity_id:
+      - switch.workshop_christmas_lights
+      - switch.workshop_string_light_plug_switch
+    action: switch.turn_off
+  - data:
+      title: ✅ Done
+      message: All lower level lights turned off.
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+  mode: single
+- id: '1780254127934'
+  alias: Trash day reminder (Tue 6 AM)
+  description: Weekly reminder that Tuesday is trash pickup day
+  triggers:
+  - trigger: time
+    at: 06:00:00
+  conditions:
+  - condition: time
+    weekday:
+    - tue
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: "\U0001F5D1️ Trash Day"
+      message: It's trash day — put the bins out. Pickup is this morning.
+  - action: persistent_notification.create
+    data:
+      notification_id: trash_day_reminder
+      title: "\U0001F5D1️ Trash Day"
+      message: It's trash day (Tuesday) — put the bins out.
+  mode: single
+- id: '1781004357467'
+  alias: Crib WLED - Brownout / Flashing Alert
+  description: Alerts Trevor's phone when the crib WLED (192.168.1.181) draws abnormal
+    current while its master is OFF — the crash/flashing/brownout signature seen 2026-06-09.
+    Normal idle-off ~120 mA; crash/flash sat at 264-850 mA. Self-throttles to one
+    alert per 10 min.
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.wled_estimated_current_2
+    above: 250
+    for:
+      seconds: 20
+  conditions:
+  - condition: state
+    entity_id: light.wled_2
+    state: 'off'
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.trevor_pixel_10_pro_fold
+    data:
+      title: ⚠️ Crib WLED acting up
+      message: Crib WLED is drawing {{ states('sensor.wled_estimated_current_2') }}
+        mA while OFF — likely flashing/brownout. Check the nursery and consider swapping
+        its 5V power supply.
+  - delay:
+      minutes: 10
+  mode: single
+- id: set_default_theme_startup
+  alias: Set Google Theme on startup
+  description: Keep Material You (Google Theme) as the backend default across restarts
+  triggers:
+  - trigger: homeassistant
+    event: start
+  actions:
+  - action: frontend.set_theme
+    data:
+      name: Google Theme
+  mode: single
+- id: nspanel_audrey_room
+  alias: NSPanel - Adri's Room
+  description: 'Adri''s room NSPanel (192.168.1.95): pastel home, room buttons, upstairs
+    page, heater thermostat, warm night clock | Home button 6 = house calendar (script.adri_panel_show_schedule).'
+  use_blueprint:
+    path: Blackymas/nspanel_blueprint_2026.yaml
+    input:
+      nspanel_name: b4880c0edabd268da4c737d568464b55
+      language: en
+      temperature_unit: °F
+      date_format: '%A, %B %-d'
+      time_format: '%-I:%M %p'
+      time_label_color:
+      - 255
+      - 182
+      - 213
+      date_label_color:
+      - 200
+      - 175
+      - 255
+      weather_entity: weather.28582_westbrook
+      sun_entity: sun.sun
+      outdoortemp: sensor.outdoor_temperature
+      home_outdoor_temp_label_color:
+      - 150
+      - 210
+      - 255
+      indoortemp: sensor.invisoutlet_temperature_2
+      home_indoor_temp_icon: mdi:home-thermometer
+      home_indoor_temp_icon_color:
+      - 255
+      - 182
+      - 213
+      home_indoor_temp_label_color:
+      - 255
+      - 214
+      - 170
+      home_value01: sensor.invisoutlet_humidity_2
+      home_value01_icon: mdi:water-percent
+      home_value01_icon_color:
+      - 150
+      - 210
+      - 255
+      home_value01_label_color:
+      - 150
+      - 210
+      - 255
+      home_value02: sensor.invisoutlet_air_quality_2
+      home_value02_icon: mdi:leaf
+      home_value02_icon_color:
+      - 160
+      - 235
+      - 200
+      home_value02_label_color:
+      - 160
+      - 235
+      - 200
+      home_value03: sensor.nursery_ht_temperature
+      home_value03_icon: mdi:shower
+      home_value03_icon_color:
+      - 200
+      - 175
+      - 255
+      home_value03_label_color:
+      - 200
+      - 175
+      - 255
+      home_value04: input_number.adri_hours_this_week
+      home_value04_icon: mdi:briefcase-clock
+      home_value04_icon_color:
+      - 255
+      - 230
+      - 140
+      home_value04_label_color:
+      - 255
+      - 230
+      - 140
+      chip01: binary_sensor.nursery_cam_new_baby_cry_detected
+      chip01_icon: mdi:emoticon-cry
+      chip01_icon_color:
+      - 255
+      - 140
+      - 140
+      chip02: input_boolean.adri_working
+      chip02_icon: mdi:briefcase-variant
+      chip02_icon_color:
+      - 255
+      - 230
+      - 140
+      chip03: binary_sensor.front_door
+      chip03_icon: mdi:door-open
+      chip03_icon_color:
+      - 255
+      - 214
+      - 170
+      chip04: cover.garage_door
+      chip04_icon: mdi:garage-open
+      chip04_icon_color:
+      - 255
+      - 214
+      - 170
+      chip05: switch.adri_space_heater
+      chip05_icon: mdi:radiator
+      chip05_icon_color:
+      - 255
+      - 140
+      - 140
+      chip07: alarm_control_panel.alarmo
+      chip07_icon: mdi:shield-lock
+      chip07_icon_color:
+      - 200
+      - 175
+      - 255
+      home_custom_button01: light.adri_bedroom_lights
+      home_custom_button01_icon: mdi:ceiling-light
+      home_custom_button01_name: Ceiling
+      home_custom_button02: light.adri_bedside_lamp
+      home_custom_button02_icon: mdi:lamp
+      home_custom_button02_name: Lamp
+      home_custom_button03: light.invisoutlet_light_3_2
+      home_custom_button03_icon: mdi:lightbulb-night
+      home_custom_button03_name: Night
+      home_custom_button04: scene.adri_nightlight_mode
+      home_custom_button04_icon: mdi:weather-night
+      home_custom_button04_name: Bedtime
+      home_custom_button05: climate.upstairs_space_heater
+      home_custom_button05_icon: mdi:radiator
+      home_custom_button05_name: Heater
+      climate: climate.upstairs_space_heater
+      climate_value01: sensor.invisoutlet_humidity_2
+      climate_value01_icon: mdi:water-percent
+      climate_value01_icon_color:
+      - 150
+      - 210
+      - 255
+      climate_value02: sensor.adri_space_heater_power
+      climate_value02_icon: mdi:flash
+      climate_value02_icon_color:
+      - 255
+      - 230
+      - 140
+      climate_button08: switch.toshiba_ac_plug
+      climate_button08_icon: mdi:air-conditioner
+      climate_button08_icon_color:
+      - 150
+      - 210
+      - 255
+      relay_1_local_fallback: false
+      left_button_entity: light.adri_bedroom_lights
+      left_button_name: Ceiling
+      left_button_color:
+      - 255
+      - 182
+      - 213
+      right_button_entity: light.invisoutlet_light_3_2
+      right_button_name: Night light
+      right_button_color:
+      - 200
+      - 175
+      - 255
+      hw_buttons_bar_color_on:
+      - 255
+      - 182
+      - 213
+      button_page01_label: Adri's Room
+      entity01: light.adri_bedroom_lights
+      entity01_name: Ceiling
+      entity01_icon: mdi:ceiling-light
+      entity01_icon_color:
+      - 255
+      - 182
+      - 213
+      entity02: light.adri_bedside_lamp
+      entity02_name: Lamp
+      entity02_icon: mdi:lamp
+      entity02_icon_color:
+      - 255
+      - 214
+      - 170
+      entity03: light.invisoutlet_light_3_2
+      entity03_name: Night light
+      entity03_icon: mdi:lightbulb-night
+      entity03_icon_color:
+      - 200
+      - 175
+      - 255
+      entity04: switch.invisoutlet_switch_1_2
+      entity04_name: Plug 1
+      entity04_icon: mdi:power-socket-us
+      entity04_icon_color:
+      - 160
+      - 235
+      - 200
+      entity05: switch.invisoutlet_switch_2_2
+      entity05_name: Plug 2
+      entity05_icon: mdi:power-socket-us
+      entity05_icon_color:
+      - 160
+      - 235
+      - 200
+      entity06: switch.adri_space_heater
+      entity06_name: Heater
+      entity06_icon: mdi:radiator
+      entity06_icon_color:
+      - 255
+      - 140
+      - 140
+      entity07: switch.toshiba_ac_plug
+      entity07_name: A/C
+      entity07_icon: mdi:air-conditioner
+      entity07_icon_color:
+      - 150
+      - 210
+      - 255
+      entity08: scene.adri_bedroom_off
+      entity08_name: All off
+      entity08_icon: mdi:lightbulb-group-off
+      entity08_icon_color:
+      - 200
+      - 175
+      - 255
+      button_page02_label: Upstairs
+      entity09: switch.upstairs_lounge_loghts_kauf_rgb_sw
+      entity09_name: Lounge
+      entity09_icon: mdi:sofa
+      entity09_icon_color:
+      - 255
+      - 214
+      - 170
+      entity10: light.signify_netherlands_b_v_lwb006
+      entity10_name: Stairs
+      entity10_icon: mdi:stairs
+      entity10_icon_color:
+      - 255
+      - 214
+      - 170
+      entity11: switch.mancave_east_lights_switch
+      entity11_name: Playroom
+      entity11_icon: mdi:toy-brick
+      entity11_icon_color:
+      - 160
+      - 235
+      - 200
+      entity12: switch.nursery_sound_machine
+      entity12_name: Sound mach.
+      entity12_icon: mdi:waveform
+      entity12_icon_color:
+      - 200
+      - 175
+      - 255
+      entity13: light.nursery_lights
+      entity13_name: Nursery
+      entity13_icon: mdi:baby-face-outline
+      entity13_icon_color:
+      - 255
+      - 182
+      - 213
+      entity_page01_label: Room
+      entities_entity01: sensor.invisoutlet_temperature_2
+      entities_entity01_name: Temperature
+      entities_entity02: sensor.invisoutlet_humidity_2
+      entities_entity02_name: Humidity
+      entities_entity03: sensor.invisoutlet_air_quality_2
+      entities_entity03_name: Air quality
+      entities_entity04: sensor.invisoutlet_illuminance_2
+      entities_entity04_name: Light level
+      entities_entity05: sensor.nursery_ht_temperature
+      entities_entity05_name: Bathroom
+      entities_entity06: input_number.adri_hours_this_week
+      entities_entity06_name: Hours this wk
+      entities_entity07: alarm_control_panel.alarmo
+      entities_entity07_name: Alarm
+      entities_entity08: cover.garage_door
+      entities_entity08_name: Garage
+      utilities_enabled: false
+      home_page_background_update: true
+      screensaver_display_time: true
+      screensaver_display_time_font_color:
+      - 150
+      - 80
+      - 40
+      screensaver_background_color:
+      - 0
+      - 0
+      - 0
+      home_custom_button06: script.adri_panel_show_schedule
+      home_custom_button06_icon: mdi:calendar-month
+      home_custom_button06_name: Calendar
+- id: baby_cry_living_room_globe_pulse
+  alias: Baby cry - living room globe pulse
+  description: When either nursery cam hears crying for 15s+, the living room globe
+    lamp turns soft purple and slowly breathes (8 s cycle). Stops and restores the
+    lamp after both cams are quiet for 3 min (45 min cap). Runs if the globe is already
+    on, or someone moved in the living/dining room in the last 30 min. Disable this
+    automation to turn the feature off.
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.nursery_cam_new_baby_cry_detected
+    - binary_sensor.nursery_baby_cry_detected
+    to: 'on'
+    for:
+      seconds: 15
+  conditions:
+  - condition: template
+    value_template: '{{ is_state(''light.living_room_globe'',''on'') or is_state(''binary_sensor.living_room_motion'',''on'')
+      or is_state(''binary_sensor.dining_room_occupancy'',''on'') or (now() - states.binary_sensor.living_room_motion.last_changed).total_seconds()
+      < 1800 }}'
+  actions:
+  - variables:
+      started: '{{ now().timestamp() }}'
+  - action: scene.create
+    data:
+      scene_id: baby_cry_globe_before
+      snapshot_entities:
+      - light.living_room_globe
+  - action: light.turn_on
+    target:
+      entity_id: light.living_room_globe
+    data:
+      hs_color:
+      - 278
+      - 70
+      brightness: 200
+      transition: 1
+    continue_on_error: true
+  - delay:
+      seconds: 2
+  - repeat:
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id: light.living_room_globe
+        data:
+          brightness: 60
+          transition: 3
+        continue_on_error: true
+      - delay:
+          seconds: 4
+      - action: light.turn_on
+        target:
+          entity_id: light.living_room_globe
+        data:
+          brightness: 200
+          transition: 3
+        continue_on_error: true
+      - delay:
+          seconds: 4
+      until:
+      - condition: template
+        value_template: '{% set a = states.binary_sensor.nursery_cam_new_baby_cry_detected
+          %}{% set b = states.binary_sensor.nursery_baby_cry_detected %}{{ (a.state
+          != ''on'' and b.state != ''on'' and (now() - a.last_changed).total_seconds()
+          > 180 and (now() - b.last_changed).total_seconds() > 180) or now().timestamp()
+          - started|float(0) > 2700 }}'
+  - action: scene.turn_on
+    target:
+      entity_id: scene.baby_cry_globe_before
+    data:
+      transition: 1
+    continue_on_error: true
+  - delay:
+      seconds: 3
+  - action: scene.turn_on
+    target:
+      entity_id: scene.baby_cry_globe_before
+    continue_on_error: true
+  mode: single
+  max_exceeded: silent
+- id: idle_lights_off_4h_ignore_dead
+  alias: Idle lights off - no motion for 4 h (skip dead nodes)
+  description: Turns off lights in any zone whose motion sensors have all been clear
+    for 4 hours. A motion sensor whose Z-Wave node_status is dead is ignored, same
+    as unavailable. If that leaves a zone with no live sensor, its lights stay on.
+    Replaces automation idle_lights_off_4h, which is turned off because it treated
+    a dead node as clear.
+  triggers:
+  - trigger: time_pattern
+    minutes: /10
+  conditions:
+  - condition: state
+    entity_id: input_boolean.idle_lights_off_enabled
+    state: 'on'
+  actions:
+  - condition: template
+    value_template: '{{ result.entities | count > 0 }}'
+  - action: homeassistant.turn_off
+    target:
+      entity_id: '{{ result.entities }}'
+  - action: logbook.log
+    data:
+      name: Idle lights off
+      message: 'No motion for {{ idle_hours }} h - turned off {{ result.entities |
+        count }} light(s): {{ result.zones | join('', '') }}'
+  mode: single
+  max_exceeded: silent
+  variables:
+    idle_hours: 4
+    grace_minutes: 15
+    zones:
+    - name: Kitchen
+      motion:
+      - binary_sensor.screek_kitchen_screek_2a_352990_any_presence
+      lights:
+      - light.kitchen_overhead_lights
+      - light.kitchensink2
+      - light.kitchen_river
+      - light.kitchen_path_basement
+      - light.kitchen_path_breezeway
+      - light.coffee_bar_wled_2
+      - light.stove_left
+      - light.hue_color_lamp_1_4
+    - name: Living room
+      motion:
+      - binary_sensor.living_room_aqara_motion_motion_2
+      - binary_sensor.living_room_motion_detector_motion
+      lights:
+      - light.living_room_globe
+      - light.living_room_drum_lamp_hue
+      - light.living_room_tall_lamp_top
+      - light.living_room_tall_lamp_bottom
+      - light.living_room_bloom
+    - name: Dining room
+      motion:
+      - binary_sensor.zwave_pir_occupancy_motion_detection
+      - binary_sensor.dining_room_occupancy
+      lights:
+      - light.dining_room_chandelier
+    - name: Hallway
+      motion:
+      - binary_sensor.hall_motion
+      lights:
+      - light.hall_entry_south
+      - light.hall_bedroom_south
+      - light.hall_bedroom_two
+      - light.light_4
+      - light.garage_hall_bathroom_replacement
+    - name: Guest bathroom
+      motion:
+      - binary_sensor.screek_guest_bath_screek_any_presence
+      lights:
+      - light.guest_bath_ceiling_kauf
+      - light.hallway_restroom_shower_light
+      - light.hallway_bathroom_vanity_dimmer
+    - name: Office
+      motion:
+      - binary_sensor.office_pir_occupancy
+      - binary_sensor.screek_human_presence_sensor_1w_7c2234_presence
+      lights:
+      - light.office_light_switch
+      - switch.office_closet
+    - name: Laundry room
+      motion:
+      - binary_sensor.laundry_motion
+      - binary_sensor.lumi_lumi_sensor_motion_aq2_motion
+      lights:
+      - light.light_8
+      - light.laundry_under_cabinet_lights
+    - name: Basement
+      motion:
+      - binary_sensor.basement_stair_motion
+      - binary_sensor.workout_area_motion_motion_2
+      lights:
+      - light.basement_fireplace_left
+      - light.basement_fireplace_right
+      - light.basement_by_doorwall_lights
+      - light.basement_stairs_top2
+      - light.signify_netherlands_b_v_lwa003
+    - name: Furnace room
+      motion:
+      - binary_sensor.furnace_room_motion
+      lights:
+      - light.furnace_room_ne_light
+      - light.furnace_room_workshop_entrance
+      - light.furnace_room_athom_bulb
+      - light.furn_loght2
+    - name: Workshop
+      motion:
+      - binary_sensor.workshop_motion
+      lights:
+      - switch.workshop_recessed_lights
+      - switch.workshop_string_light_plug_switch
+      - switch.workshop_christmas_lights
+    - name: Garage
+      motion:
+      - binary_sensor.garage_motion
+      lights:
+      - light.garage_shallow_light_athom
+      - light.garage_deep_lights_athom
+      - light.garage_workbench_lights
+      - light.garage_center_lights
+      - light.ratgdov25i_193647_light
+    - name: Nursery
+      motion:
+      - binary_sensor.nursery_q_sensor_motion_detection
+      - binary_sensor.nursery_cam_new_motion
+      - binary_sensor.nursery_person_occupancy
+      - binary_sensor.nursery_all_occupancy
+      - binary_sensor.nursery_g6_new_person_occupancy
+      - binary_sensor.nursery_g6_new_all_occupancy
+      lights:
+      - light.aqara_ceiling_light_main
+      - light.aqara_ceiling_light_ring
+      - light.nursery_table_go_lamp
+      - light.sailboat_light
+      - light.nursery_nautical
+      - light.tz3210_f8dqbuze_ts0501b
+      - light.wled_2
+    - name: Master bedroom
+      motion:
+      - binary_sensor.master_bedroom_motion
+      - binary_sensor.master_bedroom_motion_occupancy
+      lights:
+      - light.master_bedroom_recessed_center
+      - light.master_bedroom_recessed_north
+      - light.master_bedroom_recessed_south
+      - light.trevor_bedside_lamp
+      - light.emily_bedside_lamp
+      - light.bedroom_high_light_str
+      - light.master_bedroom_behind_tv_corner_light
+      - light.under_master_bed_wled
+      - light.master_bed_above_blinds_wled
+    - name: Master bath
+      motion:
+      - binary_sensor.apollo_msr_1_db1480_radar_target
+      - binary_sensor.master_bath_apollo_radar_zone_occupancy
+      - binary_sensor.master_bathroom_presence_presence
+      lights:
+      - light.master_bath_vanity_left
+      - light.master_bath_vanity_center
+      - light.master_bath_vanity_right
+    - name: Adri bedroom
+      motion:
+      - binary_sensor.invisoutlet_occupancy_2
+      lights:
+      - light.invisoutlet_light_3_2
+      - light.signify_netherlands_b_v_lcd006
+      - light.signify_netherlands_b_v_lcd006_2
+      - light.signify_netherlands_b_v_lcd006_3
+      - light.signify_netherlands_b_v_lcd006_4
+      - light.adri_bedside_lamp
+    - name: Upstairs bathroom
+      motion:
+      - binary_sensor.adri_bathroom_pir_motion_occupancy
+      lights:
+      - light.jasco_products_43080
+      - light.upstairs_bath_left_nightlight
+      - light.upstairs_bath_nightlight_heat
+    - name: Front porch
+      motion:
+      - binary_sensor.doorbell_unifi_motion
+      - binary_sensor.front_door_person_occupancy
+      lights:
+      - switch.kauf_rgb_sw
+    - name: Patio
+      motion:
+      - binary_sensor.back_deck_motion
+      - binary_sensor.porch_seating_motion
+      - binary_sensor.firewood_pavers_motion_2
+      lights:
+      - light.porch_north_lights
+    - name: Laundry entrance (outdoor)
+      motion:
+      - binary_sensor.laundry_entrance_motion_2
+      - binary_sensor.laundry_entrance_person_occupancy
+      lights:
+      - switch.laundry_room_outdoor_lights_on_off
+    result: "{% set ns = namespace(ents=[], names=[]) %} {% set cam_for = {\n  'binary_sensor.nursery_person_occupancy':
+      'camera.nursery',\n  'binary_sensor.nursery_all_occupancy': 'camera.nursery',\n
+      \ 'binary_sensor.nursery_g6_new_person_occupancy': 'camera.nursery_g6_new',\n
+      \ 'binary_sensor.nursery_g6_new_all_occupancy': 'camera.nursery_g6_new'\n} %}
+      {% for z in zones %}\n  {% set raw = z.motion | select('has_value') | list %}\n
+      \ {% set ns_live = namespace(s=[]) %}\n  {% for m in raw %}\n    {% set cam
+      = cam_for.get(m) %}\n    {% set dead = namespace(v=false) %}\n    {% set did
+      = device_id(m) %}\n    {% if did %}\n      {% set nodes = device_entities(did)
+      | select('search', 'node_status') | list %}\n      {% if nodes and states(nodes
+      | first) == 'dead' %}\n        {% set dead.v = true %}\n      {% endif %}\n
+      \   {% endif %}\n    {% if (not cam or states(cam) not in ['unavailable', 'unknown',
+      'none']) and not dead.v %}\n      {% set ns_live.s = ns_live.s + [m] %}\n    {%
+      endif %}\n  {% endfor %}\n  {% set live = ns_live.s %}\n  {% set b = namespace(busy=false)
+      %}\n  {% for m in live %}\n    {% set age = now() - states[m].last_changed %}\n
+      \   {% if is_state(m, 'on') or age < timedelta(hours=idle_hours) %}\n      {%
+      set b.busy = true %}\n    {% endif %}\n  {% endfor %}\n  {% if live | count
+      > 0 and not b.busy %}\n    {% set o = namespace(l=[]) %}\n    {% for l in z.lights
+      %}\n      {% if is_state(l, 'on')\n            and now() - states[l].last_changed\n
+      \               >= timedelta(minutes=grace_minutes) %}\n        {% set o.l =
+      o.l + [l] %}\n      {% endif %}\n    {% endfor %}\n    {% if o.l | count > 0
+      %}\n      {% set ns.ents = ns.ents + o.l %}\n      {% set label = z.name ~ '
+      (' ~ (o.l | count) ~ ')' %}\n      {% set ns.names = ns.names + [label] %}\n
+      \   {% endif %}\n  {% endif %}\n{% endfor %} {{ {'entities': ns.ents, 'zones':
+      ns.names} }}"
+- id: master_bath_vanity_wall_switch
+  alias: Master bath vanity wall switch
+  description: Wall toggle follows the three vanity bulbs over Zigbee while the Shelly
+    relay stays closed. A single flip does not cut power. Three flips within 7 seconds
+    is handled by the panic automation.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+    from: 'off'
+    to: 'on'
+    for:
+      milliseconds: 300
+  - trigger: state
+    entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+    from: 'on'
+    to: 'off'
+    for:
+      milliseconds: 300
+  conditions:
+  - condition: state
+    entity_id: switch.master_bathroom_vanity_lights_switch_0
+    state: 'on'
+    for:
+      seconds: 3
+  actions:
+  - choose:
+    - conditions:
+      - condition: state
+        entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+        state: 'on'
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id:
+          - light.master_bath_vanity_left
+          - light.master_bath_vanity_center
+          - light.master_bath_vanity_right
+    default:
+    - action: light.turn_off
+      target:
+        entity_id:
+        - light.master_bath_vanity_left
+        - light.master_bath_vanity_center
+        - light.master_bath_vanity_right
+  mode: restart
+- id: master_bath_vanity_panic_relay
+  alias: Master bath vanity panic opens relay
+  description: Three wall-switch changes within 7 seconds opens the Shelly relay so
+    the bulbs actually lose power. The count clears 7 seconds after the last flip.
+    Once the relay is open and the count has cleared, one flip closes it again.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+    from: 'off'
+    to: 'on'
+    for:
+      milliseconds: 300
+  - trigger: state
+    entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+    from: 'on'
+    to: 'off'
+    for:
+      milliseconds: 300
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: state
+        entity_id: switch.master_bathroom_vanity_lights_switch_0
+        state: 'off'
+      - condition: state
+        entity_id: counter.master_bath_vanity_panic_flips
+        state: '0'
+      sequence:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.master_bathroom_vanity_lights_switch_0
+    default: []
+  - action: counter.increment
+    target:
+      entity_id: counter.master_bath_vanity_panic_flips
+  - choose:
+    - conditions:
+      - condition: numeric_state
+        entity_id: counter.master_bath_vanity_panic_flips
+        above: 2
+      sequence:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.master_bathroom_vanity_lights_switch_0
+      - action: logbook.log
+        data:
+          name: Master bath vanity
+          message: Three switch flips — vanity relay opened
+          entity_id: switch.master_bathroom_vanity_lights_switch_0
+    default: []
+  - delay:
+      seconds: 7
+  - action: counter.reset
+    target:
+      entity_id: counter.master_bath_vanity_panic_flips
+  mode: restart
+- id: master_bath_vanity_relay_restored
+  alias: Master bath vanity relay restored
+  description: When the Shelly relay closes, wait for the three bulbs to rejoin Zigbee,
+    then set them to the wall switch. Runs twice in case the first command lands before
+    they are back.
+  triggers:
+  - trigger: state
+    entity_id: switch.master_bathroom_vanity_lights_switch_0
+    from: 'off'
+    to: 'on'
+    for:
+      seconds: 2
+  conditions: []
+  actions:
+  - delay:
+      seconds: 5
+  - choose:
+    - conditions:
+      - condition: state
+        entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+        state: 'on'
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id:
+          - light.master_bath_vanity_left
+          - light.master_bath_vanity_center
+          - light.master_bath_vanity_right
+    default:
+    - action: light.turn_off
+      target:
+        entity_id:
+        - light.master_bath_vanity_left
+        - light.master_bath_vanity_center
+        - light.master_bath_vanity_right
+  - delay:
+      seconds: 8
+  - choose:
+    - conditions:
+      - condition: state
+        entity_id: binary_sensor.master_bathroom_vanity_lights_switch_0_input
+        state: 'on'
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id:
+          - light.master_bath_vanity_left
+          - light.master_bath_vanity_center
+          - light.master_bath_vanity_right
+    default:
+    - action: light.turn_off
+      target:
+        entity_id:
+        - light.master_bath_vanity_left
+        - light.master_bath_vanity_center
+        - light.master_bath_vanity_right
+  mode: restart
+- id: joan_calendar_battery_low
+  alias: Joan calendar battery low
+  description: 'Push when the Joan calendar panel is on battery at 20% or below: as
+    it drops past 20% and 10%, and at 7:05 AM each day while it stays low. Quiet 9
+    PM to 7 AM. Source: github.com/Thomas-Duke-Co/joan-calendar.'
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.joan_calendar_battery
+    below: 21
+  - trigger: numeric_state
+    entity_id: sensor.joan_calendar_battery
+    below: 11
+  - trigger: time
+    at: 07:05:00
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.joan_calendar_charging
+    state: 'off'
+  - condition: numeric_state
+    entity_id: sensor.joan_calendar_battery
+    below: 21
+  - condition: template
+    value_template: '{{ as_timestamp(now()) - as_timestamp( states(''sensor.joan_calendar_last_report''),
+      0) <= 3600 }}'
+  - condition: time
+    after: 07:00:00
+    before: '21:00:00'
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: Joan calendar battery {{ states('sensor.joan_calendar_battery') }}%
+      message: '{{ ''Charge it now.'' if states(''sensor.joan_calendar_battery'')
+        | int(0) <= 10 else ''Charge it soon.'' }} It does not update while plugged
+        in and catches up when unplugged.'
+      data:
+        tag: joan-calendar-battery
+        channel: Joan calendar
+        notification_icon: mdi:battery-alert
+  mode: single
+  max_exceeded: silent
+- id: joan_calendar_not_reporting
+  alias: Joan calendar not reporting
+  description: 'Push when the Joan calendar panel has not reported for an hour (it
+    reports every 15 minutes), and at 7:05 AM each day while it stays silent. Causes:
+    dead battery, Wi-Fi, or VSS / cron on rackyboi. Quiet 9 PM to 7 AM. Source: github.com/Thomas-Duke-Co/joan-calendar.'
+  triggers:
+  - trigger: template
+    value_template: '{% set t = as_timestamp( states(''sensor.joan_calendar_last_report''),
+      none) %} {{ t is not none and as_timestamp(now()) - t > 3600 }}'
+  - trigger: time
+    at: 07:05:00
+  conditions:
+  - condition: template
+    value_template: '{% set t = as_timestamp( states(''sensor.joan_calendar_last_report''),
+      none) %} {{ t is none or as_timestamp(now()) - t > 3600 }}'
+  - condition: time
+    after: 07:00:00
+    before: '21:00:00'
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: Joan calendar not reporting
+      message: '{%- set t = states(''sensor.joan_calendar_last_report'') | as_datetime(none)
+        -%} {%- if t is none -%} No data from rackyboi since Home Assistant restarted.
+        {%- else -%} Last report {{ (t | as_local).strftime(''%a %-I:%M %p'') }},
+        battery {{ states(''sensor.joan_calendar_battery'') }}%{{ '' (charging)''
+        if is_state(''binary_sensor.joan_calendar_charging'', ''on'') else '''' }}.
+        {%- endif %} Check its battery and Wi-Fi, or VSS on rackyboi.'
+      data:
+        tag: joan-calendar-reporting
+        channel: Joan calendar
+        notification_icon: mdi:calendar-alert
+  mode: single
+  max_exceeded: silent
+- id: joan_calendar_reporting_again
+  alias: Joan calendar reporting again
+  description: 'When the Joan calendar panel reports again after a not-reporting push,
+    replace that push quietly (same tag, no second alert). Source: github.com/Thomas-Duke-Co/joan-calendar.'
+  triggers:
+  - trigger: state
+    entity_id: sensor.joan_calendar_last_report
+  conditions:
+  - condition: template
+    value_template: '{% set a = as_timestamp(trigger.from_state.state, none) if trigger.from_state
+      else none %} {% set b = as_timestamp(trigger.to_state.state, none) if trigger.to_state
+      else none %} {% set alerted = as_timestamp(state_attr( ''automation.joan_calendar_not_reporting'',
+      ''last_triggered''), 0) %} {{ a is not none and b is not none and b - a > 3600
+      and alerted > a }}'
+  actions:
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: Joan calendar reporting again
+      message: '{%- set t = states(''sensor.joan_calendar_last_report'') | as_datetime(none)
+        -%} Back {{ (t | as_local).strftime(''%a %-I:%M %p'') if t else ''now'' }},
+        battery {{ states(''sensor.joan_calendar_battery'') }}%.'
+      data:
+        tag: joan-calendar-reporting
+        channel: Joan calendar
+        alert_once: true
+        notification_icon: mdi:calendar-check
+  mode: single
+  max_exceeded: silent

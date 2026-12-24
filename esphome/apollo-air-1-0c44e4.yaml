@@ -1,0 +1,56 @@
+substitutions:
+  name: apollo-air-1-0c44e4
+  friendly_name: Apollo AIR-1 0c44e4
+packages:
+  ApolloAutomation.AIR-1: github://ApolloAutomation/AIR-1/Integrations/ESPHome/AIR-1.yaml
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+  friendly_name: ${friendly_name}
+api:
+  encryption:
+    key: !secret apollo_air_1_0c44e4_api_key
+
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+bluetooth_proxy:
+  id: ble_proxy
+  active: true
+
+esp32_ble_tracker:
+  id: ble_tracker
+
+switch:
+  - platform: template
+    name: "BLE Proxy"
+    id: ble_proxy_switch
+    icon: "mdi:bluetooth-transfer"
+    optimistic: true
+    restore_mode: ALWAYS_ON
+    turn_on_action:
+      - lambda: |-
+          id(ble_tracker).start_scan();
+          id(ble_proxy).set_active(true);
+    turn_off_action:
+      - lambda: |-
+          id(ble_tracker).stop_scan();
+          id(ble_proxy).set_active(false);
+
+# 2026-10-08: recorder load reduction. Stock polls SEN55 + PM templates every 10s and the
+# DPS310 every 30s (~9k rows/day/sensor in HA). 60s is plenty for room air quality.
+sensor:
+  - id: !extend sen55
+    update_interval: 60s
+  - id: !extend dps_310
+    update_interval: 60s
+  - id: !extend pm0_3_to_1
+    update_interval: 60s
+  - id: !extend pm1_to_2_5
+    update_interval: 60s
+  - id: !extend pm2_5_to_4
+    update_interval: 60s
+  - id: !extend pm4_to_10
+    update_interval: 60s

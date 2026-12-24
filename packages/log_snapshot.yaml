@@ -1,0 +1,31 @@
+###############################################################################
+# HA Log File Snapshot — built 2026-05-09
+# HA OS doesn't write home-assistant.log natively (logs go to supervisor
+# journal). This snapshots `ha core logs` to /config/home-assistant.log
+# every 15 minutes for easier grep/scripting access.
+# Rotation: keeps last 5 (.log .log.1 ... .log.4), 10MB cutoff per file.
+###############################################################################
+
+shell_command:
+  snapshot_ha_logs: >-
+    bash -c "
+      LOG=/config/home-assistant.log;
+      if [ -f \$LOG ] && [ \$(stat -c%s \$LOG) -gt 10485760 ]; then
+        for i in 4 3 2 1; do
+          [ -f \$LOG.\$i ] && mv \$LOG.\$i \$LOG.\$((i+1));
+        done;
+        mv \$LOG \$LOG.1;
+      fi;
+      curl -sf --unix-socket \"\$SUPERVISOR_SOCKET\" http://localhost/core/logs > \$LOG.tmp && mv \$LOG.tmp \$LOG
+    "
+
+automation:
+  - id: log_snapshot_periodic_20260509
+    alias: "HA Log Snapshot — every 15 min"
+    description: "Snapshot ha core logs to /config/home-assistant.log for grep access"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+    actions:
+      - action: shell_command.snapshot_ha_logs

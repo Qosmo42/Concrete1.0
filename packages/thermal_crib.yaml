@@ -1,0 +1,178 @@
+# Separate from input_boolean.baby_in_crib and from sensor.nursery_temperature.
+# The picture is camera.thermal_crib, created as a generic camera, not here.
+# Occupancy: at least 8 pixels, outside the warm right edge, are 4 F or more
+# above the median of that same frame. It clears when 3 or fewer are still warm.
+# The median moves with the room, so a seasonal change is not a person.
+
+rest:
+  - resource: http://192.168.1.131:8765/occupancy.json
+    scan_interval: 15
+    timeout: 10
+    binary_sensor:
+      - unique_id: thermal_crib_occupied
+        name: Thermal Crib Occupied
+        device_class: occupancy
+        value_template: >-
+          {{ 'on' if value_json.ok and value_json.occupied else 'off' }}
+        availability: "{{ value_json.ok | default(false) }}"
+    sensor:
+      - unique_id: thermal_crib_warm_pixels
+        name: Thermal Crib Warm Pixels
+        unit_of_measurement: pixels
+        state_class: measurement
+        icon: mdi:dots-grid
+        value_template: "{{ value_json.warm_pixels | int(0) }}"
+        availability: "{{ value_json.ok | default(false) }}"
+      - unique_id: thermal_crib_peak
+        name: Thermal Crib Peak
+        device_class: temperature
+        unit_of_measurement: "°F"
+        state_class: measurement
+        value_template: "{{ value_json.peak_f }}"
+        availability: "{{ value_json.ok | default(false) }}"
+      - unique_id: thermal_crib_peak_delta
+        name: Thermal Crib Peak Above Ambient
+        unit_of_measurement: "°F"
+        state_class: measurement
+        icon: mdi:thermometer-plus
+        value_template: "{{ value_json.peak_delta_f }}"
+        availability: "{{ value_json.ok | default(false) }}"
+
+# Time he is in the crib by heat. Same 7pm-7am window as the sleep report.
+# This is presence, not sleep stage. It does not write baby_in_crib.
+sensor:
+  - platform: history_stats
+    name: Thermal Crib Overnight
+    unique_id: thermal_crib_overnight
+    entity_id: binary_sensor.thermal_crib_occupied
+    state: "on"
+    type: time
+    start: >
+      {% set start = states("input_datetime.baby_sleep_overnight_start") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_start") %}
+        {% set start = "19:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(start) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(start) }}
+      {% endif %}
+    end: >
+      {% set stop = states("input_datetime.baby_sleep_overnight_end") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_end") %}
+        {% set stop = "07:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(stop) }}
+      {% else %}
+        {{ today_at(stop) + timedelta(days=1) }}
+      {% endif %}
+
+  - platform: history_stats
+    name: Thermal Crib Naps
+    unique_id: thermal_crib_naps
+    entity_id: binary_sensor.thermal_crib_occupied
+    state: "on"
+    type: time
+    start: >
+      {% set start = states("input_datetime.baby_sleep_overnight_end") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_end") %}
+        {% set start = "07:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(start) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(start) }}
+      {% endif %}
+    end: >
+      {% set stop = states("input_datetime.baby_sleep_overnight_start") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_start") %}
+        {% set stop = "19:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(stop) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(stop) }}
+      {% endif %}
+
+  - platform: history_stats
+    name: Thermal Crib Put Downs
+    unique_id: thermal_crib_put_downs
+    entity_id: binary_sensor.thermal_crib_occupied
+    state: "on"
+    type: count
+    start: >
+      {% set start = states("input_datetime.baby_sleep_overnight_start") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_start") %}
+        {% set start = "19:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(start) - timedelta(days=1) }}
+      {% else %}
+        {{ today_at(start) }}
+      {% endif %}
+    end: >
+      {% set stop = states("input_datetime.baby_sleep_overnight_end") %}
+      {% if not has_value("input_datetime.baby_sleep_overnight_end") %}
+        {% set stop = "07:00:00" %}
+      {% endif %}
+      {% if now().hour < 12 %}
+        {{ today_at(stop) }}
+      {% else %}
+        {{ today_at(stop) + timedelta(days=1) }}
+      {% endif %}
+
+input_datetime:
+  thermal_crib_stretch_start:
+    name: Thermal Crib Stretch Start
+    has_date: true
+    has_time: true
+    icon: mdi:clock-start
+
+template:
+  - sensor:
+      - name: Thermal Crib Stretch
+        unique_id: thermal_crib_stretch
+        unit_of_measurement: h
+        state_class: measurement
+        icon: mdi:timer-play
+        state: >
+          {% if not is_state('binary_sensor.thermal_crib_occupied', 'on') %}
+            0
+          {% else %}
+            {% set ts = state_attr(
+                 'input_datetime.thermal_crib_stretch_start', 'timestamp') %}
+            {{ ((now() | as_timestamp - ts) / 3600) | round(2) }}
+          {% endif %}
+
+      - name: Crib Heat Versus Camera
+        unique_id: crib_heat_versus_camera
+        icon: mdi:compare
+        state: >
+          {% set heat = is_state('binary_sensor.thermal_crib_occupied', 'on') %}
+          {% set cam = is_state(
+               'sensor.nursery_g6_new_crib_classification', 'occupied') %}
+          {% if heat and cam %}
+            both
+          {% elif heat %}
+            heat only
+          {% elif cam %}
+            camera only
+          {% else %}
+            both empty
+          {% endif %}
+
+automation:
+  - id: thermal_crib_stretch_start
+    alias: Thermal Crib Stretch Start
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.thermal_crib_occupied
+        to: "on"
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.thermal_crib_stretch_start
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"

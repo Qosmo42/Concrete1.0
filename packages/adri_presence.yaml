@@ -1,0 +1,142 @@
+###############################################################################
+# Is Adri home? (2026-11-23) - used by the away hold in adri_space_heater.yaml
+#
+# Her iPhone alone is not good enough:
+#  - With iOS Precise Location off, the app only sends fixes good to
+#    +/-3.6-9.8 km. HA then shows the smallest zone the fix touches
+#    (Clif's, 35 m) instead of home, although home is inside the fix
+#    (it is listed in in_zones).
+#  - In the background iOS can go a day or more without a report (31 h on
+#    11-21/22, 49 h on 11-13/15), so after she gets back the phone can keep
+#    saying "away" for hours.
+#
+# binary_sensor.adri_phone_home      her phone says home, OR its fix is too
+#                                    rough to rule home out ('zone.home' in
+#                                    in_zones), OR it is unknown/unavailable.
+# sensor.adri_upstairs_last_activity last motion on her floor: bedroom
+#                                    InvisOutlet PIR, bathroom PIR, the two
+#                                    lounge motion sensors; or a press on her
+#                                    room panel, Home Buttons or Atom button.
+#                                    Only off->on counts, so a sensor stuck on
+#                                    "detected" (the InvisOutlet since 11-16)
+#                                    adds nothing. Other people go upstairs
+#                                    too (cleaning, setup): a hint, not proof.
+# sensor.adri_phone_last_report      when her phone last sent a location.
+#                                    Survives restarts (last_updated does not).
+# binary_sensor.adri_home            phone home, OR activity upstairs that is
+#                                    newer than her phone's last report and
+#                                    less than 4 h old. A fresh "away" report
+#                                    from her phone beats older activity.
+#
+# Person: person.adri (tracker device_tracker.adris_iphone). New phone?
+# Re-point person.adri AND the event trigger of sensor.adri_phone_last_report.
+###############################################################################
+
+template:
+  - triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.invisoutlet_occupancy_2
+          - binary_sensor.adri_bathroom_pir_motion_occupancy
+          - binary_sensor.she_shed_hue_motion_motion
+          - binary_sensor.ikea_of_sweden_vallhorn_wireless_motion_sensor
+          - binary_sensor.adri_bedroom_atom_lite_button
+        from: "off"
+        to: "on"
+      - trigger: state
+        entity_id: sensor.ns_test_current_page
+        from: screensaver
+        not_to:
+          - unavailable
+          - unknown
+      - trigger: mqtt
+        topic: "homebuttons/Adri Home Buttons/+"
+        payload: PRESS
+    sensor:
+      - name: "Adri upstairs last activity"
+        unique_id: adri_upstairs_last_activity
+        device_class: timestamp
+        icon: mdi:motion-sensor
+        state: "{{ now().isoformat() }}"
+        attributes:
+          source: >-
+            {{ trigger.entity_id if trigger.platform == 'state'
+               else 'Home Buttons ' ~ trigger.topic.split('/')[-1] }}
+
+  - triggers:
+      - trigger: event
+        event_type: state_changed
+        event_data:
+          entity_id: device_tracker.adris_iphone
+    sensor:
+      - name: "Adri phone last report"
+        unique_id: adri_phone_last_report
+        device_class: timestamp
+        icon: mdi:cellphone-marker
+        # A restart re-creates the tracker (old_state none): keep the old time.
+        state: >-
+          {%- set o = trigger.event.data.old_state -%}
+          {%- set n = trigger.event.data.new_state -%}
+          {%- if o is not none and n is not none
+                and o.state not in ['unavailable', 'unknown']
+                and n.state not in ['unavailable', 'unknown'] -%}
+            {{ now().isoformat() }}
+          {%- elif this.state not in ['unknown', 'unavailable'] -%}
+            {{ this.state }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+  - binary_sensor:
+      - name: "Adri phone home"
+        unique_id: adri_phone_home
+        device_class: presence
+        icon: mdi:cellphone-marker
+        state: >-
+          {{ states('person.adri') in ['home', 'unknown', 'unavailable']
+             or 'zone.home' in (state_attr('person.adri', 'in_zones') or []) }}
+        attributes:
+          phone: "{{ states('person.adri') }}"
+          accuracy_m: >-
+            {%- set acc = state_attr('person.adri', 'gps_accuracy') -%}
+            {{ acc | round(0) | int if acc is number else none }}
+
+      - name: "Adri home"
+        unique_id: adri_home
+        device_class: presence
+        icon: mdi:home-account
+        # Anything but a clear "off" from the phone sensor counts as home.
+        state: >-
+          {%- set last = as_datetime(
+                states('sensor.adri_upstairs_last_activity'), none) -%}
+          {%- set rep = as_datetime(
+                states('sensor.adri_phone_last_report'), none) -%}
+          {{ not is_state('binary_sensor.adri_phone_home', 'off')
+             or (last is not none and now() - last < timedelta(hours=4)
+                 and (rep is none or last > rep)) }}
+        attributes:
+          reason: >-
+            {%- set p = states('person.adri') -%}
+            {%- set acc = state_attr('person.adri', 'gps_accuracy') -%}
+            {%- set last = as_datetime(
+            states('sensor.adri_upstairs_last_activity'), none) -%}
+            {%- set rep = as_datetime(
+            states('sensor.adri_phone_last_report'), none) -%}
+            {%- set fmt = '%a %-I:%M %p' -%}
+            {%- if not is_state('binary_sensor.adri_phone_home', 'off') -%}
+            {%- if p == 'home' -%} phone home
+            {%- elif p in ['unknown', 'unavailable'] -%} phone {{ p }}
+            {%- else -%}
+            phone fix too rough to rule out home ({{ p }},
+            +/-{{ acc | round(0) | int(0) }} m)
+            {%- endif -%}
+            {%- elif last is not none and now() - last < timedelta(hours=4)
+            and (rep is none or last > rep) -%}
+            activity upstairs {{ as_local(last).strftime(fmt) }},
+            after her phone's last report
+            {%- else -%}
+            away: phone {{ p }}
+            {{- (' at ' ~ as_local(rep).strftime(fmt)) if rep else '' }},
+            last activity upstairs
+            {{ as_local(last).strftime(fmt) if last else 'none' }}
+            {%- endif -%}

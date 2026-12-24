@@ -1,0 +1,304 @@
+###############################################################################
+# Adri's space heater (Adri's Room, upstairs) - thermostat safety
+#
+# Plug:       switch.adri_space_heater (Third Reality 3RSP02028BZ, ZHA,
+#             power-on behaviour Off). The heater draws ~500 W on its
+#             current setting and resumes heating when the plug turns on.
+# Thermostat: climate.upstairs_space_heater "Adri space heater Thermostat",
+#             a generic_thermostat UI helper (Settings > Helpers), NOT YAML:
+#               heater  switch.adri_space_heater
+#               sensor  sensor.adri_room_temperature (upstairs_room_temps.yaml)
+#               +/-0.3 F, min on 5 min, min off 5 min, max on 2 h,
+#               no keep-alive, 55-75 F, step 1, no presets.
+#             Max on 2 h + no keep-alive: if the room sensor dies while
+#             heating, the heater stops within 2 h and restarts only when a
+#             fresh reading arrives.
+# Controls:   dashboard-adri tile, NSPanel climate page + Heater button,
+#             Home Buttons B4 (home_buttons_adri.yaml). They all drive the
+#             thermostat, not the plug.
+# Away:       held off while Adri is away, back to Heat when she is home if
+#             it was in Heat ("Away hold" below). Added 2026-11-16; v3
+#             2026-11-23: presence from adri_presence.yaml (phone + motion
+#             upstairs), and anyone turning it on wins (hold paused).
+# Cost:       adri_heater_cost.yaml
+###############################################################################
+
+input_boolean:
+  # Away hold state (see below). No `initial:` on purpose: all three keep
+  # their state across HA restarts.
+  adri_heater_away_hold:
+    name: "Adri heater: held off (Adri away)"
+    icon: mdi:radiator-off
+  adri_heater_resume_heat:
+    name: "Adri heater: back to Heat when Adri is home"
+    icon: mdi:radiator
+  adri_heater_hold_paused:
+    name: "Adri heater: away hold paused (turned on while away)"
+    icon: mdi:pause-circle-outline
+
+automation:
+  # id kept from home_buttons_adri.yaml so the entity_id does not change
+  - id: hb_adri_heater_auto_off
+    alias: "Adri space heater — auto off after 2 h"
+    description: >-
+      Backstop: the plug never stays on more than 2 h at a stretch. In Heat
+      mode the thermostat's own 2 h max cycle normally gets there first and
+      turns the heater back on after a 5 min rest if the room is still below
+      the set point. This catches manual use (plug switched on directly while
+      the thermostat is Off) and an HA restart in the middle of a heating
+      cycle. The 5-minute check reads last_changed, so an automation reload
+      cannot reset the clock.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: switch.adri_space_heater
+        to: "on"
+        for:
+          hours: 2
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: switch.adri_space_heater
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ now() - states.switch.adri_space_heater.last_changed
+             >= timedelta(hours=2) }}
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.adri_space_heater
+
+  - id: adri_heater_sensor_lost
+    alias: "Adri space heater — room sensor lost"
+    description: >-
+      The thermostat keeps its last reading when sensor.adri_room_temperature
+      goes unavailable, so it could keep heating blind. Turn the plug off and
+      tell Trevor. The thermostat stays in Heat and resumes by itself when a
+      reading comes back.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.adri_room_temperature
+        to:
+          - unavailable
+          - unknown
+        for:
+          minutes: 10
+    conditions:
+      - condition: state
+        entity_id: climate.upstairs_space_heater
+        state: heat
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.adri_space_heater
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: Adri's heater paused
+          message: >-
+            All of Adri's room temperature sensors are offline, so her space
+            heater was switched off. It resumes on its own when a reading
+            comes back.
+
+  # ============================ Away hold ============================
+  # v3 2026-11-23: never fights a person, uses motion upstairs.
+  # "Away" = binary_sensor.adri_home is off (adri_presence.yaml): her phone
+  # clearly says away AND nothing has moved upstairs since its last report
+  # (or for 4 h). A rough phone fix that could still be home counts as home.
+  #   1. off when away     away for 10 min and not paused: hold on;
+  #                        thermostat Off (remember whether it was in Heat);
+  #                        plug off
+  #   2. turned on anyway  someone sets the thermostat to Heat, or switches
+  #                        the plug on, while her phone does not say home:
+  #                        it stays on. The hold ends and is PAUSED until her
+  #                        phone says home again (5), so step 1 leaves it be.
+  #   3. end hold          she is home again (phone or motion upstairs)
+  #   4. back to Heat      the hold ended and it was in Heat -> Heat. Ended
+  #                        by hand while she still looks away -> also pause.
+  #   5. unpause           her phone says home (or can't rule it out)
+  # Steps 1 and 3 re-check every 5 min, so restarts and reloads are covered.
+  - id: adri_heater_off_when_away
+    alias: "Adri space heater — off when Adri is away"
+    description: >-
+      Away hold, step 1. binary_sensor.adri_home has been off for 10 min
+      (her phone clearly away and no motion upstairs since its last report)
+      and the hold is not paused: hold on, remember whether the thermostat
+      was in Heat, set it to Off and switch the plug off. The 5-minute check
+      uses the sensor's last_changed, so after an HA restart it waits 10 min
+      from the restart.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.adri_home
+        to: "off"
+        for:
+          minutes: 10
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.adri_home
+        state: "off"
+        for:
+          minutes: 10
+      - condition: state
+        entity_id: input_boolean.adri_heater_away_hold
+        state: "off"
+      - condition: state
+        entity_id: input_boolean.adri_heater_hold_paused
+        state: "off"
+    actions:
+      - variables:
+          was_heat: "{{ is_state('climate.upstairs_space_heater', 'heat') }}"
+      - action: "input_boolean.turn_{{ 'on' if was_heat else 'off' }}"
+        target:
+          entity_id: input_boolean.adri_heater_resume_heat
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.adri_heater_away_hold
+      - if:
+          - condition: template
+            value_template: "{{ was_heat }}"
+        then:
+          - action: climate.set_hvac_mode
+            continue_on_error: true
+            target:
+              entity_id: climate.upstairs_space_heater
+            data:
+              hvac_mode: "off"
+      - action: switch.turn_off
+        target:
+          entity_id: switch.adri_space_heater
+
+  - id: adri_heater_turned_on_pauses_hold
+    alias: "Adri space heater — turned on while away: pause the away hold"
+    description: >-
+      Away hold, step 2. Someone set the thermostat to Heat (dashboard,
+      phone app, NSPanel, Home Buttons, voice), or switched the plug on while
+      the thermostat is Off, while her phone does not say home. Trust the
+      person, not the phone: the heater stays on, the hold ends and is paused
+      until her phone says home again (step 5). Heat set by step 4 is
+      ignored (same context id).
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id: climate.upstairs_space_heater
+        from: "off"
+        to: heat
+      - trigger: state
+        entity_id: switch.adri_space_heater
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.adri_phone_home
+        state: "off"
+      - condition: template
+        value_template: >-
+          {{ trigger.entity_id == 'climate.upstairs_space_heater'
+             or is_state('climate.upstairs_space_heater', 'off') }}
+      - condition: template
+        value_template: >-
+          {{ trigger.to_state.context.id != states.automation
+             .adri_space_heater_back_to_heat_when_the_away_hold_ends
+             .context.id }}
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.adri_heater_hold_paused
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_heater_away_hold
+
+  - id: adri_heater_end_away_hold
+    alias: "Adri space heater — end away hold when Adri is home"
+    description: >-
+      Away hold, step 3. binary_sensor.adri_home is on again (her phone says
+      home or can't rule it out, or something moved upstairs after her
+      phone's last report). If that sensor is broken (not "off"), the hold
+      ends too. Step 4 then puts the thermostat back in Heat if it was.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.adri_home
+        to: "on"
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.adri_heater_away_hold
+        state: "on"
+      - condition: template
+        value_template: "{{ not is_state('binary_sensor.adri_home', 'off') }}"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_heater_away_hold
+
+  - id: adri_heater_back_to_heat
+    alias: "Adri space heater — back to Heat when the away hold ends"
+    description: >-
+      Away hold, step 4. The hold just ended. If the thermostat was in Heat
+      when she left, put it back in Heat (the set point is kept while Off; it
+      only heats if her room is below it). If she still looks away, the hold
+      was ended by hand or by step 2, so pause it until her phone says home.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.adri_heater_away_hold
+        from: "on"
+        to: "off"
+    actions:
+      - if:
+          - condition: state
+            entity_id: binary_sensor.adri_home
+            state: "off"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.adri_heater_hold_paused
+      - if:
+          - condition: state
+            entity_id: input_boolean.adri_heater_resume_heat
+            state: "on"
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.adri_heater_resume_heat
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: climate.upstairs_space_heater
+            data:
+              hvac_mode: heat
+
+  - id: adri_heater_unpause_hold
+    alias: "Adri space heater — unpause the away hold when her phone is home"
+    description: >-
+      Away hold, step 5. Her phone says home (or can't rule it out): the
+      pause from step 2/4 is over, the next time she leaves counts again.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.adri_phone_home
+        to: "on"
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.adri_heater_hold_paused
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.adri_phone_home
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.adri_heater_hold_paused

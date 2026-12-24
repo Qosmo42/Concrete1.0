@@ -1,0 +1,463 @@
+# M5Stack CoreInk (ESP32-PICO-D4, MAC c8:85:41:42:81:9c).
+# Grove port: yellow GPIO32 SDA, white GPIO33 SCL.
+# The unit that answered is an SHT30 (0x44) plus QMP6988 (0x70), an ENV sensor, not a DHT20.
+# Panel is the post-2024-10-25 GDEY0154D67 (SSD1681). The older GDEW0154M09
+# uses a different init; if this screen stays blank or speckled, stop and switch
+# models instead of refreshing again.
+substitutions:
+  name: coreink-thermostat
+  friendly_name: Core Ink Thermostat
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  # Core Ink uses GPIO9 (CS) and GPIO10 (LED). Those are flash pins in QIO mode.
+  platformio_options:
+    board_build.flash_mode: dio
+  includes:
+    - coreink_log.h
+  on_boot:
+    - priority: 800
+      then:
+        - lambda: |-
+            gpio_hold_dis(GPIO_NUM_12);
+            gpio_deep_sleep_hold_dis();
+    - priority: -100
+      then:
+        - delay: 12s
+        - component.update: battery_v
+        - component.update: eink
+        - lambda: |-
+            if (id(rtc_time).now().is_valid())
+              id(sleep_at) = (int) millis() + 8000;
+            else
+              id(sleep_at) = (int) millis() + 35000;
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+  partitions:
+    - name: hist
+      type: data
+      subtype: 0x40
+      size: 0x60000
+
+logger:
+  baud_rate: 115200
+  level: INFO
+
+api:
+  encryption:
+    key: !secret coreink_thermostat_api_key
+
+ota:
+  - platform: esphome
+    password: !secret coreink_thermostat_ota_password
+
+wifi:
+  networks:
+    - ssid: "tadco hvac"
+      password: !secret tadco_hvac_wifi_password
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  ap:
+    ssid: ${name}
+    password: !secret coreink_thermostat_ap_password
+
+mqtt:
+  id: mqtt_broker
+  broker: 192.168.100.83
+  port: 1883
+  username: coreink
+  password: !secret coreink_mqtt_password
+  topic_prefix: tadco/coreink
+  discovery: false
+  reboot_timeout: 0s
+  birth_message:
+    topic: tadco/coreink/status
+    payload: online
+  will_message:
+    topic: tadco/coreink/status
+    payload: offline
+  log_topic:
+    topic: tadco/coreink/debug
+    level: NONE
+
+captive_portal:
+
+# 0 = dial changes the setpoint, 1 = dial changes Heat/Off.
+globals:
+  - id: menu_index
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: sleep_at
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: log_head
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: log_ack
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: logged_this_wake
+    type: int
+    restore_value: false
+    initial_value: "0"
+
+deep_sleep:
+  id: nap
+  sleep_duration: 5min
+  wakeup_pin:
+    number: GPIO38
+    inverted: true
+    allow_other_uses: true
+    mode:
+      input: true
+
+number:
+  - platform: template
+    name: Setpoint
+    id: setpoint
+    optimistic: true
+    restore_value: true
+    initial_value: 70
+    min_value: 60
+    max_value: 80
+    step: 1
+    unit_of_measurement: "°F"
+    device_class: temperature
+    mode: box
+    set_action:
+      - component.update: eink
+
+script:
+  - id: dial_step
+    mode: restart
+    parameters:
+      delta: int
+    then:
+      - if:
+          condition:
+            lambda: return delta > 0;
+          then:
+            - number.increment: setpoint
+          else:
+            - number.decrement: setpoint
+  - id: bump_awake
+    then:
+      - lambda: id(sleep_at) = (int) millis() + 90000;
+
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: return id(sleep_at) > 0 && (int) millis() >= id(sleep_at);
+          then:
+            - lambda: |-
+                id(sleep_at) = 0;
+                if (id(logged_this_wake) == 0) {
+                  id(logged_this_wake) = 1;
+                  HistRec rec{};
+                  auto now = id(rtc_time).now();
+                  if (!now.is_valid()) now = id(sntp_time).now();
+                  rec.epoch = now.is_valid() ? (uint32_t) now.timestamp : 0;
+                  float t = id(temp_f).state;
+                  float h = id(humidity).state;
+                  float sp = id(setpoint).state;
+                  float v = id(battery_v).state;
+                  rec.temp_x10 = isnan(t) ? (int16_t) 0x8000 : (int16_t) (t * 10.0f);
+                  rec.rh = isnan(h) ? 255 : (uint8_t) (h + 0.5f);
+                  rec.sp = isnan(sp) ? 70 : (uint8_t) (sp + 0.5f);
+                  rec.mv = isnan(v) ? 0 : (uint16_t) (v * 1000.0f);
+                  HistIdx idx{(int) id(log_head), (int) id(log_ack)};
+                  if (hist_append(idx, rec)) {
+                    id(log_head) = idx.head;
+                    id(log_ack) = idx.ack;
+                  }
+                }
+                if (id(mqtt_broker).is_connected()) {
+                  int guard = 0;
+                  while (id(log_ack) < id(log_head) && guard < 24) {
+                    HistRec rec{};
+                    int index = id(log_ack);
+                    if (!hist_read(id(log_head), index, rec)) {
+                      id(log_ack) = index + 1;
+                      guard++;
+                      continue;
+                    }
+                    char payload[96];
+                    hist_format(rec, payload, sizeof(payload));
+                    if (!id(mqtt_broker).publish("tadco/coreink/history", payload, strlen(payload), (uint8_t) 0, false))
+                      break;
+                    id(log_ack) = index + 1;
+                    guard++;
+                  }
+                  char count[16];
+                  int pending = (int) id(log_head) - (int) id(log_ack);
+                  snprintf(count, sizeof(count), "%d", pending);
+                  id(mqtt_broker).publish("tadco/coreink/history/pending", count, strlen(count), (uint8_t) 0, true);
+                  id(hist_pending).publish_state((float) ((int) id(log_head) - (int) id(log_ack)));
+                }
+            - delay: 2s
+            - lambda: |-
+                gpio_hold_en(GPIO_NUM_12);
+                gpio_deep_sleep_hold_en();
+            - deep_sleep.enter:
+                id: nap
+                sleep_duration: 5min
+
+# Hold the battery rail on. USB power does not need this; the battery does.
+# GPIO12 is a strap pin, so it is driven only after boot.
+switch:
+  - platform: gpio
+    id: power_hold
+    pin: GPIO12
+    restore_mode: ALWAYS_ON
+    internal: true
+
+i2c:
+  - id: i2c_grove
+    sda: GPIO32
+    scl: GPIO33
+    scan: true
+    frequency: 100kHz
+  - id: i2c_rtc
+    sda: GPIO21
+    scl: GPIO22
+    frequency: 100kHz
+
+sensor:
+  - platform: sht3xd
+    i2c_id: i2c_grove
+    address: 0x44
+    update_interval: 15s
+    temperature:
+      name: Temperature
+      id: temp_f
+      unit_of_measurement: "°F"
+      accuracy_decimals: 1
+      device_class: temperature
+      state_class: measurement
+      filters:
+        - multiply: 1.8
+        - offset: 32.0
+    humidity:
+      name: Humidity
+      id: humidity
+      accuracy_decimals: 0
+      device_class: humidity
+      state_class: measurement
+  - platform: qmp6988
+    i2c_id: i2c_grove
+    address: 0x70
+    update_interval: 10s
+    temperature:
+      name: Barometer temperature
+      internal: true
+    pressure:
+      name: Pressure
+      id: pressure_wc
+      accuracy_decimals: 1
+      state_class: measurement
+      unit_of_measurement: inWC
+      filters:
+        # 1 hPa = 0.401463 in. water column (249.089 Pa per inWC).
+        - multiply: 0.401463
+  - platform: adc
+    pin: GPIO35
+    id: battery_v
+    name: Battery Voltage
+    attenuation: 12db
+    samples: 10
+    update_interval: 10s
+    unit_of_measurement: V
+    accuracy_decimals: 2
+    device_class: voltage
+    state_class: measurement
+    filters:
+      # PWR_SW&ADC: R41 20k from the cell, R42 5.1k to ground. Not a 2:1 divider.
+      - multiply: 4.9216
+  - platform: template
+    name: Battery
+    id: battery_pct
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    device_class: battery
+    state_class: measurement
+    update_interval: 10s
+    lambda: |-
+      float v = id(battery_v).state;
+      if (isnan(v)) return NAN;
+      float pct = (v - 3.30f) / 0.90f * 100.0f;
+      if (pct < 0.0f) pct = 0.0f;
+      if (pct > 100.0f) pct = 100.0f;
+      return pct;
+  - platform: template
+    name: History pending
+    id: hist_pending
+    accuracy_decimals: 0
+    state_class: measurement
+    lambda: |-
+      int pending = id(log_head) - id(log_ack);
+      if (pending < 0) pending = 0;
+      return (float) pending;
+    update_interval: 60s
+
+binary_sensor:
+  - platform: gpio
+    name: Button up
+    pin:
+      number: GPIO37
+      mode: INPUT
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      - script.execute: bump_awake
+      - script.execute:
+          id: dial_step
+          delta: 1
+  - platform: gpio
+    name: Button mid
+    pin:
+      number: GPIO38
+      mode: INPUT
+      inverted: true
+      allow_other_uses: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      - script.execute: bump_awake
+  - platform: gpio
+    name: Button down
+    pin:
+      number: GPIO39
+      mode: INPUT
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      - script.execute: bump_awake
+      - script.execute:
+          id: dial_step
+          delta: -1
+  - platform: gpio
+    name: Button front
+    pin:
+      number: GPIO5
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      - script.execute: bump_awake
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+
+font:
+  - file:
+      type: gfonts
+      family: Roboto
+      weight: 700
+    id: font_lg
+    size: 78
+    glyphs: "0123456789-"
+  - file:
+      type: gfonts
+      family: Roboto
+      weight: 700
+    id: font_clock
+    size: 26
+    glyphs: "0123456789: AMP"
+  - file:
+      type: gfonts
+      family: Roboto
+      weight: 700
+    id: font_sm
+    size: 20
+    glyphs: "0123456789. :-%ACDEFHIMNOPRSTimsWV"
+
+time:
+  - platform: pcf8563
+    id: rtc_time
+    i2c_id: i2c_rtc
+    address: 0x51
+    timezone: America/Detroit
+  - platform: sntp
+    id: sntp_time
+    timezone: America/Detroit
+    on_time_sync:
+      then:
+        - pcf8563.write_time:
+            id: rtc_time
+        - component.update: eink
+        - lambda: id(sleep_at) = (int) millis() + 4000;
+
+image:
+  - file: td-mark.png
+    id: td_mark
+    type: BINARY
+
+display:
+  - platform: epaper_spi
+    model: GooDisplay-GDEY0154D67-1.54
+    id: eink
+    cs_pin: GPIO9
+    dc_pin: GPIO15
+    reset_pin: GPIO0
+    busy_pin: GPIO4
+    rotation: 90
+    update_interval: 60s
+    full_update_every: 20
+    lambda: |-
+      float setp = id(setpoint).state;
+      float t = id(temp_f).state;
+      float h = id(humidity).state;
+      if (isnan(setp)) setp = 70.0f;
+      it.image(2, 2, id(td_mark));
+      auto now = id(rtc_time).now();
+      if (!now.is_valid()) now = id(sntp_time).now();
+      if (now.is_valid()) {
+        int hour24 = now.hour;
+        int hour12 = hour24 % 12;
+        if (hour12 == 0) hour12 = 12;
+        it.printf(198, 4, id(font_clock), Color::BLACK, TextAlign::TOP_RIGHT, "%d:%02d %s", hour12, now.minute, hour24 >= 12 ? "PM" : "AM");
+      } else {
+        it.print(198, 4, id(font_clock), Color::BLACK, TextAlign::TOP_RIGHT, "--:--");
+      }
+      it.printf(4, 42, id(font_lg), Color::BLACK, TextAlign::TOP_LEFT, "%.0f", setp);
+      if (isnan(t) || isnan(h)) {
+        it.print(118, 46, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "NO");
+        it.print(118, 70, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "SENSOR");
+      } else {
+        it.print(118, 42, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "ROOM");
+        it.printf(118, 66, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "%.0f F", t);
+        it.printf(112, 90, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "RH %.0f%%", h);
+      }
+      if (!isnan(id(battery_v).state)) {
+        float bp = (id(battery_v).state - 3.30f) / 0.90f * 100.0f;
+        if (bp < 0.0f) bp = 0.0f;
+        if (bp > 100.0f) bp = 100.0f;
+        int bx = 8;
+        int by = 150;
+        it.rectangle(bx, by, 32, 16, Color::BLACK);
+        it.filled_rectangle(bx + 32, by + 4, 3, 8, Color::BLACK);
+        int fill = (int) (28.0f * bp / 100.0f);
+        if (fill > 0)
+          it.filled_rectangle(bx + 2, by + 2, fill, 12, Color::BLACK);
+        it.printf(bx + 40, by - 2, id(font_sm), Color::BLACK, TextAlign::TOP_LEFT, "%.0f%%", bp);
+      }

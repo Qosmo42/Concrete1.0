@@ -1,0 +1,295 @@
+###############################################################################
+# Garage Package
+# Garage door control and monitoring
+# Created: 2026-01-23
+# Updated: 2026-12-16 - Assumed open/close animation from a timed cycle.
+#   Open 7.5s: Axis M3005 saw the door bottom clear the opening between 6.1s
+#   and 7.1s after the pulse. Close 12.6s: reed seated 12.62s after the pulse.
+#   The reed only knows "left the floor" (~1s) and "fully closed", so open is
+#   timed from the camera and close from the reed.
+###############################################################################
+
+input_number:
+  garage_door_position:
+    name: Garage door position
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    icon: mdi:garage
+
+input_select:
+  garage_door_phase:
+    name: Garage door phase
+    options:
+      - idle
+      - opening
+      - closing
+    initial: idle
+    icon: mdi:garage-alert
+
+# Cancels an in-flight animation when a new command or the reed takes over.
+input_text:
+  garage_door_run:
+    name: Garage door run token
+    max: 64
+    initial: "0"
+    icon: mdi:timer-outline
+
+script:
+  garage_door_command:
+    alias: Garage door command
+    mode: restart
+    fields:
+      command:
+        selector:
+          select:
+            options:
+              - open
+              - close
+              - stop
+        required: true
+      pulse:
+        selector:
+          boolean:
+        default: true
+    sequence:
+      - variables:
+          phase: "{{ states('input_select.garage_door_phase') }}"
+          do_pulse: "{{ pulse | default(true) }}"
+      - if:
+          - condition: template
+            value_template: "{{ do_pulse }}"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.garage_door_opener_nuevo
+      # A pulse while the motor is already running stops it. Do not reverse.
+      # Set the phase before the animate script starts so the reed automation
+      # does not also start a run.
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ do_pulse and (phase in ['opening', 'closing'] or command == 'stop') }}"
+            sequence:
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.garage_door_run
+                data:
+                  value: stop
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.garage_door_phase
+                data:
+                  option: idle
+          - conditions:
+              - condition: template
+                value_template: "{{ command == 'open' }}"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.garage_door_phase
+                data:
+                  option: opening
+              - action: script.turn_on
+                target:
+                  entity_id: script.garage_door_animate
+                data:
+                  variables:
+                    direction: opening
+          - conditions:
+              - condition: template
+                value_template: "{{ command == 'close' }}"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.garage_door_phase
+                data:
+                  option: closing
+              - action: script.turn_on
+                target:
+                  entity_id: script.garage_door_animate
+                data:
+                  variables:
+                    direction: closing
+
+  garage_door_animate:
+    alias: Garage door animate
+    mode: restart
+    fields:
+      direction:
+        selector:
+          select:
+            options:
+              - opening
+              - closing
+        required: true
+    sequence:
+      - variables:
+          token: "{{ 'run-' ~ now().timestamp() }}"
+          start: "{{ states('input_number.garage_door_position') | float(0) }}"
+          target: "{{ 100 if direction == 'opening' else 0 }}"
+          # Measured 2026-12-16. Scale by the distance still left to travel.
+          full: "{{ 7.5 if direction == 'opening' else 12.6 }}"
+          span: "{{ (target - start) | abs }}"
+          seconds: "{{ [0.5, (full * span / 100)] | max }}"
+          steps: "{{ [(seconds / 0.5) | round(0) | int, 1] | max }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.garage_door_run
+        data:
+          value: "{{ token }}"
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.garage_door_phase
+        data:
+          option: "{{ direction }}"
+      - repeat:
+          count: "{{ steps }}"
+          sequence:
+            - delay:
+                milliseconds: 500
+            - condition: template
+              value_template: "{{ states('input_text.garage_door_run') == token | string }}"
+            - action: input_number.set_value
+              target:
+                entity_id: input_number.garage_door_position
+              data:
+                value: >-
+                  {% set p = start + (target - start) * (repeat.index / steps) %}
+                  {{ [[p, 0] | max, 100] | min | round(0) }}
+      - if:
+          - condition: template
+            value_template: "{{ states('input_text.garage_door_run') == token | string }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.garage_door_position
+            data:
+              value: "{{ target }}"
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.garage_door_phase
+            data:
+              option: idle
+
+automation:
+  - id: garage_door_reed_closed
+    alias: Garage door reed closed
+    description: Snap the assumed position to closed when the door actually seats.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nuevo_garaje_door_position
+        to: "off"
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.garage_door_run
+        data:
+          value: closed
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.garage_door_phase
+        data:
+          option: idle
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.garage_door_position
+        data:
+          value: 0
+      # Beat a position write that was already in flight.
+      - delay:
+          milliseconds: 600
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.garage_door_position
+        data:
+          value: 0
+
+  - id: garage_door_wall_button_open
+    alias: Garage door wall button open
+    description: >
+      The reed releases about a second after the door leaves the floor. If HA
+      did not start the move, animate the rest of an open. A wall-button close
+      has no start signal, so that one still snaps shut when the reed seats.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nuevo_garaje_door_position
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_select.garage_door_phase
+        state: idle
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.garage_door_command
+        data:
+          variables:
+            command: open
+            pulse: false
+
+  - id: garage_door_position_startup
+    alias: Garage door position sync on start
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.garage_door_run
+        data:
+          value: startup
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.garage_door_phase
+        data:
+          option: idle
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.garage_door_position
+        data:
+          value: "{{ 0 if is_state('binary_sensor.nuevo_garaje_door_position', 'off') else 100 }}"
+
+template:
+  - cover:
+      - name: Garage Door
+        unique_id: garage_door_cover
+        device_class: garage
+        position: "{{ states('input_number.garage_door_position') | float(0) | round(0) }}"
+        state: >-
+          {% if is_state('input_select.garage_door_phase', 'opening') %}
+            opening
+          {% elif is_state('input_select.garage_door_phase', 'closing') %}
+            closing
+          {% elif is_state('binary_sensor.nuevo_garaje_door_position', 'off') %}
+            closed
+          {% else %}
+            open
+          {% endif %}
+        open_cover:
+          - action: script.turn_on
+            target:
+              entity_id: script.garage_door_command
+            data:
+              variables:
+                command: open
+        close_cover:
+          - action: script.turn_on
+            target:
+              entity_id: script.garage_door_command
+            data:
+              variables:
+                command: close
+        stop_cover:
+          - action: script.turn_on
+            target:
+              entity_id: script.garage_door_command
+            data:
+              variables:
+                command: stop

@@ -1,0 +1,54 @@
+# Phone reminders created by Emily's and Adri's house assistants.
+# Events titled "Reminder: ..." on the house calendar notify the person named
+# in the description (notify:emily, notify:adri, notify:trevor, or notify:both).
+
+automation:
+  - id: household_reminder_notify
+    alias: Household reminder notify
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: calendar
+        event: start
+        entity_id: calendar.28582_house_calendar
+    conditions:
+      - condition: template
+        value_template: "{{ (trigger.calendar_event.summary | default('')) is search('^Reminder:', ignorecase=True) }}"
+    actions:
+      - variables:
+          summary: "{{ trigger.calendar_event.summary | default('') }}"
+          desc: "{{ trigger.calendar_event.description | default('') }}"
+          message: "{{ summary | regex_replace('^[Rr]eminder:\\s*', '') }}"
+      - action: persistent_notification.create
+        data:
+          title: Reminder
+          message: "{{ message }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ 'notify:emily' in desc or 'notify:both' in desc }}"
+            sequence:
+              - action: notify.mobile_app_pixel_8_pro
+                data:
+                  title: Reminder
+                  message: "{{ message }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ 'notify:adri' in desc or 'notify:both' in desc }}"
+            sequence:
+              - action: notify.mobile_app_adris_iphone
+                data:
+                  title: Reminder
+                  message: "{{ message }}"
+              - action: notify.mobile_app_adri_thinksmart
+                data:
+                  title: Reminder
+                  message: "{{ message }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ 'notify:trevor' in desc }}"
+            sequence:
+              - action: notify.mobile_app_trevor_pixel_10_pro_fold
+                data:
+                  title: Reminder
+                  message: "{{ message }}"

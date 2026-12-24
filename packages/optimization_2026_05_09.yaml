@@ -1,0 +1,78 @@
+###############################################################################
+# Optimization Package — built 2026-05-09 from HA deep-dive
+# Three new automations addressing gaps found in 7-day history analysis:
+#   1. Schlage auto-relock (security)
+#   2. Dead-battery digest (proactive maintenance)
+#   3. Garage breezeway door left open alert (gap — existing nags only cover
+#      the main garage cover, not the breezeway people-door)
+###############################################################################
+
+automation:
+  # ---------------------------------------------------------------------------
+  # 1. Schlage auto-relock after 30 minutes unlocked
+  # ---------------------------------------------------------------------------
+  - id: schlage_auto_relock_30min_20260509
+    alias: "Schlage — auto-relock after 30 min unlocked"
+    description: |
+      Laundry-room Schlage lock had ~zero state changes in 7 days while
+      sitting unlocked. This auto-relocks if forgotten.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: lock.laundry_room_schlage_lock
+        to: unlocked
+        for:
+          minutes: 30
+    actions:
+      - action: lock.lock
+        target:
+          entity_id: lock.laundry_room_schlage_lock
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "Auto-relocked Schlage"
+          message: "Laundry-room lock had been unlocked for 30 min — relocked."
+          data:
+            tag: schlage_auto_relock
+            channel: "Security"
+
+  # ---------------------------------------------------------------------------
+  # 2. Daily dead-battery digest at 9 AM
+  # ---------------------------------------------------------------------------
+  - id: battery_health_digest_daily_20260509
+    alias: "Daily — Battery health digest"
+    description: |
+      Sweeps every battery sensor at 09:00 local. Anything <25% is reported.
+      Currently 5 known dead/dying: stainless_fridge_ht (0%), nursery_ht (0%),
+      emily_bedside (17%), guest_bath (19%), sub_zero (22%).
+    mode: single
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    variables:
+      low_batteries: >-
+        {%- set ns = namespace(items=[]) -%}
+        {%- for s in states.sensor -%}
+          {%- if 'battery' in s.entity_id and s.attributes.unit_of_measurement == '%' -%}
+            {%- set v = s.state | float(-1) -%}
+            {%- if v >= 0 and v < 25 -%}
+              {%- set ns.items = ns.items + [(s.name ~ ' (' ~ v|int ~ '%)')] -%}
+            {%- endif -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {{ ns.items | join('\n• ') }}
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ low_batteries | length > 0 }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "Batteries to swap ({{ low_batteries.split('\n').count }} sensors)"
+              message: "• {{ low_batteries }}"
+              data:
+                tag: battery_digest
+                channel: "Maintenance"
+                group: battery_digest
+
+  # 3. (removed 2026-11-01) Garage breezeway left-open alert - interior door,
+  #    not wanted. Laundry outside door alert lives in laundry_door_left_open.yaml

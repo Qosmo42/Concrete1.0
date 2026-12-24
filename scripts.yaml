@@ -1,0 +1,254 @@
+turn_off_all_lights:
+  alias: Turn off all lights
+  sequence:
+  - data:
+      entity_id: "{% for entity in states.light %}\n  {{ entity.entity_id }}{% if
+        not loop.last %}, {% endif %}\n{% endfor %}\n"
+    action: light.turn_off
+  mode: single
+unifi_doorbell_notify_trevor:
+  alias: Unifi doorbell notify trevor
+  use_blueprint:
+    path: samuelthng/notifications.yaml
+    input:
+      notify_device: 692b7cac59c86171f89db464bcad09ac
+      title: Ding Dong!
+      confirm_text: Res
+      attachment_type: camera_entity
+      importance: high
+      attachment_camera_entity: camera.doorbell_unifi_high_resolution_channel
+      interruption_level: critical
+      message: Someone pressed the doorbell
+  description: ''
+  icon: mdi:doorbell-video
+nursery_lullaby:
+  sequence:
+  - action: music_assistant.play_media
+    metadata: {}
+    data:
+      media_type: album
+      media_id: White Noise for Sleeping Babies
+    target:
+      entity_id: media_player.master_bedroom_sonos_airplay
+  - delay:
+      hours: 0
+      minutes: 30
+      seconds: 0
+      milliseconds: 0
+  - action: media_player.media_stop
+    metadata: {}
+    data: {}
+    target:
+      entity_id: media_player.master_bedroom_sonos_airplay
+  alias: Nursery Lullaby
+  description: ''
+boradcast_test_only_nursery_sonsos:
+  use_blueprint:
+    path: balloob/announce-text-to-speech-on-media-player.yaml
+    input:
+      text_to_speech_engine: tts.home_assistant_cloud
+      media_player:
+      - media_player.unnamed_room_3
+  alias: Boradcast test (only Nursery sonsos)
+  description: ''
+play_nursery_on_living_room_2:
+  sequence:
+  - action: camera.play_stream
+    metadata: {}
+    data:
+      format: hls
+      media_player: media_player.living_room_tv
+    target:
+      entity_id: camera.nursery_high_resolution_channel
+  alias: Play Nursery on Living room
+  description: ''
+play_nursery_on_kitchen:
+  sequence:
+  - action: camera.play_stream
+    metadata: {}
+    data:
+      format: hls
+      media_player: media_player.chromecast4606
+    target:
+      entity_id: camera.nursery_high_resolution_channel
+  alias: Play Nursery on Kitchen
+  description: ''
+  fields: {}
+'1739046200317':
+  sequence:
+  - data:
+      title: "\U0001F319 Bedtime Routine (TEST)"
+      message: It's bedtime. Turn off lights? (This is a test)
+      data:
+        actions:
+        - action: BEDTIME_EXECUTE
+          title: "\U0001F4A1 Turn Off Lights"
+        - action: BEDTIME_SNOOZE
+          title: ⏰ Snooze 30min
+        tag: bedtime-notification
+        notification_icon: mdi:sleep
+        importance: high
+    action: notify.mobile_app_trevor_pixel_10_pro_fold
+  alias: Test Bedtime Notification
+  description: Manually trigger bedtime notification for testing
+announce_eta_home:
+  alias: Announce ETA Home
+  description: Broadcast ETA and start tracking Trevor's trip home
+  icon: mdi:home-clock
+  sequence:
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.eta_tracking_active
+  - variables:
+      eta_minutes: '{{ states(''sensor.waze_trevor_to_home'') | float(0) | round(0)
+        | int }}'
+      eta_distance: '{{ state_attr(''sensor.waze_trevor_to_home'', ''distance'') |
+        float(0) | round(1) }}'
+      eta_route: '{{ state_attr(''sensor.waze_trevor_to_home'', ''route'') | default('''')
+        }}'
+      maps_url: https://www.google.com/maps?q={{ state_attr('person.trevor_duke',
+        'latitude') }},{{ state_attr('person.trevor_duke', 'longitude') }}
+      geocoded: '{{ states(''sensor.trevor_pixel_10_pro_fold_geocoded_location'')
+        | default(''unknown location'') }}'
+      eta_secs: '{{ (eta_minutes * 60) | int }}'
+      map_img: https://static-maps.yandex.ru/1.x/?ll={{ state_attr('person.trevor_duke',
+        'longitude') }},{{ state_attr('person.trevor_duke', 'latitude') }}&z=12&size=520,280&l=map&pt={{
+        state_attr('person.trevor_duke', 'longitude') }},{{ state_attr('person.trevor_duke',
+        'latitude') }},pm2rdm
+  - action: persistent_notification.create
+    data:
+      notification_id: trevor_eta_home
+      title: "\U0001F697 Trevor is heading home"
+      message: "**ETA:** {{ eta_minutes }} minutes ({{ eta_distance }} mi)\n**Route:**
+        {{ eta_route }}\n**From:** {{ geocoded }}\n**Updated:** {{ now().strftime('%I:%M
+        %p') }}\n\n[\U0001F4CD Track on Google Maps]({{ maps_url }})"
+  - action: notify.mobile_app_adris_iphone
+    data:
+      title: "\U0001F697 Trevor is heading home"
+      message: About {{ eta_minutes }} min away ({{ eta_distance }} mi) via {{ eta_route
+        }} • arriving ~{{ (now().timestamp() + eta_secs) | timestamp_custom('%I:%M
+        %p') }}
+      data:
+        tag: trevor-eta-home
+        group: eta
+        subtitle: '{{ eta_distance }} mi away'
+        url: '{{ maps_url }}'
+        attachment:
+          url: '{{ map_img }}'
+          content-type: image/png
+        push:
+          interruption-level: time-sensitive
+        actions:
+        - action: ETA_DISMISS
+          title: "\U0001F44D Got it"
+  - action: notify.mobile_app_pixel_8_pro
+    data:
+      title: "\U0001F697 Trevor is heading home"
+      message: About {{ eta_minutes }} min away ({{ eta_distance }} mi) via {{ eta_route
+        }} • arriving ~{{ (now().timestamp() + eta_secs) | timestamp_custom('%I:%M
+        %p') }}
+      data:
+        tag: trevor-eta-home
+        live_update: true
+        critical_text: '{{ eta_minutes }} min'
+        chronometer: true
+        when: '{{ eta_secs }}'
+        when_relative: true
+        sticky: 'true'
+        notification_icon: mdi:car-arrow-right
+        importance: high
+        channel: ETA Updates
+        color: '#03A9F4'
+        clickAction: '{{ maps_url }}'
+        actions:
+        - action: ETA_DISMISS
+          title: "\U0001F44D Got it"
+  - if:
+    - condition: zone
+      entity_id: person.marcia
+      zone: zone.home
+    then:
+    - action: notify.mobile_app_marcia_sm_s911u
+      data:
+        title: "\U0001F697 Trevor is heading home"
+        message: About {{ eta_minutes }} min away ({{ eta_distance }} mi) via {{ eta_route
+          }} • arriving ~{{ (now().timestamp() + eta_secs) | timestamp_custom('%I:%M
+          %p') }}
+        data:
+          tag: trevor-eta-home
+          live_update: true
+          critical_text: '{{ eta_minutes }} min'
+          chronometer: true
+          when: '{{ eta_secs }}'
+          when_relative: true
+          sticky: 'true'
+          notification_icon: mdi:car-arrow-right
+          importance: high
+          channel: ETA Updates
+          color: '#03A9F4'
+          clickAction: '{{ maps_url }}'
+          actions:
+          - action: ETA_DISMISS
+            title: "\U0001F44D Got it"
+  - action: notify.mobile_app_trevor_pixel_10_pro_fold
+    data:
+      title: "\U0001F3E0 Heading home — {{ eta_minutes }} min"
+      message: Sharing live ETA with Adri & Emily{% if is_state('person.marcia',
+        'home') or is_state('person.marcia', '28582 Westbrook') %} & Marcia{% endif
+        %} • {{ eta_distance }} mi via {{ eta_route }}
+      data:
+        tag: trevor-eta-self
+        live_update: true
+        critical_text: '{{ eta_minutes }} min'
+        chronometer: true
+        when: '{{ eta_secs }}'
+        when_relative: true
+        sticky: 'true'
+        notification_icon: mdi:car-arrow-right
+        importance: low
+        channel: ETA Updates
+        color: '#03A9F4'
+        clickAction: '{{ maps_url }}'
+        actions:
+        - action: ETA_CANCEL
+          title: ❌ Cancel tracking
+rachio_run_zone:
+  alias: Rachio Run Zone
+  icon: mdi:sprinkler-variant
+  mode: parallel
+  max: 10
+  fields:
+    zone:
+      description: Zone switch entity_id
+      example: switch.front_yard
+    minutes_entity:
+      description: input_number entity with minutes
+      example: input_number.rachio_front_yard_minutes
+  sequence:
+  - target:
+      entity_id: '{{ zone }}'
+    data:
+      duration: '{{ states(minutes_entity) | int }}'
+    action: rachio.start_watering
+rachio_run_all_zones:
+  alias: Rachio Run All Zones
+  icon: mdi:sprinkler
+  mode: single
+  sequence:
+  - target:
+      entity_id:
+      - switch.front_yard
+      - switch.back_yard
+      - switch.front_beds
+      - switch.back_beds
+      - switch.pine_border
+      - switch.zone_6
+      - switch.zone_7
+      - switch.zone_8
+    data:
+      duration: '{{ [states(''input_number.rachio_front_yard_minutes'')|int, states(''input_number.rachio_back_yard_minutes'')|int,
+        states(''input_number.rachio_front_beds_minutes'')|int, states(''input_number.rachio_back_beds_minutes'')|int,
+        states(''input_number.rachio_pine_border_minutes'')|int, states(''input_number.rachio_east_side_lot_minutes'')|int,
+        states(''input_number.rachio_west_east_lot_minutes'')|int, states(''input_number.rachio_center_south_lot_minutes'')|int]
+        }}'
+    action: rachio.start_multiple_zone_schedule

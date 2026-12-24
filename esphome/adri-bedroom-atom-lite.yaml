@@ -1,0 +1,85 @@
+substitutions:
+  name: adri-bedroom-atom-lite
+  friendly_name: Adri Bedroom Atom Lite
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: m5stack-atom
+  framework:
+    type: arduino
+
+logger:
+
+api:
+  encryption:
+    key: !secret adri_bedroom_atom_lite_api_key
+
+ota:
+  - platform: esphome
+    password: !secret adri_bedroom_atom_lite_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${name}"
+    password: !secret adri_bedroom_atom_lite_ap_password
+
+captive_portal:
+
+i2c:
+  sda: GPIO26
+  scl: GPIO32
+  scan: true
+
+sensor:
+  - platform: sht3xd
+    temperature:
+      name: "Temperature"
+    humidity:
+      name: "Humidity"
+    address: 0x44
+    update_interval: 60s
+
+  - platform: qmp6988
+    temperature:
+      name: "Pressure Temperature"
+      internal: true
+    pressure:
+      name: "Pressure"
+    address: 0x70
+    update_interval: 60s
+    iir_filter: 2x
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 300s
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO39
+      inverted: true
+    name: "Button"
+
+light:
+  - platform: esp32_rmt_led_strip
+    rgb_order: GRB
+    pin: GPIO27
+    num_leds: 1
+    chipset: SK6812
+    name: "Status LED"
+
+# Bermuda base station. WiFi shares the radio: keep window <= 600ms.
+esp32_ble_tracker:
+  scan_parameters:
+    interval: 320ms
+    window: 300ms
+    active: true
+
+bluetooth_proxy:
+  active: true

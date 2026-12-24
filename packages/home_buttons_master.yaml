@@ -1,0 +1,282 @@
+###############################################################################
+# Home Buttons 6 (master bedroom) — HBTNS-2308-017-4781ED
+# device_id: bde87a50972f4c12560281b7ac1db6a9
+#
+# Replaces scattered UI automations in automations.yaml (those are disabled).
+# Prefer entity_id service calls; MQTT device triggers for the remote itself.
+###############################################################################
+
+automation:
+  # ----- B6 single: car climate (Moonraker via TeslaFi) -----
+  - id: hb6_b6_car_climate
+    alias: "HB6 B6 — Car climate (Moonraker)"
+    description: "Wake + climate heat_cool via TeslaFi (garage_moonraker entities)."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_6
+        discovery_id: HBTNS-2308-017-4781ED button_6
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.garage_moonraker_wake_up
+        continue_on_error: true
+      - delay:
+          seconds: 8
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.garage_moonraker_climate
+        data:
+          hvac_mode: auto
+        continue_on_error: true
+      - delay:
+          seconds: 12
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('climate.garage_moonraker_climate') not in ['auto', 'heat_cool', 'heat', 'cool', 'on']
+                 and states('binary_sensor.moonraker_is_climate_on_tm') not in ['on', 'True', 'true', '1'] }}
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "HB6 — Car climate failed"
+              message: "TeslaFi climate still off after wake. Check TeslaFi commands + car online."
+              data:
+                tag: hb6-car-climate
+        else:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "HB6 — Car climate on"
+              message: >-
+                Moonraker HVAC {{ states('climate.garage_moonraker_climate') }}
+                (cabin {{ state_attr('climate.garage_moonraker_climate','current_temperature') }}°)
+              data:
+                tag: hb6-car-climate
+
+
+  # ----- B2 single/double: master blinds -----
+  - id: hb6_b2_blinds_open
+    alias: "HB6 B2 — Open master blinds"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_2
+        discovery_id: HBTNS-2308-017-4781ED button_2
+    actions:
+      - action: cover.open_cover
+        target:
+          entity_id: cover.both_master_bed_somfy_blinds_2
+
+  - id: hb6_b2_blinds_close
+    alias: "HB6 B2 dbl — Close master blinds"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_double_press
+        subtype: button_2
+        discovery_id: HBTNS-2308-017-4781ED button_2_double
+    actions:
+      - action: cover.close_cover
+        target:
+          entity_id: cover.both_master_bed_somfy_blinds_2
+
+  # ----- B3 single/double: Trevor bedside -----
+  - id: hb6_b3_bedside_on
+    alias: "HB6 B3 — Trevor bedside on"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_3
+        discovery_id: HBTNS-2308-017-4781ED button_3
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ states('light.trevor_bedside_lamp') == 'unavailable' }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "HB6 — Bedside offline"
+              message: "light.trevor_bedside_lamp is unavailable (ZHA). Falling back to master recessed."
+              data:
+                tag: hb6-bedside
+          - action: light.turn_on
+            target:
+              entity_id: light.master_bedroom_recessed_center
+        else:
+          - action: light.turn_on
+            target:
+              entity_id: light.trevor_bedside_lamp
+
+  - id: hb6_b3_bedside_off
+    alias: "HB6 B3 dbl — Trevor bedside off"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_double_press
+        subtype: button_3
+        discovery_id: HBTNS-2308-017-4781ED button_3_double
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ states('light.trevor_bedside_lamp') == 'unavailable' }}"
+        then:
+          - action: light.turn_off
+            target:
+              entity_id:
+                - light.master_bedroom_recessed_center
+                - light.master_bedroom_recessed_north
+                - light.master_bedroom_recessed_south
+        else:
+          - action: light.turn_off
+            target:
+              entity_id: light.trevor_bedside_lamp
+
+  # ----- B4 single: moccamaster -----
+  - id: hb6_b4_coffee
+    alias: "HB6 B4 — Moccamaster brew (10 min)"
+    description: "On → 10 min → off + notify. Alerts if plug offline."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_4
+        discovery_id: HBTNS-2308-017-4781ED button_4
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ states('switch.moccamaster_plug_switch') == 'unavailable' }}"
+        then:
+          - action: notify.mobile_app_trevor_pixel_10_pro_fold
+            data:
+              title: "HB6 — Moccamaster offline"
+              message: "switch.moccamaster_plug_switch unavailable (ZHA Sonoff S40). Power-cycle plug or re-interview in ZHA."
+              data:
+                tag: hb6-coffee
+          - stop: "moccamaster unavailable"
+      - action: switch.turn_on
+        target:
+          entity_id: switch.moccamaster_plug_switch
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "HB6 — Coffee brewing"
+          message: "Moccamaster on for 10 minutes"
+          data:
+            tag: hb6-coffee
+      - delay:
+          minutes: 10
+      - action: switch.turn_off
+        target:
+          entity_id: switch.moccamaster_plug_switch
+        continue_on_error: true
+      - action: notify.mobile_app_trevor_pixel_10_pro_fold
+        data:
+          title: "HB6 — Coffee done"
+          message: "Moccamaster turned off"
+          data:
+            tag: hb6-coffee
+
+  # ----- B5 single: front door on bedroom TV -----
+  - id: hb6_b5_doorbell_tv
+    alias: "HB6 B5 — Front door on bedroom TV"
+    description: "Cast lovelace front-door-alert view (camera HLS to Chromecast is broken)."
+    mode: restart
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_5
+        discovery_id: HBTNS-2308-017-4781ED button_5
+    actions:
+      - action: cast.show_lovelace_view
+        data:
+          entity_id: media_player.chromecast0674
+          dashboard_path: lovelace
+          view_path: front-door-alert
+        continue_on_error: true
+      - delay:
+          minutes: 5
+      - if:
+          - condition: template
+            value_template: "{{ 'Home Assistant' in (state_attr('media_player.chromecast0674','app_name') or '') }}"
+        then:
+          - action: media_player.turn_off
+            target:
+              entity_id: media_player.chromecast0674
+            continue_on_error: true
+
+  # ----- B5 double: bedroom TV off -----
+  - id: hb6_b5_tv_off
+    alias: "HB6 B5 dbl — Bedroom TV off"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_double_press
+        subtype: button_5
+        discovery_id: HBTNS-2308-017-4781ED button_5_double
+    actions:
+      - action: media_player.turn_off
+        target:
+          entity_id: media_player.chromecast0674
+        continue_on_error: true
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: Turn off bedroom tv
+        continue_on_error: true
+
+  # ----- B1 single/double: master bedroom lamps (top-left) -----
+  - id: hb6_b1_lamps_toggle
+    alias: "HB6 B1 — Master bedroom lights toggle"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_short_press
+        subtype: button_1
+        discovery_id: HBTNS-2308-017-4781ED button_1
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.master_bedroom_lights_group
+
+  - id: hb6_b1_lamps_off
+    alias: "HB6 B1 dbl — Master bedroom lights off"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: bde87a50972f4c12560281b7ac1db6a9
+        type: button_double_press
+        subtype: button_1
+        discovery_id: HBTNS-2308-017-4781ED button_1_double
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.master_bedroom_lights_group

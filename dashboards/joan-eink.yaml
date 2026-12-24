@@ -1,0 +1,178 @@
+title: Joan E-ink
+kiosk_mode:
+  non_admin: true
+  user_agent:
+    - ".*"
+views:
+  - title: Home
+    path: home
+    type: panel
+    theme: "Graphite E-ink Light"
+    cards:
+      - type: vertical-stack
+        cards:
+          # ── Date & Time ──────────────────────────────────
+          - type: markdown
+            card_mod:
+              style: |
+                ha-card {
+                  background: none !important;
+                  box-shadow: none !important;
+                  border: none !important;
+                  border-bottom: 2px solid #000 !important;
+                  border-radius: 0 !important;
+                  padding: 20px 32px 16px 32px !important;
+                }
+                ha-markdown {
+                  font-family: sans-serif !important;
+                }
+                ha-markdown h1 {
+                  font-size: 48px !important;
+                  font-weight: 700 !important;
+                  margin: 0 !important;
+                  color: #000 !important;
+                  line-height: 1.1 !important;
+                }
+                ha-markdown h2 {
+                  font-size: 72px !important;
+                  font-weight: 300 !important;
+                  margin: 0 !important;
+                  color: #000 !important;
+                  line-height: 1.1 !important;
+                }
+            content: >
+              # {{ now().strftime("%A, %B %-d, %Y") }}
+
+              ## {{ now().strftime("%-I:%M %p") }}
+
+          # ── Weather + Indoor Temp Row ────────────────────
+          - type: horizontal-stack
+            cards:
+              - type: markdown
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: none !important;
+                      box-shadow: none !important;
+                      border: none !important;
+                      border-bottom: 2px solid #000 !important;
+                      border-right: 1px solid #000 !important;
+                      border-radius: 0 !important;
+                      padding: 16px 32px !important;
+                    }
+                    ha-markdown {
+                      font-family: sans-serif !important;
+                    }
+                    ha-markdown h3 {
+                      font-size: 20px !important;
+                      font-weight: 400 !important;
+                      margin: 0 0 4px 0 !important;
+                      color: #333 !important;
+                      text-transform: uppercase !important;
+                      letter-spacing: 2px !important;
+                    }
+                    ha-markdown p {
+                      font-size: 22px !important;
+                      margin: 4px 0 !important;
+                      color: #000 !important;
+                      line-height: 1.4 !important;
+                    }
+                content: >
+                  ### Weather
+
+                  **{{ states('weather.28582_westbrook') | title }}**
+
+                  Currently **{{ state_attr('weather.28582_westbrook', 'temperature') }}°F**
+
+                  High {{ state_attr('weather.28582_westbrook', 'forecast')[0].temperature if state_attr('weather.28582_westbrook', 'forecast') else 'N/A' }}°F
+                  / Low {{ state_attr('weather.28582_westbrook', 'forecast')[0].templow if state_attr('weather.28582_westbrook', 'forecast') else 'N/A' }}°F
+
+              - type: markdown
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: none !important;
+                      box-shadow: none !important;
+                      border: none !important;
+                      border-bottom: 2px solid #000 !important;
+                      border-left: 1px solid #000 !important;
+                      border-radius: 0 !important;
+                      padding: 16px 32px !important;
+                    }
+                    ha-markdown {
+                      font-family: sans-serif !important;
+                    }
+                    ha-markdown h3 {
+                      font-size: 20px !important;
+                      font-weight: 400 !important;
+                      margin: 0 0 4px 0 !important;
+                      color: #333 !important;
+                      text-transform: uppercase !important;
+                      letter-spacing: 2px !important;
+                    }
+                    ha-markdown p {
+                      font-size: 22px !important;
+                      margin: 4px 0 !important;
+                      color: #000 !important;
+                      line-height: 1.4 !important;
+                    }
+                content: >
+                  ### Indoor
+
+                  Main Floor:
+                  **{{ states('sensor.dining_room_temperature') }}°F**
+
+                  Master Bedroom:
+                  **{{ states('sensor.home_buttons_6_4781ed_home_buttons_4781ed_temperature') }}°F**
+
+          # ── Calendar Events ──────────────────────────────
+          - type: markdown
+            card_mod:
+              style: |
+                ha-card {
+                  background: none !important;
+                  box-shadow: none !important;
+                  border: none !important;
+                  border-radius: 0 !important;
+                  padding: 16px 32px !important;
+                }
+                ha-markdown {
+                  font-family: sans-serif !important;
+                }
+                ha-markdown h3 {
+                  font-size: 20px !important;
+                  font-weight: 400 !important;
+                  margin: 0 0 8px 0 !important;
+                  color: #333 !important;
+                  text-transform: uppercase !important;
+                  letter-spacing: 2px !important;
+                }
+                ha-markdown ul {
+                  list-style: none !important;
+                  padding: 0 !important;
+                  margin: 0 !important;
+                }
+                ha-markdown li {
+                  font-size: 22px !important;
+                  padding: 6px 0 !important;
+                  border-bottom: 1px solid #ccc !important;
+                  color: #000 !important;
+                }
+            content: >
+              ### Upcoming Events
+
+              {% set ns = namespace(events=[]) %}
+              {% for cal in ['calendar.trevor_28582famcal', 'calendar.trevor_calendar', 'calendar.28582_house_calendar'] %}
+                {% set start = state_attr(cal, 'start_time') %}
+                {% set summary = state_attr(cal, 'message') %}
+                {% if summary and start %}
+                  {% set ns.events = ns.events + [{'summary': summary, 'start': start, 'cal': cal}] %}
+                {% endif %}
+              {% endfor %}
+              {% if ns.events | length > 0 %}
+              {% for evt in ns.events[:3] %}
+              - **{{ evt.summary }}** -- {{ evt.start }}
+              {% endfor %}
+              {% else %}
+              No upcoming events
+              {% endif %}

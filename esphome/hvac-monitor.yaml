@@ -1,0 +1,142 @@
+#Edit this for your setup
+substitutions:
+    name: "hvac-monitor"
+    disp_name: "HVAC Monitoring System"
+    update_time: 5s
+
+esphome:
+  name: "${name}"
+  # Friendly names are used where appropriate in Home Assistant
+  friendly_name: "${disp_name}"
+  # Automatically add the mac address to the name
+  # so you can use a single firmware for all devices
+  name_add_mac_suffix: false
+  # project:
+    # name: "tanky321.hvac_monitoring_system"
+    # version: "1.0.0"
+  
+#Platform Setup
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: arduino #esp-idf
+    version: recommended
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+
+#OTA Password
+ota:
+  platform: esphome
+
+# Dashboard Import
+# dashboard_import:
+    # package_import_url: github://tanky321/HVACMonitoring/HVACMonitoring.yaml@main
+    # import_full_config: false
+    
+wifi:
+   ssid: !secret wifi_ssid
+   password: !secret wifi_password
+# Sets up Bluetooth LE (Only on ESP32) to allow the user
+# to provision wifi credentials to the device.
+# esp32_improv:
+  # authorizer: none
+
+# In combination with the `ap` this allows the user
+# to provision wifi credentials to the device.
+captive_portal:
+
+#Setup simple web server to see device parameters
+web_server:
+  port: 80
+    
+#Enable SPI on GPIO18 & 19. Note that MOSI isnt needed as the max6675 just clocks out data
+spi:
+  clk_pin: 18
+  miso_pin: 19
+  interface: hardware
+  
+#Setup I2C for the pressure sensor on GPIO4 & 5
+i2c:
+  - id: bus_a
+    sda: 4
+    scl: 5
+    scan: True
+
+sensor:
+#Monitor the wifi signal strength
+  - platform: wifi_signal
+    name: ${disp_name} WiFi
+    update_interval: 60s
+
+#Setup temperature sensors
+  - platform: max6675
+    name: "Temperature_1"
+    cs_pin: 9
+    update_interval: ${update_time}
+  - platform: max6675
+    name: "Temperature_2"
+    cs_pin: 8
+    update_interval: ${update_time}
+  - platform: max6675
+    name: "Temperature_3"
+    cs_pin: 0
+    update_interval: ${update_time}
+
+#Setup pressure sensor
+  - platform: sdp3x
+    name: "Pressure"
+    i2c_id: bus_a
+    address: 0x25
+    update_interval: ${update_time}
+    unit_of_measurement: inH2O
+    filters:
+      - multiply: 0.4014630 
+
+binary_sensor:
+#Setup inputs for heat/cool/fan.
+  - platform: gpio
+    pin:
+      number: 2
+      inverted: True    #Inverted due to pcb circuit logic
+      mode: INPUT
+    name: "Heating"
+  - platform: gpio
+    pin:
+      number: 1
+      inverted: True
+      mode: INPUT
+    name: "Cooling"
+  - platform: gpio
+    pin:
+      number: 10
+      inverted: True
+      mode: INPUT
+    name: "Fan"
+ 
+ #Setup inputs for water detection
+  - platform: gpio
+    pin:
+      number: 6
+      inverted: True
+      mode: INPUT_PULLUP
+    name: "H2O Detect #1"
+  - platform: gpio
+    pin:
+      number: 7
+      inverted: True
+      mode: INPUT_PULLUP
+    name: "H2O Detect #2"
+
+#Status indicator
+status_led:
+  pin:
+    number: 3
+
+#Add restart functionality
+switch:
+  - platform: restart
+    name: ${disp_name} Restart  
