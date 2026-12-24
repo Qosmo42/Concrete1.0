@@ -1,0 +1,74 @@
+name: Update clips and publish
+
+on:
+  schedule:
+    # 03:17 UTC on the 1st of every month: remove dead clips. In Jan, Apr, Jul and Oct it also adds new ones.
+    # (Running monthly also keeps GitHub from switching the schedule off after 60 quiet days.)
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = remove dead clips and add new ones; check = only remove dead clips; publish = only publish the site"
+        type: choice
+        options: [full, check, publish]
+        default: full
+  push:
+    branches: [main]
+    paths-ignore: ["UPDATES.md", "README.md"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'publish')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check clips and look for new ones
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: |
+          MODE="${{ inputs.mode }}"
+          if [ -z "$MODE" ]; then case "$(date -u +%m)" in 01|04|07|10) MODE=full ;; *) MODE=check ;; esac; fi
+          echo "Mode: $MODE"
+          if [ "$MODE" = check ]; then node scripts/update.mjs --check-only; else node scripts/update.mjs; fi
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.js data90.js data/state.json UPDATES.md
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git commit -m "Clip update $(date -u +%F)"
+          git push
+
+  publish:
+    needs: update
+    # runs after an update (even when the update job is skipped), and on pushes to main
+    if: always() && (needs.update.result == 'success' || needs.update.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Collect the site files
+        run: mkdir _site && cp index.html data.js data90.js _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
