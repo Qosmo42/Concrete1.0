@@ -1,0 +1,106 @@
+# telegram-reposter
+
+Forward new Telegram posts into other chats from your own account.
+
+You list the chats to read and the chats to send to. While `telegram-reposter run` is running, every new post in the chats it reads is forwarded to those chats, from your account, as if you pressed "Forward" yourself. Each start first sends what those chats posted while it was stopped. A route can send copies instead, with no "Forwarded from" header, and change words in them.
+
+## What it does not do yet
+
+- Posts Telegram leaves out of its updates after a long disconnect are not fetched back, and a restart does not bring them back once a later post of that chat was sent.
+- A target group in slow mode does not take albums: each album sent there logs `Sender._attempt.error`.
+- A post a target refused, or whose send timed out or lost the connection, is not tried again there. One that timed out or lost the connection may have arrived, so it is never sent twice.
+
+## Install
+
+You need [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and [`git`](https://git-scm.com/downloads), which `uv` uses to fetch the code.
+
+```sh
+uv tool install --python 3.14 --exclude-newer "7 days" git+https://github.com/Danipulok/telegram-reposter
+```
+
+To update it to the newest version, run `uv tool upgrade telegram-reposter`; to remove it, run `uv tool uninstall telegram-reposter`. Neither touches your config, session file or `<session>.deliveries.sqlite`.
+
+## Set up
+
+1. Register an app at https://my.telegram.org/apps and note its `api_id` and `api_hash`.
+2. Put them in the environment; every start needs them, not only the first. If Telegram answers `The api_id/api_hash combination is invalid`, copy the two values again and start again:
+
+   ```sh
+   export TELEGRAM_API_ID='your api_id'
+   export TELEGRAM_API_HASH='your api_hash'
+   ```
+
+3. Copy [`config.example.yaml`](config.example.yaml) to a folder of its own and edit it:
+
+   ```sh
+   mkdir -p ~/reposter
+   curl -o ~/reposter/config.yaml https://raw.githubusercontent.com/Danipulok/telegram-reposter/main/config.example.yaml
+   ```
+
+   - `session`: a name of letters, digits, `_` or `-`; the login is kept in `<session>.session` beside the config. Keep that file private: it is your logged-in account.
+   - `routes`: each route has a `name`, `sources`, `targets` and, if you want, a `mode`, `initial_posts`, the filters and the replacements below. The `name` is your label for the route, shown in the logs.
+   - `sources.chats`: ids of the chats to read: channels, groups, private chats. `sources.folders`: names of your chat folders, written exactly as Telegram shows them, capital letters included; every chat added to them one by one is read, except one you have left and one that restricts forwarding ("Restrict saving content"). A folder that picks chats by type or excludes some (muted, read, archived) makes it refuse to start, and so does a name no folder has or two folders share.
+   - `targets`: chat ids every new post goes to, unless a filter below leaves it out.
+   - `mode`: `forward` (the default) keeps the "Forwarded from" header; `copy` sends the post as your own message, with the same text, formatting, media and album.
+   - `initial_posts`: how many of a chat's newest posts a target gets the first time the route sends that chat there, `0` by default; an album counts as one post, and so does a post a filter leaves out, so fewer may arrive. From then on the target gets every post of the chat no filter leaves out, also those made while it was stopped. A chat taken out of every route sending to a target, or a target taken out, starts over this way when it is put back.
+   - `skip_tags`: hashtags whose posts the route leaves out, in any case: `skip_tags: [ad]` leaves out a post tagged `#ad` or `#AD`, but not `#adventure`. Write a tag without the `#`, or in quotes (`'#ad'`): in YAML a `#` starts a comment.
+   - `skip_patterns`: [Python regular expressions](https://docs.python.org/3/library/re.html#regular-expression-syntax); a post whose text or caption one of them finds is left out. Case counts unless the pattern starts with `(?i)`.
+   - `skip_link_patterns`: the same, searched in the address of each link of the post, the ones shown as text included. The links of the buttons under a post are not searched.
+   - `only_patterns`: the same, but the route sends only a post whose text or caption one of them finds.
+   - `replace_words`: words to change in each copy, written as `old: new`, such as `replace_words: {'@their_channel': '@my_channel'}`. Each word is found as written, capital letters included.
+   - `replace_patterns`: the same with regular expressions, `pattern: replacement`; the replacement may name a group of the pattern, as `\1` or `\g<name>`, and an empty one removes what the pattern finds: `replace_patterns: {'(?m)^Source: .*\n?': ''}` removes each line starting with `Source: `.
+
+   A filter reads the whole post: the captions of every item of an album. It does not read a rich message (a post built of blocks, such as headings and lists), so `skip_*` sends one and `only_patterns` leaves it out. A post left out stays left out: loosening a filter later does not send it. Put a pattern in single quotes, so YAML keeps its `\` as it is: `skip_patterns: ['\bsale\b']`.
+
+   The two `replace_*` keys need `mode: copy`. The words go first, then the patterns, each in the order of the config, and each is found in the whole text or caption, across bold and links. What you replace keeps the formatting around it: a replaced word in bold stays bold, and formatting that covered only a removed part goes with it. A post they change is sent as a new message, an album as a new album, so it loses the buttons under it and, on an account without Telegram Premium, its custom emoji. A post whose media cannot be sent that way, such as paid media, is not sent and logs `Sender._attempt.error`. A post they do not change is copied as it is. The filters read the text before the replacements.
+
+   Each of `chats`, `folders` and `targets` is a list, so one value still goes in square brackets: `targets: [-1009876543210]`.
+
+   Put a name in quotes when it looks like a number, a yes or no, or nothing (`session: "2024"`): YAML reads `2024`, `1.5`, `yes` or `null` as one of those, not as text.
+
+   A chat is never both read and sent to: a source chat that is also a target of any route is skipped. Two routes reading one chat and sharing a target send it the post once, the way the first listed route that does not leave it out sends it (forward or copy). The automatic forward Telegram makes of a channel post into its discussion group is not sent: read the channel itself for its posts.
+
+   A chat id is the number Telegram gives the chat, such as `-1001234567890` for a channel. Open the chat at https://web.telegram.org/a/ and the id is the part of the address after `#`. Copy it without the `#`: in YAML a `#` starts a comment, so the config fails to load.
+
+   Your account must be a member of every source group and channel, have a chat open with every source person or bot, and be allowed to post in every target. An id of a chat the account has none with, or a source that restricts forwarding, makes it refuse to start; a target it cannot post to logs `Sender._attempt.error` at the first post. A route left with no chat to read, because its chats are all targets or its folders hold only targets or chats it cannot read, makes it refuse to start too. This check sees the setting only on channels and groups, so a private chat with it turned on is read anyway, and each of its posts logs `Sender._attempt.error`.
+
+## Run
+
+```sh
+telegram-reposter run ~/reposter/config.yaml
+```
+
+The first start prints the banner of `kurigram`, the Telegram library it uses, then asks for your phone number (`Enter phone number or bot token:`; type it as `+` and the country code, never a bot token, then `y` to confirm it), the login code Telegram sends you, an email and the code sent to it if Telegram asks for one, and your two-step verification password if you set one, so run it once in a terminal; Ctrl+C at one of these prompts takes effect after Enter. Later starts reuse the session file and need no terminal.
+
+It runs until you stop it with Ctrl+C, or with `SIGTERM` as a service manager does; either still sends the posts already received before it exits, except the posts of a target Telegram asked it to wait for: those are sent at the next start, and `Sender._deliver.drop` is logged for each. A stop before `Reposting.catch_up.end` leaves the rest of what came while it was stopped, and the new posts waiting behind it, for the next start, except in a chat it had not read before this start: what came there meanwhile may be left out, as `initial_posts` says. Folders are read once at start, so a chat added to a folder is read after the next start. Run only one `telegram-reposter` per session file: a second one on the same file stops with `database is locked`.
+
+It keeps which post went to which target, and how far it read each chat for each target, in `<session>.deliveries.sqlite` beside the config, so a post is sent to a target once, also across a restart. Stop it first, then delete that file, and the `-wal` and `-shm` files beside it if there are any, to forget both: each chat is then read as new at the next start, as `initial_posts` says, and a post Telegram hands over again after that is sent again.
+
+It logs these events, and `kurigram` logs its own lines, such as a reconnect, with the time:
+
+- `_serve.ready`: it started, with the number of chats each route reads. New posts wait until `Reposting.catch_up.end`.
+- `Reposting.catch_up.error`: a chat could not be read at start; its new posts are still sent, and what it posted while stopped is sent at the next start, unless it was never read before. This one also prints the traceback.
+- `Reposting.catch_up.end`: everything posted while it was stopped is queued, and the new posts that waited go out after it; `behind` lists the chats it could not read.
+- `Reposting._put.skip`: a route left a post out, with the `rule` that did it, such as `skip_tags #ad`. A target only this route sends to does not get the post.
+- `Sender._attempt.send`: a post went to a target, with `mode=forward` or `mode=copy`; an album is one post, so it logs one line.
+- `Sender._deliver.retry`: Telegram asked it to wait `seconds` before the next post to a target (`FLOOD_WAIT`, or slow mode in a group); that target's posts wait, the other targets still get theirs, and the post is sent again after the wait.
+- `Sender._deliver.drop`: it was stopped while a target waited, so that post goes there, or is left out, at the next start.
+- `Sender._attempt.error`: a target refused a post (you cannot write there, or the send timed out or lost the connection), and the other targets still get it; or a post `replace_*` changed has media that cannot be sent as a new message, and no target gets it. This one also prints the traceback.
+- `Reposting._take.error`: a new album could not be read, or was deleted, and its next item tries again. This one also prints the traceback.
+
+## Develop
+
+You need [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and [`just`](https://just.systems/man/en/packages.html).
+
+```sh
+just install
+just ci
+```
+
+`just bench` measures how long the reposter's own code takes over one new post, without the network. On every pull request [CodSpeed](https://codspeed.io) runs the same measurements and reports how much faster or slower it got.
+
+## License
+
+Copyright (c) 2026-present Danipulok.
+
+`telegram-reposter` is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). You can use, change and share it. If you give a copy to others, changed or not, or let others use a changed copy over a network, you must share its source under the same license.

@@ -1,0 +1,200 @@
+"""The `telegram-reposter` command."""
+
+import argparse
+import asyncio
+import logging
+import os
+import sys
+from importlib.metadata import version
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+import pyrogram
+import structlog
+from pyrogram.errors import Unauthorized
+
+from telegram_reposter.client import TelegramApp, build_client
+from telegram_reposter.config import ConfigError, load_config
+from telegram_reposter.deliveries import Deliveries
+from telegram_reposter.reposting import add_reposting
+from telegram_reposter.sending import REQUEST_ERRORS, Sender
+from telegram_reposter.sources import resolve_routes
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from telegram_reposter.sources import ResolvedRoute
+
+__all__ = [
+    "command",
+    "main",
+]
+
+_logger = structlog.stdlib.get_logger(__name__)
+
+_API_ID_VARIABLE: Final[str] = "TELEGRAM_API_ID"
+_API_HASH_VARIABLE: Final[str] = "TELEGRAM_API_HASH"
+
+# The exit status of a process stopped by `SIGINT`, 128 + 2.
+_INTERRUPTED: Final[int] = 130
+
+_ENVIRONMENT_HELP: Final[str] = (
+    f"Set {_API_ID_VARIABLE} and {_API_HASH_VARIABLE} to your app's api_id and api_hash, from https://my.telegram.org/apps."
+)
+
+
+def main() -> None:
+    """The entry point of the `telegram-reposter` script."""
+    # `kurigram` logs a reconnect at INFO, which `logging` drops with no setup.
+    #  https://docs.python.org/3/library/logging.html#logging.lastResort
+    #  https://github.com/kurigram-org/kurigram/blob/b44c9ba7cf5c44fa666921ea7b365c047ee1b92e/pyrogram/session/session.py#L414
+    logging.basicConfig(
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        level=logging.INFO,
+    )
+
+    # The one read of the environment; everything below takes it as an argument.
+    command(
+        sys.argv[1:],
+        environment=os.environ,  # noqa: TID251
+    )
+
+
+def command(
+    arguments: Sequence[str],
+    *,
+    environment: Mapping[str, str],
+) -> None:
+    """Parse `arguments` and run the command they name."""
+    parser = argparse.ArgumentParser(
+        prog="telegram-reposter",
+        description="Forward new Telegram posts into other chats from your own account.",
+        epilog=_ENVIRONMENT_HELP,
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=version("telegram-reposter"),
+    )
+
+    commands = parser.add_subparsers(
+        dest="command",
+        metavar="COMMAND",
+        required=True,
+    )
+
+    run_parser = commands.add_parser(
+        "run",
+        help="send each new post of the config's routes until stopped",
+        epilog=_ENVIRONMENT_HELP,
+    )
+    run_parser.add_argument(
+        "config",
+        type=Path,
+        help="the YAML config; the account's session file is kept beside it",
+    )
+
+    parsed = parser.parse_args(arguments)
+
+    if not environment.get(_API_ID_VARIABLE) or not environment.get(_API_HASH_VARIABLE):
+        sys.exit(f"telegram-reposter: {_ENVIRONMENT_HELP}")
+
+    try:
+        api_id = int(environment[_API_ID_VARIABLE])
+    except ValueError:
+        sys.exit(
+            f"telegram-reposter: {_API_ID_VARIABLE} is {environment[_API_ID_VARIABLE]!r}, not a number:"
+            " copy the api_id of your app from https://my.telegram.org/apps"
+        )
+
+    app = TelegramApp(
+        api_id=api_id,
+        api_hash=environment[_API_HASH_VARIABLE],
+    )
+
+    try:
+        asyncio.run(
+            _run(
+                parsed.config,
+                app=app,
+            )
+        )
+    except ConfigError as er:
+        sys.exit("\n".join(f"telegram-reposter: {line}" for line in str(er).splitlines()))
+    # Only the start lets a refusal or a lost connection out: once running, each forward catches its own.
+    except REQUEST_ERRORS as er:
+        # `kurigram` raises a bare `ConnectionError()` once it gives up connecting.
+        #  https://github.com/kurigram-org/kurigram/blob/b44c9ba7cf5c44fa666921ea7b365c047ee1b92e/pyrogram/connection/connection.py#L123
+        sys.exit(f"telegram-reposter: {str(er) or f'could not reach Telegram ({type(er).__name__})'}")
+    # The first start asks for the phone number and login code on the terminal; the prompt has no line end.
+    except EOFError:
+        sys.exit("\ntelegram-reposter: the first start logs in, so run it once in a terminal")
+    # Ctrl+C before `pyrogram.idle` takes over the signal: at a login prompt, or while the chats are read.
+    except KeyboardInterrupt:
+        sys.exit(_INTERRUPTED)
+
+
+async def _run(
+    config_path: Path,
+    *,
+    app: TelegramApp,
+) -> None:
+    config = load_config(config_path)
+    client = build_client(
+        config.session,
+        app=app,
+        workdir=config_path.parent,
+    )
+    session_file: Path = config_path.parent / f"{config.session}.session"
+    deliveries_file: Path = config_path.parent / f"{config.session}.deliveries.sqlite"
+
+    try:
+        with Deliveries.open(deliveries_file) as deliveries:
+            async with client:
+                routes = await resolve_routes(client, routes=config.routes)
+                await _serve(
+                    client,
+                    routes=routes,
+                    deliveries=deliveries,
+                )
+
+    # Logged out from another device, expired, or the account was banned.
+    except Unauthorized as er:
+        msg = f"{session_file}: Telegram ended this login ({er.ID}); delete it to log in again"
+        raise ConfigError(msg) from er
+
+
+async def _serve(
+    client: pyrogram.Client,
+    *,
+    routes: Sequence[ResolvedRoute],
+    deliveries: Deliveries,
+) -> None:
+    async with Sender.open(client, deliveries=deliveries) as sender:
+        reposting = add_reposting(
+            client,
+            routes=routes,
+            sender=sender,
+            deliveries=deliveries,
+        )
+
+        _logger.info(
+            "_serve.ready",
+            routes={resolved.route.name: len(resolved.chats) for resolved in routes},
+        )
+        # Only `idle` turns Ctrl+C and `SIGTERM` into a clean stop, so the catch-up runs beside it.
+        #  https://github.com/kurigram-org/kurigram/blob/b44c9ba7cf5c44fa666921ea7b365c047ee1b92e/pyrogram/methods/utilities/idle.py#L83
+        async with asyncio.TaskGroup() as tasks:
+            catching_up = tasks.create_task(reposting.catch_up())
+
+            # `kurigram` leaves `idle` unannotated.
+            await pyrogram.idle()  # type: ignore[no-untyped-call]
+
+            # What it did not queue yet has no row and moved no cursor, so the next start reads it, unless its chat
+            #  was new at this start.
+            catching_up.cancel()
+
+        # The posts `kurigram` received but did not hand over yet are queued before the queues close;
+        #  leaving `async with client` would hand them over only after.
+        #  https://github.com/kurigram-org/kurigram/blob/b44c9ba7cf5c44fa666921ea7b365c047ee1b92e/pyrogram/dispatcher.py#L415-L439
+        await client.dispatcher.stop(clear_handlers=False)

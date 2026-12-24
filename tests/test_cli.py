@@ -1,0 +1,569 @@
+import asyncio
+import logging
+import re
+import sys
+from collections.abc import AsyncGenerator, Collection, Mapping
+from dataclasses import dataclass
+from importlib.metadata import version
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+from typing import Final
+from unittest.mock import AsyncMock, MagicMock
+
+import pyrogram
+import pytest
+from inline_snapshot import snapshot
+from pyrogram import raw
+from pyrogram.dispatcher import Dispatcher
+from pyrogram.errors import (
+    ApiIdInvalid,
+    AuthKeyInvalid,
+    AuthKeyUnregistered,
+    BadMsgNotification,
+    SessionExpired,
+    SessionRevoked,
+)
+from pyrogram.handlers import MessageHandler
+from structlog.testing import capture_logs
+
+from telegram_reposter import cli, sources
+from telegram_reposter.client import TelegramApp
+from telegram_reposter.config import Mode
+from telegram_reposter.deliveries import Deliveries
+from telegram_reposter.reposting import Reposting
+from telegram_reposter.types import ChatIdType
+
+_ENVIRONMENT: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "TELEGRAM_API_ID": "94575",
+        "TELEGRAM_API_HASH": "0123abcd",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        pytest.param({"TELEGRAM_API_HASH": "0123abcd"}, id="no-api-id"),
+        pytest.param({"TELEGRAM_API_ID": "94575"}, id="no-api-hash"),
+        pytest.param({"TELEGRAM_API_ID": "", "TELEGRAM_API_HASH": "0123abcd"}, id="empty-api-id"),
+        pytest.param({"TELEGRAM_API_ID": "94575", "TELEGRAM_API_HASH": ""}, id="empty-api-hash"),
+    ],
+)
+def test_run_needs_the_app_from_the_environment(
+    tmp_path: Path,
+    *,
+    environment: Mapping[str, str],
+) -> None:
+    with pytest.raises(
+        SystemExit,
+        match=r"^telegram-reposter: Set TELEGRAM_API_ID and TELEGRAM_API_HASH to your app's api_id and api_hash, from https://my\.telegram\.org/apps\.$",
+    ):
+        cli.command(
+            ["run", str(tmp_path / "config.yaml")],
+            environment=environment,
+        )
+
+
+def test_run_needs_a_numeric_api_id(tmp_path: Path) -> None:
+    environment = {**_ENVIRONMENT, "TELEGRAM_API_ID": "your api_id"}
+
+    with pytest.raises(
+        SystemExit,
+        match=r"^telegram-reposter: TELEGRAM_API_ID is 'your api_id', not a number: copy the api_id of your app",
+    ):
+        cli.command(
+            ["run", str(tmp_path / "config.yaml")],
+            environment=environment,
+        )
+
+
+async def _dialogs(*, from_archive: bool) -> AsyncGenerator[SimpleNamespace]:
+    if from_archive:
+        return
+
+    for chat in (-1001, -1002, -1003):
+        yield SimpleNamespace(
+            chat=pyrogram.types.Chat(
+                id=chat,
+                type=pyrogram.enums.ChatType.CHANNEL,
+            )
+        )
+
+
+@pytest.fixture
+def client(client: MagicMock) -> MagicMock:
+    """The shared client double, with three channels in its dialogs and a dispatcher to stop."""
+    client.get_dialogs.side_effect = _dialogs
+    client.dispatcher = MagicMock(spec=Dispatcher)
+
+    return client
+
+
+@dataclass(frozen=True, slots=True)
+class _Build:
+    """One `build_client` call."""
+
+    session: str
+    app: TelegramApp
+    workdir: Path
+
+
+def _use_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    client: MagicMock,
+) -> list[_Build]:
+    built: list[_Build] = []
+
+    def record_build(
+        session: str,
+        *,
+        app: TelegramApp,
+        workdir: Path,
+    ) -> MagicMock:
+        build = _Build(
+            session=session,
+            app=app,
+            workdir=workdir,
+        )
+
+        built.append(build)
+
+        return client
+
+    monkeypatch.setattr(cli, "build_client", record_build)
+    return built
+
+
+def _write_config(tmp_path: Path) -> Path:
+    config: Path = tmp_path / "config.yaml"
+    config.write_text(
+        "session: account\nroutes:\n  - {name: news, sources: {chats: [-1001], folders: [News]}, targets: [-1003]}\n",
+        encoding="utf-8",
+    )
+    return config
+
+
+async def _two_chats(
+    _client: pyrogram.Client,
+    *,
+    names: Collection[str],
+) -> dict[str, frozenset[int]]:
+    return dict.fromkeys(names, frozenset({-1001, -1002}))
+
+
+def _channel_post(
+    chat_id: ChatIdType,
+    *,
+    message_id: int,
+) -> pyrogram.types.Message:
+    return pyrogram.types.Message(
+        id=message_id,
+        chat=pyrogram.types.Chat(
+            id=chat_id,
+            type=pyrogram.enums.ChatType.CHANNEL,
+        ),
+    )
+
+
+def test_run_forwards_the_routes_with_the_session_beside_the_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    client: MagicMock,
+) -> None:
+    config = _write_config(tmp_path)
+    built = _use_client(
+        monkeypatch,
+        client=client,
+    )
+    monkeypatch.setattr(sources, "read_folder_chats", _two_chats)
+
+    post = _channel_post(-1002, message_id=7)
+
+    async def hand_over_a_post(*, clear_handlers: bool) -> None:
+        assert not clear_handlers
+
+        handler = client.add_handler.call_args.args[0]
+        assert isinstance(handler, MessageHandler)
+        await handler.callback(client, post)
+
+    caught_up = asyncio.Event()
+    catch_up = Reposting.catch_up
+
+    async def catch_up_then_tell(reposting: Reposting) -> None:
+        await catch_up(reposting)
+        caught_up.set()
+
+    monkeypatch.setattr(Reposting, "catch_up", catch_up_then_tell)
+
+    # Until the catch-up ends, the handler holds every post.
+    idle = AsyncMock(side_effect=caught_up.wait)
+    monkeypatch.setattr(pyrogram, "idle", idle)
+
+    # A post `kurigram` received before the stop reaches the handler only once the stop began.
+    client.dispatcher.stop.side_effect = hand_over_a_post
+
+    with capture_logs() as logs:
+        cli.command(
+            ["run", str(config)],
+            environment=_ENVIRONMENT,
+        )
+
+    app = TelegramApp(
+        api_id=94575,
+        api_hash="0123abcd",
+    )
+
+    assert built == [
+        _Build(
+            session="account",
+            app=app,
+            workdir=tmp_path,
+        ),
+    ]
+
+    idle.assert_awaited_once()
+    client.__aexit__.assert_awaited_once()
+
+    # The chat named in the route and the second chat of its folder.
+    assert logs == snapshot(
+        [
+            {"routes": {"news": 2}, "event": "_serve.ready", "log_level": "info"},
+            {"behind": [], "event": "Reposting.catch_up.end", "log_level": "info"},
+            {
+                "chat_id": -1002,
+                "message_ids": [7],
+                "route": "news",
+                "target": -1003,
+                "mode": Mode.FORWARD,
+                "event": "Sender._attempt.send",
+                "log_level": "info",
+            },
+        ]
+    )
+
+    [sent_call] = client.invoke.await_args_list
+    forward = sent_call.args[0]
+    assert isinstance(forward, pyrogram.raw.functions.messages.ForwardMessages)
+    assert (forward.to_peer, forward.from_peer, forward.id) == (
+        raw.types.InputPeerChannel(
+            channel_id=-1003,
+            access_hash=0,
+        ),
+        raw.types.InputPeerChannel(
+            channel_id=-1002,
+            access_hash=0,
+        ),
+        [7],
+    )
+
+    assert (tmp_path / "account.deliveries.sqlite").is_file()
+
+
+def test_a_stop_during_the_catch_up_sends_what_it_queued_and_leaves_the_rest_for_the_next_start(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    client: MagicMock,
+) -> None:
+    config = _write_config(tmp_path)
+    _use_client(
+        monkeypatch,
+        client=client,
+    )
+
+    monkeypatch.setattr(sources, "read_folder_chats", _two_chats)
+
+    # Both chats were read before, so the catch-up reads only what came after.
+    with Deliveries.open(tmp_path / "account.deliveries.sqlite") as deliveries:
+        for chat_id in (-1001, -1002):
+            deliveries.move_cursor(
+                chat_id=chat_id,
+                target=-1003,
+                message_id=0,
+            )
+
+    reading = asyncio.Event()
+
+    async def read_two_posts_then_hang(
+        chat_id: ChatIdType,
+        *,
+        min_id: int,
+        reverse: bool,
+    ) -> AsyncGenerator[pyrogram.types.Message]:
+        assert (chat_id, min_id, reverse) == (-1002, 1, True)
+
+        for message_id in (3, 4):
+            yield _channel_post(-1002, message_id=message_id)
+
+        reading.set()
+        await asyncio.Event().wait()
+
+    client.get_chat_history.side_effect = read_two_posts_then_hang
+
+    async def hand_over_a_post(*, clear_handlers: bool) -> None:
+        assert not clear_handlers
+
+        handler = client.add_handler.call_args.args[0]
+        assert isinstance(handler, MessageHandler)
+        await handler.callback(client, _channel_post(-1001, message_id=9))
+
+    client.dispatcher.stop.side_effect = hand_over_a_post
+
+    # The stop comes while the catch-up waits for the next page of history.
+    monkeypatch.setattr(pyrogram, "idle", AsyncMock(side_effect=reading.wait))
+
+    cli.command(
+        ["run", str(config)],
+        environment=_ENVIRONMENT,
+    )
+
+    # 3 was queued; 4 was read but not yet queued, and 9 waited behind the catch-up.
+    [sent_call] = client.invoke.await_args_list
+    forward = sent_call.args[0]
+    assert isinstance(forward, pyrogram.raw.functions.messages.ForwardMessages)
+    assert (forward.from_peer, forward.id) == (
+        raw.types.InputPeerChannel(
+            channel_id=-1002,
+            access_hash=0,
+        ),
+        [3],
+    )
+
+
+def test_main_reads_the_arguments_and_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    config: Path = tmp_path / "missing.yaml"
+    monkeypatch.setattr(sys, "argv", ["telegram-reposter", "run", str(config)])
+    for name, value in _ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+
+    # pytest's own handler on the root logger would make `logging.basicConfig` do nothing.
+    monkeypatch.setattr(logging.root, "handlers", [])
+    monkeypatch.setattr(logging.root, "level", logging.root.level)
+
+    with pytest.raises(SystemExit, match=re.escape(f"telegram-reposter: {config}: No such file or directory")):
+        cli.main()
+
+    # `kurigram`'s own lines, a reconnect at INFO among them, carry the time.
+    logging.getLogger("pyrogram.session.session").info("Restarting session due to - %s", "OSError")
+
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \[INFO\] pyrogram\.session\.session:"
+        r" Restarting session due to - OSError\n",
+        capsys.readouterr().err,
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        *(
+            pytest.param(
+                error(),
+                f"telegram-reposter: {{tmp_path}}/account.session: Telegram ended this login ({error.ID});"
+                " delete it to log in again",
+                id=f"login-ended-{error.ID}",
+            )
+            for error in (AuthKeyInvalid, AuthKeyUnregistered, SessionExpired, SessionRevoked)
+        ),
+        pytest.param(
+            ConnectionError(),
+            "telegram-reposter: could not reach Telegram (ConnectionError)",
+            id="no-network-no-text",
+        ),
+        pytest.param(
+            ApiIdInvalid(),
+            "telegram-reposter: Telegram says: [400 API_ID_INVALID] - The api_id/api_hash combination is invalid.",
+            id="refused",
+        ),
+        pytest.param(
+            TimeoutError('Waited 15s to invoke "updates.GetState"'),
+            'telegram-reposter: Waited 15s to invoke "updates.GetState"',
+            id="no-network",
+        ),
+        pytest.param(
+            # `kurigram` leaves `BadMsgNotification` unannotated.
+            BadMsgNotification(20),  # type: ignore[no-untyped-call]
+            "telegram-reposter: [20] The message is too old, it cannot be verified by the server.",
+            id="not-taken",
+        ),
+        pytest.param(
+            EOFError(),
+            "\ntelegram-reposter: the first start logs in, so run it once in a terminal",
+            id="no-terminal",
+        ),
+    ],
+)
+def test_a_failed_start_prints_one_message(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    client: MagicMock,
+    *,
+    error: Exception,
+    message: str,
+) -> None:
+    client.__aenter__.side_effect = error
+    _use_client(
+        monkeypatch,
+        client=client,
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        cli.command(
+            ["run", str(_write_config(tmp_path))],
+            environment=_ENVIRONMENT,
+        )
+
+    assert raised.value.code == message.replace("{tmp_path}", str(tmp_path))
+
+
+def test_a_chat_the_account_has_none_with_stops_the_start_with_one_message(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    client: MagicMock,
+) -> None:
+    _use_client(
+        monkeypatch,
+        client=client,
+    )
+
+    config: Path = tmp_path / "config.yaml"
+    config.write_text(
+        "session: account\nroutes:\n  - {name: news, sources: {chats: [-1009]}, targets: [-1003]}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        cli.command(
+            ["run", str(config)],
+            environment=_ENVIRONMENT,
+        )
+
+    assert raised.value.code == (
+        "telegram-reposter: the account has no chat with these ids: -1009; join each group and channel,"
+        " and open a chat with each person or bot, first"
+    )
+
+
+def test_ctrl_c_before_the_run_is_ready_exits_as_interrupted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    client: MagicMock,
+) -> None:
+    _use_client(
+        monkeypatch,
+        client=client,
+    )
+
+    monkeypatch.setattr(sources, "read_folder_chats", AsyncMock(side_effect=KeyboardInterrupt))
+
+    with pytest.raises(SystemExit) as raised:
+        cli.command(
+            ["run", str(_write_config(tmp_path))],
+            environment=_ENVIRONMENT,
+        )
+
+    assert raised.value.code == 130
+
+
+def test_a_command_is_required() -> None:
+    with pytest.raises(SystemExit) as raised:
+        cli.command(
+            [],
+            environment=_ENVIRONMENT,
+        )
+
+    assert raised.value.code == 2
+
+
+def test_version_is_the_package_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.command(
+            ["--version"],
+            environment={},
+        )
+
+    assert capsys.readouterr().out == f"{version('telegram-reposter')}\n"
+
+
+def test_help_says_what_the_command_does(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # `argparse` wraps help at the terminal's width, and colours it on Python 3.14 when the terminal can.
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+
+    with pytest.raises(SystemExit):
+        cli.command(
+            ["--help"],
+            environment={},
+        )
+
+    assert capsys.readouterr().out == snapshot("""\
+usage: telegram-reposter [-h] [--version] COMMAND ...
+
+Forward new Telegram posts into other chats from your own account.
+
+positional arguments:
+  COMMAND
+    run       send each new post of the config's routes until stopped
+
+options:
+  -h, --help  show this help message and exit
+  --version   show program's version number and exit
+
+Set TELEGRAM_API_ID and TELEGRAM_API_HASH to your app's api_id and api_hash,
+from https://my.telegram.org/apps.
+""")
+
+
+def test_run_help_names_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+
+    with pytest.raises(SystemExit):
+        cli.command(
+            ["run", "--help"],
+            environment={},
+        )
+
+    assert capsys.readouterr().out == snapshot("""\
+usage: telegram-reposter run [-h] config
+
+positional arguments:
+  config      the YAML config; the account's session file is kept beside it
+
+options:
+  -h, --help  show this help message and exit
+
+Set TELEGRAM_API_ID and TELEGRAM_API_HASH to your app's api_id and api_hash,
+from https://my.telegram.org/apps.
+""")
+
+
+def test_a_config_error_is_one_line_per_problem(tmp_path: Path) -> None:
+    config: Path = tmp_path / "config.yaml"
+    config.write_text(
+        "session: main\nroutes:\n  - {sources: {chats: [-1001]}, targets: [news]}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        cli.command(
+            ["run", str(config)],
+            environment=_ENVIRONMENT,
+        )
+
+    assert raised.value.code == (
+        f"telegram-reposter: {config}: routes.1.name: Field required\n"
+        f"telegram-reposter: {config}: routes.1.targets.1: Input should be a valid integer,"
+        " unable to parse string as an integer"
+    )
