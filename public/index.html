@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f8">
+  <title>结构可视化工作台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css?v=2">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js" } }
+  </script>
+  <script>
+    window.addEventListener('error', (event) => {
+      if (event.target !== window && !(event.target instanceof HTMLScriptElement)) return;
+      const loading = document.querySelector('#loading-overlay');
+      const banner = document.querySelector('#error-banner');
+      if (loading) loading.classList.add('done');
+      if (banner) {
+        banner.textContent = '工作台脚本或 Three.js 本地模块加载失败，请检查安装文件后刷新页面。';
+        banner.classList.remove('hidden');
+      }
+    }, true);
+  </script>
+  <script type="module" src="/app.js?v=3"></script>
+</head>
+<body>
+  <div class="app-frame">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="结构可视化工作台首页">
+        <span class="brand-mark"><i></i><i></i><i></i></span>
+        <span class="brand-name">结构可视化</span>
+      </a>
+      <div class="project-heading">
+        <div class="project-title-line">
+          <h1 id="project-title">正在读取模型…</h1>
+          <span id="version-chip" class="version-chip">V—</span>
+        </div>
+        <p id="project-description">Codex 结构方案临时建模工作台</p>
+      </div>
+      <div class="top-actions">
+        <label class="project-switch-label" for="project-switch">项目</label>
+        <select id="project-switch" aria-label="切换模型项目"></select>
+        <button id="new-project" class="button subtle-button" type="button" title="从当前项目复制一份，另存为独立项目">
+          <span class="button-plus">＋</span><span>复制为新项目</span>
+        </button>
+        <button id="copy-context" class="button subtle-button" type="button" title="复制当前模型与观察状态，发回给 Codex">复制观察状态</button>
+        <button id="save-screenshot" class="button primary-button" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 6.1h2.2l1.2-1.8h6.8l1.2 1.8h2.2v9.1H3.2V6.1Zm6.8 7.2a2.65 2.65 0 1 0 0-5.3 2.65 2.65 0 0 0 0 5.3Z"/></svg>
+          <span>保存截图</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <aside class="left-panel panel-surface">
+        <div class="panel-tabs" role="tablist" aria-label="模型面板">
+          <button class="panel-tab active" type="button" role="tab" aria-selected="true" data-panel="parts">零件 <span id="part-count" class="count-pill">0</span></button>
+          <button class="panel-tab" type="button" role="tab" aria-selected="false" data-panel="steps">讲解步骤 <span id="step-count" class="count-pill">0</span></button>
+        </div>
+        <section id="parts-panel" class="panel-content" aria-label="模型零件"></section>
+        <section id="steps-panel" class="panel-content hidden" aria-label="方案讲解步骤"></section>
+        <div class="panel-footnote">
+          <span class="status-dot"></span>
+          <span>本地运行 · 模型按项目分别保存</span>
+        </div>
+      </aside>
+
+      <main class="viewer-column">
+        <div class="viewer-toolbar">
+          <button id="browse-panels" class="button subtle-button" type="button" aria-pressed="false">零件 / 步骤</button>
+          <div class="view-presets" role="group" aria-label="标准视角">
+            <button class="view-button" data-view="front" type="button">前</button>
+            <button class="view-button" data-view="top" type="button">顶</button>
+            <button class="view-button" data-view="right" type="button">右</button>
+            <button class="view-button active" data-view="iso" type="button">等轴</button>
+          </div>
+          <div class="toolbar-divider"></div>
+          <button id="fit-view" class="icon-button" type="button" title="适应模型范围" aria-label="适应模型范围">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M3.5 3.5 7 7M16.5 3.5 13 7M16.5 16.5 13 13M3.5 16.5 7 13"/></svg>
+          </button>
+          <button id="reset-view" class="icon-button" type="button" title="重置观察状态" aria-label="重置观察状态">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 8A6 6 0 1 1 4 11M4 4v4h4"/></svg>
+          </button>
+          <span class="toolbar-spacer"></span>
+          <span id="sync-status" class="sync-status"><i></i><span>本地已连接</span></span>
+        </div>
+
+        <div id="viewer-shell" class="viewer-shell">
+          <canvas id="model-canvas" aria-label="可交互三维结构模型"></canvas>
+          <div class="viewer-hint"><span class="hint-mouse">⌖</span>拖动旋转 <b>·</b> 滚轮缩放 <b>·</b> 点击选择零件</div>
+          <div class="orientation-chip"><span>坐标</span><b>X</b><b>Y</b><b>Z</b></div>
+          <div id="selected-overlay" class="selected-overlay hidden"></div>
+          <div id="loading-overlay" class="loading-overlay"><span class="spinner"></span><span>正在生成本地模型…</span></div>
+          <div id="error-banner" class="error-banner hidden"></div>
+          <div id="toast" class="toast" role="status"></div>
+        </div>
+
+        <div class="viewer-caption">
+          <div class="caption-title"><span class="caption-symbol">◈</span><span id="caption-step">整体构成</span></div>
+          <p id="caption-text">正在读取模型说明…</p>
+          <button id="next-step" class="next-step-button" type="button">下一步 <span>→</span></button>
+        </div>
+      </main>
+
+      <aside class="inspector-panel panel-surface">
+        <section id="motion-card" class="motion-card hidden" aria-label="运动控制">
+          <div class="motion-card-head">
+            <div><h2>运动演示</h2><span id="motion-name"></span></div>
+            <button type="button" id="reset-motion" class="motion-reset" title="恢复当前步骤的初始姿态">姿态复位</button>
+          </div>
+          <div id="motion-controls" class="motion-controls"></div>
+          <p class="motion-note">拖动滑块或输入数值，可同时播放多个运动。仅作示意，不含干涉和动力学求解。</p>
+        </section>
+        <div class="inspector-heading">
+          <div><span class="eyebrow">INSPECTOR</span><h2>零件信息</h2></div>
+          <span id="inspector-count" class="inspector-count"></span>
+        </div>
+        <div id="inspector-content" class="inspector-content"></div>
+        <div id="assumptions-card" class="assumptions-card"></div>
+        <div class="inspector-footnote">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 17 5v4.5c0 4.1-2.8 6.9-7 8.3-4.2-1.4-7-4.2-7-8.3V5l7-2.8Zm-3 7.9 2 2 4.2-4.2"/></svg>
+          <p>用于结构沟通的示意模型。尺寸、装配、干涉、强度与制造性仍需工程校核。</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>

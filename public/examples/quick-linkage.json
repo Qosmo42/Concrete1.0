@@ -1,0 +1,34 @@
+{
+  "sketch": 1, "title": "回转升降台 · 机构演示", "dof": 4,
+  "description": "回转、进给、平行提升与台面倾斜 · 四个独立控制",
+  "assumptions": ["所有尺寸、转角和行程均为示意值，单位 mm、°。", "两摆杆等长 90，固定铰距和连杆孔距均为 140。仅展示指定联动，不校核干涉和承载。"],
+  "parts": [
+    {"id":"base","name":"固定底座","cylinder":[104,16],"at":[0,0,8],"color":"#384d63"},
+    {"id":"turntable","name":"回转盘","cylinder":[95,12],"at":[0,0,22],"color":"#718ba1"},
+    {"id":"rail","name":"进给导轨","box":[242,14,10],"at":[0,-24,33],"repeat":[2,0,48,0],"color":"#a5b7c5"},
+    {"id":"sled","name":"滑座","plate":["xy",38,48,["round",-86,-36,86,36,9]],"color":"#536e83"},
+    {"id":"fixed","name":"固定铰座","plate":["xz",-11,-3,["round",-82,48,82,72,10],[["circle",-70,60,5],["circle",70,60,5]]],"color":"#405871"},
+    {"id":"pin","name":"固定铰轴","cylinder":[5,28,"y"],"at":[-70,-16,60],"repeat":[2,140,0,0],"color":"#bbcbd7"},
+    {"id":"crank","name":"主动摆杆","plate":["xz",-25,-13,["slot",-70,60,20,60,10],[["circle",-70,60,5],["circle",20,60,5]]],"color":"#e47a30"},
+    {"id":"rocker","name":"从动摆杆","plate":["xz",-25,-13,["slot",70,60,160,60,10],[["circle",70,60,5],["circle",160,60,5]]],"color":"#218876"},
+    {"id":"bar","name":"平行连杆","plate":["xz",-11,-3,["slot",20,60,160,60,11],[["circle",20,60,5],["circle",160,60,5],["slot",42,60,138,60,4]]],"color":"#d89b24"},
+    {"id":"moving","name":"活动铰轴","cylinder":[5,28,"y"],"at":[20,-16,60],"repeat":[2,140,0,0],"color":"#c4d3dc"},
+    {"id":"head","name":"台面支座","box":[22,20,18],"at":[90,-2,80],"color":"#42546b"},
+    {"id":"hinge","name":"倾斜轴","rod":[[90,-21,88],[90,21,88],6],"color":"#536e83"},
+    {"id":"deck","name":"工作台面","plate":["xy",94,104,["round",3,-46,177,46,12],[["slot",27,-30,153,-30,4],["slot",27,30,153,30,4]]],"color":"#5792b9"}
+  ],
+  "motions": [
+    {"id":"yaw","name":"底座回转","axis":"z","pivot":[0,0,16],"range":[-55,55],"partIds":["turntable","rail-*"]},
+    {"id":"feed","name":"滑座进给","parent":"yaw","type":"translate","axis":"x","range":[-35,35],"partIds":["sled","fixed","pin-*"]},
+    {"id":"lift","name":"平行提升","parent":"feed","axis":"-y","pivot":[-70,0,60],"range":[15,115],"initial":60,"partIds":["crank"],
+      "followers":[
+        {"pivot":[70,0,60],"partIds":["rocker"]},
+        {"type":"orbit","point":[20,0,60],"partIds":["bar","moving-*","head","hinge","deck"]}
+      ]},
+    {"id":"tilt","parent":"lift","name":"台面倾斜","axis":"-y","pivot":[90,0,88],"range":[-10,10],"partIds":["deck"]}
+  ],
+  "steps": [
+    {"title":"组合运动","motionValues":{"yaw":0,"feed":0,"lift":60,"tilt":0},"text":"先播放平行提升，再同时拖动回转和进给。橙、绿两杆始终平行。","fit":{"direction":[0.6,-1.6,0.72],"poses":[{"lift":15,"feed":35},{"lift":115,"feed":-35}]}},
+    {"title":"平行四边形","text":"观察两只活动铰轴，金色连杆只平移、不自转。","motionValues":{"yaw":0,"feed":0,"lift":45,"tilt":0},"hide":["base","turntable","rail-*","sled","deck","head","hinge"],"fit":{"direction":"-y","poses":[{"lift":15},{"lift":115}]}}
+  ]
+}
