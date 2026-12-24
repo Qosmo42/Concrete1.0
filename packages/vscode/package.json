@@ -1,0 +1,173 @@
+{
+  "name": "mcpxray",
+  "displayName": "MCPXray",
+  "description": "See which MCP servers silently eat your context window. Local token profiler, secret audit, switchboard profiles, and redacted SVG budget cards.",
+  "version": "0.1.1",
+  "publisher": "k1yr5",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/VSForce/mcpxray.git"
+  },
+  "homepage": "https://github.com/VSForce/mcpxray#readme",
+  "bugs": {
+    "url": "https://github.com/VSForce/mcpxray/issues"
+  },
+  "categories": [
+    "Other",
+    "Visualization",
+    "Linters"
+  ],
+  "keywords": [
+    "mcp",
+    "model context protocol",
+    "token",
+    "context window",
+    "claude",
+    "cursor",
+    "windsurf",
+    "profiler",
+    "security",
+    "switchboard"
+  ],
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "mcpxray",
+          "title": "MCPXray",
+          "icon": "resources/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "mcpxray": [
+        {
+          "id": "mcpxray.serversView",
+          "name": "MCP Servers & Budget"
+        },
+        {
+          "id": "mcpxray.findingsView",
+          "name": "Audit Findings"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "mcpxray.openDashboard",
+        "title": "Open X-Ray Dashboard",
+        "category": "MCPXray",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "mcpxray.staticScan",
+        "title": "Run Static Config Audit",
+        "category": "MCPXray",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "mcpxray.liveScan",
+        "title": "Run Live MCP Token X-Ray",
+        "category": "MCPXray",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "mcpxray.loadDemo",
+        "title": "Preview Demo Report",
+        "category": "MCPXray",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "mcpxray.exportSvg",
+        "title": "Export Redacted SVG Budget Card",
+        "category": "MCPXray",
+        "icon": "$(export)"
+      },
+      {
+        "command": "mcpxray.toggleServer",
+        "title": "Toggle MCP Server Enabled/Disabled",
+        "category": "MCPXray",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "mcpxray.openConfigFile",
+        "title": "Open MCP Config File",
+        "category": "MCPXray",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "mcpxray.openDashboard",
+          "when": "view == mcpxray.serversView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "mcpxray.liveScan",
+          "when": "view == mcpxray.serversView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "mcpxray.staticScan",
+          "when": "view == mcpxray.serversView",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "mcpxray.toggleServer",
+          "when": "view == mcpxray.serversView && viewItem == server",
+          "group": "inline@1"
+        },
+        {
+          "command": "mcpxray.openConfigFile",
+          "when": "view == mcpxray.serversView && (viewItem == server || viewItem == client)",
+          "group": "inline@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "MCPXray",
+      "properties": {
+        "mcpxray.contextWindow": {
+          "type": "number",
+          "default": 200000,
+          "enum": [128000, 200000, 1000000],
+          "description": "Target LLM context window size used to calculate MCP overhead percentage."
+        },
+        "mcpxray.liveTimeoutMs": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 1000,
+          "maximum": 30000,
+          "description": "Per-server timeout (in milliseconds) during live JSON-RPC tools/list introspection."
+        },
+        "mcpxray.extraConfigPaths": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" },
+          "description": "Additional MCP config file paths to inspect."
+        },
+        "mcpxray.language": {
+          "type": "string",
+          "default": "en",
+          "enum": ["en", "tr", "es", "de", "fr", "pt", "ja", "zh"],
+          "description": "UI language for the MCPXray dashboard."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node build.mjs"
+  }
+}
