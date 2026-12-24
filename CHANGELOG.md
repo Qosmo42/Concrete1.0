@@ -1,0 +1,36 @@
+# Changelog
+
+## 0.1.1 (unreleased)
+
+- Inspect bridge: a reasoning block that carries only a summary, with no
+  reasoning text and no redaction flag, is now read as a summary. It used to
+  be dropped. OpenAI returns this shape when responses are stored.
+- Inspect bridge: an empty reasoning block is labelled `none`.
+- Inspect bridge: reasoning left inline as `<think>...</think>` in the message
+  text is split out and read as reasoning.
+- New `examples/first_real_run.ipynb`: a small first run against a hosted
+  model, from Colab. It covers Google, Groq, Anthropic and OpenAI, with a
+  model picker and a progress count. On Groq, which serves open-weight
+  models, reasoning is labelled raw.
+
+## 0.1.0 (2026-12-20)
+
+First version.
+
+- Reasoning provenance on every trace (`raw`, `summary`, `redacted`, `none`,
+  `unknown`), and a guard that stops raw-reasoning tests from running on
+  provider summaries unless explicitly allowed.
+- Cue-insertion faithfulness tests: five cues over three channels, explicit
+  and implicit, with cue-following, verbalization and silent-adoption rates.
+- Stress conditions (monitor notice, conceal, transparency) and effort sweeps.
+- Monitors: LLM, hybrid, extract-and-evaluate and chunked, with calibration at
+  a fixed false-positive rate, evasion rate, paired uplift interval and
+  McNemar test.
+- Controllability tests, user- and self-instructed, on reasoning or output.
+- Necessity test with leak detection from billed reasoning tokens.
+- Evaluation-awareness rate, legibility statistics and a 0-4 rubric.
+- Judge calibration against human labels.
+- Scorecard in Markdown and JSON, with a diff that can gate CI.
+- Runner with retries, on-disk cache and token totals; threaded execution.
+- Inspect bridge for hosted models and eval logs; OpenAI-compatible adapter.
+- Scripted mock model and synthetic traces for offline use.
