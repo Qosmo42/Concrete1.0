@@ -1,0 +1,1 @@
+(async()=>{const s=window.__ff.store.get();return {notify:s.settings.timer.notify, sound:s.settings.timer.sound, focus:s.settings.timer.focusMin, break:s.settings.timer.breakMin, autoBreak:s.settings.timer.autoStartBreak, ffNotify:typeof (window.ff&&window.ff.notify)};})()

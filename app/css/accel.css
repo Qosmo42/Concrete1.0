@@ -1,0 +1,35 @@
+/* 渲染路径自适应
+ * <html data-render="accelerated|software"> 由 boot.js 按主进程探测到的真实渲染路径写入。
+ * 这里只做“合成层提示 / 高开销效果降级”，不改布局与配色。
+ */
+
+/* 硬件合成：常驻动画的立绘 / 植株提前提升为合成层，避免整页重栅格化。
+ * 只给真正在动的元素，静态植株和关闭摇摆时仍由 view.css 保持 auto。 */
+html[data-render="accelerated"] .garden-plant:not(.is-static):not(.is-dragging),
+html[data-render="accelerated"] .fm-art {
+  backface-visibility: hidden;
+}
+html[data-render="accelerated"] .fm-art-stack { will-change: transform; }
+
+/* 软件渲染：全屏 backdrop-filter 每帧都要重算整块背景模糊，先关掉。
+ * 侧栏原本就是 76% 白，补到 94% 不透明度，观感接近，滚动时不再掉帧。 */
+html[data-render="software"] #sidebar {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 深色主题的侧栏本来是深色玻璃：跟着换成深色实底，否则文字与底色会一起变浅 */
+html[data-theme="dark"][data-render="software"] #sidebar {
+  background: rgba(18, 28, 22, 0.94);
+}
+html[data-render="software"] .dialog-host,
+html[data-render="software"] .fm-top,
+html[data-render="software"] .fm-card,
+html[data-render="software"] .seed-pack-shelf {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 软件渲染只关高开销背景模糊；花园摇摆交给小森林里的「暂停动画」按钮，不再由渲染路径强制暂停。 */
+@media (prefers-reduced-motion: reduce) {
+  html[data-render="accelerated"] .fm-art-stack { will-change: auto; }
+}

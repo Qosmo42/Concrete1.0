@@ -1,0 +1,2475 @@
+/* 小森林：一棵在种 + 今日种子 */
+.forest-gift-claim { align-items: center; }
+.forest-challenge-btn { position: relative; gap: 6px; }
+.forest-challenge-btn.is-ready {
+  border-color: rgba(117, 85, 159, 0.42);
+  color: #66488f;
+  background: rgba(158, 128, 199, 0.10);
+}
+.forest-challenge-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #7a58a4;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.forest-challenge-badge[hidden] { display: none; }
+.forest-gift-hint {
+  max-width: 240px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.forest-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.sum-card { padding: 13px 16px; }
+.sum-num { display: flex; align-items: baseline; gap: 3px; }
+.sum-num strong { font-size: 21px; font-weight: 600; color: var(--brand-deep); line-height: 1.15; }
+.sum-num span { font-size: 11px; color: var(--text-3); }
+.sum-label { display: block; margin-top: 2px; font-size: 11.5px; color: var(--text-3); }
+
+/* 主卡片：种子 / 生长中 */
+.hero-slot { display: block; }
+
+.seed-hero {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 26px;
+  align-items: center;
+  padding: 22px 26px;
+  background: linear-gradient(120deg, #f8fcf5 0%, #ffffff 62%);
+}
+
+.hero-art {
+  position: relative;
+  height: 262px;
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(72% 46% at 50% 96%, rgba(143, 194, 141, 0.34), rgba(143, 194, 141, 0) 72%),
+    linear-gradient(180deg, #f6fbf0 0%, #eaf4e3 100%);
+}
+
+.hero-art::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 14px;
+  height: 1px;
+  background: rgba(63, 143, 91, 0.16);
+}
+
+/* 缩放层（生长进度）与摆动层（动效）分开，两个 transform 不打架 */
+.hero-img-wrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  transform-origin: 50% 100%;
+  transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.hero-img {
+  display: block;
+  /* 单列布局时 hero-art 变宽但高度不变：不能用 max-height 百分比，
+     否则图片会按宽度长成正方形、超出场景被 overflow:hidden 裁掉下半截。
+     固定 200px 高度在 220 / 262 两种场景里都能完整露出植物。 */
+  width: auto;
+  height: 200px;
+  max-height: none;
+  margin-bottom: 14px;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 14px rgba(45, 92, 62, 0.14));
+}
+
+/* 待种：轻轻上下浮 */
+.hero-img.is-idle {
+  animation: leafFloat 5.2s ease-in-out infinite;
+  transform-origin: 50% 90%;
+}
+
+/* 生长中：缓慢摇摆，像被风推着 */
+.hero-img.is-sway {
+  animation: leafSway 6.4s ease-in-out infinite;
+  transform-origin: 50% 92%;
+}
+
+@keyframes leafFloat {
+  0%, 100% { transform: translateY(0) rotate(-0.4deg); }
+  50% { transform: translateY(-7px) rotate(0.5deg); }
+}
+
+@keyframes leafSway {
+  0%, 100% { transform: rotate(-1.3deg) scaleY(1); }
+  35% { transform: rotate(1.1deg) scaleY(1.008); }
+  70% { transform: rotate(-0.5deg) scaleY(0.996); }
+}
+
+/* 长成：一口气张开 + 光晕 */
+.seed-hero.is-bloom {
+  background: radial-gradient(60% 80% at 12% 50%, rgba(255, 236, 178, 0.55), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(120deg, #f8fcf5 0%, #ffffff 62%);
+}
+
+.hero-img.is-blooming {
+  animation: bloomPop 1.15s cubic-bezier(0.2, 0.9, 0.25, 1) both, bloomGlow 1.6s ease-out both;
+  transform-origin: 50% 92%;
+}
+
+@keyframes bloomPop {
+  0% { transform: scale(0.9) rotate(-2deg); }
+  45% { transform: scale(1.08) rotate(1.6deg); }
+  70% { transform: scale(0.99) rotate(-0.6deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes bloomGlow {
+  0%, 100% { filter: drop-shadow(0 10px 14px rgba(45, 92, 62, 0.14)); }
+  45% { filter: drop-shadow(0 14px 22px rgba(224, 190, 96, 0.5)) brightness(1.08); }
+}
+
+.bloom-halo {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  width: 190px;
+  height: 190px;
+  margin-left: -95px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 231, 168, 0.85), rgba(255, 231, 168, 0) 68%);
+  animation: haloOut 1.7s ease-out both;
+  pointer-events: none;
+}
+
+@keyframes haloOut {
+  0% { transform: scale(0.2); opacity: 0; }
+  35% { opacity: 0.9; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-img.is-idle, .hero-img.is-sway, .hero-img.is-blooming, .bloom-halo { animation: none; }
+}
+
+.hero-body { min-width: 0; }
+
+.hero-tags { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+
+.tag-season {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: #2f6b45;
+  background: rgba(111, 183, 131, 0.18);
+}
+.tag-season.is-spring { color: #4a7a3a; background: rgba(156, 199, 108, 0.22); }
+.tag-season.is-summer { color: #2f6f5a; background: rgba(96, 186, 154, 0.2); }
+.tag-season.is-autumn { color: #8a5a1f; background: rgba(228, 176, 96, 0.24); }
+.tag-season.is-winter { color: #40606f; background: rgba(140, 178, 196, 0.22); }
+.tag-season.is-special { color: #6a4a86; background: rgba(176, 148, 214, 0.22); }
+.tag-season.is-fairy { color: #8a3f6a; background: rgba(226, 148, 186, 0.22); }
+
+.tag-type {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  background: rgba(35, 70, 45, 0.05);
+}
+
+.hero-name {
+  margin: 0 0 6px;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--text);
+}
+
+.hero-desc {
+  margin: 0 0 14px;
+  max-width: 560px;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: var(--text-3);
+}
+
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.hero-facts b { font-size: 15px; font-weight: 600; color: var(--brand-deep); }
+
+.hero-btn { min-width: 138px; }
+
+.hero-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--text-3);
+}
+
+/* 生长进度 */
+.grow-line { display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; }
+
+.grow-bar {
+  position: relative;
+  flex: 1 1 auto;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(63, 143, 91, 0.10);
+  overflow: hidden;
+}
+.grow-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8fcf9a, #3f8f5b);
+  transition: width 0.5s ease;
+}
+.grow-pct { flex: 0 0 auto; font-size: 12.5px; font-weight: 600; color: var(--brand-deep); }
+
+/* 页脚 */
+.forest-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 0 4px;
+}
+.forest-foot .forest-note { margin: 0; flex: 1 1 auto; max-width: 720px; font-size: 11.5px; line-height: 1.75; color: var(--text-3); }
+
+/* 最近长成：横排四张小卡 */
+.recent-card { margin-top: 14px; }
+
+.recent-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: #f7faf5;
+  border: 1px solid rgba(63, 143, 91, 0.06);
+  cursor: pointer;
+  min-width: 0;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.recent-item:hover { background: #eff7ec; transform: translateY(-1px); }
+
+.recent-art {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: radial-gradient(60% 60% at 50% 90%, rgba(143, 194, 141, 0.28), rgba(143, 194, 141, 0) 70%), #f4faef;
+  overflow: hidden;
+}
+.recent-art img { max-width: 84%; max-height: 84%; object-fit: contain; }
+
+.recent-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.recent-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recent-when { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 5 阶段生长：不新增美术，用同一张图缩放 + 透明度 + 阶段条表现 */
+.tag-stage {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #2f6b45;
+  background: rgba(111, 183, 131, 0.14);
+}
+.tag-deadline {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  background: rgba(35, 70, 45, 0.05);
+}
+.tag-deadline.is-warn { color: #8a5a1f; background: rgba(228, 176, 96, 0.22); }
+.tag-deadline.is-urgent { color: #9a3f2f; background: rgba(221, 91, 77, 0.15); }
+
+.stage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 0 8px;
+}
+.stage-head-label { font-size: 11.5px; color: var(--text-3); }
+.stage-head-name { font-size: 12.5px; font-weight: 600; color: var(--brand-deep); }
+
+.stage-track {
+  display: grid;
+  /* 每株段数不同（4 段或 7 段），按实际节点数自适应列宽 */
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0 0 12px;
+}
+.stage-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  opacity: 0.5;
+}
+.stage-step.is-done,
+.stage-step.is-current { opacity: 1; }
+.stage-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(63, 143, 91, 0.12);
+  border: 1px solid rgba(63, 143, 91, 0.16);
+  transition: background 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.stage-step.is-done .stage-dot { background: rgba(63, 143, 91, 0.6); border-color: transparent; }
+.stage-step.is-current .stage-dot {
+  background: #e0be60;
+  border-color: #e0be60;
+  transform: scale(1.25);
+  box-shadow: 0 0 0 3px rgba(224, 190, 96, 0.18);
+}
+.stage-label {
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.stage-step.is-current .stage-label { color: var(--brand-deep); font-weight: 600; }
+.stage-hint { margin: -2px 0 12px; font-size: 11.5px; line-height: 1.7; color: var(--text-3); }
+
+/* 每段都是独立立绘，不再靠滤镜假装生长；阶段差异交给素材本身 */
+
+.deadline-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.deadline-line.is-warn { color: #8a5a1f; }
+.deadline-line.is-urgent { color: #9a3f2f; font-weight: 600; }
+.deadline-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* 到期失败后的休息态 */
+.seed-hero.is-rest { background: linear-gradient(120deg, #fbfaf5 0%, #ffffff 62%); }
+.hero-img.is-resting { opacity: 0.42; filter: grayscale(0.65) blur(0.4px); }
+/* 失败立绘本身就是枯萎态，直接原样展示 */
+.hero-img.is-withered { opacity: 1; filter: drop-shadow(0 8px 12px rgba(90, 74, 40, 0.16)); }
+
+/* 今天已收获：不再显示种植按钮，等明天刷新 */
+.seed-hero.is-harvested {
+  background:
+    radial-gradient(60% 80% at 12% 50%, rgba(255, 236, 178, 0.38), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(120deg, #fbfdf7 0%, #ffffff 62%);
+}
+
+/* 收获卡：任务快照 + 株数 + 用时 */
+.harvest-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid rgba(63, 143, 91, 0.45);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  background: #f3f9ef;
+}
+.harvest-task-label { flex: 0 0 auto; font-size: 11px; color: var(--text-3); }
+.harvest-task-title { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.harvest-task-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--brand-deep);
+  background: rgba(111, 183, 131, 0.14);
+}
+.harvest-facts { margin-bottom: 12px; }
+.harvest-actions { display: flex; align-items: center; gap: 10px; }
+
+@media (max-width: 1120px) {
+  .forest-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seed-hero { grid-template-columns: 1fr; }
+  .hero-art { height: 220px; }
+  .recent-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-label { font-size: 10px; }
+}
+
+/* -------------------------------------------------------------------------
+   我的花园：已收进图鉴的植物按数量摆到草地上，左右按钮切换花草 / 树木
+   ------------------------------------------------------------------------- */
+.garden-card {
+  margin-top: 14px;
+  padding: 16px 18px 12px;
+  overflow: hidden;
+}
+
+.garden-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+
+.garden-title-wrap .card-title { margin: 0; }
+.garden-title-wrap .card-sub { display: block; margin-top: 4px; }
+
+.garden-head-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+.garden-share-btn {
+  height: 30px;
+  padding: 0 11px;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: #f6faf4;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.garden-share-btn:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-mid);
+  color: var(--brand-deep);
+}
+
+/* 植物动画开关：和「分享花园」同高，暂停时给一个低调的关闭态。 */
+.garden-motion-btn {
+  height: 30px;
+  padding: 0 11px;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: #f6faf4;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.garden-motion-btn:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand-mid);
+  color: var(--brand-deep);
+}
+.garden-motion-btn.is-off {
+  background: #eef4e9;
+  border-color: #c9dbc1;
+  color: #5d7a55;
+}
+.garden-motion-btn:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.garden-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.garden-switch-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: #f6faf4;
+  color: var(--text-2);
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.garden-switch-btn:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-mid);
+  color: var(--brand-deep);
+}
+.garden-switch-btn:focus-visible {
+  outline: 2px solid var(--brand-mid);
+  outline-offset: 2px;
+}
+
+.garden-switch-name {
+  min-width: 74px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.garden-scene {
+  position: relative;
+  height: 420px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background-color: #dfeccf;
+  background-position: center 32%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  isolation: isolate;
+}
+
+/* 分享截图时只留花园本体：隐藏种植格、加号与选中高亮，暂停摇摆 */
+.garden-scene.is-sharing .garden-grid { display: none; }
+.garden-scene.is-sharing .garden-plant { animation: none !important; }
+.garden-scene.is-sharing .garden-plant.is-selected { outline: none; box-shadow: none; }
+
+.garden-share-stamp {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 10002;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 12px;
+  background: rgba(20, 38, 27, 0.62);
+  color: #fff;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.garden-share-stamp-brand {
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.72);
+}
+.garden-share-stamp strong { font-size: 15px; line-height: 1.2; }
+.garden-share-stamp span:last-child { font-size: 10.5px; color: rgba(255, 255, 255, 0.82); }
+
+.garden-scene.is-flower {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 46%),
+    url("../../assets/gardens/flower-garden.webp");
+}
+
+/* 第四座园：溪畔花圃，与花草花园同一套几何（420px / 20×8），只换背景 */
+.garden-scene.is-creek {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 46%),
+    url("../../assets/gardens/creek-garden.webp");
+}
+
+.garden-scene.is-tree {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 42%),
+    url("../../assets/gardens/tree-garden.webp");
+}
+
+/* 第三座树木园：与树木花园同一套几何（420px / 35px 行距），只换背景 */
+.garden-scene.is-grove {
+  background-position: center 32%;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 42%),
+    url("../../assets/gardens/grove-garden.webp");
+}
+
+.garden-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(47, 78, 54, 0.10), inset 0 -18px 26px rgba(42, 68, 46, 0.10);
+  pointer-events: none;
+}
+
+/* 土地固定高度：植物再多也只允许重叠，不把花园卡越拉越高。 */
+
+.garden-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* 六边形种植格：只占下方草地，白色细边框 + 空格中心加号，格内透明不填色。 */
+.garden-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* 回到白描边透明格：格子里不加任何填充，背景是什么就透出什么。 */
+.garden-plot .garden-hex {
+  fill: transparent;
+  stroke: rgba(255, 255, 255, 0.4);
+  stroke-width: 1.05;
+  stroke-linejoin: round;
+}
+
+.garden-plot .garden-hex-plus {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.garden-plot.is-planted .garden-hex {
+  fill: transparent;
+  stroke: rgba(255, 255, 255, 0.18);
+}
+
+.garden-plot.is-planted .garden-hex-plus {
+  opacity: 0;
+}
+
+.garden-plot.is-target .garden-hex {
+  fill: rgba(255, 246, 205, 0.18);
+  stroke: rgba(255, 237, 176, 0.88);
+  stroke-width: 2;
+}
+
+.garden-plot.is-target .garden-hex-plus {
+  stroke: rgba(255, 247, 210, 0.95);
+  stroke-width: 1.6;
+}
+
+/* 每株一个独立容器：定位、拖动和层级都以这一株为单位，不再按物种叠成一簇。 */
+.garden-plant {
+  position: absolute;
+  width: var(--w, 46px);
+  height: calc(var(--w, 46px) * 1.18);
+  transform: translate3d(-50%, 0, 0);
+  transform-origin: 50% 100%;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  backface-visibility: hidden;
+  animation: gardenSway 7.8s linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+.garden-plant img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: none;
+  pointer-events: auto;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* 摇摆期间只走合成层 transform；drop-shadow 改到暂停或选中时再画，
+   避免几十上百株每帧重算阴影造成偶发长帧。 */
+.garden-scene.is-motion-off .garden-plant img {
+  filter: drop-shadow(0 7px 7px rgba(45, 76, 50, 0.16));
+}
+
+/* 选中的植株：沿贴图轮廓发光，并在脚下留一圈持续可见的地面光环。 */
+.garden-plant.is-selected img {
+  animation: gardenPickGlow 0.9s ease-out both;
+}
+
+.garden-plant.is-selected::before {
+  content: '选中';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  z-index: 2;
+  padding: 1px 5px;
+  border: 1px solid rgba(210, 158, 62, 0.7);
+  border-radius: 7px;
+  background: rgba(255, 246, 211, 0.96);
+  color: #59400f;
+  font-size: 9px;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(104, 77, 27, 0.18);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.garden-plant.is-selected::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 82%;
+  height: 16%;
+  border: 2px solid rgba(255, 218, 140, 0.96);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 220, 148, 0.28), rgba(255, 220, 148, 0) 72%);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16), 0 0 14px rgba(255, 196, 92, 0.55);
+  pointer-events: none;
+  opacity: 0.9;
+  transform: translateX(-50%);
+  animation: gardenPickRing 0.9s ease-out both;
+}
+
+@keyframes gardenPickGlow {
+  0% { filter: drop-shadow(0 7px 7px rgba(45, 76, 50, 0.16)); }
+  18%, 100% {
+    filter: drop-shadow(0 7px 7px rgba(45, 76, 50, 0.16))
+      drop-shadow(0 0 2px rgba(255, 240, 190, 0.98))
+      drop-shadow(0 0 10px rgba(255, 196, 92, 0.62));
+  }
+}
+
+@keyframes gardenPickRing {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.78); }
+  24%, 100% { opacity: 0.9; transform: translateX(-50%) scale(1); }
+}
+
+.garden-plant.is-dragging {
+  animation: none;
+  cursor: grabbing;
+  filter: drop-shadow(0 10px 12px rgba(37, 63, 42, 0.24));
+}
+
+.garden-plant.is-static {
+  animation: none;
+  will-change: auto;
+}
+
+/* 手动关闭摇摆时暂停在当下姿态，而不是瞬间弹回 transform 初值。 */
+.garden-scene.is-motion-off .garden-plant {
+  animation-play-state: paused;
+}
+.garden-scene.is-motion-off .garden-plant:not(.is-static) {
+  will-change: auto;
+}
+
+/* 每 5% 取一次正弦姿态，linear 连接：循环首尾速度连续，不会在关键帧处停顿或回弹。 */
+@keyframes gardenSway {
+  0% { transform: translate3d(-50%, 0px, 0) rotate(0deg); }
+  5% { transform: translate3d(calc(-50% + 0.34px), -0.04px, 0) rotate(0.17deg); }
+  10% { transform: translate3d(calc(-50% + 0.65px), -0.17px, 0) rotate(0.32deg); }
+  15% { transform: translate3d(calc(-50% + 0.89px), -0.37px, 0) rotate(0.44deg); }
+  20% { transform: translate3d(calc(-50% + 1.05px), -0.62px, 0) rotate(0.52deg); }
+  25% { transform: translate3d(calc(-50% + 1.10px), -0.90px, 0) rotate(0.55deg); }
+  30% { transform: translate3d(calc(-50% + 1.05px), -1.18px, 0) rotate(0.52deg); }
+  35% { transform: translate3d(calc(-50% + 0.89px), -1.43px, 0) rotate(0.44deg); }
+  40% { transform: translate3d(calc(-50% + 0.65px), -1.63px, 0) rotate(0.32deg); }
+  45% { transform: translate3d(calc(-50% + 0.34px), -1.76px, 0) rotate(0.17deg); }
+  50% { transform: translate3d(-50%, -1.80px, 0) rotate(0deg); }
+  55% { transform: translate3d(calc(-50% - 0.34px), -1.76px, 0) rotate(-0.17deg); }
+  60% { transform: translate3d(calc(-50% - 0.65px), -1.63px, 0) rotate(-0.32deg); }
+  65% { transform: translate3d(calc(-50% - 0.89px), -1.43px, 0) rotate(-0.44deg); }
+  70% { transform: translate3d(calc(-50% - 1.05px), -1.18px, 0) rotate(-0.52deg); }
+  75% { transform: translate3d(calc(-50% - 1.10px), -0.90px, 0) rotate(-0.55deg); }
+  80% { transform: translate3d(calc(-50% - 1.05px), -0.62px, 0) rotate(-0.52deg); }
+  85% { transform: translate3d(calc(-50% - 0.89px), -0.37px, 0) rotate(-0.44deg); }
+  90% { transform: translate3d(calc(-50% - 0.65px), -0.17px, 0) rotate(-0.32deg); }
+  95% { transform: translate3d(calc(-50% - 0.34px), -0.04px, 0) rotate(-0.17deg); }
+  100% { transform: translate3d(-50%, 0px, 0) rotate(0deg); }
+}
+
+.garden-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 58%, rgba(35, 70, 45, 0.08) 100%);
+  pointer-events: none;
+}
+
+.garden-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 20px;
+  text-align: center;
+  color: #40664c;
+  background: rgba(250, 253, 247, 0.12);
+  pointer-events: none;
+}
+.garden-empty-art {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--brand);
+  box-shadow: 0 4px 12px rgba(63, 110, 75, 0.12);
+}
+.garden-empty-art .ico { width: 23px; height: 23px; }
+.garden-empty strong { font-size: 14px; font-weight: 600; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+.garden-empty span:last-child { max-width: 360px; font-size: 11.5px; line-height: 1.7; color: #52735a; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
+
+.garden-note {
+  margin: 9px 2px 0;
+  font-size: 10.8px;
+  line-height: 1.65;
+  color: var(--text-3);
+  white-space: pre-line;
+}
+
+/* 植物仓库：把已收进图鉴的株放进 / 收回花园，总数最多 80。 */
+.garden-warehouse {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+.garden-warehouse.is-picking { background: rgba(79, 137, 91, 0.06); border-radius: 10px; }
+.garden-warehouse.is-drop-target {
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px rgba(63, 143, 91, 0.35);
+  border-radius: 10px;
+}
+
+.garden-warehouse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.garden-warehouse-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.garden-warehouse-label { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.garden-warehouse-count { font-size: 10.8px; color: var(--text-3); white-space: nowrap; }
+.garden-warehouse-hint { font-size: 10.4px; color: var(--text-3); }
+
+.garden-warehouse-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 1px 4px;
+  scrollbar-width: thin;
+}
+
+.garden-stock {
+  flex: 0 0 170px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  cursor: grab;
+  user-select: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.garden-stock.is-draggable:hover {
+  border-color: rgba(63, 143, 91, 0.42);
+  box-shadow: 0 4px 14px rgba(54, 102, 64, 0.14);
+}
+.garden-stock.is-picked { opacity: 0.55; cursor: grabbing; }
+.garden-stock.is-complete { opacity: 0.64; cursor: default; }
+
+.garden-stock-art {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 40px;
+  object-fit: contain;
+  object-position: center bottom;
+  -webkit-user-drag: none;
+}
+
+.garden-stock-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.garden-stock-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.garden-stock-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.8px; color: var(--text-3); }
+.garden-stock-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.6px; color: var(--brand-deep); }
+
+/* 从仓库拖出来的落点预览：和真实植株同尺寸，落点就是根部位置。 */
+.garden-drop-ghost {
+  opacity: 0.82;
+  pointer-events: none;
+  animation: none;
+  filter: drop-shadow(0 8px 10px rgba(38, 71, 44, 0.20));
+}
+
+.garden-stock-empty { padding: 4px 2px; font-size: 10.8px; color: var(--text-3); }
+
+/* 挑战中心：一卡一挑战，奖励植物做主视觉 */
+.challenge-center-dialog {
+  width: min(1080px, 96vw);
+  max-height: 90vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(137, 111, 76, 0.18);
+  border-radius: 24px;
+  background: #fffdf7;
+  box-shadow: 0 30px 90px rgba(49, 39, 25, 0.28);
+}
+.challenge-center-head {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  padding: 28px 34px 22px;
+  background:
+    radial-gradient(760px 280px at 8% -18%, rgba(239, 202, 131, 0.34), rgba(239, 202, 131, 0) 68%),
+    radial-gradient(620px 250px at 96% -30%, rgba(154, 126, 189, 0.24), rgba(154, 126, 189, 0) 72%),
+    linear-gradient(160deg, #fffdf7 0%, #f9fbf5 72%, #f7fbf4 100%);
+  border-bottom: 1px solid var(--line);
+}
+.challenge-center-head::before,
+.challenge-center-head::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.challenge-center-head::before {
+  top: -118px;
+  right: 56px;
+  width: 260px;
+  height: 260px;
+  background: radial-gradient(circle, rgba(255, 236, 190, 0.55) 0%, rgba(255, 236, 190, 0) 70%);
+}
+.challenge-center-head::after {
+  top: -90px;
+  right: 268px;
+  width: 180px;
+  height: 180px;
+  background: radial-gradient(circle, rgba(190, 165, 214, 0.30) 0%, rgba(190, 165, 214, 0) 72%);
+}
+.challenge-center-title-wrap {
+  position: relative;
+  z-index: 1;
+  max-width: 760px;
+}
+.challenge-center-head .challenge-kicker {
+  margin-bottom: 7px;
+  color: #98713e;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.19em;
+}
+.challenge-center-head h3 {
+  margin: 0 0 7px;
+  font-size: 34px;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.challenge-center-head .challenge-summary {
+  max-width: 740px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.challenge-center-head-side {
+  position: absolute;
+  z-index: 2;
+  top: 24px;
+  right: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 300px;
+}
+.challenge-center-head .challenge-close {
+  position: static;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.challenge-head-pill {
+  padding: 6px 12px;
+  border: 1px solid rgba(120, 91, 156, 0.22);
+  border-radius: 999px;
+  background: rgba(143, 112, 171, 0.10);
+  color: #68488c;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.challenge-head-pill.is-warm {
+  border-color: rgba(187, 137, 54, 0.28);
+  background: rgba(239, 190, 101, 0.17);
+  color: #8d5c12;
+}
+.challenge-center-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 26px 26px;
+  background:
+    radial-gradient(900px 280px at 50% 0%, rgba(222, 196, 137, 0.09), rgba(255, 255, 255, 0) 76%),
+    var(--bg);
+}
+.challenge-center-dialog > .challenge-foot { flex: 0 0 auto; }
+.challenge-center-section { margin-top: 20px; }
+.challenge-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 2px 12px;
+}
+.challenge-section-kicker {
+  display: block;
+  margin-bottom: 4px;
+  color: #9a7b45;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+}
+.challenge-section-head h3 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.challenge-section-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.challenge-overview-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 2px 12px;
+  padding: 11px 14px;
+  border: 1px solid rgba(137, 111, 76, 0.14);
+  border-radius: 16px;
+  background: linear-gradient(100deg, rgba(249, 245, 236, 0.92), rgba(255, 255, 255, 0.72));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.challenge-overview-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-right: 1px solid rgba(137, 111, 76, 0.10);
+}
+.challenge-overview-item:last-child { border-right: 0; }
+.challenge-overview-item strong {
+  flex: 0 0 auto;
+  font-size: 20px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.challenge-overview-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.challenge-overview-item.is-warm strong { color: #a46816; }
+.challenge-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 2px 16px;
+}
+.challenge-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid rgba(137, 111, 76, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.challenge-filter-btn:hover { border-color: #9a7b45; background: rgba(255, 255, 255, 0.92); }
+.challenge-filter-btn.is-active {
+  border-color: #62513a;
+  background: #4f4434;
+  color: #fffaf0;
+}
+.challenge-filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(87, 74, 54, 0.10);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.challenge-filter-btn.is-active .challenge-filter-count {
+  background: rgba(255, 250, 240, 0.18);
+  color: #fffaf0;
+}
+.challenge-center-groups { display: flex; flex-direction: column; gap: 4px; }
+.challenge-group { margin-bottom: 14px; }
+.challenge-group[hidden],
+.challenge-center-card[hidden] { display: none; }
+.challenge-group .challenge-section-head { margin-bottom: 10px; }
+.challenge-group-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(137, 111, 76, 0.12);
+  color: #8a6b3d;
+  font-size: 11px;
+  font-weight: 650;
+  vertical-align: 2px;
+}
+.challenge-empty-note {
+  margin: 18px 0 6px;
+  padding: 28px 16px;
+  border: 1px dashed rgba(137, 111, 76, 0.22);
+  border-radius: 16px;
+  color: var(--text-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 待领取：把植物和礼物当成奖品陈列 */
+.challenge-pending-card {
+  padding: 18px 20px 16px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(186, 139, 57, 0.26);
+  border-radius: 20px;
+  background:
+    radial-gradient(70% 130% at 0% 0%, rgba(255, 220, 150, 0.18), rgba(255, 255, 255, 0) 70%),
+    var(--card);
+  box-shadow: 0 8px 24px rgba(126, 92, 38, 0.06);
+}
+.challenge-pending-list { display: grid; gap: 10px; }
+.challenge-pending-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: rgba(255, 252, 243, 0.78);
+  border: 1px solid rgba(186, 139, 57, 0.13);
+}
+.challenge-pending-art,
+.challenge-pending-gift {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.95), rgba(231, 190, 107, 0.18) 58%, rgba(231, 190, 107, 0.06) 100%);
+  color: #9b6d1e;
+  overflow: hidden;
+}
+.challenge-pending-halo {
+  position: absolute;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(240, 190, 92, 0.42) 0%, rgba(240, 190, 92, 0) 72%);
+  filter: blur(4px);
+}
+.challenge-pending-art img {
+  position: relative;
+  z-index: 1;
+  max-width: 84px;
+  max-height: 84px;
+  object-fit: contain;
+  filter: drop-shadow(0 9px 10px rgba(90, 66, 24, 0.16));
+}
+.challenge-pending-gift-ico { position: relative; z-index: 1; display: grid; place-items: center; }
+.challenge-pending-gift-ico .ico { width: 42px; height: 42px; }
+.challenge-pending-meta { min-width: 0; display: grid; gap: 4px; }
+.challenge-pending-kicker {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: #9a7b45;
+}
+.challenge-pending-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 20px;
+  line-height: 1.2;
+  color: var(--text);
+}
+.challenge-pending-meta span:last-child {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.challenge-pending-action {
+  min-width: 116px;
+  min-height: 40px;
+  font-size: 13px;
+}
+
+/* 段位：金色赛季 + 下一株奖励植物大图 */
+.challenge-rank-card {
+  padding: 24px 24px 18px;
+  border: 1px solid rgba(170, 132, 58, 0.28);
+  border-radius: 24px;
+  background:
+    radial-gradient(70% 120% at 0% 0%, rgba(255, 219, 143, 0.27), rgba(255, 219, 143, 0) 66%),
+    radial-gradient(70% 120% at 100% 0%, rgba(159, 122, 185, 0.14), rgba(159, 122, 185, 0) 70%),
+    linear-gradient(150deg, #fffdf5 0%, #fbf9f3 52%, #f8fbf5 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 12px 30px rgba(126, 92, 38, 0.08);
+}
+.challenge-rank-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  align-items: center;
+  gap: 24px;
+}
+.challenge-rank-copy { min-width: 0; }
+.challenge-rank-copy h3 {
+  margin: 0 0 4px;
+  font-size: 30px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.challenge-rank-sub {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.challenge-rank-desc {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.challenge-rank-value { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.challenge-rank-value strong {
+  color: #946523;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.challenge-rank-value span {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rank-progress-wrap { padding: 16px 1px 0; }
+.challenge-rank-card .rank-progress {
+  height: 8px;
+  background: rgba(174, 148, 96, 0.16);
+  box-shadow: inset 0 1px 2px rgba(120, 93, 46, 0.12);
+}
+.challenge-rank-card .rank-progress i {
+  background: linear-gradient(90deg, #f2d18b, #c9973d 55%, #9b6c25);
+  box-shadow: 0 0 10px rgba(201, 151, 61, 0.28);
+}
+.challenge-rank-foot {
+  margin: 8px 1px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #8b6d3e;
+}
+/* 段位 VIII 加赠：单独一条金色说明 + 逐份领取，和档位奖励分开 */
+.rank-bonus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 16px 1px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(188, 150, 78, 0.24);
+  border-radius: 14px;
+  background: linear-gradient(100deg, rgba(255, 248, 226, 0.9), rgba(255, 255, 255, 0.55) 70%);
+}
+.rank-bonus.is-ready {
+  border-color: rgba(188, 138, 50, 0.38);
+  box-shadow: inset 3px 0 0 rgba(193, 145, 58, 0.55);
+}
+.rank-bonus-copy { min-width: 0; display: grid; gap: 3px; }
+.rank-bonus-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #9a6c28;
+}
+.rank-bonus-copy strong { font-size: 14px; color: #5f4318; }
+.rank-bonus-copy span:last-child { font-size: 11.5px; line-height: 1.5; color: #8b6d3e; }
+.rank-bonus-btn { flex: 0 0 auto; min-width: 96px; white-space: nowrap; }
+.rank-feature {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 192px;
+  padding: 12px 12px 40px;
+  border-radius: 20px;
+  border: 1px solid rgba(188, 150, 78, 0.22);
+  background:
+    radial-gradient(circle at 50% 40%, rgba(255, 244, 210, 0.88), rgba(255, 249, 233, 0.64) 48%, rgba(255, 255, 255, 0.32) 100%);
+  overflow: hidden;
+}
+.rank-feature-halo {
+  position: absolute;
+  width: 156px;
+  height: 156px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(241, 196, 94, 0.46) 0%, rgba(241, 196, 94, 0) 70%);
+  filter: blur(7px);
+}
+.rank-feature-art {
+  position: relative;
+  z-index: 1;
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 16px rgba(85, 62, 24, 0.20)) drop-shadow(0 0 18px rgba(244, 201, 112, 0.42));
+}
+.rank-feature-ico { position: relative; z-index: 1; color: #a1742c; }
+.rank-feature-ico .ico { width: 62px; height: 62px; }
+.rank-feature-caption {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  right: 12px;
+  bottom: 11px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.80);
+  color: #71501f;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+.rank-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 22px 1px 14px;
+  padding: 13px 9px 10px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(184, 151, 86, 0.13);
+}
+.rank-step {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #b7aa91;
+}
+.rank-step::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 50%;
+  width: 100%;
+  height: 1px;
+  background: rgba(186, 164, 121, 0.25);
+}
+.rank-step:first-child::before { display: none; }
+.rank-step-dot {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(177, 153, 107, 0.42);
+  border-radius: 50%;
+  background: #fffdf7;
+  box-shadow: 0 0 0 3px rgba(255, 252, 242, 0.75);
+}
+.rank-step.is-on .rank-step-dot {
+  border-color: #bc8a32;
+  background: linear-gradient(145deg, #f6d991, #c9973d);
+  box-shadow: 0 0 0 3px rgba(246, 214, 137, 0.22), 0 2px 7px rgba(174, 126, 35, 0.26);
+}
+.rank-step.is-current .rank-step-dot {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px rgba(246, 214, 137, 0.30), 0 0 14px rgba(205, 155, 56, 0.30);
+}
+.rank-step-label { font-size: 10.5px; line-height: 1; }
+.rank-step.is-on .rank-step-label { color: #8b5d1c; font-weight: 700; }
+.rank-step.is-current .rank-step-label { color: #6c4819; }
+.rank-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rank-row {
+  display: grid;
+  grid-template-columns: 38px 46px minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(177, 153, 107, 0.15);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.rank-row.is-claimable {
+  border-color: rgba(188, 138, 50, 0.30);
+  background: linear-gradient(100deg, rgba(255, 247, 226, 0.94), rgba(255, 255, 255, 0.55) 65%);
+}
+.rank-row.is-current { box-shadow: inset 3px 0 0 rgba(193, 145, 58, 0.55); }
+.rank-row.is-claimed { opacity: 0.78; }
+.rank-badge {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(177, 153, 107, 0.25);
+  background: rgba(255, 252, 243, 0.82);
+  color: #8b6b35;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.rank-row.is-current .rank-badge {
+  border-color: rgba(190, 143, 48, 0.45);
+  background: linear-gradient(145deg, #fff4cd, #edc877);
+  color: #714916;
+}
+.rank-row-art {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.56);
+  overflow: hidden;
+}
+.rank-row-img { max-width: 42px; max-height: 42px; object-fit: contain; }
+.rank-row-ico { display: grid; place-items: center; color: #a98a52; }
+.rank-row-ico .ico { width: 21px; height: 21px; }
+.rank-row-ico.is-gift { color: #b07a2d; }
+.rank-meta { min-width: 0; display: grid; gap: 2px; }
+.rank-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--text);
+}
+.rank-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.rank-state { display: flex; justify-content: flex-end; }
+.rank-claim { width: 84px; min-height: 34px; padding-left: 5px; padding-right: 5px; white-space: nowrap; font-size: 12px; }
+
+/* 9 张挑战卡：单列大卡，植物贴图放大到 148px */
+.challenge-center-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.challenge-center-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 22px;
+  min-width: 0;
+  min-height: 210px;
+  padding: 18px 22px 16px 20px;
+  border: 1px solid rgba(137, 111, 76, 0.16);
+  border-radius: 22px;
+  background: linear-gradient(102deg, var(--tone-soft) 0%, var(--card) 58%);
+  box-shadow: 0 10px 26px rgba(49, 60, 42, 0.07);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+.challenge-center-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+  background: linear-gradient(180deg, var(--tone), var(--tone-deep));
+  opacity: 0.78;
+}
+.challenge-center-card::after {
+  content: '';
+  position: absolute;
+  top: -100px;
+  right: -76px;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--tone) 0%, rgba(255, 255, 255, 0) 70%);
+  opacity: 0.10;
+  pointer-events: none;
+}
+.challenge-center-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--tone);
+  box-shadow: 0 16px 34px rgba(49, 60, 42, 0.10);
+}
+.challenge-center-card.is-ready {
+  border-color: var(--tone-deep);
+  box-shadow: 0 12px 30px rgba(126, 92, 38, 0.10), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+.challenge-center-card.is-done { opacity: 0.82; }
+.challenge-center-card.is-expired { opacity: 0.66; }
+.challenge-center-card.is-not-started {
+  filter: saturate(0.22);
+  opacity: 0.70;
+}
+.challenge-center-card.is-not-started:hover {
+  filter: saturate(0.32);
+  opacity: 0.88;
+}
+.challenge-center-progress-meta.is-not-started {
+  align-items: baseline;
+  justify-content: flex-start;
+}
+.challenge-state-strong {
+  font-size: 18px !important;
+  font-weight: 750 !important;
+  line-height: 1.15 !important;
+  letter-spacing: 0.02em;
+  color: #5d605b !important;
+}
+.challenge-state-strong + span { font-size: 12.5px; color: #767a75; }
+.challenge-center-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 176px;
+  padding: 16px 10px 34px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), var(--tone-soft));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 22px rgba(80, 75, 50, 0.08);
+  overflow: hidden;
+}
+.challenge-center-art-halo {
+  position: absolute;
+  width: 154px;
+  height: 154px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--tone) 0%, rgba(255, 255, 255, 0) 70%);
+  opacity: 0.42;
+  filter: blur(8px);
+}
+.challenge-center-art img {
+  position: relative;
+  z-index: 2;
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 16px rgba(55, 60, 45, 0.18)) drop-shadow(0 0 18px var(--tone));
+}
+.challenge-center-art-ico { position: relative; z-index: 2; color: var(--tone-deep); }
+.challenge-center-art-ico .ico { width: 62px; height: 62px; }
+.challenge-center-art-label {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  background: rgba(255, 255, 255, 0.80);
+  color: #5f4a30;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+.challenge-center-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 0;
+}
+.challenge-center-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+.challenge-center-title { min-width: 0; display: grid; gap: 6px; }
+.challenge-center-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--tone-deep);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.10em;
+}
+.challenge-center-kicker > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.challenge-center-card-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.64);
+  color: var(--tone-deep);
+}
+.challenge-center-card-icon .ico { width: 16px; height: 16px; }
+.challenge-center-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.challenge-center-desc {
+  margin: -4px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.challenge-claim-badge {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(227, 169, 66, 0.18);
+  color: #8b5b13;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.challenge-center-progress { display: grid; gap: 7px; }
+.challenge-center-progress .challenge-progress {
+  height: 7px;
+  background: rgba(72, 91, 66, 0.10);
+}
+.challenge-center-progress .challenge-progress i {
+  background: linear-gradient(90deg, var(--tone), var(--tone-deep));
+}
+.challenge-center-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.challenge-center-progress-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.challenge-center-progress-meta span:last-child { color: var(--text-3); text-align: right; }
+.challenge-center-reward-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.challenge-center-reward-row .is-final {
+  padding: 4px 9px;
+  border: 1px solid rgba(137, 111, 76, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--tone-deep);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.challenge-center-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(144, 160, 132, 0.18);
+}
+.challenge-center-card-foot span {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.challenge-center-card-foot .btn {
+  flex: 0 0 auto;
+  min-width: 110px;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+/* 详情弹窗：同样放大标题与每档奖励植物 */
+.challenge-detail-dialog {
+  width: min(820px, 95vw);
+  max-height: 88vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+}
+.challenge-detail-head {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 26px 30px 20px;
+  background:
+    radial-gradient(70% 120% at 0% 0%, rgba(203, 169, 103, 0.18), rgba(203, 169, 103, 0) 70%),
+    linear-gradient(180deg, #fffdf7 0%, #f8fbf5 100%);
+  border-bottom: 1px solid var(--line);
+}
+.challenge-detail-head .challenge-kicker {
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.17em;
+}
+.challenge-detail-head h3 {
+  margin: 0 0 6px;
+  font-size: 30px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.challenge-detail-head .challenge-summary {
+  max-width: 560px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.challenge-detail-head .challenge-summary.is-not-started {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.challenge-detail-dialog.is-not-started .challenge-detail-head {
+  background:
+    radial-gradient(70% 120% at 0% 0%, rgba(151, 151, 145, 0.14), rgba(151, 151, 145, 0) 70%),
+    linear-gradient(180deg, #fafaf8 0%, #f3f4f1 100%);
+}
+.challenge-detail-dialog.is-not-started .challenge-detail-body {
+  filter: saturate(0.24);
+  opacity: 0.84;
+}
+.challenge-detail-head-acts {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.challenge-detail-head-acts .challenge-close { position: static; }
+.challenge-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px 22px;
+  background: var(--bg);
+}
+.challenge-weekly-card {
+  padding: 17px 18px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(150, 124, 174, 0.24);
+  border-radius: 18px;
+  background: linear-gradient(110deg, rgba(252, 248, 255, 0.94), var(--card) 72%);
+}
+.challenge-weekly-card .challenge-section-head h3 { font-size: 20px; }
+.challenge-weekly-card > p {
+  margin: 9px 0 11px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.week-chip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.week-chip {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(149, 129, 167, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.52);
+}
+.week-chip.is-done { border-color: rgba(112, 148, 98, 0.24); background: rgba(244, 251, 242, 0.72); }
+.week-chip.is-current { box-shadow: inset 3px 0 0 rgba(146, 108, 177, 0.38); }
+.week-dot { width: 8px; height: 8px; border-radius: 50%; }
+.week-chip strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.week-chip span:last-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.challenge-content-card {
+  padding: 17px 18px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(105, 145, 111, 0.20);
+  border-radius: 18px;
+  background: linear-gradient(110deg, rgba(247, 252, 246, 0.96), var(--card) 72%);
+}
+.challenge-content-card .challenge-section-head h3 { font-size: 20px; }
+.challenge-content-text {
+  margin: 9px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.72;
+}
+.challenge-detail-tier-list { display: grid; gap: 10px; }
+.challenge-detail-tier {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.challenge-detail-tier.is-claimable {
+  border-color: rgba(188, 138, 50, 0.30);
+  background: linear-gradient(100deg, rgba(255, 249, 234, 0.95), var(--card) 66%);
+}
+.challenge-detail-tier-art {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
+  background: rgba(132, 160, 119, 0.10);
+  overflow: hidden;
+}
+.challenge-detail-tier-img { max-width: 58px; max-height: 58px; object-fit: contain; }
+.challenge-detail-tier-ico { display: grid; place-items: center; color: #a98a52; }
+.challenge-detail-tier-ico .ico { width: 26px; height: 26px; }
+.challenge-detail-tier-copy { min-width: 0; display: grid; gap: 3px; }
+.challenge-detail-tier-copy strong {
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text);
+}
+.challenge-detail-tier-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.challenge-detail-tier .btn { min-width: 96px; min-height: 36px; font-size: 12.5px; }
+.challenge-detail-body > .challenge-foot {
+  margin-top: 14px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  font-size: 12px;
+}
+
+@media (max-width: 820px) {
+  .challenge-center-dialog { width: 96vw; max-height: 92vh; }
+  .challenge-center-head { padding: 22px 22px 18px; }
+  .challenge-center-head h3 { font-size: 28px; }
+  .challenge-center-head .challenge-summary { font-size: 13px; }
+  .challenge-center-head-side {
+    position: static;
+    justify-content: flex-start;
+    margin-top: 12px;
+    max-width: none;
+  }
+  .challenge-center-head .challenge-close { position: absolute; top: 18px; right: 18px; }
+  .challenge-center-body { padding: 16px 16px 20px; }
+  .challenge-section-head { align-items: flex-start; }
+  .challenge-section-head h3 { font-size: 19px; }
+  .challenge-section-note { font-size: 11.5px; text-align: right; }
+  .challenge-pending-row { grid-template-columns: 76px minmax(0, 1fr); gap: 13px; padding: 12px; }
+  .challenge-pending-art,
+  .challenge-pending-gift { width: 76px; height: 76px; border-radius: 15px; }
+  .challenge-pending-art img { max-width: 68px; max-height: 68px; }
+  .challenge-pending-meta strong { font-size: 17px; }
+  .challenge-pending-action { grid-column: 2; justify-self: start; min-height: 36px; }
+  .challenge-rank-card { padding: 18px 16px 14px; border-radius: 20px; }
+  .challenge-rank-hero { grid-template-columns: minmax(0, 1fr) 128px; gap: 14px; }
+  .challenge-rank-copy h3 { font-size: 24px; }
+  .challenge-rank-value strong { font-size: 26px; }
+  .rank-feature { min-height: 150px; padding-bottom: 36px; }
+  .rank-bonus { align-items: flex-start; flex-direction: column; gap: 9px; }
+  .rank-bonus-btn { width: 100%; }
+  .rank-feature-art { width: 112px; height: 112px; }
+  .rank-feature-halo { width: 116px; height: 116px; }
+  .rank-list { grid-template-columns: minmax(0, 1fr); }
+  .rank-row { grid-template-columns: 34px 40px minmax(0, 1fr) 78px; gap: 8px; }
+  .rank-row-art { width: 38px; height: 38px; }
+  .rank-row-img { max-width: 36px; max-height: 36px; }
+  .rank-meta strong { font-size: 13px; }
+  .rank-meta span { font-size: 11px; }
+  .rank-claim { width: 76px; font-size: 11.5px; }
+  .challenge-center-card { grid-template-columns: 132px minmax(0, 1fr); gap: 16px; min-height: 180px; padding: 14px 16px 14px 15px; border-radius: 18px; }
+  .challenge-center-art { min-height: 148px; padding: 10px 8px 32px; border-radius: 15px; }
+  .challenge-center-art img { width: 122px; height: 122px; }
+  .challenge-center-art-halo { width: 126px; height: 126px; }
+  .challenge-center-art-label { left: 8px; right: 8px; bottom: 8px; font-size: 11.5px; }
+  .challenge-center-title strong { font-size: 19px; }
+  .challenge-claim-badge { font-size: 10.5px; padding: 4px 8px; }
+  .challenge-center-progress-meta span { font-size: 11.5px; }
+  .challenge-center-card-foot span { font-size: 12px; }
+  .challenge-center-card-foot .btn { min-width: 96px; min-height: 35px; font-size: 12px; }
+  .challenge-detail-dialog { width: 96vw; }
+  .challenge-detail-head { padding: 22px 20px 16px; }
+  .challenge-detail-head h3 { font-size: 25px; }
+  .challenge-detail-head-acts { position: static; margin-top: 12px; }
+  .challenge-detail-body { padding: 16px 16px 18px; }
+  .week-chip-list { grid-template-columns: minmax(0, 1fr); }
+  .challenge-detail-tier { grid-template-columns: 54px minmax(0, 1fr); gap: 12px; padding: 11px 12px; }
+  .challenge-detail-tier-art { width: 50px; height: 50px; border-radius: 12px; }
+  .challenge-detail-tier-img { max-width: 46px; max-height: 46px; }
+  .challenge-detail-tier .btn { grid-column: 2; justify-self: start; min-width: 88px; }
+}
+
+.seed-hero.is-challenge {
+  background: linear-gradient(120deg, #fbf7ff 0%, #ffffff 64%);
+}
+/* 挑战奖励植物：和蛋糕树区分，暖金色而不是紫色 */
+.seed-hero.is-reward {
+  background: linear-gradient(120deg, #fffaf0 0%, #ffffff 64%);
+}
+.challenge-dialog {
+  width: min(760px, 94vw);
+  max-height: 84vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.challenge-head {
+  position: relative;
+  padding: 20px 24px 16px;
+  background:
+    radial-gradient(70% 100% at 0% 0%, rgba(170, 138, 207, 0.20), rgba(170, 138, 207, 0) 70%),
+    linear-gradient(180deg, #fbf8ff 0%, #f7fbf5 100%);
+  border-bottom: 1px solid var(--line);
+}
+.challenge-kicker {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #7a5a9c;
+}
+.challenge-head h3 { margin: 0 0 5px; font-size: 21px; color: var(--text); }
+.challenge-summary { margin: 0; max-width: 620px; font-size: 12px; line-height: 1.7; color: var(--text-2); }
+.challenge-close { position: absolute; top: 14px; right: 14px; }
+.challenge-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 13px 18px;
+  background: var(--bg);
+}
+.challenge-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 112px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.challenge-item.is-ready {
+  border-color: rgba(122, 88, 164, 0.30);
+  background: linear-gradient(100deg, rgba(251, 247, 255, 0.95), var(--card) 65%);
+}
+.challenge-item.is-growing {
+  border-color: rgba(190, 140, 64, 0.38);
+  background: linear-gradient(100deg, rgba(255, 249, 235, 0.95), var(--card) 65%);
+}
+.challenge-item.is-done { opacity: 0.72; background: var(--card); }
+.challenge-item.is-locked { opacity: 0.78; }
+.challenge-art {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 11px;
+  background: rgba(129, 161, 123, 0.10);
+}
+.challenge-art img { max-width: 58px; max-height: 58px; object-fit: contain; }
+.challenge-body { min-width: 0; }
+.challenge-line { display: flex; align-items: center; gap: 8px; }
+.challenge-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--text); }
+.challenge-state {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(109, 133, 108, 0.10);
+  color: var(--text-3);
+  font-size: 9.5px;
+}
+.challenge-item.is-ready .challenge-state { color: #6b4c90; background: rgba(150, 118, 191, 0.14); }
+.challenge-item.is-growing .challenge-state { color: #8a5a17; background: rgba(224, 169, 72, 0.16); }
+.challenge-cond { margin: 4px 0 6px; font-size: 10.5px; color: var(--text-3); }
+.challenge-progress {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(91, 123, 88, 0.12);
+  overflow: hidden;
+}
+.challenge-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #bca4d8, #7a58a4);
+}
+.challenge-item.is-locked .challenge-progress i { background: linear-gradient(90deg, #c9d6c5, #94ab8d); }
+.challenge-days { margin: 5px 0 0; font-size: 10px; color: var(--text-3); }
+.challenge-side { display: flex; justify-content: flex-end; }
+.challenge-action { width: 112px; white-space: normal; line-height: 1.35; }
+.challenge-foot {
+  margin: 0;
+  padding: 11px 24px 13px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--text-3);
+}
+
+@media (max-width: 1120px) {
+  .garden-scene { height: clamp(300px, 32vw, 380px); }
+}
+
+@media (max-width: 720px) {
+  .garden-card { padding: 14px 14px 10px; }
+  .garden-head { flex-wrap: wrap; }
+  .garden-scene { height: 260px; }
+  .garden-empty { padding: 14px; }
+  .forest-gift-claim { width: 100%; justify-content: space-between; }
+  .forest-gift-hint { max-width: none; text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .garden-plant { animation: none; }
+}
+
+/* 花园分享图预览 */
+.garden-share-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  background: rgba(18, 32, 23, 0.52);
+  backdrop-filter: blur(4px);
+}
+.garden-share-panel {
+  width: min(960px, 92vw);
+  max-height: 92vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 24px 60px rgba(20, 40, 26, 0.28);
+}
+.garden-share-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.garden-share-panel-head h3 { margin: 0; font-size: 15px; color: var(--text); }
+.garden-share-panel-head p { margin: 4px 0 0; font-size: 11px; color: var(--text-3); }
+.garden-share-x {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.garden-share-x:hover { border-color: var(--brand-mid); color: var(--brand-deep); }
+.garden-share-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow: auto;
+  background: var(--bg-tint);
+  text-align: center;
+}
+.garden-share-preview img {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(20, 40, 26, 0.14);
+}
+.garden-share-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .garden-share-mask { padding: 12px; }
+  .garden-share-panel { width: 96vw; }
+  .garden-share-preview img { max-height: 52vh; }
+}
+
+
+/* ---------- 仙子挑战 ---------- */
+.challenge-fairy-card {
+  flex: 0 0 auto;
+  margin: 14px 0 16px;
+  padding: 18px 20px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(190, 143, 61, 0.34);
+  background:
+    radial-gradient(120% 150% at 88% 0%, rgba(255, 232, 177, 0.72) 0%, rgba(255, 244, 214, 0) 58%),
+    linear-gradient(135deg, #fff9ea 0%, #fffdf8 58%, #fff7e3 100%);
+  box-shadow: 0 14px 34px rgba(120, 86, 24, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.challenge-fairy-card.is-upcoming,
+.challenge-fairy-card.is-ended { filter: saturate(0.82); }
+.challenge-fairy-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+.challenge-fairy-copy { min-width: 0; flex: 1; }
+.challenge-fairy-kicker-row { display: flex; align-items: center; gap: 8px; }
+.challenge-fairy-kicker-row .challenge-section-kicker { color: #a57422; }
+.fairy-phase-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(190, 143, 61, 0.14);
+  color: #8a5d18;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.challenge-fairy-copy h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 5px 0 6px;
+  font-size: 20px;
+  color: #3c2c11;
+}
+.fairy-dates {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #a57422;
+}
+.challenge-fairy-desc {
+  margin: 0 0 10px;
+  max-width: 720px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #6c552c;
+}
+.challenge-fairy-today {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #6c552c;
+}
+.challenge-fairy-today strong { color: #7a521d; font-variant-numeric: tabular-nums; }
+.fairy-progress { background: rgba(190, 143, 61, 0.15); }
+.fairy-progress i { background: linear-gradient(90deg, #e3b45f, #b9822d); }
+.challenge-fairy-odds {
+  margin: 9px 0 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  color: #9a7b43;
+}
+.challenge-fairy-act {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding-top: 6px;
+}
+.fairy-draw-btn {
+  position: relative;
+  min-width: 158px;
+  height: 46px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: pointer;
+  color: #3f2b0b;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: linear-gradient(135deg, #f9df9c 0%, #e7b757 42%, #c9902f 100%);
+  box-shadow: 0 12px 26px rgba(164, 113, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.fairy-draw-btn:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px rgba(164, 113, 20, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  filter: brightness(1.03);
+}
+.fairy-draw-btn:not(:disabled):active { transform: translateY(0); }
+.fairy-draw-btn:disabled {
+  cursor: default;
+  color: #8d7a55;
+  background: linear-gradient(135deg, #f3e6c6 0%, #e6d4ad 100%);
+  box-shadow: inset 0 0 0 1px rgba(190, 143, 61, 0.22);
+}
+.fairy-draw-btn:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  top: -60%;
+  left: -40%;
+  width: 34%;
+  height: 220%;
+  transform: rotate(18deg);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0));
+  animation: fairyShine 2.8s ease-in-out infinite;
+}
+@keyframes fairyShine {
+  0%, 55% { left: -45%; }
+  85%, 100% { left: 115%; }
+}
+.fairy-act-note {
+  max-width: 180px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #9a7b43;
+}
+.fairy-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.fairy-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 112px;
+  padding: 8px 5px 7px;
+  border-radius: 12px;
+  border: 1px solid rgba(190, 143, 61, 0.16);
+  background: rgba(255, 255, 255, 0.62);
+  text-align: center;
+}
+.fairy-day img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 5px 7px rgba(120, 86, 24, 0.14));
+  margin-bottom: 1px;
+}
+.fairy-day-ico { display: grid; place-items: center; width: 54px; height: 54px; color: #b9852f; }
+.fairy-day-ico .ico { width: 24px; height: 24px; }
+.fairy-day-label { font-size: 10.5px; color: #9a7b43; letter-spacing: 0.04em; }
+.fairy-day-flower { font-size: 12.5px; color: #4a3717; }
+.fairy-day-state { font-size: 9.5px; line-height: 1.4; color: #a58a5c; }
+.fairy-day.is-today {
+  border-color: rgba(190, 143, 61, 0.68);
+  background: linear-gradient(180deg, #fff7e2 0%, #fffdf7 100%);
+  box-shadow: 0 0 0 2px rgba(231, 183, 87, 0.2);
+}
+.fairy-day.is-today .fairy-day-label { color: #8a5d18; font-weight: 600; }
+.fairy-day.is-ready { border-color: #d9a441; box-shadow: 0 0 0 2px rgba(217, 164, 65, 0.26), 0 8px 18px rgba(164, 113, 20, 0.12); }
+.fairy-day.is-ready .fairy-day-state { color: #8a5d18; font-weight: 600; }
+.fairy-day.is-drawn .fairy-day-state { color: #7d8d76; }
+.fairy-day.is-owned::after {
+  content: '✓';
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e7b757;
+  color: #3f2b0b;
+  font-size: 9px;
+  font-weight: 700;
+}
+.challenge-fairy-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(190, 143, 61, 0.24);
+  font-size: 10px;
+  line-height: 1.5;
+  color: #9a7b43;
+}
+
+/* 仙子抽奖结果弹窗 */
+.fairy-result-dialog {
+  background: linear-gradient(180deg, #fff7e4 0%, #fffdf8 46%);
+  border-color: rgba(190, 143, 61, 0.28);
+}
+.fairy-head-ico {
+  color: #8a5d18;
+  background: linear-gradient(135deg, #fbe8b6, #f2d18a);
+  box-shadow: inset 0 0 0 1px rgba(190, 143, 61, 0.24);
+}
+.fairy-kicker { color: #a57422; }
+.fairy-result-art {
+  background: radial-gradient(circle at 50% 44%, rgba(251, 232, 182, 0.95), rgba(255, 250, 238, 0.42) 64%, transparent 78%);
+}
+.fairy-result-box {
+  color: #b9852f;
+  background: radial-gradient(circle, rgba(251, 232, 182, 0.9), rgba(255, 250, 238, 0.2) 70%);
+}
+.fairy-result-dialog .gift-desc {
+  background: rgba(249, 224, 166, 0.46);
+  color: #6c552c;
+}
+.fairy-tag { background: #f8e6b8; color: #7a521d; }

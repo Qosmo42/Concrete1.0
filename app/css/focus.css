@@ -1,0 +1,805 @@
+/* 专注模式：挑战中心式柔光纸面 + 立在暖光里的植物 + 底部超大倒计时 */
+.focus-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #dfeadf;
+  transition: opacity 0.36s ease, visibility 0.36s ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.focus-mode[data-open="1"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+html.is-focus-mode,
+html.is-focus-mode body {
+  overflow: hidden;
+}
+
+/* ---------- 场景背景 ----------
+   四张横版插画铺底，两层 img 交叉淡入；上面压一层缓慢呼吸的光斑和浮尘，
+   再用 scrim 压住上下两端，保证文字在任何底色上都读得清。 */
+.focus-mode {
+  /* 默认按“草地晨光”配色；data-scene 会整组覆盖 */
+  --fm-ink: #2c4735;
+  --fm-ink-soft: rgba(44, 71, 53, 0.78);
+  --fm-accent: #9a7439;
+  --fm-dot: #5f8a67;
+  --fm-veil-top: rgba(255, 255, 255, 0.22);
+  --fm-veil-bottom: rgba(44, 74, 46, 0.22);
+  --fm-clock-glow: rgba(255, 252, 232, 0.68);
+  --fm-glow-tone: 255, 249, 214;
+  --fm-mote: 255, 252, 226;
+  --fm-patch: 255, 247, 200;
+  --fm-ground: 40, 62, 42;
+  --fm-scene-base: #cfdcc8;
+}
+
+.focus-mode[data-scene="meadow"] {
+  --fm-ink: #2c4735;
+  --fm-ink-soft: rgba(44, 71, 53, 0.78);
+  --fm-accent: #9a7439;
+  --fm-dot: #5f8a67;
+  --fm-veil-top: rgba(255, 255, 255, 0.20);
+  --fm-veil-bottom: rgba(44, 74, 46, 0.24);
+  --fm-clock-glow: rgba(255, 252, 232, 0.70);
+  --fm-glow-tone: 255, 249, 214;
+  --fm-mote: 255, 252, 226;
+  --fm-patch: 255, 247, 200;
+  --fm-ground: 40, 62, 42;
+  --fm-scene-base: #b9d2ac;
+}
+
+.focus-mode[data-scene="pond"] {
+  --fm-ink: #3d4a24;
+  --fm-ink-soft: rgba(61, 74, 36, 0.80);
+  --fm-accent: #9c6f2c;
+  --fm-dot: #7d9450;
+  --fm-veil-top: rgba(255, 251, 222, 0.24);
+  --fm-veil-bottom: rgba(96, 92, 44, 0.20);
+  --fm-clock-glow: rgba(255, 251, 220, 0.72);
+  --fm-glow-tone: 255, 246, 196;
+  --fm-mote: 255, 248, 196;
+  --fm-patch: 255, 247, 190;
+  --fm-ground: 78, 70, 38;
+  --fm-scene-base: #dfe5a8;
+}
+
+.focus-mode[data-scene="underwater"] {
+  --fm-ink: #eef8ff;
+  --fm-ink-soft: rgba(226, 242, 255, 0.82);
+  --fm-accent: #b9dcf5;
+  --fm-dot: #a9d9f0;
+  --fm-veil-top: rgba(5, 44, 84, 0.34);
+  --fm-veil-bottom: rgba(3, 24, 50, 0.46);
+  --fm-clock-glow: rgba(150, 215, 255, 0.40);
+  --fm-glow-tone: 214, 244, 255;
+  --fm-mote: 214, 244, 255;
+  --fm-patch: 200, 238, 255;
+  --fm-ground: 4, 30, 58;
+  --fm-scene-base: #2f7ab0;
+}
+
+.focus-mode[data-scene="snow"] {
+  --fm-ink: #33506b;
+  --fm-ink-soft: rgba(51, 80, 107, 0.80);
+  --fm-accent: #6d86a6;
+  --fm-dot: #8fa8c4;
+  --fm-veil-top: rgba(255, 255, 255, 0.22);
+  --fm-veil-bottom: rgba(122, 150, 186, 0.24);
+  --fm-clock-glow: rgba(255, 255, 255, 0.82);
+  --fm-glow-tone: 236, 246, 255;
+  --fm-mote: 255, 255, 255;
+  --fm-patch: 235, 246, 255;
+  --fm-ground: 78, 104, 138;
+  --fm-scene-base: #c3d3ea;
+}
+
+.fm-scenes {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--fm-scene-base);
+  transition: background-color 0.9s ease;
+}
+
+/* 场景图：缓慢推近，避免一整张死画面 */
+.fm-scene {
+  position: absolute;
+  inset: -2%;
+  z-index: 1;
+  width: 104%;
+  height: 104%;
+  object-fit: cover;
+  object-position: center 58%;
+  opacity: 0;
+  transform-origin: 50% 64%;
+  transition: opacity 1.05s ease;
+  will-change: opacity, transform;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  backface-visibility: hidden;
+}
+.fm-scene.is-on {
+  opacity: 1;
+  animation: fmSceneBreathe 52s ease-in-out infinite alternate;
+}
+/* 新图刚铺到下层时先别过渡，避免和旧图的淡出叠成两层半透明 */
+.fm-scene.is-snap { transition: none; }
+/* 呼吸幅度压到很小：原来 1.005→1.045 会把圆心推走约 40px，
+   植物站着不动，看起来就像根部又跑到圈上沿去了 */
+@keyframes fmSceneBreathe {
+  0% { transform: scale(1.004) translate3d(0, 0, 0); }
+  100% { transform: scale(1.014) translate3d(-0.15%, -0.2%, 0); }
+}
+
+/* 光影层：一团跟着画面光池呼吸的柔光 + 缓慢上浮的浮尘 */
+.fm-light {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fm-light-patch {
+  position: absolute;
+  left: var(--lx, 48%);
+  top: var(--ly, 62%);
+  width: 54vw;
+  height: 32vw;
+  max-width: 1400px;
+  max-height: 820px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse at 50% 50%,
+    rgba(var(--fm-patch), 0.26) 0%,
+    rgba(var(--fm-patch), 0.11) 40%,
+    rgba(var(--fm-patch), 0) 72%);
+  filter: blur(20px);
+  animation: fmPatchBreath 14s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+@keyframes fmPatchBreath {
+  0% { opacity: 0.5; transform: translate(-51%, -49%) scale(0.97); }
+  100% { opacity: 0.92; transform: translate(-48%, -53%) scale(1.06); }
+}
+/* 光斑跟着各张背景自己的亮处走（宽幅版四张的坑位不再统一） */
+.focus-mode[data-scene="meadow"] .fm-light-patch { --lx: 50%; --ly: 57%; }
+.focus-mode[data-scene="underwater"] .fm-light-patch { --lx: 50%; --ly: 56%; width: 46vw; height: 26vw; }
+.focus-mode[data-scene="snow"] .fm-light-patch { --lx: 50%; --ly: 52%; width: 46vw; height: 26vw; }
+/* 草塘本身没有光池，只留极淡的一层，避免盖掉草纹 */
+.focus-mode[data-scene="pond"] .fm-light-patch { opacity: 0.2; --lx: 50%; --ly: 47%; animation-duration: 18s; }
+
+/* 立绘站位固定：四套背景共用同一个位置（草地晨光那套），换背景时植物原地不动 */
+
+.fm-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fm-mote {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(var(--fm-mote), 0.95) 0%,
+    rgba(var(--fm-mote), 0.45) 44%,
+    rgba(var(--fm-mote), 0) 74%);
+  filter: blur(0.6px);
+  opacity: 0;
+  animation-name: fmMoteRise;
+  animation-duration: var(--dur, 20s);
+  animation-delay: var(--delay, 0s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+@keyframes fmMoteRise {
+  0% { transform: translate3d(0, 0, 0) scale(0.7); opacity: 0; }
+  10% { opacity: var(--o, 0.45); }
+  72% { opacity: var(--o, 0.45); }
+  100% { transform: translate3d(var(--dx, 12px), -44vh, 0) scale(1.18); opacity: 0; }
+}
+@keyframes fmMoteFall {
+  0% { transform: translate3d(0, -8vh, 0) scale(0.8); opacity: 0; }
+  14% { opacity: var(--o, 0.6); }
+  78% { opacity: var(--o, 0.6); }
+  100% { transform: translate3d(var(--dx, -16px), 44vh, 0) scale(1.05); opacity: 0; }
+}
+.focus-mode[data-scene="snow"] .fm-mote { animation-name: fmMoteFall; }
+.focus-mode[data-scene="underwater"] .fm-mote { filter: blur(0.4px); }
+/* 近处的大颗浮尘：稍微虚一点、慢一点，做出前后层次 */
+.fm-mote.is-near { filter: blur(1.6px); animation-duration: calc(var(--dur, 20s) * 1.35); }
+
+/* 遮罩：压住顶部和底部，给标题、计时留对比；中间一片很淡的提亮，衬出植物 */
+.fm-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, var(--fm-veil-top) 0%, rgba(255, 255, 255, 0) 24%),
+    linear-gradient(0deg, var(--fm-veil-bottom) 0%, rgba(0, 0, 0, 0) 32%),
+    radial-gradient(ellipse 62% 42% at 50% 66%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 72%);
+  transition: background 0.9s ease;
+}
+.focus-mode[data-scene="underwater"] .fm-veil {
+  background:
+    linear-gradient(180deg, var(--fm-veil-top) 0%, rgba(0, 0, 0, 0) 26%),
+    linear-gradient(0deg, var(--fm-veil-bottom) 0%, rgba(0, 0, 0, 0) 38%),
+    radial-gradient(ellipse 60% 40% at 50% 68%, rgba(210, 240, 255, 0.14), rgba(210, 240, 255, 0) 72%);
+}
+
+.fm-main {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: clamp(16px, 3vh, 34px) clamp(20px, 3.6vw, 64px) clamp(18px, 3.6vh, 46px);
+}
+
+/* ---------- 顶部 ---------- */
+.fm-top {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.fm-top-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 1px;
+}
+.fm-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-width: min(72vw, 680px);
+  padding: 2px 2px 0;
+  color: var(--fm-ink-soft);
+  font-size: 12.5px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.35);
+  transition: color 0.26s ease;
+}
+.fm-tag:empty { display: none; }
+.fm-tag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fm-dot);
+  box-shadow: 0 0 0 3px rgba(95, 138, 103, 0.14);
+  transition: background 0.9s ease;
+}
+.fm-tag-kind { opacity: 0.82; }
+.fm-tag-sep { opacity: 0.45; }
+.fm-tag-plant { font-weight: 600; letter-spacing: 0.02em; }
+.fm-tag-stage,
+.fm-tag-min { opacity: 0.78; }
+.fm-tag-min { padding-left: 8px; border-left: 1px solid rgba(75, 97, 79, 0.24); }
+
+.fm-top-right {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.fm-task {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  max-width: min(62vw, 720px);
+  padding: 0 0 0 2px;
+  color: var(--fm-ink);
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.3);
+  transition: color 0.26s ease;
+}
+.fm-task[hidden] { display: none; }
+.fm-task-label {
+  flex: none;
+  color: var(--fm-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  transition: color 0.26s ease;
+}
+.fm-task-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* 草地晨光 / 草塘暖阳的底色偏绿，左上角任务和状态信息改用白字，压一层深色柔光保证可读。 */
+.focus-mode[data-scene="meadow"] .fm-task,
+.focus-mode[data-scene="pond"] .fm-task,
+.focus-mode[data-scene="meadow"] .fm-tag,
+.focus-mode[data-scene="pond"] .fm-tag {
+  color: #fff;
+  text-shadow: 0 1px 10px rgba(22, 46, 28, 0.38), 0 1px 2px rgba(18, 38, 24, 0.26);
+}
+.focus-mode[data-scene="meadow"] .fm-task-label,
+.focus-mode[data-scene="pond"] .fm-task-label {
+  color: rgba(255, 255, 255, 0.94);
+}
+.focus-mode[data-scene="meadow"] .fm-tag-min,
+.focus-mode[data-scene="pond"] .fm-tag-min {
+  border-left-color: rgba(255, 255, 255, 0.34);
+}
+
+.fm-top-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.fm-exit,
+.fm-full,
+.fm-bg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(106, 125, 103, 0.26);
+  background: rgba(255, 253, 246, 0.66);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(82, 101, 80, 0.08);
+  color: #436049;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+.fm-exit svg,
+.fm-full svg,
+.fm-bg svg { width: 17px; height: 17px; }
+.fm-exit:hover,
+.fm-full:hover,
+.fm-bg:hover { background: rgba(255, 255, 255, 0.9); transform: scale(1.04); }
+.fm-exit:hover { transform: rotate(90deg); }
+.fm-full.is-on { background: rgba(255, 255, 255, 0.9); }
+.fm-bg.is-on { background: rgba(255, 255, 255, 0.94); box-shadow: 0 8px 22px rgba(82, 101, 80, 0.16); }
+
+/* ---------- 背景切换面板 ---------- */
+.fm-scene-picker {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  width: min(352px, 84vw);
+  padding: 11px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 253, 246, 0.9);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(18px) saturate(1.08);
+  box-shadow: 0 20px 46px rgba(44, 64, 46, 0.18);
+  animation: fmPickerIn 0.18s ease both;
+}
+.fm-scene-picker[hidden] { display: none; }
+@keyframes fmPickerIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.fm-scene-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.fm-scene-opt:focus-visible { outline: 2px solid #3f6b4b; outline-offset: 3px; }
+.fm-scene-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center 58%;
+  box-shadow: inset 0 0 0 1px rgba(40, 60, 44, 0.10);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+.fm-scene-opt:hover .fm-scene-thumb { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgba(40, 60, 44, 0.16), 0 6px 14px rgba(44, 64, 46, 0.14); }
+.fm-scene-opt.is-on .fm-scene-thumb { box-shadow: 0 0 0 2px #3f6b4b, 0 8px 18px rgba(43, 76, 53, 0.22); }
+.fm-scene-name {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: #3c5442;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.fm-scene-opt.is-on .fm-scene-name { font-weight: 700; color: #2f4b37; }
+
+/* ---------- 舞台 ---------- */
+.fm-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+  padding-bottom: clamp(4px, 1.4vh, 16px);
+}
+.fm-glow {
+  position: absolute;
+  left: 50%;
+  /* 光池中心要和背景图里那块圆形草地对齐，所以从底边往上抬一点 */
+  bottom: 2%;
+  /* 光池：只占脚下不大一块，别让亮圈抢走立绘 */
+  width: min(52vh, 500px);
+  height: 21%;
+  transform: translateX(-50%);
+  transition: background 0.9s ease;
+  background: radial-gradient(ellipse at 50% 52%,
+    rgba(var(--fm-glow-tone), 0.58) 0%,
+    rgba(var(--fm-glow-tone), 0.24) 38%,
+    rgba(var(--fm-glow-tone), 0) 74%);
+  filter: blur(13px);
+  pointer-events: none;
+  animation: fmPlantGlow 11s ease-in-out infinite alternate;
+}
+@keyframes fmPlantGlow {
+  0% { opacity: 0.62; }
+  100% { opacity: 0.95; }
+}
+.fm-art-stack {
+  position: relative;
+  z-index: 2;
+  /* 立绘整体比早先放大 1.5 倍；底边位置不变，所以根部仍落在同一片光池上。
+     树按这个尺寸走；花草再缩到 1/1.5，让「花草的 1.5 倍」正好等于树。 */
+  --art-w: min(45vh, 417px);
+  --art-h: 60vh;
+  width: var(--art-w);
+  max-width: 60vw;
+  height: 100%;
+  max-height: var(--art-h);
+  /* 立绘站进背景光池的中心：四套背景共用这一个位置，换背景时不跟着挪。
+     基准是「可见底边正好压在圆心上」；用户要立绘再往上一点，先抬 1.8vh，
+     再按反馈补 4px（定值，不跟着窗口缩放）。 */
+  margin-bottom: calc(clamp(45px, 10vh, 150px) + 4px);
+}
+/* 花草比树小一档：花草的 1.5 倍正好等于树的尺寸（417 / 1.5 ≈ 278，60vh / 1.5 = 40vh），
+   根部仍落在同一条地面线、同一片光池中心，所以小一号不会显得悬空 */
+.focus-mode[data-art-kind="flower"] .fm-art-stack {
+  --art-w: min(30vh, 278px);
+  --art-h: 40vh;
+  max-width: 45vw;
+}
+/* 光池和接触阴影也跟着小一档，不然小立绘配大光圈，比例会飘 */
+.focus-mode[data-art-kind="flower"] .fm-glow {
+  width: min(35vh, 334px);
+}
+/* 立绘脚下的土地层：素材是一块椭圆土台贴片（每套背景一张），
+   垫在立绘和接触阴影下面，左右比立绘略宽，让植物有实实在在的落脚点 */
+.fm-land {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: 0;
+  width: 72%;
+  max-width: none;
+  transform: translate(-50%, 50%);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  opacity: 0.95;
+  /* 贴片本身很淡，给一点贴地的投影，不然浅色背景上完全读不出来 */
+  filter: drop-shadow(0 9px 14px rgba(84, 66, 34, 0.34));
+}
+/* 花草立绘虽然小一档，但土地贴片要和树木一样大：按树木立绘 72% 的宽度取定值，
+   不再跟着花草 stack 一起缩，免得同一片背景换花草时土台突然变小 */
+.focus-mode[data-art-kind="flower"] .fm-land {
+  width: min(32.4vh, 300px);
+}
+/* 植物脚下的一小块土：椭圆土台 + 一点点青苔边，让立绘不再悬空 */
+.fm-ground {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: -1%;
+  width: 68%;
+  height: 13%;
+  max-height: 56px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.fm-ground-bed {
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  bottom: 0;
+  height: 66%;
+  border-radius: 50% 50% 46% 54% / 56% 58% 42% 44%;
+  background:
+    radial-gradient(circle at 30% 62%, rgba(116, 84, 51, 0.3) 0 2px, rgba(116, 84, 51, 0) 3px),
+    radial-gradient(circle at 68% 70%, rgba(116, 84, 51, 0.24) 0 2px, rgba(116, 84, 51, 0) 3px),
+    radial-gradient(circle at 48% 48%, rgba(116, 84, 51, 0.2) 0 1.5px, rgba(116, 84, 51, 0) 2.5px),
+    radial-gradient(ellipse at 50% 48%, #c3a074 0%, #b08a5d 46%, #947049 78%, rgba(148, 112, 73, 0.18) 100%);
+  filter: blur(1.4px);
+  box-shadow: 0 10px 18px rgba(84, 63, 37, 0.12);
+  transition: background 0.6s ease, opacity 0.6s ease;
+}
+/* 有场景图时不再画一块写实泥土，只留一团贴着地面的接触阴影，四套底色都能用 */
+.focus-mode[data-scene] .fm-ground-bed {
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 58%,
+    rgba(var(--fm-ground), 0.34) 0%,
+    rgba(var(--fm-ground), 0.18) 46%,
+    rgba(var(--fm-ground), 0) 76%);
+  box-shadow: none;
+  filter: blur(4px);
+  opacity: 0.9;
+}
+.focus-mode[data-scene] .fm-ground-grass { display: none; }
+.fm-ground-grass {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: 3%;
+  height: 34%;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 18% 78%, rgba(108, 143, 88, 0.42) 0%, rgba(108, 143, 88, 0) 44%),
+    radial-gradient(ellipse at 82% 74%, rgba(108, 143, 88, 0.36) 0%, rgba(108, 143, 88, 0) 40%),
+    radial-gradient(ellipse at 50% 100%,
+      rgba(108, 143, 88, 0.58) 0%,
+      rgba(108, 143, 88, 0.26) 46%,
+      rgba(108, 143, 88, 0) 76%);
+  filter: blur(2px);
+  opacity: 0.78;
+}
+/* 立绘的摆动层：和小森林里一样按正弦取姿态、7.8s 一轮、linear 连接，
+   振幅按这里大得多的立绘等比放大。换图/换阶段只动里面的 .fm-art，
+   摆动层本身不重建，所以动画是连续的一直在摆，不会被刷新打断。 */
+.fm-art-sway {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform-origin: 50% 94%;
+  animation: fmPlantSway 7.8s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+@keyframes fmPlantSway {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  5% { transform: translate3d(1px, -0.1px, 0) rotate(0.22deg); }
+  10% { transform: translate3d(1.9px, -0.45px, 0) rotate(0.42deg); }
+  15% { transform: translate3d(2.6px, -1px, 0) rotate(0.57deg); }
+  20% { transform: translate3d(3px, -1.7px, 0) rotate(0.68deg); }
+  25% { transform: translate3d(3.2px, -2.5px, 0) rotate(0.72deg); }
+  30% { transform: translate3d(3px, -3.3px, 0) rotate(0.68deg); }
+  35% { transform: translate3d(2.6px, -4px, 0) rotate(0.57deg); }
+  40% { transform: translate3d(1.9px, -4.55px, 0) rotate(0.42deg); }
+  45% { transform: translate3d(1px, -4.9px, 0) rotate(0.22deg); }
+  50% { transform: translate3d(0, -5px, 0) rotate(0deg); }
+  55% { transform: translate3d(-1px, -4.9px, 0) rotate(-0.22deg); }
+  60% { transform: translate3d(-1.9px, -4.55px, 0) rotate(-0.42deg); }
+  65% { transform: translate3d(-2.6px, -4px, 0) rotate(-0.57deg); }
+  70% { transform: translate3d(-3px, -3.3px, 0) rotate(-0.68deg); }
+  75% { transform: translate3d(-3.2px, -2.5px, 0) rotate(-0.72deg); }
+  80% { transform: translate3d(-3px, -1.7px, 0) rotate(-0.68deg); }
+  85% { transform: translate3d(-2.6px, -1px, 0) rotate(-0.57deg); }
+  90% { transform: translate3d(-1.9px, -0.45px, 0) rotate(-0.42deg); }
+  95% { transform: translate3d(-1px, -0.1px, 0) rotate(-0.22deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+/* 花园里关掉摇摆时，这里也停在当下姿态，不是弹回去 */
+.focus-mode.is-motion-off .fm-art-sway {
+  animation-play-state: paused;
+}
+/* 素材底部留白补偿：每张立绘按自己的透明留白往下压，可见底边统一落在地面线 */
+.fm-art-shift {
+  position: absolute;
+  inset: 0;
+  transform: translate3d(0, var(--art-shift, 0px), 0);
+}
+.fm-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transform-origin: 50% 94%;
+  will-change: transform, opacity, filter;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.fm-art[src=""] { opacity: 0; }
+.fm-art:not([src]) { visibility: hidden; }
+.fm-art.is-before {
+  transform: scale(0.8) translateY(2%);
+  opacity: 0;
+  filter: blur(5px);
+  transition: none;
+}
+.fm-art.is-leaving {
+  transform: scale(1.34) translateY(-1.5%);
+  opacity: 0;
+  filter: blur(6px) saturate(1.06);
+  transition: transform 0.7s cubic-bezier(0.22, 0.7, 0.2, 1), opacity 0.62s ease, filter 0.62s ease;
+}
+.fm-art.is-entering {
+  animation: fm-art-in 0.72s cubic-bezier(0.2, 0.7, 0.2, 1) 0.14s both;
+}
+@keyframes fm-art-in {
+  from { transform: scale(0.8) translateY(2%); opacity: 0; filter: blur(5px); }
+  to { transform: scale(1) translateY(0); opacity: 1; filter: blur(0); }
+}
+
+/* 没有在种的植物时：一行字压在舞台底部居中，正好落在时钟正上方 */
+.fm-empty {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 6vw clamp(8px, 2vh, 26px);
+  pointer-events: none;
+  text-align: center;
+  color: var(--fm-ink);
+  transition: color 0.26s ease;
+}
+.fm-empty[hidden] { display: none; }
+.fm-empty-line {
+  margin: 0;
+  max-width: min(74vw, 560px);
+  font-size: clamp(13.5px, 1.8vh, 17px);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+  /* 这一行贴着时钟上沿：四套背景的下半部都偏深，统一用浅色字 + 深色外晕才压得住 */
+  color: rgba(24, 44, 32, 0.9);
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.72), 0 0 30px rgba(255, 255, 255, 0.46);
+}
+/* 海底顶部偏蓝，墨色再压深一点 */
+.focus-mode[data-scene="underwater"] .fm-empty-line {
+  color: #0d3457;
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.5), 0 0 30px rgba(255, 255, 255, 0.3);
+}
+
+/* ---------- 计时与按钮 ---------- */
+.fm-clock-zone {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: clamp(2px, 1vh, 10px);
+}
+.fm-clock {
+  font-family: inherit;
+  font-size: clamp(58px, 13.2vh, 148px);
+  font-weight: 250;
+  line-height: 0.92;
+  letter-spacing: 0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fm-ink);
+  text-shadow:
+    0 2px 22px var(--fm-clock-glow),
+    0 0 64px var(--fm-clock-glow);
+  text-align: center;
+  white-space: nowrap;
+  transition: color 0.26s ease, text-shadow 0.26s ease;
+}
+.fm-sub {
+  margin: 10px 0 0;
+  min-height: 16px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--fm-ink-soft);
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.28);
+  transition: color 0.26s ease;
+}
+.fm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: clamp(12px, 2.2vh, 24px);
+  min-height: 42px;
+}
+.fm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(79, 102, 79, 0.24);
+  background: rgba(255, 253, 246, 0.66);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(82, 101, 80, 0.08);
+  color: #36523f;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+.fm-btn[hidden] { display: none; }
+.fm-btn:hover { background: rgba(255, 255, 255, 0.94); transform: translateY(-1px); }
+.fm-btn.is-primary {
+  border-color: transparent;
+  background: #3f6b4b;
+  color: #fffdf7;
+  box-shadow: 0 10px 28px rgba(43, 76, 53, 0.22);
+}
+.fm-btn.is-primary:hover { background: #355c40; }
+.fm-btn-ico { display: inline-flex; width: 15px; height: 15px; }
+.fm-btn-ico svg { width: 15px; height: 15px; }
+
+/* 窗口很矮时（比如分屏）压一压字号，别把立绘挤没 */
+@media (max-height: 620px) {
+  .fm-clock { font-size: clamp(46px, 11.5vh, 96px); }
+  .fm-art-stack { --art-w: min(45vh, 375px); --art-h: 57vh; }
+  .focus-mode[data-art-kind="flower"] .fm-art-stack { --art-w: min(30vh, 250px); --art-h: 38vh; }
+  .focus-mode[data-art-kind="flower"] .fm-land { width: min(32.4vh, 270px); }
+  .fm-actions { margin-top: 10px; }
+  .fm-sub { margin-top: 6px; }
+}
+/* 窗口很窄时 */
+@media (max-width: 620px) {
+  .fm-tag-min { display: none; }
+  .fm-art-stack { --art-w: 60vw; max-width: none; --art-h: 57vh; }
+  .focus-mode[data-art-kind="flower"] .fm-art-stack { --art-w: 40vw; --art-h: 38vh; }
+  .focus-mode[data-art-kind="flower"] .fm-land { width: 43.2vw; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-mode { transition: none; }
+  .fm-art.is-entering { animation-duration: 0.01s; animation-delay: 0s; }
+  .fm-art.is-leaving { transition-duration: 0.01s; }
+  .fm-exit:hover { transform: none; }
+  .fm-scene { transition-duration: 0.01s; }
+  .fm-scene.is-on,
+  .fm-mote,
+  .fm-light-patch,
+  .fm-glow { animation: none; }
+  .fm-mote { opacity: 0.35; }
+  .fm-scene-picker { animation: none; }
+  .fm-art-sway { animation: none; }
+}
+
+
+
+
+
+
