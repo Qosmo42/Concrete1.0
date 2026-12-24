@@ -1,0 +1,93 @@
+import type { PipelineCache } from './pipeline_cache.ts';
+
+export type GpuBackendKind = 'webgpu' | 'webgl2';
+export type AstcRecompressMode = 'off' | 'bc3' | 'bc7';
+export type BcnEncodeFn = (
+  mode: 'bc3' | 'bc7',
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+) => Uint8Array | null;
+
+export interface VideoCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GpuExecutorStats {
+  backend: GpuBackendKind;
+  initialized: boolean;
+  adapterDescription: string;
+  canvasFormat: string;
+  supportsBc: boolean;
+  supportsAstc: boolean;
+  frameCount: number;
+  drawsLastFrame: number;
+  totalDraws: number;
+  packetsLastStream: number;
+  bufferPools: number;
+  textures: number;
+  samplers: number;
+  shaders: number;
+  renderPipelines: number;
+  computePipelines: number;
+  lastError: string | null;
+}
+
+export interface GpuSyncCallback {
+  (syncId: number, value: bigint): void;
+}
+
+export interface GpuErrorCallback {
+  (message: string): void;
+}
+
+export interface GpuExecutor {
+  readonly backend: GpuBackendKind;
+  readonly isReady: boolean;
+  setErrorCallback(onError: GpuErrorCallback | null): void;
+  initialize(): Promise<GpuExecutorStats>;
+  ensureDeviceReady(): Promise<boolean>;
+  setActiveSlot(slotId: string): void;
+  setForegroundSlot(slotId: string): void;
+  setPartialSlot(slotId: string | null, visible: boolean): void;
+  setOverlaySlot(slotId: string | null, visible: boolean): void;
+  setAstcRecompression(mode: AstcRecompressMode, encoder: BcnEncodeFn | null): void;
+  attachPipelineCache?(slotId: string, cache: PipelineCache): Promise<number>;
+  resetSlot(slotId: string): void;
+  compositeNow(): void;
+  resetGuestResources(): void;
+  getStats(): GpuExecutorStats;
+  executeStream(
+    streamBuffer: ArrayBufferLike,
+    guestRam: Uint8Array,
+    byteOffset?: number,
+    byteLength?: number,
+  ): number;
+  blitExternalVideoFrame(
+    dstTexId: number,
+    frame: VideoFrame,
+    crop: VideoCropRect,
+    dstWidth: number,
+    dstHeight: number,
+  ): boolean;
+  readbackTexture(
+    slotId: string,
+    texId: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    mipLevel: number,
+    arrayLayer: number,
+  ): Promise<Uint8Array | null>;
+  capturePresentedFrameRgba(
+    slotId: string,
+    width?: number,
+    height?: number,
+  ): Promise<Uint8Array | null>;
+  runSelfTest(phaseRadians?: number): GpuExecutorStats;
+  destroy(): void;
+}
