@@ -1,0 +1,35 @@
+#!/bin/sh
+# macshell-start (niri port): starts MacShell, restarts it if it crashes, gives up after 5 fast crashes.
+#   macshell-start [ConfigName]      default: MacShell
+# The hyprctl shim (~/.config/quickshell/MacShell/compat) is put first on the shell's PATH only.
+# Your own environment variables go in ~/.config/macshell/env   (for example: export QS_ICON_THEME=Papirus)
+NAME="${1:-MacShell}"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/macshell"
+LOG="$STATE/$NAME.log"
+mkdir -p "$STATE"
+[ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ] && mv -f "$LOG" "$LOG.old"
+log() { printf '%s macshell-start: %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+
+if pgrep -u "$(id -u)" -f "(^|/)(qs|quickshell)( .*)? (-c|--config) $NAME( |\$)" >/dev/null 2>&1; then exit 0; fi
+
+PATH="$CONF/quickshell/$NAME/compat:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"; export PATH
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+if [ -z "${QS_ICON_THEME:-}" ] && [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+    t=$(sed -n 's/^gtk-icon-theme-name *= *//p' "$CONF/gtk-3.0/settings.ini" 2>/dev/null | head -n1)
+    [ -n "$t" ] && export QS_ICON_THEME="$t"
+fi
+[ -f "$CONF/macshell/env" ] && { set -a; . "$CONF/macshell/env"; set +a; }
+
+fails=0
+while :; do
+    start=$(date +%s)
+    log "starting qs -c $NAME"
+    qs -c "$NAME" >> "$LOG" 2>&1
+    code=$?
+    [ "$code" -eq 0 ] && { log "exited normally"; exit 0; }
+    if [ $(( $(date +%s) - start )) -lt 10 ]; then fails=$((fails + 1)); else fails=0; fi
+    log "crashed (exit $code), fast fails: $fails"
+    [ "$fails" -ge 5 ] && { log "giving up"; notify-send "MacShell" "keeps crashing, see $LOG" 2>/dev/null; exit 1; }
+    sleep 1
+done

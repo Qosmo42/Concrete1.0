@@ -1,0 +1,45 @@
+// MacShell on niri: keybinds and rules (https://github.com/0-ss/MacShell, port: macshell-niri).
+// Included at the END of config.kdl, so a bind here replaces one of yours on the same key. Edit freely.
+
+spawn-at-startup "~/.local/bin/macshell-start"
+
+binds {
+    Mod+Space        hotkey-overlay-title="Spotlight" { spawn-sh "qs -c MacShell ipc call spotlight toggle"; }
+    Mod+Alt+V        hotkey-overlay-title="Clipboard history" { spawn-sh "qs -c MacShell ipc call spotlight clipboard"; }
+    Mod+Semicolon    hotkey-overlay-title="Emoji" { spawn-sh "qs -c MacShell ipc call spotlight emoji"; }
+    Mod+Alt+C        hotkey-overlay-title="Control Center" { spawn-sh "qs -c MacShell ipc call controlcenter toggle"; }
+    Mod+Z            hotkey-overlay-title="MacShell Settings" { spawn-sh "qs -c MacShell ipc call settings toggle"; }
+    Alt+Tab          hotkey-overlay-title="App switcher" { spawn-sh "qs -c MacShell ipc call switcher next"; }
+    Alt+Shift+Tab    hotkey-overlay-title=null { spawn-sh "qs -c MacShell ipc call switcher prev"; }
+    Ctrl+Alt+W       hotkey-overlay-title="Wallpapers" { spawn-sh "qs -c MacShell ipc call wallpapers toggle"; }
+    Mod+Shift+3      hotkey-overlay-title="Screenshot: screen" { spawn-sh "qs -c MacShell ipc call screenshot screen"; }
+    Mod+Shift+4      hotkey-overlay-title="Screenshot: region" { spawn-sh "qs -c MacShell ipc call screenshot region"; }
+    Mod+Alt+L        hotkey-overlay-title="Lock (MacLock)" { spawn-sh "sh ~/.config/quickshell/MacLock/lock-via-ipc.sh"; }
+
+    // hardware keys: MacShell's on-screen display, plain wpctl / brightnessctl when the shell is not running
+    XF86AudioRaiseVolume  allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware volumeUp >/dev/null 2>&1 || wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"; }
+    XF86AudioLowerVolume  allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware volumeDown >/dev/null 2>&1 || wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"; }
+    XF86AudioMute         allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware mute >/dev/null 2>&1 || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"; }
+    XF86AudioMicMute      allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware micMute >/dev/null 2>&1 || wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware brightnessUp >/dev/null 2>&1 || brightnessctl -q set 5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "qs -c MacShell ipc call hardware brightnessDown >/dev/null 2>&1 || brightnessctl -q set 5%-"; }
+}
+
+// MacShell's own windows float
+window-rule {
+    match app-id="^org\\.quickshell$" title="^(macshell Settings|Clock|About This Linux|Install Dependencies)$"
+    open-floating true
+    open-focused true
+}
+
+// desktop icons + widgets stay with the wallpaper in the overview
+layer-rule {
+    match namespace="^mac(desktop|widgets|wall)$"
+    place-within-backdrop true
+}
+
+// Optional: frost the strip behind the menu bar (Settings -> Menu Bar -> bar background must be above 0)
+// layer-rule {
+//     match namespace="^macbarbg$"
+//     background-effect { blur true; xray false; }
+// }

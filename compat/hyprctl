@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+"""hyprctl shim for MacShell on niri.
+
+MacShell (written for Hyprland 0.55+) calls `hyprctl` from QML and shell snippets. This file stands in for it,
+on the shell's PATH only (macshell-start prepends this folder), and answers with niri's IPC:
+
+  hyprctl -j clients | monitors | workspaces | activewindow | activeworkspace | devices | layers
+  hyprctl dispatch <lua or legacy dispatcher>      -> niri msg action ...
+  hyprctl eval <lua>                               -> every hl.dsp.* / hl.monitor inside is translated, the rest ignored
+  hyprctl switchxkblayout <dev> <n|next|prev>      -> niri msg action switch-layout
+  hyprctl reload                                   -> niri msg action load-config-file
+  hyprctl getoption / keyword / hyprpaper / ...    -> harmless no-ops
+
+Window "addresses" are niri window ids in hex (0x1f = window 31), workspace ids are niri workspace indexes (per output).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+def niri_config_files():
+    """config.kdl and every .kdl next to it or below it (includes)."""
+    import glob
+    base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "niri")
+    files = [os.path.join(base, "config.kdl")]
+    files += [f for f in glob.glob(os.path.join(base, "**", "*.kdl"), recursive=True) if f not in files]
+    return [f for f in files if os.path.isfile(f)]
+
+
+def config_value(pattern, default=None):
+    for f in niri_config_files():
+        try:
+            for line in open(f, encoding="utf-8", errors="replace"):
+                if line.lstrip().startswith("//"):
+                    continue
+                m = re.match(pattern, line)
+                if m:
+                    return m.group(1)
+        except OSError:
+            pass
+    return default
+
+
+GAP = float(config_value(r"\s*gaps\s+([\d.]+)", 16))  # only used to estimate where tiled windows sit
+
+
+def niri(*args):
+    try:
+        return json.loads(subprocess.run(["niri", "msg", "-j", *args], capture_output=True, text=True, timeout=3).stdout or "null")
+    except Exception:
+        return None
+
+
+def act(*args):
+    if os.environ.get("HYPRCTL_NIRI_DRYRUN"):
+        print("niri msg action", *args); return
+    subprocess.run(["niri", "msg", "action", *[str(a) for a in args]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ───────────────────────── state → Hyprland-shaped JSON ─────────────────────────
+
+def state():
+    outs = niri("outputs") or {}
+    wss = niri("workspaces") or []
+    wins = niri("windows") or []
+    return outs, wss, wins
+
+
+def mon_ids(outs):
+    return {n: i for i, n in enumerate(sorted(outs))}
+
+
+def ws_obj(ws):
+    if not ws:
+        return {"id": -1, "name": ""}
+    return {"id": ws["idx"], "name": ws["name"] or str(ws["idx"])}
+
+
+def monitors(outs, wss):
+    ids = mon_ids(outs)
+    res = []
+    for name, o in outs.items():
+        lg = o.get("logical") or {}
+        if not lg:
+            continue
+        mode = o["modes"][o["current_mode"]] if o.get("current_mode") is not None and o.get("modes") else {"width": 0, "height": 0, "refresh_rate": 60000}
+        act_ws = next((w for w in wss if w["output"] == name and w["is_active"]), None)
+        foc = any(w["is_focused"] and w["output"] == name for w in wss)
+        res.append({
+            "id": ids[name], "name": name, "description": f'{o.get("make","")} {o.get("model","")}'.strip(),
+            "make": o.get("make", ""), "model": o.get("model", ""), "serial": o.get("serial") or "",
+            # Hyprland reports the mode in pixels and the position in layout (logical) coordinates
+            "width": mode["width"], "height": mode["height"], "refreshRate": mode["refresh_rate"] / 1000.0,
+            "x": lg["x"], "y": lg["y"], "scale": lg["scale"], "transform": 0 if lg.get("transform") == "Normal" else 1,
+            "activeWorkspace": ws_obj(act_ws), "specialWorkspace": {"id": 0, "name": ""},
+            "reserved": [0, 0, 0, 0], "focused": foc, "dpmsStatus": True, "vrr": bool(o.get("vrr_enabled")),
+            "disabled": False, "availableModes": [f'{m["width"]}x{m["height"]}@{m["refresh_rate"]/1000:.2f}Hz' for m in o.get("modes", [])],
+        })
+    return res
+
+
+def geometry(wins, outs, wss):
+    """Screen rectangles for every window. niri only reports positions for floating windows, so tiled ones are laid
+    out from their column / tile indexes, the way niri shows them when the focused column is kept in view."""
+    geo = {}
+    wsby = {w["id"]: w for w in wss}
+    byws = {}
+    for w in wins:
+        byws.setdefault(w.get("workspace_id"), []).append(w)
+    for wsid, ws_wins in byws.items():
+        ws = wsby.get(wsid)
+        o = outs.get(ws["output"]) if ws else None
+        lg = (o or {}).get("logical") or {"x": 0, "y": 0, "width": 1920, "height": 1080}
+        cols = {}
+        for w in ws_wins:
+            L = w.get("layout") or {}
+            if w.get("is_floating"):
+                p = L.get("tile_pos_in_workspace_view") or [lg["width"] / 4, lg["height"] / 4]
+                off = L.get("window_offset_in_tile") or [0, 0]
+                sz = L.get("window_size") or [lg["width"] / 2, lg["height"] / 2]
+                geo[w["id"]] = [lg["x"] + p[0] + off[0], lg["y"] + p[1] + off[1], sz[0], sz[1]]
+            else:
+                ci, ti = (L.get("pos_in_scrolling_layout") or [1, 1])
+                cols.setdefault(ci, []).append((ti, w))
+        x, starts, active_col = GAP, {}, None
+        for ci in sorted(cols):
+            tiles = sorted(cols[ci], key=lambda t: t[0])
+            cw = max((t[1].get("layout") or {}).get("tile_size", [0, 0])[0] for t in tiles)
+            starts[ci] = (x, cw)
+            x += cw + GAP
+            if ws and any(t[1]["id"] == ws.get("active_window_id") for t in tiles):
+                active_col = ci
+        view = 0
+        if active_col is not None:
+            cx, cw = starts[active_col]
+            if cx + cw + GAP > lg["width"]:
+                view = cx + cw + GAP - lg["width"]
+        for ci, tiles in cols.items():
+            y = GAP
+            for ti, w in sorted(tiles, key=lambda t: t[0]):
+                L = w.get("layout") or {}
+                ts = L.get("tile_size") or [0, 0]
+                off = L.get("window_offset_in_tile") or [0, 0]
+                sz = L.get("window_size") or ts
+                geo[w["id"]] = [lg["x"] + starts[ci][0] - view + off[0], lg["y"] + y + off[1], sz[0], sz[1]]
+                y += ts[1] + GAP
+    return geo
+
+
+def clients(outs, wss, wins):
+    ids = mon_ids(outs)
+    wsby = {w["id"]: w for w in wss}
+    geo = geometry(wins, outs, wss)
+    order = sorted(wins, key=lambda w: -((w.get("focus_timestamp") or {}).get("secs", 0) * 1e9 + (w.get("focus_timestamp") or {}).get("nanos", 0)))
+    hist = {w["id"]: i for i, w in enumerate(order)}
+    res = []
+    for w in wins:
+        ws = wsby.get(w.get("workspace_id"))
+        o = outs.get(ws["output"]) if ws else None
+        lg = (o or {}).get("logical") or {"width": 0, "height": 0}
+        g = geo.get(w["id"], [0, 0, 0, 0])
+        full = 2 if (g[2] >= lg["width"] - 1 and g[3] >= lg["height"] - 1 and lg["width"] > 0) else 0
+        res.append({
+            "address": "0x%x" % w["id"], "mapped": True, "hidden": False,
+            "at": [round(g[0]), round(g[1])], "size": [round(g[2]), round(g[3])],
+            "workspace": ws_obj(ws), "floating": bool(w.get("is_floating")),
+            "pseudo": False, "monitor": ids.get(ws["output"], -1) if ws else -1,
+            "class": w.get("app_id") or "", "title": w.get("title") or "",
+            "initialClass": w.get("app_id") or "", "initialTitle": w.get("title") or "",
+            "pid": w.get("pid") or -1, "xwayland": False, "pinned": False,
+            "fullscreen": full, "fullscreenClient": full, "grouped": [], "tags": [], "swallowing": "0x0",
+            "focusHistoryID": hist[w["id"]], "inhibitingIdle": False,
+        })
+    return res
+
+
+def kb_codes():
+    """xkb layout codes from the niri config (`layout "us,pt"`), else guessed from the layout names."""
+    v = config_value(r'\s*layout\s+"([^"]+)"')
+    return [c.strip() for c in v.split(",")] if v else []
+
+
+def devices():
+    kl = niri("keyboard-layouts") or {"names": [], "current_idx": 0}
+    names = kl.get("names") or []
+    codes = kb_codes()
+    if len(codes) != len(names):
+        codes = [(re.search(r"\((\w\w)\)", n).group(1).lower() if re.search(r"\((\w\w)\)", n) else n[:2].lower()) for n in names]
+    idx = kl.get("current_idx", 0)
+    caps = False
+    try:
+        for led in os.listdir("/sys/class/leds"):
+            if led.endswith("capslock"):
+                caps = caps or open(f"/sys/class/leds/{led}/brightness").read().strip() not in ("", "0")
+    except OSError:
+        pass
+    return {"mice": [], "keyboards": [{
+        "address": "0x0", "name": "niri-keyboard", "rules": "", "model": "", "layout": ",".join(codes),
+        "variant": "", "options": "", "active_keymap": names[idx] if idx < len(names) else "",
+        "active_layout_index": idx, "capsLock": caps, "numLock": True, "main": True}],
+        "tablets": [], "touch": [], "switches": []}
+
+
+# ───────────────────────── dispatch translation ─────────────────────────
+
+def win_of(sel, wins=None):
+    """'address:0x1f' / 'class:^(foo)$' / 'title:...' / 'pid:N' -> niri window id."""
+    if not sel or sel == "activewindow":
+        return None
+    m = re.match(r"address:(0x)?([0-9a-fA-F]+)", sel)
+    if m:
+        return int(m.group(2), 16)
+    m = re.match(r"(class|initialclass|title|initialtitle|pid):(.*)", sel)
+    if m:
+        wins = wins if wins is not None else (niri("windows") or [])
+        kind, pat = m.group(1), m.group(2)
+        for w in sorted(wins, key=lambda w: not w.get("is_focused")):
+            v = str(w.get("pid")) if kind == "pid" else (w.get("app_id") if "class" in kind else w.get("title")) or ""
+            try:
+                if re.search(pat, v, re.I):
+                    return w["id"]
+            except re.error:
+                if pat.lower() in v.lower():
+                    return w["id"]
+    return None
+
+
+def lua_args(s):
+    """Fields of a Lua table literal like { window = "address:0x1", x = 10, "exact" }."""
+    a = {}
+    for k, v in re.findall(r'(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|[-\w.]+)', s):
+        a[k] = v[1:-1] if v.startswith('"') else v
+    a["_flags"] = re.findall(r'(?<![=\w])\s*"(\w+)"\s*(?=,|\})', s)
+    return a
+
+
+def win_info(wid):
+    for w in niri("windows") or []:
+        if w["id"] == wid:
+            return w
+    return None
+
+
+def out_origin(wid):
+    w = win_info(wid)
+    if not w:
+        return 0, 0
+    wss = niri("workspaces") or []
+    ws = next((x for x in wss if x["id"] == w.get("workspace_id")), None)
+    o = (niri("outputs") or {}).get(ws["output"]) if ws else None
+    lg = (o or {}).get("logical") or {"x": 0, "y": 0}
+    return lg["x"], lg["y"]
+
+
+def idarg(wid):
+    return ["--id", wid] if wid is not None else []
+
+
+def do_dsp(name, args):
+    sel = args.get("window")
+    wid = win_of(sel)
+    if name == "focus":
+        if "workspace" in args:
+            wsn = args["workspace"]
+            if wsn.startswith("special:"):
+                return
+            act("focus-workspace", wsn.removeprefix("name:"))
+        if sel:
+            if wid is not None:
+                act("focus-window", "--id", wid)
+        elif "monitor" in args:
+            act("focus-monitor", args["monitor"])
+    elif name == "window.close":
+        act("close-window", *idarg(wid))
+    elif name == "window.kill":
+        w = win_info(wid) if wid is not None else None
+        if w and w.get("pid"):
+            subprocess.run(["kill", "-9", str(w["pid"])])
+    elif name == "window.move":
+        if "workspace" in args:
+            wsn = args["workspace"]
+            fol = args.get("follow", "true") != "false"
+            if wsn.startswith("special:"):
+                # niri has no special workspaces: "minimize" parks the window on the empty workspace at the end
+                wss = niri("workspaces") or []
+                w = win_info(wid) if wid is not None else next((x for x in niri("windows") or [] if x.get("is_focused")), None)
+                if not w:
+                    return
+                out = next((x["output"] for x in wss if x["id"] == w.get("workspace_id")), None)
+                last = max((x["idx"] for x in wss if x["output"] == out), default=1)
+                act("move-window-to-workspace", "--window-id", w["id"], "--focus", "false", last)
+                return
+            act("move-window-to-workspace", *(["--window-id", wid] if wid is not None else []), "--focus", "true" if fol else "false", wsn.removeprefix("name:"))
+        elif "x" in args or "y" in args:
+            x, y = float(args.get("x", 0)), float(args.get("y", 0))
+            if "exact" in args["_flags"]:
+                ox, oy = out_origin(wid)
+                act("move-floating-window", *idarg(wid), "-x", int(x - ox), "-y", int(y - oy))
+            else:
+                act("move-floating-window", *idarg(wid), "-x", "%+d" % int(x), "-y", "%+d" % int(y))
+        elif "direction" in args:
+            d = {"l": "move-column-left", "r": "move-column-right", "u": "move-window-up", "d": "move-window-down"}.get(args["direction"][:1])
+            if d:
+                act(d)
+    elif name == "window.resize":
+        exact = "exact" in args["_flags"]
+        for key, a in (("x", "set-window-width"), ("y", "set-window-height")):
+            if key in args:
+                v = int(float(args[key]))
+                act(a, *idarg(wid), str(v) if exact else "%+d" % v)
+    elif name == "window.float":
+        w = win_info(wid) if wid is not None else None
+        mode = args.get("action", "toggle")
+        if mode == "enable" or (mode == "toggle" and w and not w.get("is_floating")):
+            act("move-window-to-floating", *idarg(wid))
+        elif mode == "disable" or mode == "toggle":
+            act("move-window-to-tiling", *idarg(wid))
+    elif name == "window.fullscreen":
+        mode = args.get("mode", "fullscreen")
+        if args.get("action") == "unset":
+            return
+        if mode == "maximized":
+            act("maximize-window-to-edges", *idarg(wid))
+        else:
+            act("fullscreen-window", *idarg(wid))
+    elif name == "window.fullscreen_state":
+        if args.get("internal", "0") not in ("0", "-1"):
+            act("maximize-window-to-edges", *idarg(wid))
+    elif name == "window.center":
+        act("center-window", *idarg(wid))
+    elif name == "window.pin":
+        pass  # niri: no pinning
+    elif name == "exec_cmd":
+        cmd = args.get("cmd") or args.get("_arg")
+        if cmd:
+            subprocess.Popen(["sh", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif name == "exit":
+        act("quit", "--skip-confirmation")
+    # set_prop, bring_to_top, layout, toggle_special, no_op: nothing to do on niri
+
+
+DSP_RE = re.compile(r'hl\.dsp\.([\w.]+)\s*\(\s*(\{[^{}]*\}|"(?:[^"\\]|\\.)*")?\s*\)')
+
+
+def run_lua(src):
+    """Translate every hl.dsp.X({...}) call in a Lua snippet, in order; hl.monitor() too."""
+    for m in DSP_RE.finditer(src):
+        name, body = m.group(1), m.group(2) or ""
+        if body.startswith('"'):
+            args = {"_arg": json.loads(body), "_flags": []}
+        else:
+            args = lua_args(body)
+        try:
+            do_dsp(name, args)
+        except Exception as e:
+            print(f"hyprctl(niri): {name}: {e}", file=sys.stderr)
+    for m in re.finditer(r"hl\.monitor\s*\(\s*(\{[^{}]*\})\s*\)", src):
+        a = lua_args(m.group(1))
+        out = a.get("output")
+        if not out:
+            continue
+        mode = a.get("mode", "")
+        if mode and mode not in ("preferred", "highres", "highrr"):
+            subprocess.run(["niri", "msg", "output", out, "mode", re.sub(r"@([\d.]+).*", lambda r: "@%.3f" % float(r.group(1)), mode)], capture_output=True)
+        if a.get("scale"):
+            subprocess.run(["niri", "msg", "output", out, "scale", a["scale"]], capture_output=True)
+        pos = a.get("position", "")
+        if re.match(r"-?\d+x-?\d+$", pos):
+            x, y = pos.split("x")
+            subprocess.run(["niri", "msg", "output", out, "position", "set", x, y], capture_output=True)
+
+
+def run_legacy(words):
+    """Old-style `hyprctl dispatch focuswindow address:0x..` strings."""
+    d, rest = words[0], " ".join(words[1:])
+    if d == "focuswindow":
+        wid = win_of(rest)
+        if wid is not None:
+            act("focus-window", "--id", wid)
+    elif d == "workspace":
+        act("focus-workspace", rest)
+    elif d == "killactive":
+        act("close-window")
+    elif d == "exit":
+        act("quit", "--skip-confirmation")
+    elif d == "exec":
+        subprocess.Popen(["sh", "-c", rest], start_new_session=True)
+    elif d == "fullscreen":
+        act("fullscreen-window")
+    elif d == "togglefloating":
+        act("toggle-window-floating")
+    elif d == "sendshortcut":
+        sys.exit(1)  # not possible on niri: callers fall back to wtype
+
+
+def main(argv):
+    as_json = False
+    args = []
+    for a in argv:
+        if a in ("-j", "--json"):
+            as_json = True
+        elif a.startswith("--instance") or a in ("-i", "-r", "--batch"):
+            continue
+        else:
+            args.append(a)
+    if not args:
+        return 0
+    cmd, rest = args[0], args[1:]
+    out = None
+    if cmd in ("clients", "monitors", "workspaces", "activewindow", "activeworkspace"):
+        outs, wss, wins = state()
+        if cmd == "clients":
+            out = clients(outs, wss, wins)
+        elif cmd == "monitors":
+            out = monitors(outs, wss)
+        elif cmd == "workspaces":
+            ids = mon_ids(outs)
+            out = [dict(ws_obj(w), monitor=w["output"], monitorID=ids.get(w["output"], -1),
+                        windows=sum(1 for x in wins if x.get("workspace_id") == w["id"]), hasfullscreen=False,
+                        lastwindow="0x%x" % (w["active_window_id"] or 0), lastwindowtitle="") for w in wss]
+        elif cmd == "activeworkspace":
+            w = next((w for w in wss if w["is_focused"]), None)
+            out = dict(ws_obj(w), monitor=w["output"] if w else "")
+        else:
+            cl = clients(outs, wss, wins)
+            fw = next((w for w in wins if w.get("is_focused")), None)
+            out = next((c for c in cl if fw and c["address"] == "0x%x" % fw["id"]), {})
+    elif cmd == "devices":
+        out = devices()
+    elif cmd == "layers":
+        out = {}
+    elif cmd == "version":
+        out = {"branch": "niri", "tag": "niri-compat", "version": "0.55.0", "commit": ""}
+    elif cmd == "dispatch":
+        s = " ".join(rest)
+        if "hl." in s:
+            run_lua(s)
+        elif rest:
+            run_legacy(s.split())
+        return 0
+    elif cmd == "eval":
+        run_lua(" ".join(rest))
+        return 0
+    elif cmd == "switchxkblayout":
+        t = rest[-1] if rest else "next"
+        act("switch-layout", t if t in ("next", "prev") else int(t))
+        return 0
+    elif cmd == "reload":
+        act("load-config-file")
+        return 0
+    elif cmd == "getoption":
+        opt = rest[0] if rest else ""
+        if opt in ("general:gaps_out", "general:gaps_in"):
+            print("int: %d\nset: true" % GAP)
+        else:
+            print("int: 1\nset: true")
+        return 0
+    elif cmd == "hyprpaper":
+        return 1
+    else:
+        return 0  # keyword, setcursor, notify, ...: nothing to do
+    if out is not None:
+        print(json.dumps(out) if as_json else json.dumps(out, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

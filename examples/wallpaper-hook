@@ -1,0 +1,24 @@
+#!/bin/sh
+# ~/.config/macshell/wallpaper-hook (make it executable): tells MacShell and MacLock what your wallpaper is.
+# MacShell's Liquid Glass refracts it, and MacLock draws it behind the lock screen (niri never shows the desktop
+# through a lock). Only needed when the built-in lookup (swaybg, swww, awww, hyprpaper) doesn't find yours.
+#
+# Print:  line 1 = a still image (required)
+#         line 2 = a video to play behind the lock (optional)
+
+# ── linux-wallpaperengine ──
+# Start it with  --screenshot ~/.cache/wallpaper-engine.png --screenshot-delay 120
+# and it saves a full-resolution still of the scene:
+[ -s "$HOME/.cache/wallpaper-engine.png" ] && pgrep -x linux-wallpaper >/dev/null && { echo "$HOME/.cache/wallpaper-engine.png"; exit 0; }
+
+# ── mpvpaper (video wallpaper) ──
+v=$(ps -o args= -C mpvpaper 2>/dev/null | awk '{print $NF}' | head -n1)
+if [ -f "$v" ]; then
+    still="$HOME/.cache/macshell-wallpaper-still.png"
+    [ "$still" -nt "$v" ] || ffmpeg -loglevel error -y -ss 1 -i "$v" -frames:v 1 "$still" </dev/null
+    printf '%s\n%s\n' "$still" "$v"
+    exit 0
+fi
+
+# ── your own wallpaper script: print the path it saved ──
+# cat "$HOME/.cache/current-wallpaper"
