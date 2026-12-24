@@ -1,0 +1,177 @@
+import CompositionalGridSynth
+
+/-!
+# Constructive Axiom Audit
+
+Prints the axiom dependencies of every public theorem across `Grid`,
+`Invariants`, `DSL`, `Canonical`, and `Pruning`. CI verifies that neither
+`sorryAx` nor `Classical.choice` appears anywhere in the output.
+-/
+
+-- Grid (51 theorems)
+#print axioms CompositionalGridSynth.nat_beq_eq_true_iff
+#print axioms CompositionalGridSynth.nat_beq_self
+#print axioms CompositionalGridSynth.nat_beq_eq_false_of_ne
+#print axioms CompositionalGridSynth.nat_ne_of_beq_eq_false
+#print axioms CompositionalGridSynth.nat_bne_eq_true_of_ne
+#print axioms CompositionalGridSynth.nat_ne_of_bne_eq_true
+#print axioms CompositionalGridSynth.allBelow_eq_true_iff
+#print axioms CompositionalGridSynth.Grid.ext
+#print axioms CompositionalGridSynth.Grid.eqBool_eq_true_iff
+#print axioms CompositionalGridSynth.Grid.height_ofFn
+#print axioms CompositionalGridSynth.Grid.width_ofFn
+#print axioms CompositionalGridSynth.Grid.cell_ofFn_in
+#print axioms CompositionalGridSynth.Grid.cell_ofFn_oob
+#print axioms CompositionalGridSynth.Grid.height_map
+#print axioms CompositionalGridSynth.Grid.width_map
+#print axioms CompositionalGridSynth.Grid.cell_map_in
+#print axioms CompositionalGridSynth.Grid.map_id
+#print axioms CompositionalGridSynth.Grid.map_comp
+#print axioms CompositionalGridSynth.height_rot90
+#print axioms CompositionalGridSynth.width_rot90
+#print axioms CompositionalGridSynth.height_rot180
+#print axioms CompositionalGridSynth.width_rot180
+#print axioms CompositionalGridSynth.height_rot270
+#print axioms CompositionalGridSynth.width_rot270
+#print axioms CompositionalGridSynth.height_flipH
+#print axioms CompositionalGridSynth.width_flipH
+#print axioms CompositionalGridSynth.height_flipV
+#print axioms CompositionalGridSynth.width_flipV
+#print axioms CompositionalGridSynth.height_transpose
+#print axioms CompositionalGridSynth.width_transpose
+#print axioms CompositionalGridSynth.applyD4Code_id
+#print axioms CompositionalGridSynth.applyD4Code_comp
+#print axioms CompositionalGridSynth.rot90_rot90_eq_rot180
+#print axioms CompositionalGridSynth.rot90_rot180_eq_rot270
+#print axioms CompositionalGridSynth.rot90_rot270_id
+#print axioms CompositionalGridSynth.rot90_four_id
+#print axioms CompositionalGridSynth.rot180_rot180_id
+#print axioms CompositionalGridSynth.flipH_flipH_id
+#print axioms CompositionalGridSynth.flipV_flipV_id
+#print axioms CompositionalGridSynth.transpose_transpose_id
+#print axioms CompositionalGridSynth.rot90_flipH_eq_flipH_rot270
+#print axioms CompositionalGridSynth.flipH_rot90_eq_transpose
+#print axioms CompositionalGridSynth.rot180_flipH_eq_flipV
+#print axioms CompositionalGridSynth.transpose_flipV_eq_rot90
+#print axioms CompositionalGridSynth.flipV_transpose_eq_rot270
+#print axioms CompositionalGridSynth.applyD4Code_map_comm
+#print axioms CompositionalGridSynth.recolorGrid_self_id
+#print axioms CompositionalGridSynth.recolorGrid_shadow
+#print axioms CompositionalGridSynth.maskColorGrid_idem
+#print axioms CompositionalGridSynth.maskColorGrid_diff_zero
+#print axioms CompositionalGridSynth.recolorGrid_after_maskColor_noop
+
+-- Invariants (40 theorems)
+#print axioms CompositionalGridSynth.sumRange_congr
+#print axioms CompositionalGridSynth.sumRange_zero
+#print axioms CompositionalGridSynth.sumRange_add
+#print axioms CompositionalGridSynth.sumRange_le
+#print axioms CompositionalGridSynth.sumRange_succ_left
+#print axioms CompositionalGridSynth.sumRange_rev
+#print axioms CompositionalGridSynth.sumRange_comm
+#print axioms CompositionalGridSynth.sumRange_pos_iff
+#print axioms CompositionalGridSynth.sumGrid_applyD4Code
+#print axioms CompositionalGridSynth.colorCount_rot90
+#print axioms CompositionalGridSynth.colorCount_rot180
+#print axioms CompositionalGridSynth.colorCount_rot270
+#print axioms CompositionalGridSynth.colorCount_flipH
+#print axioms CompositionalGridSynth.colorCount_flipV
+#print axioms CompositionalGridSynth.colorCount_transpose
+#print axioms CompositionalGridSynth.nonzeroCount_applyD4Code
+#print axioms CompositionalGridSynth.isometry_area_invariant
+#print axioms CompositionalGridSynth.maskColor_nonzero_le
+#print axioms CompositionalGridSynth.recolor_nonzero_le
+#print axioms CompositionalGridSynth.shapeCompatible_refl
+#print axioms CompositionalGridSynth.shapeCompatible_symm
+#print axioms CompositionalGridSynth.shapeCompatible_trans
+#print axioms CompositionalGridSynth.shapeCompatible_applyD4Code
+#print axioms CompositionalGridSynth.shapeCompatible_map
+#print axioms CompositionalGridSynth.mem_rangeUp_iff
+#print axioms CompositionalGridSynth.hasNat_append
+#print axioms CompositionalGridSynth.hasNat_eq_true_iff
+#print axioms CompositionalGridSynth.hasNat_map_of_hasNat
+#print axioms CompositionalGridSynth.hasNat_dedupNat
+#print axioms CompositionalGridSynth.dedupNat_map_length_le
+#print axioms CompositionalGridSynth.noDupNat_dedupNat
+#print axioms CompositionalGridSynth.hasNat_removeNat_other
+#print axioms CompositionalGridSynth.hasNat_removeNat_self
+#print axioms CompositionalGridSynth.noDupNat_removeNat
+#print axioms CompositionalGridSynth.length_removeNat_add_one
+#print axioms CompositionalGridSynth.noDupNat_length_le
+#print axioms CompositionalGridSynth.gridCells_map
+#print axioms CompositionalGridSynth.distinctColors_map_le
+#print axioms CompositionalGridSynth.hasNat_gridCells_iff_colorCount_pos
+#print axioms CompositionalGridSynth.distinctColors_applyD4Code
+
+-- DSL (18 theorems)
+#print axioms CompositionalGridSynth.D4Op.ofCode_toCode
+#print axioms CompositionalGridSynth.D4Op.toCode_ofCode
+#print axioms CompositionalGridSynth.D4Op.seq_assoc
+#print axioms CompositionalGridSynth.D4Op.seq_id_left
+#print axioms CompositionalGridSynth.D4Op.seq_id_right
+#print axioms CompositionalGridSynth.D4Op.seq_inv_left
+#print axioms CompositionalGridSynth.D4Op.seq_inv_right
+#print axioms CompositionalGridSynth.D4Op.primCount_seq_le
+#print axioms CompositionalGridSynth.D4Op.eval_id
+#print axioms CompositionalGridSynth.D4Op.eval_seq
+#print axioms CompositionalGridSynth.D4Op.eval_map_comm
+#print axioms CompositionalGridSynth.cost_eq_zero_iff
+#print axioms CompositionalGridSynth.cost_pos_iff
+#print axioms CompositionalGridSynth.stepCount_le_cost
+#print axioms CompositionalGridSynth.eval_seq_assoc
+#print axioms CompositionalGridSynth.shapeCompatible_eval
+#print axioms CompositionalGridSynth.distinctColors_eval_le
+#print axioms CompositionalGridSynth.paletteBound_eval
+
+-- Canonical (38 theorems)
+#print axioms CompositionalGridSynth.ColorOp.eval_toProg
+#print axioms CompositionalGridSynth.ColorOp.cost_toProg
+#print axioms CompositionalGridSynth.ColorOp.stepCount_toProg
+#print axioms CompositionalGridSynth.evalColorOps_append
+#print axioms CompositionalGridSynth.d4_comm_colorOp
+#print axioms CompositionalGridSynth.d4_comm_colorOps
+#print axioms CompositionalGridSynth.evalColorOps_insertColorOp
+#print axioms CompositionalGridSynth.length_insertColorOp_le
+#print axioms CompositionalGridSynth.evalColorOps_reduceColorOps
+#print axioms CompositionalGridSynth.length_reduceColorOps_le
+#print axioms CompositionalGridSynth.isReducedColorOps_tail
+#print axioms CompositionalGridSynth.isReducedColorOps_head_nonid
+#print axioms CompositionalGridSynth.isReducedColorOps_insertColorOp
+#print axioms CompositionalGridSynth.isReducedColorOps_reduceColorOps
+#print axioms CompositionalGridSynth.insertColorOp_of_valid
+#print axioms CompositionalGridSynth.reduceColorOps_of_isReduced
+#print axioms CompositionalGridSynth.extract_sound
+#print axioms CompositionalGridSynth.extract_primCount_le
+#print axioms CompositionalGridSynth.D4Op.length_toProgs
+#print axioms CompositionalGridSynth.evalList_append
+#print axioms CompositionalGridSynth.eval_ofPrims
+#print axioms CompositionalGridSynth.D4Op.evalList_toProgs
+#print axioms CompositionalGridSynth.evalList_map_toProg
+#print axioms CompositionalGridSynth.chainCost_mono
+#print axioms CompositionalGridSynth.chainCost_add_le
+#print axioms CompositionalGridSynth.chainCost_stepCount_le_cost
+#print axioms CompositionalGridSynth.cost_ofPrims_unit
+#print axioms CompositionalGridSynth.stepCount_ofPrims_unit
+#print axioms CompositionalGridSynth.D4Op.unit_cost_toProgs
+#print axioms CompositionalGridSynth.D4Op.unit_stepCount_toProgs
+#print axioms CompositionalGridSynth.canonicalize_sound
+#print axioms CompositionalGridSynth.canonicalize_cost_le
+#print axioms CompositionalGridSynth.canonicalize_stepCount_le
+#print axioms CompositionalGridSynth.canonicalize_idempotent
+#print axioms CompositionalGridSynth.canonicalize_rot90_four
+#print axioms CompositionalGridSynth.canonicalize_rot90_flipH
+#print axioms CompositionalGridSynth.canonicalize_recolor_self
+#print axioms CompositionalGridSynth.canonicalize_maskColor_idem
+
+-- Pruning (11 theorems)
+#print axioms CompositionalGridSynth.obsEquivOn_refl
+#print axioms CompositionalGridSynth.obsEquivOn_symm
+#print axioms CompositionalGridSynth.obsEquivOn_trans
+#print axioms CompositionalGridSynth.obsEquivOn_seq_congr
+#print axioms CompositionalGridSynth.obsEquiv_satisfies_iff
+#print axioms CompositionalGridSynth.obsEquiv_prune_complete
+#print axioms CompositionalGridSynth.shapeCompatible_prune_sound
+#print axioms CompositionalGridSynth.paletteBound_prune_sound
+#print axioms CompositionalGridSynth.prefix_invariant_prune_sound
+#print axioms CompositionalGridSynth.pruned_search_complete
+#print axioms CompositionalGridSynth.pruned_search_complete_fixed_point
