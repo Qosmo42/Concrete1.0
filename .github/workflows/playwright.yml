@@ -1,0 +1,106 @@
+name: Pytest Tests
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+concurrency:
+  group: pytest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    env:
+      PORT: "8080"
+    defaults:
+      run:
+        working-directory: smart-fashion-main
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          python -m pip install pytest pytest-playwright playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Start server and wait until it is ready
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/server.log"
+          PID_FILE="$RUNNER_TEMP/server.pid"
+
+          python server.py > "$LOG" 2>&1 &
+          echo $! > "$PID_FILE"
+
+          for i in $(seq 1 60); do
+            if ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+              echo "::error::server.py exited before it became ready"
+              cat "$LOG" || true
+              exit 1
+            fi
+            # Probe the real app file, not "/", so a 302/404 can't look like success
+            if curl -fsS --max-time 2 http://localhost:8080/index.html > /dev/null; then
+              echo "Server is ready after ~${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "::error::Server did not answer http://localhost:8080/index.html within 60s"
+          echo "--- server.log ---"
+          cat "$LOG" || true
+          exit 1
+
+      - name: Verify the page the tests open is the real app page
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost:8080/index.html -o "$RUNNER_TEMP/index.html"
+          grep -q 'id="show-login-modal-btn"' "$RUNNER_TEMP/index.html" || {
+            echo "::error::/index.html does not contain the app UI (#show-login-modal-btn)"; exit 1; }
+
+          root_code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)
+          root_loc=$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost:8080/)
+          echo "GET / -> HTTP $root_code ${root_loc:+Location: $root_loc}"
+          curl -sL http://localhost:8080/ -o "$RUNNER_TEMP/root.html"
+          if ! grep -q 'id="show-login-modal-btn"' "$RUNNER_TEMP/root.html"; then
+            echo "::warning::GET / renders $root_loc, not the app page. The pytest suite visits http://localhost:8080/ and clicks Login, so it will time out. Serve index.html at / in server.py, or change the tests to visit /index.html."
+          fi
+
+      - name: Seed the account used by the login/logout test
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o "$RUNNER_TEMP/seed.json" -w '%{http_code}' \
+            -X POST http://localhost:8080/api/register \
+            --data-urlencode 'username=ci_login_test' \
+            --data-urlencode 'email=ci_login_test@example.com' \
+            --data-urlencode 'password=Test-Only-Pass-123' \
+            --data-urlencode 'gender=female')
+          echo "POST /api/register -> HTTP $code"
+          case "$code" in
+            200|409) ;;   # 409 = user already exists
+            *) echo "::error::could not seed the login test user"; cat "$RUNNER_TEMP/seed.json" || true; exit 1 ;;
+          esac
+
+      - name: Run pytest
+        run: pytest -v --tb=short
+
+      - name: Stop server and print its log
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/server.pid")" 2>/dev/null || true
+          fi
+          if [ -f "$RUNNER_TEMP/server.log" ]; then
+            echo "--- last 80 lines of server.log ---"
+            tail -n 80 "$RUNNER_TEMP/server.log"
+          fi

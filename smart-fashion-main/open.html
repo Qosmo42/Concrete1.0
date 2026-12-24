@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Fashion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --cream:#FAF6F0; --ink:#2B2622; --muted:#7A6F65; --line:#E3D8CA; --accent:#B5654A; --soft:#F3E1D8;
+      --serif:'Cormorant Garamond',Georgia,serif; --sans:'Inter',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+    }
+    * { box-sizing:border-box; }
+    html,body { margin:0; height:100%; background:var(--cream); color:var(--ink); font-family:var(--sans); overflow:hidden; }
+
+    /* soft drifting colour blobs */
+    .bg { position:fixed; inset:0; overflow:hidden; z-index:0; }
+    .blob { position:absolute; border-radius:50%; filter:blur(70px); opacity:.55; animation:drift 16s ease-in-out infinite alternate; }
+    .b1 { width:46vmax; height:46vmax; background:#F0C9B8; top:-14vmax; left:-10vmax; }
+    .b2 { width:40vmax; height:40vmax; background:#E3D3B8; bottom:-16vmax; right:-8vmax; animation-delay:-6s; }
+    .b3 { width:28vmax; height:28vmax; background:#D8B4A6; top:30%; left:55%; opacity:.35; animation-delay:-11s; }
+    @keyframes drift { to { transform:translate(5vmax,-4vmax) scale(1.12); } }
+
+    main { position:relative; z-index:1; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:34px; padding:24px; text-align:center; }
+
+    .eyebrow { margin:0; font-size:.75rem; letter-spacing:.2em; text-transform:uppercase; color:var(--accent); font-weight:600; }
+    h1 { margin:0; font-family:var(--serif); font-weight:500; font-size:clamp(2.6rem,7vw,5rem); line-height:1.02; }
+    h1 em { color:var(--accent); font-style:italic; }
+    .sub { margin:0; color:var(--muted); max-width:46ch; }
+
+    /* the idea, animated: pick → outfit */
+    .demo { display:flex; align-items:center; gap:28px; flex-wrap:wrap; justify-content:center; min-height:190px; }
+    .picks { display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+    .pick { display:flex; gap:10px; align-items:center; padding:9px 18px; background:rgba(255,255,255,.8); border:1px solid var(--line); border-radius:999px; font-size:.9rem; backdrop-filter:blur(6px); opacity:0; transform:translateX(-14px); animation:in .5s forwards; }
+    .pick small { color:var(--muted); text-transform:uppercase; letter-spacing:.12em; font-size:.65rem; font-weight:600; min-width:58px; text-align:left; }
+    .pick b { font-weight:600; }
+    .arrow { font-size:1.8rem; color:var(--accent); opacity:0; animation:in .5s .9s forwards; }
+    .outfit { display:flex; gap:14px; }
+    .piece { width:96px; text-align:center; opacity:0; transform:translateY(18px); animation:up .6s forwards; }
+    .piece i { display:block; width:96px; height:128px; border-radius:14px; box-shadow:0 10px 26px rgba(43,38,34,.14); }
+    .piece span { display:block; margin-top:8px; font-size:.78rem; color:var(--muted); }
+    @keyframes in { to { opacity:1; transform:none; } }
+    @keyframes up { to { opacity:1; transform:none; } }
+    .out { animation:out .35s forwards !important; }
+    @keyframes out { to { opacity:0; transform:translateY(-8px); } }
+
+    .btn { border:0; border-radius:999px; padding:14px 34px; font:600 .95rem var(--sans); letter-spacing:.04em; cursor:pointer; background:var(--ink); color:var(--cream); transition:background .2s, transform .15s; }
+    .btn:hover { background:var(--accent); transform:translateY(-1px); }
+    .btn:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+
+    @media (max-width:640px) { .demo { gap:16px; } .piece, .piece i { width:78px; } .piece i { height:104px; } }
+    @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; animation-delay:0s !important; } }
+  </style>
+</head>
+<body>
+  <div class="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+  <main>
+    <div>
+      <p class="eyebrow">Smart Fashion Stylist</p>
+      <h1>Pick the day.<br><em>We pick the look.</em></h1>
+    </div>
+    <p class="sub">Choose a season, an occasion and the weather. Your wardrobe does the rest.</p>
+
+    <div class="demo" id="demo" aria-hidden="true"></div>
+
+    <button class="btn" onclick="window.location.href='index.html'">Enter Smart Fashion →</button>
+  </main>
+
+  <script>
+    const scenarios = [
+      { season:'Summer', event:'Party',  weather:'Hot',   pieces:[['#B5654A','Dress'],['#E3D3B8','Sandals'],['#2B2622','Clutch']] },
+      { season:'Winter', event:'Work',   weather:'Cold',  pieces:[['#8A8A62','Trousers'],['#CDB9A0','Knit top'],['#5B4B42','Coat']] },
+      { season:'Spring', event:'Casual', weather:'Rainy', pieces:[['#8FA6B8','Shirt'],['#D8B4A6','Jeans'],['#4F6B5C','Raincoat']] }
+    ];
+    const demo = document.getElementById('demo');
+    let i = 0;
+    function show() {
+      const s = scenarios[i % scenarios.length]; i++;
+      demo.innerHTML =
+        '<div class="picks">' +
+          [['Season',s.season],['Event',s.event],['Weather',s.weather]].map((p,k) =>
+            `<div class="pick" style="animation-delay:${k*.25}s"><small>${p[0]}</small><b>${p[1]}</b></div>`).join('') +
+        '</div><div class="arrow">→</div><div class="outfit">' +
+          s.pieces.map((p,k) =>
+            `<div class="piece" style="animation-delay:${1.2+k*.2}s"><i style="background:${p[0]}"></i><span>${p[1]}</span></div>`).join('') +
+        '</div>';
+      setTimeout(() => demo.querySelectorAll('.pick,.arrow,.piece').forEach(e => { e.style.animationDelay='0s'; e.classList.add('out'); }), 4300);
+    }
+    show();
+    setInterval(show, 4800);
+  </script>
+</body>
+</html>
