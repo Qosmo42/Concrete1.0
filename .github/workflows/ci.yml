@@ -1,0 +1,55 @@
+name: CI
+
+# Every pull request. "CI result" is the required check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_call:
+    inputs:
+      name:
+        description: What to call the bundle artifacts
+        type: string
+        default: bundle
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    name: Bundle
+    uses: ./.github/workflows/bundle.yml
+    with:
+      name: ${{ inputs.name || 'bundle' }}
+
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check pending notes
+        run: python3 tools/release_notes.py
+
+  result:
+    name: CI result
+    if: always()
+    needs: [bundle, security, notes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e --arg event "$GITHUB_EVENT_NAME" \
+            'all(.[]; .result == "success" or (.result == "skipped" and $event != "pull_request"))' <<<"$RESULTS" >/dev/null

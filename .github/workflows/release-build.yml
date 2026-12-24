@@ -1,0 +1,58 @@
+name: Release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Feed version, for example 1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: publish-vulnerability-definitions
+  cancel-in-progress: false
+
+jobs:
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+
+  bundle:
+    name: Bundle
+    if: github.repository == 'DashyNMS/vulnerability-definitions' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/bundle.yml
+    with:
+      version: ${{ inputs.version }}
+      retention: 30
+
+  publish:
+    name: Publish
+    needs: [bundle, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Needed for the immutable release tag and fast-forward feed push.
+          persist-credentials: true
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-ubuntu-latest
+          path: artifacts/release
+      - name: Publish immutable feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python tools/publish.py --version "$FEED_VERSION" --data artifacts/release

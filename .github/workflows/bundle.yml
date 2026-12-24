@@ -1,0 +1,48 @@
+name: Bundle
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Semantic version for the compiled bundle
+        type: string
+        default: 1.0.0
+      name:
+        description: Artifact name prefix
+        type: string
+        default: bundle
+      retention:
+        description: Artifact retention in days
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit and fixture tests
+        run: python -B -m unittest discover -s tests -v
+      - name: Build bundle twice and verify determinism
+        env:
+          FEED_VERSION: ${{ inputs.version }}
+        run: |
+          python tools/build_bundle.py --version "$FEED_VERSION" --out artifacts/build-1
+          python tools/build_bundle.py --version "$FEED_VERSION" --out artifacts/build-2
+          diff -ru artifacts/build-1 artifacts/build-2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.name }}-ubuntu-latest
+          path: artifacts/build-1
+          retention-days: ${{ inputs.retention }}
