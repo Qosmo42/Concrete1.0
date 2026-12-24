@@ -1,0 +1,175 @@
+diff --git a/src/SFML/Graphics/GLExtensions.cpp b/src/SFML/Graphics/GLExtensions.cpp
+index d355106..5f872f0 100644
+--- a/src/SFML/Graphics/GLExtensions.cpp
++++ b/src/SFML/Graphics/GLExtensions.cpp
+@@ -107,6 +107,8 @@ void ensureExtensionsInit()
+         // from an entry point perspective.
+         extensionSanityCheck();
+ 
++#ifndef SFML_SYSTEM_EMSCRIPTEN
++        // SFML Web uses GLES 2. WebGL 1 rejects the GLES 3 version queries.
+         // Retrieve the context version number
+         int majorVersion = 0;
+         int minorVersion = 0;
+@@ -138,6 +140,7 @@ void ensureExtensionsInit()
+             err() << "sfml-graphics requires support for OpenGL 1.1 or greater" << '\n'
+                   << "Ensure that hardware acceleration is enabled if available" << std::endl;
+         }
++#endif
+     }
+ }
+ 
+diff --git a/src/SFML/Window/Emscripten/WindowImplEmscripten.cpp b/src/SFML/Window/Emscripten/WindowImplEmscripten.cpp
+index f40774b..e1f870b 100644
+--- a/src/SFML/Window/Emscripten/WindowImplEmscripten.cpp
++++ b/src/SFML/Window/Emscripten/WindowImplEmscripten.cpp
+@@ -45,9 +45,7 @@ namespace
+     bool fullscreenPending = false;
+ 
+     bool keyStatus[sf::Keyboard::KeyCount] = { false };
+-    bool keyStatusInitialized = false;
+     bool mouseStatus[sf::Mouse::ButtonCount] = { false };
+-    bool mouseStatusInitialized = false;
+     sf::Vector2i mousePosition;
+     std::map<unsigned int, sf::Vector2i> touchStatus;
+     bool joysticksConnected[sf::Joystick::Count];
+@@ -298,6 +296,11 @@ namespace
+ 
+         sf::Keyboard::Key key = keyCodeToSF(e->which, e->location);
+ 
++        // SFML Web adaptation: Unknown is -1. Leave Tab to browser focus navigation.
++        if (eventType != EMSCRIPTEN_EVENT_KEYPRESS &&
++            (key == sf::Keyboard::Key::Unknown || key == sf::Keyboard::Key::Tab))
++            return 0;
++
+         switch (eventType)
+         {
+             case EMSCRIPTEN_EVENT_KEYDOWN:
+@@ -324,8 +327,7 @@ namespace
+                 // We try to prevent some keystrokes from bubbling
+                 // If we try to prevent bubbling for all keys,
+                 // it prevents keypress events from being generated
+-                if ((key == sf::Keyboard::Key::Tab) ||
+-                    (key == sf::Keyboard::Key::Backspace) ||
++                if ((key == sf::Keyboard::Key::Backspace) ||
+                     (key == sf::Keyboard::Key::Menu) ||
+                     (key == sf::Keyboard::Key::LSystem) ||
+                     (key == sf::Keyboard::Key::RSystem))
+@@ -582,6 +584,11 @@ namespace
+                 window->pushHtmlEvent(event);
+ 
+                 windowHasFocus = false;
++                for (auto& pressed : keyStatus)
++                    pressed = false;
++                for (auto& pressed : mouseStatus)
++                    pressed = false;
++                touchStatus.clear();
+ 
+                 return 1;
+             }
+@@ -860,10 +867,10 @@ namespace
+         if (emscripten_set_scroll_callback("#canvas", nullptr, true, uieventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
+             sf::err() << "Failed to set scroll callback" << std::endl;
+ 
+-        if (emscripten_set_blur_callback("#canvas", nullptr, true, focuseventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
++        if (emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false, focuseventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
+             sf::err() << "Failed to set blur callback" << std::endl;
+ 
+-        if (emscripten_set_focus_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, focuseventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
++        if (emscripten_set_focus_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false, focuseventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
+             sf::err() << "Failed to set focus callback" << std::endl;
+ 
+         if (emscripten_set_focusin_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, focuseventCallback) != EMSCRIPTEN_RESULT_SUCCESS)
+@@ -1079,19 +1086,7 @@ namespace sf::priv::InputImpl
+ ////////////////////////////////////////////////////////////
+ bool isKeyPressed(Keyboard::Key key)
+ {
+-    if (!keyStatusInitialized)
+-    {
+-        for (int i = 0; i < static_cast<int>(sf::Keyboard::KeyCount); ++i)
+-        {
+-            keyStatus[i] = false;
+-        }
+-
+-        keyStatusInitialized = true;
+-
+-        return false;
+-    }
+-
+-    return keyStatus[static_cast<int>(key)];
++    return key != Keyboard::Key::Unknown && keyStatus[static_cast<int>(key)];
+ }
+ 
+ ////////////////////////////////////////////////////////////
+@@ -1103,18 +1098,6 @@ void setVirtualKeyboardVisible(bool /* visible */)
+ ////////////////////////////////////////////////////////////
+ bool isMouseButtonPressed(Mouse::Button button)
+ {
+-    if (!mouseStatusInitialized)
+-    {
+-        for (int i = 0; i < static_cast<int>(sf::Mouse::ButtonCount); ++i)
+-        {
+-            mouseStatus[i] = false;
+-        }
+-
+-        mouseStatusInitialized = true;
+-
+-        return false;
+-    }
+-
+     return mouseStatus[static_cast<int>(button)];
+ }
+ 
+diff --git a/src/SFML/Window/GlContext.cpp b/src/SFML/Window/GlContext.cpp
+index 3834240..145c851 100644
+--- a/src/SFML/Window/GlContext.cpp
++++ b/src/SFML/Window/GlContext.cpp
+@@ -267,7 +267,9 @@ struct GlContext::SharedContext
+ 
+         // Check whether a >= 3.0 context is available
+         int majorVersion = 0;
++#ifndef SFML_SYSTEM_EMSCRIPTEN
+         glGetIntegervFunc(GL_MAJOR_VERSION, &majorVersion);
++#endif
+ 
+         auto glGetStringiFunc = reinterpret_cast<glGetStringiFuncType>(getFunction("glGetStringi"));
+ 
+@@ -900,8 +902,13 @@ void GlContext::initialize(const ContextSettings& requestedSettings)
+         return;
+     }
+ 
++#ifdef SFML_SYSTEM_EMSCRIPTEN
++    // SFML Web requests GLES 2. WebGL 1 rejects the GLES 3 version queries.
++    majorVersion = 2;
++#else
+     glGetIntegervFunc(GL_MAJOR_VERSION, &majorVersion);
+     glGetIntegervFunc(GL_MINOR_VERSION, &minorVersion);
++#endif
+ 
+     if (glGetErrorFunc() != GL_INVALID_ENUM)
+     {
+diff --git a/src/SFML/Window/Window.cpp b/src/SFML/Window/Window.cpp
+index 19685aa..611be1b 100644
+--- a/src/SFML/Window/Window.cpp
++++ b/src/SFML/Window/Window.cpp
+@@ -34,6 +34,11 @@
+ 
+ #ifdef SFML_SYSTEM_EMSCRIPTEN
+ #include <emscripten.h>
++
++// SFML Web adaptation: yield each display to the host's frame scheduler.
++EM_ASYNC_JS(void, sfmlNextFrame, (), {
++    await Module['nextFrame']();
++});
+ #endif
+ 
+ #include <ostream>
+@@ -204,7 +209,7 @@ void Window::display()
+         m_context->display();
+ 
+ #ifdef SFML_SYSTEM_EMSCRIPTEN
+-    emscripten_sleep(0); //for use with -sASYNCIFY=1
++    sfmlNextFrame();
+ #endif
+ 
+     // Limit the framerate if needed
