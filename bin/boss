@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs the CLI with the system node if there is one, otherwise with the Node bundled in
+# ego lite (ego-browser nodejs), so users without Node need nothing else.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if command -v node >/dev/null 2>&1; then exec node "$DIR/bin/boss.js" "$@"; fi
+PATH="$HOME/.local/bin:$PATH"
+ARGS=$(printf '%s\n' "$@" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/",/' | tr -d '\n')
+ego-browser nodejs <<SCRIPT
+const { main } = await import("$DIR/src/cli.js");
+await main([$ARGS]);
+SCRIPT

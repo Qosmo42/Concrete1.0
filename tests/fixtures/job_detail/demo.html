@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>detail fixture</title>
+<!-- Mimics the parts of a BOSS job page the tool reads. Query params steer the scenario:
+     btn=继续沟通  quota=1 (quota dialog first)  limit=1 (daily limit)  stay=1 (no jump)
+     company=<name> (passed on to the chat page)  delay=ms (banner renders late) -->
+<body>
+<div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search)
+const company = q.get('company') || '示例科技'
+function render() {
+  document.getElementById('root').innerHTML = `
+  <div class="job-banner"><h1>AI 应用开发工程师</h1><span class="salary">20-35K·14薪</span><p>上海 3-5年 本科</p></div>
+  <a class="btn-startchat" href="javascript:;">${q.get('btn') || '立即沟通'}</a>
+  <div class="job-sec-text">负责大模型应用开发。熟练使用 Python；有 Go 经验加分。本科及以上，硕士优先。</div>`
+  document.querySelector('.btn-startchat').addEventListener('click', (e) => {
+    if (!e.isTrusted) return
+    const go = () => {
+      if (q.get('stay') === '1') {
+        document.querySelector('.btn-startchat').textContent = '继续沟通'
+        document.body.insertAdjacentHTML('beforeend', '<div class="notice-dialog"><span class="gray">我知道了</span></div>')
+        return
+      }
+      location.href = `../web/geek/chat/index.html?new=${encodeURIComponent(company)}&select=${q.get('select') ?? '1'}&anon=${q.get('anon') ?? '0'}`
+    }
+    if (q.get('limit') === '1') { document.body.insertAdjacentHTML('beforeend', '<div class="boss-dialog">您已达到沟通上限</div>'); return }
+    if (q.get('quota') === '1') {
+      document.body.insertAdjacentHTML('beforeend', '<div class="boss-dialog">温馨提示：您今天已与121位BOSS沟通，还剩29次沟通机会哦<span class="ok">好</span></div>')
+      document.querySelector('.boss-dialog .ok').addEventListener('click', (ev) => { if (ev.isTrusted) go() })
+      return
+    }
+    go()
+  })
+}
+setTimeout(render, Number(q.get('delay') || 0))
+</script>

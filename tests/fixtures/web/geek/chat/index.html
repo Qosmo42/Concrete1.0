@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>chat fixture</title>
+<!-- Mimics the BOSS chat page. new=<company> adds a fresh conversation on top; select=1 opens
+     it right away; anon=1 hides the company in the list (recruiter name only). Sending needs
+     a trusted click, as on the real site. -->
+<style>.friend-content{padding:8px;cursor:pointer}.selected{background:#eef}</style>
+<body>
+<ul id="list"></ul>
+<div class="chat-conversation">
+  <div class="top-info-content"></div>
+  <div class="message-content"><div class="chat-record"><ul class="chat-message"></ul></div></div>
+  <div class="message-controls"><div class="chat-input" contenteditable="true" style="min-height:40px;border:1px solid #ccc"></div>
+  <button class="btn-v2 btn-sure-v2 btn-send disabled">发送</button></div>
+</div>
+<script>
+const q = new URLSearchParams(location.search)
+const convs = [
+  { hr: '王女士', company: '甲乙丙网络', title: 'HR', msgs: [{ mine: true, text: '您好，我对贵司的岗位很感兴趣' }, { mine: false, text: '方便发一份简历吗？' }] },
+  { hr: '李先生', company: '丁戊科技', title: '技术总监', msgs: [{ mine: true, text: '您好，想了解一下这个岗位' }] },
+]
+if (q.get('new')) convs.unshift({ hr: '陈经理', company: q.get('new'), title: '招聘者', msgs: [], anon: q.get('anon') === '1' })
+let current = -1
+const list = document.getElementById('list')
+function renderList() {
+  list.innerHTML = convs.map((c, i) => {
+    const last = c.msgs[c.msgs.length - 1]
+    return `<li><div class="friend-content-warp"><div class="friend-content${i === current ? ' selected' : ''}">
+      <div class="text"><div><span class="time">10:0${i}</span></div>
+      <div class="title-box"><span class="name-box"><span class="name-text">${c.hr}</span><span>${c.anon ? '' : c.company}</span><i class="vline"></i><span>${c.title}</span></span></div>
+      <div class="gray last-msg">${last && last.mine ? '<i class="message-status status-delivery"></i>' : ''}<span class="last-msg-text">${last ? last.text : ''}</span></div></div>
+    </div></div></li>`
+  }).join('')
+  ;[...list.querySelectorAll('.friend-content')].forEach((el, i) => el.addEventListener('click', () => { current = i; render() }))
+}
+function renderThread() {
+  const c = convs[current]
+  document.querySelector('.top-info-content').innerHTML = c ? `<div class="base-info">${c.hr} ${c.company} ${c.title}</div>` : ''
+  document.querySelector('.chat-message').innerHTML = (c ? c.msgs : []).map((m) =>
+    `<li class="message-item ${m.mine ? 'item-myself' : 'item-friend'}"><div class="message-content"><div class="text"><p><span class="text-content">${m.text}</span></p></div></div></li>`).join('')
+}
+function render() { renderList(); renderThread() }
+const editor = document.querySelector('.chat-input')
+const send = document.querySelector('.btn-send')
+editor.addEventListener('input', () => send.classList.toggle('disabled', !editor.innerText.trim()))
+send.addEventListener('click', (e) => {
+  if (!e.isTrusted || send.classList.contains('disabled') || current < 0) return
+  convs[current].msgs.push({ mine: true, text: editor.innerText.trim() })
+  editor.innerHTML = ''
+  send.classList.add('disabled')
+  render()
+})
+if (q.get('new') && q.get('select') === '1') current = 0
+render()
+</script>
