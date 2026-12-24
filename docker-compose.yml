@@ -1,0 +1,105 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: campusmart
+      POSTGRES_USER: campusmart
+      POSTGRES_PASSWORD: campusmart-secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campusmart -d campusmart"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  user-service:
+    build: ./services/user-service
+    image: campusmart/user-service:latest
+    environment:
+      DATABASE_URL: postgresql+psycopg2://campusmart:campusmart-secret@postgres:5432/campusmart
+      PORT: "5001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5001:5001"
+
+  product-service:
+    build: ./services/product-service
+    image: campusmart/product-service:latest
+    environment:
+      DATABASE_URL: postgresql+psycopg2://campusmart:campusmart-secret@postgres:5432/campusmart
+      PORT: "5002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5002:5002"
+
+  order-service:
+    build: ./services/order-service
+    image: campusmart/order-service:latest
+    environment:
+      DATABASE_URL: postgresql+psycopg2://campusmart:campusmart-secret@postgres:5432/campusmart
+      USER_SERVICE_URL: http://user-service:5001
+      PRODUCT_SERVICE_URL: http://product-service:5002
+      PORT: "5003"
+    depends_on:
+      - user-service
+      - product-service
+    ports:
+      - "5003:5003"
+
+  gateway:
+    build: ./services/gateway
+    image: campusmart/gateway:latest
+    environment:
+      USER_SERVICE_URL: http://user-service:5001
+      PRODUCT_SERVICE_URL: http://product-service:5002
+      ORDER_SERVICE_URL: http://order-service:5003
+      PORT: "5000"
+    depends_on:
+      - user-service
+      - product-service
+      - order-service
+    ports:
+      - "5000:5000"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - gateway
+      - user-service
+      - product-service
+      - order-service
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres-data:
+  prometheus-data:
+  grafana-data:
