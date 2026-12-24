@@ -1,0 +1,24 @@
+#!/bin/sh
+# Writes /etc/deepick-printer.conf (readable by root only) and starts the service.
+set -eu
+usage() { echo "usage: sudo deepick-printer-setup --key sp1.… [--device /dev/usb/lp0 | tcp://192.168.1.50:9100] [--url https://curator.deepick.eu]" >&2; exit 2; }
+key= device=/dev/usb/lp0 url=https://curator.deepick.eu
+while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in
+        --key) key=$2 ;;
+        --device) device=$2 ;;
+        --url) url=$2 ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+case "$key" in sp1.*.*) ;; *) echo "the key begins with sp1. and stands on curator's page Überwachung when the printer is made" >&2; usage ;; esac
+case "$device" in /dev/*|tcp://*) ;; *) echo "--device is a path under /dev or tcp://address:9100" >&2; usage ;; esac
+[ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
+umask 077
+printf 'DEEPICK_PRINTER_URL=%s\nDEEPICK_PRINTER_KEY=%s\nDEEPICK_PRINTER_DEVICE=%s\n' "$url" "$key" "$device" > /etc/deepick-printer.conf.new
+mv /etc/deepick-printer.conf.new /etc/deepick-printer.conf
+systemctl enable --quiet deepick-printer.service
+systemctl restart deepick-printer.service
+echo "started; its log: journalctl -u deepick-printer -f"

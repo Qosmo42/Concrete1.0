@@ -1,0 +1,47 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The app's image builds
+        run: docker build deepick_printer
+      - name: The package builds and installs
+        run: |
+          ./build-deb.sh
+          sudo apt-get install -y ./dist/deepick-printer.deb
+          deepick-printer --help > /dev/null
+          sudo deepick-printer-setup --key sp1.test.test --device tcp://127.0.0.1:9
+          sleep 3
+          systemctl is-active deepick-printer
+          sudo apt-get purge -y deepick-printer
+          test ! -e /etc/deepick-printer.conf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/deepick-printer.deb
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: dist
+      - name: The tag is the app's version
+        run: |
+          grep -qx "version: \"${GITHUB_REF_NAME#v}\"" deepick_printer/config.yaml
+      - run: gh release create "$GITHUB_REF_NAME" dist/deepick-printer.deb --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
