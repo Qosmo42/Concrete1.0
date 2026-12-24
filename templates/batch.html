@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}批次評分結果{% endblock %}
+{% block content %}{% set collapse = true %}
+{% set ac = namespace(n=0) %}{% for r in rows %}{% if r.passed == r.results|length %}{% set ac.n = ac.n + 1 %}{% endif %}{% endfor %}
+<div class="verdict {{ 'pass' if rows and ac.n == rows|length else 'fail' }}">
+  <div class="big">{{ ac.n }} / {{ rows|length }} 題正確</div>
+  {% if cheer %}<div class="cheer">{{ cheer }}</div>{% endif %}
+  <div>批次評分結果{% if strict %} · 嚴格模式{% endif %}</div>
+</div>
+<p><a class="back" href="{{ url_for('index') }}">← 回到題庫</a></p>
+{% if unknown %}<div class="alert">以下檔案找不到對應題號，已略過：{{ unknown|join('、') }}</div>{% endif %}
+
+<div class="card">
+<table class="summary">
+  <thead><tr><th>題號</th><th>題目</th><th>檔案</th><th>測資</th><th>結果</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% set ok = r.passed == r.results|length %}
+    <tr class="{{ 'pass' if ok else 'fail' }}">
+      <td>{{ r.p.number }}</td><td>{{ r.p.title }}</td><td><code>{{ r.filename }}</code></td>
+      <td>{{ r.passed }} / {{ r.results|length }}</td>
+      <td><a href="#q{{ r.p.number }}" class="pill {{ 'ok' if ok else 'bad' }}">{{ '✔ 正確' if ok else '✘ 錯誤' }}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% for row in rows %}
+<h3 id="q{{ row.p.number }}">{{ row.p.number }} {{ row.p.title }} <small class="meta">{{ row.filename }}</small></h3>
+{% set results = row.results %}
+{% include "_cases.html" %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,8 @@
+a = eval(input())
+b = eval(input())
+c = eval(input())
+d = eval(input())
+e = eval(input())
+print(f'{a} {b} {c} {d} {e}')
+print(f'Sum = {a+b+c+d+e:.1f}')
+print(f'Average = {(a+b+c+d+e)/5:.1f}')

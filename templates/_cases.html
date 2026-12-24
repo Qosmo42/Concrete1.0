@@ -1,0 +1,42 @@
+{% for r in results %}
+<details class="card case {{ 'pass' if r.passed else 'fail' }}" {% if not r.passed and not collapse %}open{% endif %}>
+  <summary>
+    <span class="mark">{{ '✔' if r.passed else '✘' }}</span>
+    測資 #{{ r.index }}
+    {% for c in r.compares %}<span class="pill {{ 'ok' if c.passed else 'bad' }}">{{ c.name }}</span>{% endfor %}
+    {% if r.actual_run.timeout %}<span class="pill bad">執行逾時</span>
+    {% elif r.actual_run.returncode != 0 %}<span class="pill bad">執行錯誤</span>{% endif %}
+  </summary>
+
+  <div class="two">
+    <div><h4>標準輸入</h4><pre class="io">{{ r.stdin if r.stdin else '(無)' }}</pre></div>
+    <div><h4>提供的輸入檔</h4>
+      {% if r.input_files %}{% for name, content in r.input_files.items() %}
+        <div class="fname">{{ name }}</div><pre class="io">{{ content }}</pre>{% endfor %}
+      {% else %}<pre class="io">(無)</pre>{% endif %}
+    </div>
+  </div>
+
+  {% for c in r.compares %}
+  <h4>{{ c.name }}：{% if c.passed %}<span class="okc">相同</span>{% else %}<span class="badc">不同</span>{% endif %}</h4>
+  <table class="diff">
+    <thead><tr><th>#</th><th>標準答案</th><th>你的程式</th></tr></thead>
+    <tbody>
+    {% for kind, e, a, ln in c.diff %}
+      <tr class="{{ kind }}"><td class="ln">{{ ln }}</td>
+        <td>{% if e is none %}<span class="none">(缺少)</span>{% else %}{{ e }}{% endif %}</td>
+        <td>{% if a is none %}<span class="none">(缺少)</span>{% else %}{{ a }}{% endif %}</td></tr>
+    {% else %}
+      <tr><td></td><td class="none">(空)</td><td class="none">(空)</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+
+  {% if r.actual_run.stderr %}
+  <h4 class="badc">錯誤訊息</h4>
+  <pre class="io err">{{ r.actual_run.stderr }}</pre>
+  {% endif %}
+</details>
+{% endfor %}
+

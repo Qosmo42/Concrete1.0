@@ -1,0 +1,10 @@
+file = input()
+s1 = input()
+s2 = input()
+print('=== Before the replacement')
+with open(file, "r", encoding="utf-8") as f:
+    content = f.read()
+print(content)
+print('=== After the replacement')
+content = content.replace(s1, s2)
+print(content)

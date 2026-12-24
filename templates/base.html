@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PyJudge{% endblock %} · PyJudge</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}"><span class="logo">&gt;_</span> PyJudge</a>
+    <span class="tagline">TQC+ Python 3 程式自動比對器</span>
+    <nav class="nav"><a href="{{ url_for('index') }}">題庫 90 題</a></nav>
+  </header>
+  {% set cur = current or (p.number if p is defined and p else '') %}
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="side-home {{ 'active' if request.endpoint == 'index' }}" href="{{ url_for('index') }}">🏠 題庫總覽</a>
+      {% for cat, name, items in sidebar_groups %}
+      {% set has_cur = items|selectattr('number', 'equalto', cur)|list %}
+      <details class="side-cat" {% if has_cur or (not cur and loop.first) %}open{% endif %}>
+        <summary><span class="side-dot cat{{ cat }}"></span>{{ cat }} - {{ name }}</summary>
+        {% for q in items %}
+        <a class="side-item {{ 'active' if q.number == cur }}" href="{{ url_for('problem_page', num=q.number) }}">
+          <span class="side-num">{{ q.number }}</span>
+          <span class="side-title">{{ q.title }}</span>
+          <span class="side-tag {{ 'w' if q.io_tag == '寫檔' else ('r' if q.io_tag == '讀檔' else '') }}">{{ q.io_tag }}</span>
+        </a>
+        {% endfor %}
+      </details>
+      {% endfor %}
+    </aside>
+    <main class="container">
+      {% block content %}{% endblock %}
+      <footer class="footer">PyJudge · 以 Flask 製作的 compare.bat 網頁版</footer>
+    </main>
+  </div>
+  <script>
+    // 讓目前這一題在左側清單中自動捲到看得到的位置
+    const active = document.querySelector('.side-item.active');
+    if (active) {
+      const bar = document.querySelector('.sidebar');
+      bar.scrollTop = active.offsetTop - bar.clientHeight / 2;
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

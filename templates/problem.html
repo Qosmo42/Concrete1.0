@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ p.number }} {{ p.title }}{% endblock %}
+{% block content %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<p><a class="back" href="{{ url_for('index') }}">← 回到題庫</a></p>
+<div class="card qhead">
+  <h2><span class="badge cat{{ p.category }}">第 {{ p.category }} 類 · {{ cat_name }}</span> {{ p.number }} {{ p.title }}
+    <span class="side-tag {{ 'w' if p.io_tag == '寫檔' else ('r' if p.io_tag == '讀檔' else '') }}">{{ p.io_tag }}</span></h2>
+  <p class="meta">測試資料：{{ p.testcases|length }} 組
+    {% if p.data_files %} · 執行時提供的檔案：{% for f in p.data_files %}<a href="{{ url_for('download_data', num=p.number, name=f) }}"><code>{{ f }}</code></a> {% endfor %}{% endif %}
+    {% if 'template' in p.samples %} · 題目檔：<a href="{{ url_for('download_data', num=p.number, name='PYD' ~ p.number ~ '.py') }}"><code>PYD{{ p.number }}.py</code></a>{% endif %}
+    · 程式寫入或修改的檔案會自動比對內容
+  </p>
+</div>
+
+<div class="qlayout">
+<aside class="card qdesc">
+  {% set i = p.info %}
+  <section><h4 class="qsec">📝 設計說明</h4><div class="qtext">{{ i.design }}</div></section>
+  {% if i.input %}<section><h4 class="qsec">⌨️ 輸入說明</h4><div class="qtext">{{ i.input }}</div></section>{% endif %}
+  {% if i.output %}<section><h4 class="qsec">🖥️ 輸出說明</h4><div class="qtext">{{ i.output }}</div></section>{% endif %}
+  {% for smp in i.samples %}
+  <section>
+    <h4 class="qsec">💡 範例{% if i.samples|length > 1 %} {{ loop.index }}{% endif %}</h4>
+    <div class="sample">
+      <div><div class="slabel">輸入</div><pre class="io">{{ smp.input if smp.input and smp.input != '無' else '（無）' }}</pre></div>
+      <div><div class="slabel">輸出</div><pre class="io">{{ smp.output or '（無）' }}</pre></div>
+    </div>
+  </section>
+  {% endfor %}
+  {% for t in i.interleaved %}
+  <section>
+    <h4 class="qsec">💡 執行範例{% if i.interleaved|length > 1 %} {{ loop.index }}{% endif %}</h4>
+    <p class="meta small">輸入與輸出會交錯出現</p>
+    <pre class="io">{{ t }}</pre>
+  </section>
+  {% endfor %}
+</aside>
+<form class="card qform" method="post" action="{{ url_for('judge_problem', num=p.number) }}" enctype="multipart/form-data">
+  <div class="row between">
+    <h3>你的程式（PYA{{ p.number }}.py）</h3>
+    <div class="samples">
+      載入：
+      <button type="button" class="chip" data-load="{{ p.number }}/answer">標準答案</button>
+      {% if 'template' in p.samples %}<button type="button" class="chip" data-load="{{ p.number }}/template">題目檔</button>{% endif %}
+    </div>
+  </div>
+  <textarea name="code" class="code" spellcheck="false" placeholder="在這裡貼上 Python 程式碼，或在下方上傳 .py 檔"></textarea>
+  <details class="extra"><summary>加入自訂測資（選填）</summary>
+    <p class="meta">除了題目範例，也會用這些輸入一起測試。多組測資用一行 <code>=====</code> 隔開。</p>
+    <textarea name="extra_stdin" class="code tiny" spellcheck="false"></textarea>
+  </details>
+  <div class="row">
+    <label class="file">上傳 .py：<input type="file" name="code_file" accept=".py"></label>
+    <label class="check"><input type="checkbox" name="strict"> 嚴格模式（行尾空白也要相同）</label>
+    <button class="primary" type="submit">開始評分 ▶</button>
+  </div>
+</form>
+</div>
+{% endblock %}
+{% block scripts %}{% include "_editor.html" %}{% endblock %}

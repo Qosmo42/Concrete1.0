@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}題庫{% endblock %}
+{% block content %}
+<div class="card hero">
+  <div>
+    <h2>TQC+ Python 3 全部 {{ total }} 題</h2>
+    <p class="cheer-home">💬 {{ cheer }}</p>
+    <p class="meta">點選題號進入單題評分；或把寫好的 <code>PYA101.py</code>、<code>PYA902.py</code>… 一次全部上傳，系統會依檔名題號自動對應並批次評分。</p>
+  </div>
+  <form class="batch" method="post" action="{{ url_for('batch') }}" enctype="multipart/form-data">
+    <label class="drop">選擇多個 .py 檔（可整個資料夾全選）
+      <input type="file" name="files" accept=".py" multiple required>
+    </label>
+    <div class="name-hint">
+      <b>📄 檔名要包含三位數題號</b>
+      <div class="name-ok">✔ <code>PYA101.py</code> <code>101.py</code> <code>my_904.py</code> <code>hw304.py</code></div>
+      <div class="name-bad">✘ <code>test.py</code> 沒有題號，會被略過</div>
+    </div>
+    <label class="check"><input type="checkbox" name="strict"> 嚴格模式</label>
+    <button class="primary" type="submit">批次評分 ▶</button>
+  </form>
+</div>
+
+{% for cat, name, items in groups %}
+<section class="card">
+  <h3><span class="badge cat{{ cat }}">第 {{ cat }} 類</span> {{ name }}</h3>
+  <div class="grid">
+    {% for p in items %}
+    <a class="qcard" href="{{ url_for('problem_page', num=p.number) }}">
+      <span class="qnum">{{ p.number }}</span>
+      <span class="qtitle">{{ p.title }}</span>
+      <span class="qtags">
+        {% if p.data_files %}<span class="tag file">讀檔</span>{% endif %}
+      </span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}
