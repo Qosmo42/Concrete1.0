@@ -1,0 +1,166 @@
+--- a/exllamav3/architecture/dflash2.py
++++ b/exllamav3/architecture/dflash2.py
+@@ -301,10 +301,6 @@
+         elif any(not 0 <= layer_id < target.config.num_hidden_layers
+                  for layer_id in self.config.target_layer_ids):
+             raise ValueError("DFlash2 target_layer_ids contains a layer outside the target model")
+-        else:
+-            embed_norm = target.modules[1] if len(target.modules) > 1 else None
+-            if isinstance(embed_norm, RMSNorm) and embed_norm.key.endswith("embed_norm"):
+-                embed_modules = 2
+         return verifier, embed_modules
+ 
+ 
+--- a/exllamav3/architecture/muse_glimmer.py
++++ b/exllamav3/architecture/muse_glimmer.py
+@@ -122,6 +122,9 @@
+         with open(prep_path, encoding = "utf8") as f:
+             read_prep_config = json.load(f)
+         self.vision_pp = read_muse_glimmer_pp_config(read_prep_config)
++        self.video_pp = read_prep_config.get("video_processor", {})
++        self.video_15 = (read_vision_config.get("use_ij_pos_encoding") is True
++                         and read_vision_config.get("video_compression_ratio") == 4)
+ 
+ 
+ def read_muse_glimmer_vision_config(config_dict: dict):
+@@ -551,6 +554,29 @@
+         return torch.from_numpy(patches).half(), new_size, (1, grid_h, grid_w)
+ 
+ 
++    @torch.inference_mode()
++    def video_pair(self, frames, size):
++        # One temporal patch group per call keeps global attention within the pair.
++        pp = self.config.video_pp
++        if len(frames) != 2 or not self.config.video_15 or self.config.vision.patch_temporal != 2:
++            raise ValueError("Requires Muse Glimmer 1.5 temporal patch size 2")
++        w, h = size
++        pair = np.stack([np.asarray(im.resize(size, Image.Resampling(pp["resample"])), dtype=np.float32)
++                         for im in frames])
++        pair *= pp["rescale_factor"]
++        pair -= np.asarray(pp["image_mean"], dtype=np.float32)
++        pair /= np.asarray(pp["image_std"], dtype=np.float32)
++        p = pp["patch_size"]
++        gh, gw = h // p, w // p
++        # THWC -> grid_h,grid_w,T,C,py,px
++        patches = pair.reshape(2,gh,p,gw,p,3).transpose(1,3,0,5,2,4).reshape(gh*gw,-1)
++        params = self.make_vision_params((1, gh, gw))
++        params["video_pool"] = True
++        rows = self.forward(torch.from_numpy(patches).half().unsqueeze(0), params=params)[0].half().cpu()
++        if rows.shape != (gh*gw//16, 6656) or not torch.isfinite(rows).all():
++            raise RuntimeError("Invalid Glimmer video embedding shape or non-finite projection")
++        return rows
++
+     def get_image_embeddings(
+         self,
+         tokenizer: Tokenizer,
+--- a/exllamav3/exllamav3_ext/quant/exl3_gemm_reg_m16.cu
++++ b/exllamav3/exllamav3_ext/quant/exl3_gemm_reg_m16.cu
+@@ -1,3 +1,4 @@
++#include <cstdio>
+ #if !defined(USE_ROCM)
+ 
+ #include <cuda_fp16.h>
+@@ -1227,6 +1228,8 @@
+             graph->record_param(gemm_fn, GP_gemm_B_svh, 3);
+             graph->record_param(gemm_fn, GP_end, 0);
+         }
++    { static bool once=false; if(!once){once=true; if(std::getenv("GLIMMER_DISPATCH")) {
++        std::fprintf(stderr,"DISPATCH wide head K=%d M=%d\n",int(K),size_m);std::fflush(stderr);}}}
+         return true;
+     }
+ 
+@@ -1390,6 +1393,8 @@
+         graph->record_param(red_fn, GP_end, 0);
+     }
+ 
++    { static bool once=false; if(!once){once=true; if(std::getenv("GLIMMER_DISPATCH")) {
++        std::fprintf(stderr,"DISPATCH dense K=%d M=%d\n",int(K),size_m);std::fflush(stderr);}}}
+     return true;
+ }
+ 
+@@ -2539,6 +2544,8 @@
+         graph->record_param(red_fn, GP_end, 0);
+     }
+ 
++    { static bool once=false; if(!once){once=true; if(std::getenv("GLIMMER_DISPATCH")) {
++        std::fprintf(stderr,"DISPATCH mlp K=%d M=%d\n",int(K_gate),size_m);std::fflush(stderr);}}}
+     return true;
+ }
+ 
+@@ -3319,6 +3326,8 @@
+             reg_m16_mgemm_sliced_reduce_had_out_kernel<false><<<(out_warps + 7) / 8, 256, 0, stream>>>(
+                 partials, c_list_ptr, n_stride_list_ptr, svh_ptr_ptr, size_m, size_n, bszm_out, ksplit
+             );
++    { static bool once=false; if(!once){once=true; if(std::getenv("GLIMMER_DISPATCH")) {
++        std::fprintf(stderr,"DISPATCH multi A K=%d M=%d\n",int(K),size_m);std::fflush(stderr);}}}
+         return true;
+     }
+ 
+@@ -3408,6 +3417,8 @@
+         graph->record_param(red_fn, GP_end, 0);
+     }
+ 
++    { static bool once=false; if(!once){once=true; if(std::getenv("GLIMMER_DISPATCH")) {
++        std::fprintf(stderr,"DISPATCH multi B K=%d M=%d\n",int(K),size_m);std::fflush(stderr);}}}
+     return true;
+ }
+ 
+--- a/exllamav3/modules/arch_specific/muse_glimmer.py
++++ b/exllamav3/modules/arch_specific/muse_glimmer.py
+@@ -158,6 +158,12 @@
+             t, h, w = int(t), int(h), int(w)
+             n_tokens = t * h * w
+             chunk = x[0, offset : offset + n_tokens]
++            if params.get("video_pool"):
++                if t != 1 or h % (2*f) or w % (2*f):
++                    raise ValueError("Expected a single aligned Glimmer temporal pair")
++                # Raster order restored above. Spatial mean after ln_post, before shuffle.
++                h, w = h // 2, w // 2
++                chunk = chunk.reshape(h, 2, w, 2, dim).mean((1, 3), dtype=torch.float32).to(x.dtype).reshape(h*w, dim)
+             n_out_per_frame = (h // f) * (w // f)
+             ds_perm = torch.arange(h * w, device = x.device)
+             ds_perm = ds_perm.view(h // f, f, w // f, f).permute(0, 2, 1, 3).reshape(-1)
+--- a/exllamav3/modules/multilinear.py
++++ b/exllamav3/modules/multilinear.py
+@@ -120,40 +120,16 @@
+         self.had_src_list = torch.tensor(srcs, dtype = torch.int32, device = device)
+         # CPU descriptor for the C++ graph builders: target, column offset, width, row stride, source
+         self.meta = torch.tensor([targets, offsets, slice_widths, strides, srcs], dtype = torch.int32)
+-        self._c_ptrs_cache: dict[tuple[int, ...], torch.Tensor] = {}
+-        self._c_ptrs_pin: list[torch.Tensor] = []
+-        self._c_ptrs_pin_idx: int = 0
+ 
+     def c_ptrs(self, outputs: list[torch.Tensor]) -> torch.Tensor:
+         """Per-slice output pointers: outputs[i] is linear i's contiguous (rows, out_features) output"""
+         assert len(outputs) == self.num_src
+-        key = tuple(o.data_ptr() for o in outputs)
+-        cached = self._c_ptrs_cache.get(key)
+-        if cached is not None:
+-            return cached
+         ptrs = []
+         for t, n0 in zip(self.slice_targets, self.slice_offsets):
+             o = outputs[t]
+             assert o.is_contiguous() and o.shape[-1] == self.linears[t].out_features
+             ptrs.append(o.data_ptr() + n0 * o.element_size())
+-        if self.device.type == "cuda":
+-            if not self._c_ptrs_pin:
+-                self._c_ptrs_pin = [
+-                    torch.empty(self.num_slices, dtype = torch.long, pin_memory = True)
+-                    for _ in range(8)
+-                ]
+-            pin = self._c_ptrs_pin[self._c_ptrs_pin_idx]
+-            self._c_ptrs_pin_idx = (self._c_ptrs_pin_idx + 1) & 7
+-            for i, p in enumerate(ptrs):
+-                pin[i] = p
+-            out = torch.empty(self.num_slices, dtype = torch.long, device = self.device)
+-            out.copy_(pin, non_blocking = True)
+-        else:
+-            out = torch.tensor(ptrs, dtype = torch.long, device = self.device)
+-        if len(self._c_ptrs_cache) >= 32:
+-            self._c_ptrs_cache.clear()
+-        self._c_ptrs_cache[key] = out
+-        return out
++        return torch.tensor(ptrs, dtype = torch.long, device = self.device)
+ 
+     def q_cb(self):
+         return self.mcg, self.mul1

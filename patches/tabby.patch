@@ -1,0 +1,123 @@
+--- a/backends/exllamav3/model.py
++++ b/backends/exllamav3/model.py
+@@ -2607,6 +2607,8 @@
+ 
+         # Validate the prompt before the generator's page-allocation assertion; the
+         # engine caps the response at the room left in the cache
++        if any(emb.metadata.get("video") for emb in mm_embeddings_content) and context_len + max_tokens >= self.max_seq_len:
++            raise ValueError("Requested video prompt plus response exceeds the context window")
+         max_rq_tokens = self.job_max_rq_tokens(max_tokens)
+         validate_context_requirements(
+             context_len,
+--- a/endpoints/OAI/types/chat_completion.py
++++ b/endpoints/OAI/types/chat_completion.py
+@@ -29,9 +29,18 @@
+ 
+ 
+ class ChatCompletionMessagePart(BaseModel):
+-    type: Literal["text", "image_url"] = "text"
++    type: Literal["text", "image_url", "video_url"] = "text"
+     text: Optional[str] = None
+     image_url: Optional[ChatCompletionImageUrl] = None
++    video_url: Optional[ChatCompletionImageUrl] = None
++    fps: float = Field(default=2.0, gt=0, le=2, allow_inf_nan=False)
++    max_frames: int = Field(default=120, ge=2)
++
++    @model_validator(mode="after")
++    def check_media(self):
++        if [k for k in ("text","image_url","video_url") if getattr(self,k) is not None] != [self.type]:
++            raise ValueError("Content part must carry exactly the declared type")
++        return self
+ 
+ 
+ # The names a message's reasoning goes by, the first being the one used here.
+--- a/endpoints/OAI/utils/chat_completion.py
++++ b/endpoints/OAI/utils/chat_completion.py
+@@ -382,6 +382,13 @@
+     # so the parts are kept; an image renders as a fixed placeholder, which
+     # the image's embedding replaces after rendering
+     keep_parts = model.container.inkling
++    videos = [part for m in messages if isinstance(m.content, list)
++              for part in m.content if part.type == "video_url"]
++    if videos:
++        if len(videos) > 3 or keep_parts or not mm_embeddings or not model.container.muse_glimmer:
++            raise HTTPException(400, "Use 1–3 clips with vision-enabled Glimmer 1.5")
++        from backends.exllamav3.video import add_video
++        video_budget = [120]
+ 
+     # Convert all messages to a dictionary representation
+     message_dicts: List[dict] = []
+@@ -406,6 +413,11 @@
+             for content in message.content:
+                 if content.type == "text":
+                     concatenated_content += content.text
++                elif content.type == "video_url":
++                    if message.role not in ("user", "tool"):
++                        raise HTTPException(400, "Video must be a user or tool part")
++                    await add_video(mm_embeddings, model.container, content, video_budget)
++                    concatenated_content += mm_embeddings.text_alias[-1]
+                 elif content.type == "image_url" and mm_embeddings:
+                     await mm_embeddings.add(model.container, content.image_url.url)
+                     concatenated_content += mm_embeddings.text_alias[-1]
+@@ -447,6 +459,10 @@
+     template_vars.update({"messages": message_dicts, **special_tokens_dict})
+ 
+     prompt = await model.container.prompt_template.render(template_vars)
++    if videos:
++        for emb in mm_embeddings.content:
++            if emb.metadata.get("video") and prompt.count(emb.text_alias) != 1:
++                raise HTTPException(400, "Missing or ambiguous video placeholder")
+     if keep_parts and mm_embeddings and mm_embeddings.text_alias:
+         prompt = _place_images(prompt, mm_embeddings.text_alias)
+     return prompt, mm_embeddings, template_vars
+--- a/endpoints/OAI/utils/toolcall_formats/muse_glimmer.py
++++ b/endpoints/OAI/utils/toolcall_formats/muse_glimmer.py
+@@ -55,7 +55,7 @@
+         return raw
+ 
+ 
+-def parse_toolcalls(text: str) -> list[ToolCall]:
++def parse_toolcalls(text: str, param_types=None) -> list[ToolCall]:
+     # Scan for invoke blocks directly: every message on the tool channel is a
+     # tool call, and each may hold one or more invokes. A block runs until
+     # its closing tag or, if the model omitted it, the next invoke or the end
+@@ -72,7 +72,10 @@
+ 
+         args = {}
+         for pm in _PARAM.finditer(body):
+-            args[pm.group(1)] = _coerce_param_value(pm.group(2))
++            # The template emits string values verbatim, including JSON file contents.
++            key, raw = pm.groups()
++            declared = (param_types or {}).get(func_name, {}).get(key)
++            args[key] = raw if declared == "string" else _coerce_param_value(raw)
+ 
+         args_json = json.dumps(args, ensure_ascii=False)
+         results.append(ToolCall(function=Tool(name=func_name, arguments=args_json)))
+--- a/endpoints/server.py
++++ b/endpoints/server.py
+@@ -118,6 +118,11 @@
+     # Get the current event loop
+     loop = asyncio.get_running_loop()
+ 
++    import os
++    if os.getenv("GLIMMER_HTTP")=="1":
++        from native_http import run
++        await run(app,host,port)
++        return
+     uvicorn_config = uvicorn.Config(
+         app,
+         host=host,
+--- a/main.py
++++ b/main.py
+@@ -155,8 +155,9 @@
+     else:
+         from uvloop import install
+ 
+-    # Set loop event policy
+-    install()
++    # C++ transport uses the Windows standard asyncio loop.
++    import os
++    if os.getenv('GLIMMER_HTTP')!='1':install()
+ 
+     # Parse and override config from args
+     if args is None:

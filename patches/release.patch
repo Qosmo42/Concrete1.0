@@ -1,0 +1,57 @@
+--- a/exllamav3/architecture/muse_glimmer.py
++++ b/exllamav3/architecture/muse_glimmer.py
+@@ -122,6 +122,9 @@
+         with open(prep_path, encoding = "utf8") as f:
+             read_prep_config = json.load(f)
+         self.vision_pp = read_muse_glimmer_pp_config(read_prep_config)
++        self.video_pp = read_prep_config.get("video_processor", {})
++        self.video_15 = (read_vision_config.get("use_ij_pos_encoding") is True
++                         and read_vision_config.get("video_compression_ratio") == 4)
+ 
+ 
+ def read_muse_glimmer_vision_config(config_dict: dict):
+@@ -551,6 +554,29 @@
+         return torch.from_numpy(patches).half(), new_size, (1, grid_h, grid_w)
+ 
+ 
++    @torch.inference_mode()
++    def video_pair(self, frames, size):
++        # One temporal patch group per call keeps global attention within the pair.
++        pp = self.config.video_pp
++        if len(frames) != 2 or not self.config.video_15 or self.config.vision.patch_temporal != 2:
++            raise ValueError("Requires Muse Glimmer 1.5 temporal patch size 2")
++        w, h = size
++        pair = np.stack([np.asarray(im.resize(size, Image.Resampling(pp["resample"])), dtype=np.float32)
++                         for im in frames])
++        pair *= pp["rescale_factor"]
++        pair -= np.asarray(pp["image_mean"], dtype=np.float32)
++        pair /= np.asarray(pp["image_std"], dtype=np.float32)
++        p = pp["patch_size"]
++        gh, gw = h // p, w // p
++        # THWC -> grid_h,grid_w,T,C,py,px
++        patches = pair.reshape(2,gh,p,gw,p,3).transpose(1,3,0,5,2,4).reshape(gh*gw,-1)
++        params = self.make_vision_params((1, gh, gw))
++        params["video_pool"] = True
++        rows = self.forward(torch.from_numpy(patches).half().unsqueeze(0), params=params)[0].half().cpu()
++        if rows.shape != (gh*gw//16, 6656) or not torch.isfinite(rows).all():
++            raise RuntimeError("Invalid Glimmer video embedding shape or non-finite projection")
++        return rows
++
+     def get_image_embeddings(
+         self,
+         tokenizer: Tokenizer,
+--- a/exllamav3/modules/arch_specific/muse_glimmer.py
++++ b/exllamav3/modules/arch_specific/muse_glimmer.py
+@@ -158,6 +158,12 @@
+             t, h, w = int(t), int(h), int(w)
+             n_tokens = t * h * w
+             chunk = x[0, offset : offset + n_tokens]
++            if params.get("video_pool"):
++                if t != 1 or h % (2*f) or w % (2*f):
++                    raise ValueError("Expected a single aligned Glimmer temporal pair")
++                # Raster order restored above. Spatial mean after ln_post, before shuffle.
++                h, w = h // 2, w // 2
++                chunk = chunk.reshape(h, 2, w, 2, dim).mean((1, 3), dtype=torch.float32).to(x.dtype).reshape(h*w, dim)
+             n_out_per_frame = (h // f) * (w // f)
+             ds_perm = torch.arange(h * w, device = x.device)
+             ds_perm = ds_perm.view(h // f, f, w // f, f).permute(0, 2, 1, 3).reshape(-1)
