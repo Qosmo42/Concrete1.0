@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../style.css"></head><body>
+<!-- Loads the real popup.html markup + scripts with fake chrome.* -->
+<script src="stub.js"></script>
+<script>
+  // ?demo fills in example data for screenshots; &tab=ai|profiles|settings opens that tab
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('demo')) {
+    sessionStorage.clear();
+    seed({
+      popupTab: qs.get('tab') || 'steps',
+      settings: { repeat: 3, speed: 1, interval: 0, jitter: 15, countdown: 3, limit: 0 },
+      clicks: [
+        { type: 'goto', url: 'https://mail.example.com/inbox', sel: '', tag: '', text: '', wait: 0 },
+        { type: 'click', sel: '', tag: 'BUTTON', text: 'More options', wait: 1200 },
+        { type: 'click', sel: '', tag: 'DIV', text: 'Archive', wait: 640 },
+        { type: 'type', sel: '', tag: 'INPUT', text: 'Search mail', value: 'invoice', wait: 900 },
+        { type: 'dblclick', sel: '', tag: 'SPAN', text: 'Subject', wait: 450 },
+        { type: 'click', sel: '', tag: 'BUTTON', text: 'Yes, delete', wait: 700 },
+      ],
+      profiles: {
+        'Clean inbox': { clicks: new Array(6).fill({ sel: '', wait: 1 }), settings: {} },
+        'Daily check-in': { clicks: new Array(4).fill({ sel: '', wait: 1 }), settings: {} },
+        'Like all posts': { clicks: new Array(2).fill({ sel: '', wait: 1 }), settings: {} },
+      },
+    });
+  }
+</script>
+<script>
+  window.close = () => msgs.push('closed');
+  fetch('../' + (new URLSearchParams(location.search).get('page') || 'popup') + '.html').then(r => r.text()).then(async h => {
+    const d = new DOMParser().parseFromString(h, 'text/html');
+    document.head.append(...d.head.querySelectorAll('style'));
+    document.body.dataset.state = 'idle';
+    const scripts = [...d.body.querySelectorAll('script')].map(s => s.getAttribute('src'));
+    d.body.querySelectorAll('script').forEach(s => s.remove());
+    document.body.append(...d.body.childNodes);
+    document.querySelectorAll('img[src^="icons/"]').forEach(i => i.src = '../' + i.getAttribute('src'));
+    for (const src of scripts) await new Promise(r => { const s = document.createElement('script'); s.src = '../' + src; s.onload = r; document.body.append(s); });
+  });
+</script>
+</body></html>

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Click Recorder</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { width: 360px; }
+  body.side { width: auto; min-width: 300px; }
+  header { display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px; }
+  .logo { width: 24px; height: 24px; }
+  h1 { font-size: 14px; margin: 0; flex: 1; letter-spacing: .2px; }
+  #pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--card); color: var(--mute); }
+  body[data-state=rec] #pill { background: #e5484d26; color: #ff8d90; animation: pulse 1.2s ease-in-out infinite; }
+  body[data-state=play] #pill { background: #2fa46b26; color: #6fe0a5; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  #side { font-size: 15px; line-height: 1; padding: 4px 6px; }
+  body.side #side { display: none; }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px; }
+  .big { border: 0; border-radius: 12px; padding: 12px 8px; font-weight: 650; font-size: 14px; color: #fff; transition: filter .15s, transform .05s; }
+  .big:hover { filter: brightness(1.12); }
+  .big:active { transform: scale(.98); }
+  .big small { display: block; font-weight: 400; font-size: 11px; opacity: .75; margin-top: 2px; min-height: 1.2em; }
+  #record { background: linear-gradient(180deg, #ee5a5f, #c62a2f); }
+  #play { background: linear-gradient(180deg, #38b57a, #1f7a4d); }
+  body[data-state=rec] #record, body[data-state=play] #play { background: var(--card2); box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* Playback settings: compact chips right under the buttons */
+  .quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 14px 0; }
+  .quick label { display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 9px;
+    padding: 5px 8px; font-size: 11px; color: var(--mute); cursor: text; min-width: 0; }
+  .quick label:hover { border-color: #3a3a46; }
+  .quick label:focus-within { border-color: var(--blue); }
+  .quick input { all: unset; flex: 1; min-width: 0; text-align: right; color: var(--text); font: 600 13px system-ui, sans-serif; }
+  .quick input::-webkit-inner-spin-button { display: none; }
+  .quick .u { color: var(--mute); }
+
+  .hint { padding: 8px 14px 0; font-size: 11px; color: var(--mute); }
+  .hint a { color: var(--blue); cursor: pointer; text-decoration: none; }
+  .hint a:hover { text-decoration: underline; }
+
+  nav { display: flex; gap: 2px; margin: 10px 14px 0; background: var(--card); padding: 3px; border-radius: 10px; }
+  nav button { flex: 1; background: none; border: 0; color: var(--mute); padding: 6px 4px; border-radius: 8px; font-weight: 550; }
+  nav button:hover { color: var(--text); }
+  nav button.on { background: var(--card2); color: var(--text); box-shadow: 0 1px 3px #0005; }
+  nav button:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+  .beta { font-size: 9px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: #c9a8ff; background: #8e4ec633; border: 1px solid #8e4ec666; border-radius: 99px; padding: 0 5px; margin-left: 3px; vertical-align: 1px; }
+  nav .count { font-size: 10px; background: var(--line); border-radius: 99px; padding: 0 5px; margin-left: 2px; }
+
+  section { display: none; padding: 10px 14px 0; }
+  section.on { display: block; }
+
+  #steps { list-style: none; margin: 0; padding: 0; max-height: 230px; overflow-y: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
+  body.side #steps { max-height: none; }
+  #steps li { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 8px; border-bottom: 1px solid var(--line); }
+  #steps li:last-child { border-bottom: 0; }
+  #steps .n { color: var(--mute); font-size: 11px; width: 18px; text-align: right; }
+  #steps .t { width: 20px; text-align: center; }
+  #steps .what { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #steps input { width: 64px; padding: 2px 6px; text-align: right; }
+  #steps .empty { justify-content: center; color: var(--mute); padding: 22px 10px; text-align: center; }
+  .sub { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+
+  .profiles { display: grid; gap: 6px; max-height: 200px; overflow-y: auto; }
+  body.side .profiles { max-height: none; }
+  .profile { display: flex; align-items: center; gap: 6px; padding: 7px 8px 7px 10px; }
+  .profile b { font-weight: 600; }
+  .profile .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty-card { color: var(--mute); text-align: center; padding: 16px; }
+  .saveRow { margin-top: 8px; }
+  .saveRow input { flex: 1; min-width: 0; }
+
+  .ai p { margin: 0 0 8px; }
+  .ai ol { margin: 0 0 10px; padding-left: 18px; }
+  .ai code { font: 11px ui-monospace, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: block; white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body data-state="idle">
+  <header>
+    <img class="logo" src="icons/icon48.png" alt="" width="24" height="24">
+    <h1>Click Recorder</h1>
+    <span id="pill">Ready</span>
+    <button class="icon" id="side" title="Open in side panel" aria-label="Open in side panel">◧</button>
+  </header>
+
+  <div class="controls">
+    <button id="record" class="big">● Record<small id="recKey"></small></button>
+    <button id="play" class="big">▶ Play<small id="playKey"></small></button>
+  </div>
+
+  <div class="quick">
+    <label title="How many times to play the steps. 0 = forever">Repeat<input id="repeat" type="number" min="0" value="1"><span class="u">×</span></label>
+    <label title="Playback speed. 2 = twice as fast, 0.5 = half speed">Speed<input id="speed" type="number" min="0.1" step="0.1" value="1"><span class="u">×</span></label>
+    <label title="Same wait between every step, in ms. 0 = use the recorded timing">Gap<input id="interval" type="number" min="0" step="100" value="0"><span class="u">ms</span></label>
+    <label title="Randomly change each wait by up to this many %, to look human">Random<input id="jitter" type="number" min="0" max="100" step="5" value="0"><span class="u">%</span></label>
+    <label title="Countdown before playback starts, in seconds">Delay<input id="countdown" type="number" min="0" value="0"><span class="u">s</span></label>
+    <label title="Stop playback after this many seconds. 0 = never">Stop<input id="limit" type="number" min="0" value="0"><span class="u">s</span></label>
+  </div>
+  <div class="hint" id="keys"></div>
+
+  <nav role="tablist">
+    <button data-tab="steps" class="on">Steps <span class="count" id="stepCount">0</span></button>
+    <button data-tab="profiles">Profiles</button>
+    <button data-tab="ai">AI <span class="beta">Beta</span></button>
+  </nav>
+
+  <section id="tab-steps" class="on">
+    <ul id="steps"></ul>
+    <div class="sub">
+      <span class="mute">Numbers = wait before step (ms)</span>
+      <button class="btn danger" id="clear">Clear</button>
+    </div>
+  </section>
+
+  <section id="tab-profiles">
+    <div class="profiles" id="profiles"></div>
+    <div class="row saveRow">
+      <input id="name" placeholder="Name this recording…" maxlength="80">
+      <button class="btn" id="save">Save</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn grow" id="import">⇪ Import file</button>
+      <button class="btn grow" id="export">⇩ Export all</button>
+    </div>
+  </section>
+
+  <section id="tab-ai">
+    <div class="card ai">
+      <p><b>Have an AI write a recording for you.</b> <span class="beta">Beta</span></p>
+      <p class="mute" style="font-size:11px">New and still improving: an AI can't see the page, so check its steps before you press Play.</p>
+      <ol>
+        <li>Copy the instructions and paste them to any AI, then say what to do, e.g. <i>“go to my chats, click More, Delete, confirm”</i>.</li>
+        <li>Save its answer as a <b>.json</b> file.</li>
+        <li>Profiles → <b>Import file</b>, then Play.</li>
+      </ol>
+      <button class="btn" id="copyGuide" style="width:100%">Copy AI instructions</button>
+      <p style="margin:10px 0 4px">Or connect the MCP server so the AI writes the file itself:</p>
+      <code id="mcpCmd">claude mcp add click-recorder -- node "&lt;extension folder&gt;/mcp/server.js"</code>
+      <p class="mute" style="margin:6px 0 0;font-size:11px">Needs Node.js. Setup for other apps: README.md in the extension folder.</p>
+    </div>
+  </section>
+
+  <div id="status" role="status"></div>
+  <script src="format.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

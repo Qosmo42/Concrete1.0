@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body>
+<!-- Test page for content.js: menu opens on pointerdown (like Radix), popups appear late in a portal with random ids -->
+<ul id="list"></ul>
+<input id="search" placeholder="Search…">
+<a id="next" href="page2.html">Next page</a>
+<script src="stub.js"></script>
+<script>
+  const rid = () => 'radix-:r' + Math.random().toString(36).slice(2, 6) + ':';
+  const list = document.getElementById('list');
+  for (const n of ['Chat one', 'Chat two', 'Chat three']) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>${n}</span> <button aria-label="More">…</button>`;
+    li.querySelector('button').onpointerdown = e => { if (e.button === 0) setTimeout(() => menu(li), 300); };
+    list.append(li);
+  }
+  document.getElementById('search').oninput = e => log('typed ' + e.target.value);
+  function popup(html) { const d = document.createElement('div'); d.id = rid(); d.innerHTML = html; document.body.append(d); return d; }
+  function menu(li) {
+    const m = popup(`<div role="menu"><div role="menuitem" id="${rid()}">Rename</div><div role="menuitem" id="${rid()}"><span>Delete</span></div></div>`);
+    m.querySelectorAll('[role=menuitem]')[1].onclick = () => { m.remove(); setTimeout(() => dialog(li), 300); };
+  }
+  function dialog(li) {
+    const d = popup(`<div role="dialog"><p>Are you sure?</p><button>No, cancel</button><button>Yes, delete</button></div>`);
+    const [no, yes] = d.querySelectorAll('button');
+    no.onclick = () => d.remove();
+    yes.onclick = () => { log('deleted ' + li.firstChild.textContent); li.remove(); d.remove(); };
+  }
+</script>
+<script>
+  // ?demo: pretend a recording is running, for screenshots of the on-page bar
+  if (location.search.includes('demo')) {
+    sessionStorage.clear();
+    seed({ recording: { tabId: 7, last: Date.now() - 900 }, clicks: [
+      { type: 'goto', url: location.href, sel: '', tag: '', text: '', wait: 0 },
+      { type: 'click', sel: '', tag: 'BUTTON', text: 'More', wait: 800 },
+      { type: 'click', sel: '', tag: 'DIV', text: 'Delete', wait: 500 } ] });
+  }
+</script>
+<script src="../main.js"></script>
+<script src="../content.js"></script>
+</body></html>
