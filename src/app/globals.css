@@ -1,0 +1,1321 @@
+/* The look of Agent Parts: its greys, type, keys, depth and curves (kit.css holds the curves). */
+:root {
+  color-scheme: dark;
+  --page: #121212;
+  --stage: #131313;
+  --surface: #1b1b1b;
+  --text: #f2f2f2;
+  --soft: rgba(214, 214, 214, 0.62);
+  --faint: rgba(255, 255, 255, 0.5);
+  --ring: 2px solid rgba(255, 255, 255, 0.5);
+  --gutter: clamp(16px, 2.2vw, 28px);
+  /* How long a light takes to come on. */
+  --glow: 1400ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+}
+body {
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--font-inter-s), var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+canvas {
+  display: block;
+}
+::selection {
+  background: rgba(255, 255, 255, 0.18);
+}
+:where(a, button, pre):focus-visible {
+  outline: var(--ring);
+  outline-offset: 2px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Keys ---------------------------------------------------------------------- */
+
+.key {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background-color: #252525;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 3px 8px -4px rgba(0, 0, 0, 0.4);
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--kit-hover) ease,
+    box-shadow var(--kit-hover) ease,
+    transform 160ms var(--kit-quint);
+}
+.key svg {
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+.key-icon {
+  animation: soften 200ms var(--kit-quint) backwards;
+}
+.key-part {
+  font-variant-numeric: tabular-nums;
+}
+.key[data-size='small'] {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  gap: 6px;
+  font-size: 13px;
+}
+.key[data-size='small'] svg {
+  width: 14px;
+  height: 14px;
+}
+.key[data-main] {
+  background-color: #ececec;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(0, 0, 0, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 4px 10px -6px rgba(0, 0, 0, 0.5);
+  color: #121212;
+}
+/* Nothing to take back yet: it keeps its place, and says so by its shade and by not answering. */
+.key[data-off='true'] {
+  cursor: default;
+}
+.key[data-off='true'] svg {
+  opacity: 0.45;
+}
+@media (hover: hover) {
+  .key:not([data-off='true']):hover {
+    background-color: #313131;
+  }
+  .key[data-main]:hover {
+    background-color: #d2d2d2;
+  }
+}
+.key:not([data-off='true']):active {
+  transform: var(--kit-press-key);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 1px 1px rgba(0, 0, 0, 0.25),
+    0 1px 2px -1px rgba(0, 0, 0, 0.3);
+}
+
+/* The name of a key that shows only a picture. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 5;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #0c0c0c;
+  box-shadow:
+    0 0 0 1px #3a3a3a,
+    0 10px 22px -8px rgba(0, 0, 0, 0.9);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]:hover::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition: all 200ms var(--kit-quint) var(--kit-tip-wait, 400ms);
+  }
+  .looks:hover,
+  .switch:hover,
+  .strip-keys:hover {
+    --kit-tip-wait: 0ms;
+    transition-delay: 400ms;
+  }
+}
+.looks,
+.switch,
+.strip-keys {
+  transition: --kit-tip-wait 0s 300ms;
+}
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* A sunk track, and a raised thumb that slides under the picked option. */
+.switch {
+  position: relative;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.025);
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px - (var(--count) - 1) * 4px) / var(--count));
+  border-radius: 8px;
+  background: linear-gradient(180deg, #343434, #2d2d2d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 2px 6px -3px rgba(0, 0, 0, 0.45);
+  transform: translateX(calc(var(--at) * (100% + 4px)));
+  transition: transform 340ms var(--kit-quint);
+}
+.switch[data-none='true']::before {
+  opacity: 0;
+}
+.switch button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--kit-hover) ease,
+    background-color var(--kit-hover) ease,
+    transform 160ms var(--kit-quint);
+}
+.switch button[data-tip] {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.switch button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.switch button[aria-pressed='true'] {
+  color: var(--text);
+}
+@media (hover: hover) {
+  .switch button[aria-pressed='false']:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+  }
+}
+.switch button:active {
+  transform: var(--kit-press-chip);
+}
+
+/* Top of the page ------------------------------------------------------------ */
+
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px var(--gutter);
+}
+.bar-keys {
+  display: flex;
+  gap: 8px;
+}
+.brand {
+  color: inherit;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hero {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(520px, 78svh, 760px);
+}
+.hero-art {
+  position: absolute;
+  inset: 0;
+  /* The light thins out before the edge, so the hero has no bottom line. */
+  mask-image: linear-gradient(#000 92%, transparent);
+}
+.hero-words {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 var(--gutter);
+  text-align: center;
+}
+h1 {
+  font-size: clamp(38px, 5vw, 64px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.hero-words p {
+  max-width: 34ch;
+  color: var(--soft);
+  font-size: 17px;
+  line-height: 26px;
+  text-wrap: balance;
+}
+.hero-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.hero-words .key {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+
+/* About ----------------------------------------------------------------------- */
+
+.about {
+  position: relative;
+  display: grid;
+  min-height: 100svh;
+  overflow: hidden;
+}
+.about main {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 600px);
+  margin: 0 auto;
+  padding: clamp(112px, 18svh, 190px) var(--gutter) clamp(230px, 34svh, 380px);
+}
+.about h1 {
+  font-size: clamp(34px, 4vw, 44px);
+}
+.about-role {
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 17px;
+  line-height: 26px;
+}
+.about-words {
+  display: grid;
+  gap: 18px;
+  margin-top: 34px;
+  color: var(--soft);
+  font-size: 17px;
+  line-height: 28px;
+  text-wrap: pretty;
+}
+.about-words p:first-child {
+  color: var(--text);
+}
+.about-words a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+  text-underline-offset: 3px;
+}
+.about-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+.about-keys .key {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+.about-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The generator --------------------------------------------------------------- */
+
+.studio,
+.take,
+.made,
+.foot {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 16px;
+  scroll-margin-top: 20px;
+}
+.left {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.stage {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-height: 420px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--stage);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.art {
+  --room: 16px;
+  --dot-rest: 0 0 0 3px rgba(18, 18, 18, 0.75), 0 2px 6px rgba(0, 0, 0, 0.5);
+  --dot-held: 0 0 0 3px rgba(18, 18, 18, 0.75), 0 0 0 8px rgba(242, 242, 242, 0.28);
+  aspect-ratio: var(--ratio);
+  width: min(100cqw - var(--room) * 2, (100cqh - var(--room) * 2) * var(--ratio));
+  border-radius: 12px;
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  transition: opacity 460ms ease;
+}
+.art[data-dragging] {
+  cursor: grabbing;
+}
+.art > canvas {
+  border-radius: inherit;
+}
+/* The shape's box, to resize it by. It may reach past the picture, so a big shape still has sides to hold. */
+.box {
+  position: absolute;
+  box-shadow:
+    0 0 0 1px rgba(242, 242, 242, 0.7),
+    0 0 0 2px rgba(18, 18, 18, 0.35);
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.grip {
+  position: absolute;
+  /* The box's own turn is on its parent. */
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.grip::before {
+  content: '';
+  position: absolute;
+  background: #f2f2f2;
+  box-shadow: 0 0 0 1px rgba(18, 18, 18, 0.6);
+  transition:
+    opacity 120ms ease,
+    box-shadow 160ms ease,
+    transform 200ms var(--kit-quint);
+}
+/* A side is held anywhere along it, and lights up under the pointer. */
+.grip[data-pulls='x'] {
+  width: 14px;
+  height: 100%;
+}
+.grip[data-pulls='x']::before {
+  inset: 0 calc(50% - 1px);
+}
+.grip[data-pulls='y'] {
+  width: 100%;
+  height: 14px;
+}
+.grip[data-pulls='y']::before {
+  inset: calc(50% - 1px) 0;
+}
+.grip:not([data-pulls='both'], [data-held='true'])::before {
+  opacity: 0;
+}
+.grip[data-pulls='both'] {
+  width: 28px;
+  height: 28px;
+}
+.grip[data-pulls='both']::before {
+  inset: calc(50% - 4px);
+  border-radius: 2px;
+  box-shadow: var(--dot-rest);
+}
+.grip[data-pulls='both'][data-held='true']::before {
+  box-shadow: var(--dot-held);
+  transform: scale(1.25);
+}
+/* A finger needs more to land on. */
+@media (pointer: coarse) {
+  .grip[data-pulls='x'] {
+    width: 28px;
+  }
+  .grip[data-pulls='y'] {
+    height: 28px;
+  }
+  .grip[data-pulls='both'] {
+    width: 40px;
+    height: 40px;
+  }
+}
+/* The knob that turns the shape, beside its box. */
+.turn {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -16px;
+  cursor: inherit;
+  transition: opacity 160ms ease;
+}
+.turn svg {
+  width: 22px;
+  height: 22px;
+  padding: 5px;
+  border-radius: 50%;
+  background: #f2f2f2;
+  box-shadow: var(--dot-rest);
+  color: #121212;
+  stroke-width: 2.75;
+  transition:
+    box-shadow 160ms ease,
+    transform 200ms var(--kit-quint);
+}
+.art[data-dragging='turn'] .turn svg {
+  box-shadow: var(--dot-held);
+  transform: scale(1.15);
+}
+.art[data-dragging]:not([data-dragging='turn']) .turn {
+  opacity: 0;
+}
+@media (pointer: coarse) {
+  .turn {
+    width: 40px;
+    height: 40px;
+    margin: -20px;
+  }
+}
+.art[data-dragging]:not([data-dragging='size'], [data-dragging='turn']) .box {
+  opacity: 0;
+}
+/* With no pointer to leave the picture, the lines would never go away. The corners are enough to find. */
+@media (hover: none) {
+  .art:not([data-dragging='size'], [data-dragging='turn']) .box {
+    box-shadow: none;
+  }
+}
+/* The soft side's handle. Shown while the picture is under the pointer, and always where there is no pointer. */
+.handle {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  margin: -20px;
+  cursor: inherit;
+}
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  border-radius: 50%;
+  background: #f2f2f2;
+  box-shadow: var(--dot-rest);
+  transition:
+    opacity 160ms ease,
+    box-shadow 160ms ease,
+    transform 200ms var(--kit-quint);
+}
+.art[data-dragging='aim'] .handle::before {
+  box-shadow: var(--dot-held);
+  transform: scale(1.25);
+}
+.art:is([data-dragging='move'], [data-dragging='size'], [data-dragging='turn']) .handle::before {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .art:not(:hover, [data-dragging]) :is(.handle::before, .box, .turn) {
+    opacity: 0;
+  }
+  .turn:hover svg {
+    transform: scale(1.15);
+  }
+  .handle:hover::before,
+  .art:not([data-dragging]) .grip[data-pulls='both']:hover::before {
+    transform: scale(1.25);
+  }
+  .art:not([data-dragging]) .grip:hover::before {
+    opacity: 1;
+  }
+}
+/* Stops the light where it is. It lies on the picture and is never in a saved one. */
+.hold {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-width: 86px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  gap: 6px;
+  font-size: 13px;
+}
+.hold svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+/* As easy to hit as the taller keys. */
+.hold::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+/* Where the shape has jumped to: the middle, or a border. */
+.guide {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+}
+.guide[data-axis='x'] {
+  inset-block: 0;
+  width: 2px;
+  transform: translateX(-50%);
+}
+.guide[data-axis='y'] {
+  inset-inline: 0;
+  height: 2px;
+  transform: translateY(-50%);
+}
+.art[data-ready='true'] {
+  opacity: 1;
+}
+.art:active {
+  cursor: grabbing;
+}
+.no-art {
+  max-width: 36ch;
+  color: var(--soft);
+  text-align: center;
+}
+.strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hint {
+  color: var(--faint);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.strip-keys {
+  display: flex;
+  gap: 8px;
+}
+.strip-keys .key[data-tip] {
+  width: 40px;
+  padding: 0;
+}
+
+.card {
+  display: grid;
+  /* A long word on a key may not push the panel's right side out. */
+  grid-template-columns: minmax(0, 1fr);
+  /* The keys sit on the card's floor, level with the strip under the picture. */
+  grid-template-rows: repeat(5, auto) 1fr;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 24px 48px -28px rgba(0, 0, 0, 0.7);
+}
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.look {
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+  transition: transform 160ms var(--kit-quint);
+}
+.look canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.look::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: box-shadow var(--kit-hover) ease;
+}
+@media (hover: hover) {
+  .look:hover::before {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36);
+  }
+}
+.look[aria-pressed='true']::before {
+  box-shadow:
+    inset 0 0 0 2px var(--text),
+    inset 0 0 0 3px rgba(0, 0, 0, 0.5);
+}
+.look:active {
+  transform: var(--kit-press-chip);
+}
+
+.faders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+.fader:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.fader {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 13px;
+  line-height: 18px;
+}
+.fader span {
+  color: var(--soft);
+}
+.fader output {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.fader input {
+  --cap: 14px;
+  --cap-top: #4a4a4a;
+  --cap-low: #2c2c2c;
+  --cap-edge: rgba(255, 255, 255, 0.08);
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 28px;
+  background: none;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+}
+/* The slot is sunk; the lit part ends under the middle of the cap. */
+.fader input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.6)) 0 /
+      calc(var(--cap) / 2 + var(--at) * (100% - var(--cap))) 100% no-repeat,
+    #101010;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.8),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.fader input::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #101010;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.8),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.fader input::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.6);
+}
+.fader input::-webkit-slider-thumb {
+  width: var(--cap);
+  height: 22px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 5px;
+  background:
+    linear-gradient(#f2f2f2, #f2f2f2) center / 2px 10px no-repeat,
+    linear-gradient(180deg, var(--cap-top), var(--cap-low));
+  box-shadow:
+    0 0 0 1px var(--cap-edge),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 2px var(--surface),
+    0 4px 8px -2px rgba(0, 0, 0, 0.7);
+  appearance: none;
+  cursor: grab;
+}
+.fader input::-moz-range-thumb {
+  width: var(--cap);
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background:
+    linear-gradient(#f2f2f2, #f2f2f2) center / 2px 10px no-repeat,
+    linear-gradient(180deg, var(--cap-top), var(--cap-low));
+  box-shadow:
+    0 0 0 1px var(--cap-edge),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 2px var(--surface),
+    0 4px 8px -2px rgba(0, 0, 0, 0.7);
+  cursor: grab;
+}
+@media (hover: hover) {
+  .fader:hover span {
+    color: var(--text);
+  }
+  .fader input:hover {
+    --cap-top: #5c5c5c;
+    --cap-low: #3a3a3a;
+  }
+}
+.fader input:active {
+  --cap-top: #6a6a6a;
+  --cap-low: #464646;
+  --cap-edge: rgba(255, 255, 255, 0.34);
+}
+.fader input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+.fader input:active::-moz-range-thumb {
+  cursor: grabbing;
+}
+.fader input:focus-visible {
+  border-radius: 8px;
+  outline: var(--ring);
+  outline-offset: 2px;
+}
+
+.wells {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.well {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+.well input {
+  --edge: rgba(255, 255, 255, 0.16);
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+  transition: transform 160ms var(--kit-quint);
+}
+.well input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.well input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: box-shadow var(--kit-hover) ease;
+}
+.well input::-moz-color-swatch {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.well input:focus-visible {
+  outline: var(--ring);
+  outline-offset: 2px;
+}
+/* The sign for transparent everywhere: a board of checks. */
+.checks,
+.stage[data-clear='true'] .art {
+  background: repeating-conic-gradient(var(--check) 0 25%, var(--check-gap) 0 50%) 0 0 / var(--check-size)
+    var(--check-size);
+}
+.checks {
+  --check: #8a8a8a;
+  --check-gap: #d6d6d6;
+  --check-size: 12px;
+  height: 36px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition:
+    box-shadow var(--kit-hover) ease,
+    transform 160ms var(--kit-quint);
+}
+/* Dark ones, so the light is judged on what it is made for. */
+.stage[data-clear='true'] .art {
+  --check: #181818;
+  --check-gap: #222222;
+  --check-size: 20px;
+}
+.well[aria-pressed='true'] {
+  color: var(--text);
+}
+.well[aria-pressed='true'] .checks {
+  box-shadow:
+    inset 0 0 0 2px var(--text),
+    inset 0 0 0 3px rgba(0, 0, 0, 0.5);
+}
+.well:active .checks {
+  transform: var(--kit-press-chip);
+}
+.well[data-off='true'] input {
+  opacity: 0.3;
+}
+@media (hover: hover) {
+  .well:hover {
+    color: var(--text);
+  }
+  .well:not([aria-pressed='true']):hover .checks {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+  }
+  .well:hover input {
+    --edge: rgba(255, 255, 255, 0.42);
+  }
+}
+.well:active input {
+  transform: var(--kit-press-chip);
+}
+
+.calm {
+  display: none;
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calm {
+    display: block;
+  }
+}
+.actions {
+  display: flex;
+  align-self: end;
+  gap: 8px;
+}
+/* One row, or the generator outgrows one screen. Set widths, so nothing moves while a key counts. */
+.actions .key {
+  flex: 1 0 90px;
+  padding: 0 10px;
+}
+.actions .key[data-main] {
+  flex-basis: 134px;
+}
+
+/* Prompt and code ------------------------------------------------------------- */
+
+h2 {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 36px;
+}
+.take,
+.made {
+  padding-top: clamp(64px, 9vw, 112px);
+  scroll-margin-top: -32px;
+}
+.take-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.take-head .switch button {
+  min-width: 84px;
+}
+.code {
+  border-radius: 20px;
+  background: var(--stage);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  animation: rise 340ms var(--kit-quint) backwards;
+}
+.code + .code {
+  margin-top: 12px;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 0 24px;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 18px;
+}
+.code pre {
+  max-height: 460px;
+  padding: 14px 24px 24px;
+  overflow: auto;
+  border-radius: 0 0 20px 20px;
+  color: rgba(242, 242, 242, 0.88);
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 21px;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.code pre:focus-visible {
+  outline-offset: -2px;
+}
+.code code {
+  font: inherit;
+}
+.aside {
+  color: var(--faint);
+}
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* How it's made ---------------------------------------------------------------- */
+
+.made ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+  padding: 0;
+  list-style: none;
+}
+.made canvas {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 16px;
+}
+.made h3 {
+  margin-top: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 24px;
+}
+.made p {
+  margin-top: 2px;
+  color: var(--soft);
+  line-height: 20px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 96px;
+  padding-bottom: 40px;
+  color: var(--soft);
+}
+.foot a {
+  color: var(--text);
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.36);
+}
+@media (hover: hover) {
+  .foot a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+.foot svg {
+  flex-shrink: 0;
+}
+
+/* Wide enough for both columns: the generator fits one screen. */
+@media (min-width: 1000px) {
+  .stage {
+    height: calc(100svh - 92px);
+    min-height: 560px;
+    max-height: 760px;
+  }
+}
+@media (max-width: 1240px) {
+  .hint {
+    display: none;
+  }
+}
+@media (max-width: 999px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The picture stays in view while the controls under it scroll. */
+  .left {
+    display: contents;
+  }
+  .stage {
+    position: sticky;
+    top: 8px;
+    z-index: 2;
+    /* As tall as the picture needs, and never more than leaves room for the controls. */
+    height: min(42svh, (100vw - var(--gutter) * 2 - 20px) / var(--ratio) + 20px);
+    min-height: 0;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+      0 0 0 8px var(--page);
+  }
+  .art {
+    --room: 10px;
+  }
+  .made ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .made li {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+  .made h3 {
+    margin-top: 0;
+  }
+}
+@media (max-width: 480px) {
+  /* The mark is enough here. Its word stays for screen readers. */
+  .bar-keys .key span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .strip {
+    display: grid;
+    gap: 8px;
+  }
+  .strip-keys .key:last-child {
+    flex: 1;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .actions .key[data-main] {
+    flex-basis: 100%;
+  }
+  .code-head {
+    padding-left: 16px;
+  }
+  .code pre {
+    padding: 12px 16px 20px;
+  }
+}
+
+/* The entrance ----------------------------------------------------------------- */
+
+/* The first time a page is opened its parts come in one after another, --n steps after the first paint: words out of a
+   blur, panels from below. A page somebody goes back to is just there (site/entrance.tsx). */
+:root:not([data-come]) .bar {
+  animation: fade 900ms ease backwards;
+}
+:root:not([data-come='back'])
+  :is(.word, .hero-words > p, .hero-keys > *, .bento-head > p, .about-role, .about-words > *, .about-keys > *) {
+  /* Two animations, because a blur runs on the page's own thread and would hold the rise up while scripts start. */
+  animation: 1000ms var(--kit-quint) calc(var(--n) * 70ms) backwards;
+  animation-name: arrive, sharpen;
+}
+:root:not([data-come='back']) :is(.stage, .strip, .card, .bento-list > :nth-child(-n + 2)) {
+  animation: lift 1200ms var(--kit-quint) calc(var(--n) * 70ms) backwards;
+}
+.word {
+  display: inline-block;
+}
+.hero-words > p {
+  --n: 5;
+}
+.hero-keys > * {
+  --n: 6;
+}
+.hero-keys > :last-child {
+  --n: 7;
+}
+.stage,
+.strip {
+  --n: 7;
+}
+.card {
+  --n: 8.5;
+}
+/* Somebody who comes straight to the generator does not wait for the headline. */
+.studio:target :is(.stage, .strip, .card) {
+  --n: 0;
+}
+.bento-head > p,
+.about-role {
+  --n: 2;
+}
+.bento-list > * {
+  --n: 4;
+}
+.about-words > * {
+  --n: 3.5;
+}
+.about-words > :nth-child(2) {
+  --n: 4.5;
+}
+.about-words > :nth-child(3) {
+  --n: 5.5;
+}
+.about-keys > * {
+  --n: 7;
+}
+.about-keys > :last-child {
+  --n: 8;
+}
+
+/* A light comes on with its first drawing. The one along the bottom rises like a sun. */
+:is(.hero-art, .about-art)[data-lit='true'] {
+  transition:
+    opacity var(--glow) ease,
+    transform 2200ms var(--kit-quint);
+}
+:is(.hero-art, .about-art)[data-lit='false'] {
+  opacity: 0;
+}
+.hero-art[data-lit='false'] {
+  transform: scale(0.95);
+}
+.about-art[data-lit='false'] {
+  transform: translateY(64px);
+}
+:root[data-come='back'] {
+  --glow: 400ms;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes sharpen {
+  from {
+    filter: blur(10px);
+  }
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes soften {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
