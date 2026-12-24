@@ -1,0 +1,388 @@
+diff --git a/source/bootstrapper/include/bootstrap_filesystem.h b/source/bootstrapper/include/bootstrap_filesystem.h
+index a095e9e..f6f64f4 100644
+--- a/source/bootstrapper/include/bootstrap_filesystem.h
++++ b/source/bootstrapper/include/bootstrap_filesystem.h
+@@ -10,6 +10,7 @@ extern "C" {
+ void bootstrap_filesystem_create_directories(void);
+ bool bootstrap_filesystem_mount_system(void);
+ void bootstrap_filesystem_disable_updates(void);
++void bootstrap_filesystem_restore_readonly(void);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/source/bootstrapper/include/kstuff_probe.h b/source/bootstrapper/include/kstuff_probe.h
+index 53d516e..61e5eaf 100644
+--- a/source/bootstrapper/include/kstuff_probe.h
++++ b/source/bootstrapper/include/kstuff_probe.h
+@@ -7,6 +7,17 @@
+ extern "C" {
+ #endif
+ 
++/** True when the legacy userland mprotect probe succeeds. */
++bool kstuff_mprotect_ready(void);
++
++/** True while a live process named *kstuff* exists (no-TF fallback). */
++bool kstuff_process_running(void);
++
++/**
++ * True when kstuff is loaded. mprotect is preferred; on 14.xx no-TF kstuff the
++ * process name is the fallback because the mprotect capability may not be
++ * exposed on older/lower builds.
++ */
+ bool kstuff_already_running(void);
+ 
+ #ifdef __cplusplus
+diff --git a/source/bootstrapper/source/bootstrap_filesystem.c b/source/bootstrapper/source/bootstrap_filesystem.c
+index 174be6c..d0aa7fb 100644
+--- a/source/bootstrapper/source/bootstrap_filesystem.c
++++ b/source/bootstrapper/source/bootstrap_filesystem.c
+@@ -4,6 +4,7 @@
+ #include "bootstrap_filesystem.h"
+ 
+ #include "bootstrap_notify.h"
++#include <errno.h>
+ #include <stddef.h>
+ #include <sys/_iovec.h>
+ #include <sys/mount.h>
+@@ -13,7 +14,7 @@
+ #define BUILD_IOVEC(value)                                                     \
+   { .iov_base = (void *)(value), .iov_len = __builtin_strlen(value) + 1 }
+ 
+-static bool remount(const char *device, const char *path) {
++static bool remount(const char *device, const char *path, bool read_only) {
+   struct iovec iov[] = {
+       BUILD_IOVEC("fstype"),   BUILD_IOVEC("exfatfs"),
+       BUILD_IOVEC("fspath"),   BUILD_IOVEC(path),
+@@ -23,7 +24,8 @@ static bool remount(const char *device, const char *path) {
+       BUILD_IOVEC("async"),    {NULL, 0},
+       BUILD_IOVEC("ignoreacl"), {NULL, 0},
+   };
+-  return nmount(iov, sizeof(iov) / sizeof(iov[0]), MNT_UPDATE) == 0;
++  const int flags = MNT_UPDATE | (read_only ? MNT_RDONLY : 0);
++  return nmount(iov, sizeof(iov) / sizeof(iov[0]), flags) == 0;
+ }
+ 
+ void bootstrap_filesystem_create_directories(void) {
+@@ -35,11 +37,11 @@ void bootstrap_filesystem_create_directories(void) {
+ }
+ 
+ bool bootstrap_filesystem_mount_system(void) {
+-  if (!remount("/dev/ssd0.system_ex", "/system_ex")) {
++  if (!remount("/dev/ssd0.system_ex", "/system_ex", false)) {
+     bootstrap_notify("notify.mount.system_ex");
+     return false;
+   }
+-  if (!remount("/dev/ssd0.system", "/system")) {
++  if (!remount("/dev/ssd0.system", "/system", false)) {
+     bootstrap_notify("notify.mount.system");
+     return false;
+   }
+@@ -49,5 +51,18 @@ bool bootstrap_filesystem_mount_system(void) {
+ void bootstrap_filesystem_disable_updates(void) {
+   (void)unlink("/update/PS5UPDATE.PUP");
+   (void)unlink("/update/PS5UPDATE.PUP.net.temp");
+-  (void)unmount("/update", MNT_FORCE);
++  /* Make the removal durable before detaching the filesystem. */
++  sync();
++  if (unmount("/update", 0) < 0)
++    (void)unmount("/update", MNT_FORCE);
++}
++
++void bootstrap_filesystem_restore_readonly(void) {
++  /* Leave the system partitions as the firmware mounted them. Nothing in the
++     normal start needs them writable after the icon and update files; keeping
++     them read-only avoids dirty exfat metadata if the console crashes or loses
++     power while HEN is active. */
++  sync();
++  (void)remount("/dev/ssd0.system", "/system", true);
++  (void)remount("/dev/ssd0.system_ex", "/system_ex", true);
+ }
+diff --git a/source/bootstrapper/source/kstuff_probe.c b/source/bootstrapper/source/kstuff_probe.c
+index daa8eb7..bfaeba3 100644
+--- a/source/bootstrapper/source/kstuff_probe.c
++++ b/source/bootstrapper/source/kstuff_probe.c
+@@ -2,11 +2,24 @@
+ 
+ #include "kstuff_probe.h"
+ 
++#include <aniketos/proc_query.h>
++
+ #include <stddef.h>
+ 
+ int sceKernelMprotect(void *addr, size_t len, int prot);
+ 
++bool kstuff_mprotect_ready(void) {
++  char probe[100] = {0};
++  return sceKernelMprotect(probe, sizeof(probe), 0x7) == 0;
++}
++
++bool kstuff_process_running(void) {
++  /* kstuff-ng sets this name at entry. On 14.xx no-TF, older builds do not
++     install the legacy mprotect test hook, so the process is the only
++     userland-visible sign that kstuff was sent. */
++  return aniketos_find_pid_substr("kstuff") > 0;
++}
++
+ bool kstuff_already_running(void) {
+-	char probe[100] = {0};
+-	return sceKernelMprotect(probe, sizeof(probe), 0x7) == 0;
++  return kstuff_mprotect_ready() || kstuff_process_running();
+ }
+diff --git a/source/bootstrapper/source/launch_pipeline.c b/source/bootstrapper/source/launch_pipeline.c
+index 6d266c6..e075b2d 100644
+--- a/source/bootstrapper/source/launch_pipeline.c
++++ b/source/bootstrapper/source/launch_pipeline.c
+@@ -125,11 +125,6 @@ static bool launch_kstuff(uint32_t firmware_version, bool autoload,
+     return false;
+   }
+ 
+-  if (bootstrap_kstuff_too_new(firmware_version)) {
+-    aniketos_ready_signal(ANIKETOS_READY_KSTUFF);
+-    return false;
+-  }
+-
+   uint8_t *override_elf = NULL;
+   size_t override_size = 0;
+   if (user_override && if_exists(ANIKETOS_DIST_DATA_ROOT "/kstuff.elf")) {
+@@ -141,6 +136,13 @@ static bool launch_kstuff(uint32_t firmware_version, bool autoload,
+     }
+   }
+ 
++  /* A kstuff.elf the user put in place is their choice for their firmware;
++     the built-in one only runs where it is known to work. */
++  if (!override_elf && bootstrap_kstuff_too_new(firmware_version)) {
++    aniketos_ready_signal(ANIKETOS_READY_KSTUFF);
++    return false;
++  }
++
+   bootstrap_step("kstuff load (%s)", override_elf ? "kstuff.elf" : "built-in");
+   const uint8_t *elf = override_elf ? override_elf : kstuff_start;
+   const size_t size = override_elf ? override_size : (size_t)kstuff_size;
+@@ -151,11 +153,25 @@ static bool launch_kstuff(uint32_t firmware_version, bool autoload,
+     return false;
+   }
+ 
++  /* On 14.xx no-TF kstuff the legacy mprotect probe may stay false; accept a
++     live kstuff process after a short settle time so ShadowMountPlus and the
++     daemon are not blocked on a false readiness signal. */
++  int no_tf_seen = 0;
+   for (int waited = 0; waited <= 15000; waited += 20) {
+-    if (kstuff_already_running()) {
++    if (kstuff_mprotect_ready()) {
+       aniketos_ready_signal(ANIKETOS_READY_KSTUFF);
+       return true;
+     }
++    if (kstuff_process_running()) {
++      no_tf_seen++;
++      if (no_tf_seen >= 50) { /* ~1 s after the process appears */
++        aniketos_ready_signal(ANIKETOS_READY_KSTUFF);
++        usleep(1000 * 1000);
++        return true;
++      }
++    } else {
++      no_tf_seen = 0;
++    }
+     usleep(20 * 1000);
+   }
+   bootstrap_notify("notify.kstuff.load_failed");
+diff --git a/source/bootstrapper/source/main.cpp b/source/bootstrapper/source/main.cpp
+index f1da028..dfaf5f1 100644
+--- a/source/bootstrapper/source/main.cpp
++++ b/source/bootstrapper/source/main.cpp
+@@ -131,6 +131,7 @@ int main(void) {
+   bootstrap_safety_flush(icon_ready);
+ 
+   bootstrap_filesystem_disable_updates();
++  bootstrap_filesystem_restore_readonly();
+ 
+   const BootstrapLaunchPlan plan = {
+       .kstuff_autoload = config.kstuff_autoload && level < ANIKETOS_BOOT_MINIMAL,
+diff --git a/source/daemon/fs/daemon_mounts.cpp b/source/daemon/fs/daemon_mounts.cpp
+index e9e6b24..8845f4f 100644
+--- a/source/daemon/fs/daemon_mounts.cpp
++++ b/source/daemon/fs/daemon_mounts.cpp
+@@ -56,8 +56,7 @@ constexpr const char *kSandboxRoot = "/mnt/sandbox/";
+ constexpr const char *kSandboxSystemTmp = "system_tmp/";
+ constexpr const char *kUserDataPath = "/user/data";
+ constexpr const char *kShellUiTitleId = "NPXS40087";
+-constexpr const char *kOwnedMountsFile =
+-    ANIKETOS_SYSTEM_TMP_ROOT "/sandbox_mounts.txt";
++constexpr const char *kOwnedMountsFile = ANIKETOS_SYSTEM_TMP_SANDBOX_MOUNTS;
+ constexpr const char *kDriveSubdir = "mnt/";
+ constexpr int64_t kSandboxSettleSeconds = 10;
+ constexpr uint64_t kReapGraceMs = 45000;
+diff --git a/source/daemon/include/daemon_ops.hpp b/source/daemon/include/daemon_ops.hpp
+index 3f25ada..c798371 100644
+--- a/source/daemon/include/daemon_ops.hpp
++++ b/source/daemon/include/daemon_ops.hpp
+@@ -39,6 +39,7 @@ void *system_language_poll_thread(void *args) noexcept;
+ bool cmd_enable_toolbox();
+ void toolbox_on_new_shellui(pid_t pid);
+ void toolbox_on_resume();
++void *toolbox_watch_thread(void *args) noexcept;
+ 
+ void *IPC_loop(void *args);
+ void *control_tcp_loop(void *args);
+diff --git a/source/daemon/source/daemon_inject.cpp b/source/daemon/source/daemon_inject.cpp
+index 7ca0455..0e0fd85 100644
+--- a/source/daemon/source/daemon_inject.cpp
++++ b/source/daemon/source/daemon_inject.cpp
+@@ -15,6 +15,7 @@
+ #include <atomic>
+ #include <cstdint>
+ #include <cstdio>
++#include <ctime>
+ #include <mutex>
+ #include <pthread.h>
+ #include <unistd.h>
+@@ -313,3 +314,31 @@ void toolbox_on_resume() {
+ bool cmd_enable_toolbox() {
+   return toolbox_inject_immediate();
+ }
++
++void *toolbox_watch_thread(void *) noexcept {
++  pid_t queued_pid = 0;
++  long long last_attempt_ms = 0;
++  while (!g_stack_shutting_down.load(std::memory_order_acquire)) {
++    const pid_t pid = toolbox_live_pid();
++    if (pid > 1) {
++      if (toolbox_already_ready(pid)) {
++        queued_pid = pid;
++      } else {
++        timespec now_ts{};
++        (void)clock_gettime(CLOCK_MONOTONIC, &now_ts);
++        const long long now_ms =
++            static_cast<long long>(now_ts.tv_sec) * 1000LL +
++            now_ts.tv_nsec / 1000000LL;
++        if (pid != queued_pid || now_ms - last_attempt_ms >= 30000LL) {
++          queued_pid = pid;
++          last_attempt_ms = now_ms;
++          start_rest_inject(pid);
++        }
++      }
++    } else {
++      queued_pid = 0;
++    }
++    sleep(2);
++  }
++  return nullptr;
++}
+diff --git a/source/daemon/source/main.cpp b/source/daemon/source/main.cpp
+index ffb2edf..2a62d92 100644
+--- a/source/daemon/source/main.cpp
++++ b/source/daemon/source/main.cpp
+@@ -108,6 +108,7 @@ void start_worker_threads(pthread_t *ipc_thread) {
+   start_detached_thread(vsync_fps_sampler_thread);
+   start_detached_thread(system_language_poll_thread);
+   start_detached_thread(resume_recovery_thread);
++  start_detached_thread(toolbox_watch_thread);
+   start_detached_thread(services_startup_thread);
+   start_detached_thread(mounts_maintenance_thread);
+   pthread_t app_jailbreak_thread {};
+diff --git a/source/include/aniketos/system_tmp.h b/source/include/aniketos/system_tmp.h
+index 0ec8714..0be9628 100644
+--- a/source/include/aniketos/system_tmp.h
++++ b/source/include/aniketos/system_tmp.h
+@@ -6,15 +6,26 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
++#include "distribution.h"
++
+ #if defined(ANIKETOS_HOST_TEST)
+ #define ANIKETOS_SYSTEM_TMP_ROOT "/tmp/onionhen"
++#define ANIKETOS_SYSTEM_TMP_PERSIST_ROOT ANIKETOS_SYSTEM_TMP_ROOT
+ #else
+ #define ANIKETOS_SYSTEM_TMP_ROOT "/system_tmp/onionhen"
++/* The PS5 /system_tmp tmpfs is only 16 blocks. Keep sockets, readiness
++ * markers and boot-session markers there, but place regular cross-process
++ * scratch files on the persistent data filesystem where space is ample. */
++#define ANIKETOS_SYSTEM_TMP_PERSIST_ROOT ANIKETOS_DIST_USER_DATA_ROOT
+ #endif
+ 
+ #define ANIKETOS_SYSTEM_TMP_IPC_ROOT ANIKETOS_SYSTEM_TMP_ROOT "/ipc"
+ #define ANIKETOS_SYSTEM_TMP_READY_ROOT ANIKETOS_SYSTEM_TMP_ROOT "/ready"
+ #define ANIKETOS_SYSTEM_TMP_PID_ROOT ANIKETOS_SYSTEM_TMP_ROOT "/pid"
++#define ANIKETOS_SYSTEM_TMP_SANDBOX_MOUNTS                                      \
++  ANIKETOS_SYSTEM_TMP_PERSIST_ROOT "/sandbox_mounts.txt"
++#define ANIKETOS_SYSTEM_TMP_SHELLUI_HANDLES                                     \
++  ANIKETOS_SYSTEM_TMP_PERSIST_ROOT "/shellui_gchandles.txt"
+ 
+ #define ANIKETOS_SYSTEM_TMP_CRIT_SOCKET ANIKETOS_SYSTEM_TMP_IPC_ROOT "/crit_service"
+ #define ANIKETOS_SYSTEM_TMP_UTIL_SOCKET ANIKETOS_SYSTEM_TMP_IPC_ROOT "/util_service"
+@@ -28,7 +39,7 @@
+   ANIKETOS_SYSTEM_TMP_PID_ROOT "/onion_elfldr_9020.busy"
+ #define ANIKETOS_SYSTEM_TMP_APP_LAUNCHED ANIKETOS_SYSTEM_TMP_ROOT "/app_launched"
+ #define ANIKETOS_SYSTEM_TMP_PATCH_PLUGIN ANIKETOS_SYSTEM_TMP_ROOT "/patch_plugin"
+-#define ANIKETOS_SYSTEM_TMP_FPS_SAMPLE ANIKETOS_SYSTEM_TMP_ROOT "/fps_sample"
++#define ANIKETOS_SYSTEM_TMP_FPS_SAMPLE ANIKETOS_SYSTEM_TMP_PERSIST_ROOT "/fps_sample"
+ 
+ static inline bool aniketos_system_tmp_pid_path(char *out, size_t out_sz,
+                                              const char *key) {
+diff --git a/source/lib/aniketos/platform/source/fs.c b/source/lib/aniketos/platform/source/fs.c
+index 1e08439..5299a95 100644
+--- a/source/lib/aniketos/platform/source/fs.c
++++ b/source/lib/aniketos/platform/source/fs.c
+@@ -44,6 +44,25 @@ bool touch_file(const char *path) {
+   return true;
+ }
+ 
++static void sync_parent_directory(const char *path) {
++  char parent[1024];
++  const int n = snprintf(parent, sizeof(parent), "%s", path ? path : "");
++  if (n <= 0 || (size_t)n >= sizeof(parent))
++    return;
++  char *slash = strrchr(parent, '/');
++  if (!slash)
++    return;
++  if (slash == parent)
++    slash[1] = '\0';
++  else
++    *slash = '\0';
++  const int dir_fd = open(parent, O_RDONLY);
++  if (dir_fd >= 0) {
++    (void)fsync(dir_fd);
++    close(dir_fd);
++  }
++}
++
+ bool write_file_atomic(const char *path, const void *data, size_t size) {
+   if (path == NULL || path[0] == '\0' || (size > 0 && data == NULL)) {
+     return false;
+@@ -91,6 +110,7 @@ bool write_file_atomic(const char *path, const void *data, size_t size) {
+     unlink(temp_path);
+     return false;
+   }
++  sync_parent_directory(path);
+   return true;
+ }
+ 
+diff --git a/source/shellui/folders/scripts.cpp b/source/shellui/folders/scripts.cpp
+index 9f370f0..95cd6cc 100644
+--- a/source/shellui/folders/scripts.cpp
++++ b/source/shellui/folders/scripts.cpp
+@@ -98,7 +98,7 @@ std::mutex apps_lock;
+ std::vector<TrackedApp> tracked_apps;
+ unsigned last_instance = 0;
+ 
+-constexpr char kHandleFile[] = ANIKETOS_SYSTEM_TMP_ROOT "/shellui_gchandles.txt";
++constexpr char kHandleFile[] = ANIKETOS_SYSTEM_TMP_SHELLUI_HANDLES;
+ std::atomic<bool> apps_adopted{false};
+ 
+ void save_handles() {
+diff --git a/source/util/source/connect/api/payloads.cpp b/source/util/source/connect/api/payloads.cpp
+index 43deb63..9e69005 100644
+--- a/source/util/source/connect/api/payloads.cpp
++++ b/source/util/source/connect/api/payloads.cpp
+@@ -232,7 +232,10 @@ void get_payload(Request &req, Response &res) {
+ 
+ bool kstuff_running() {
+   static char probe[100];
+-  return sceKernelMprotect(probe, sizeof(probe), 0x7) == 0;
++  if (sceKernelMprotect(probe, sizeof(probe), 0x7) == 0)
++    return true;
++  /* 14.xx no-TF kstuff may not expose the legacy mprotect capability. */
++  return aniketos_find_pid_substr("kstuff") > 0;
+ }
+ 
+ bool hen_copy(const std::string &path) {

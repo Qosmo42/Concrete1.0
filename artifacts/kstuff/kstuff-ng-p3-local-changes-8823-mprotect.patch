@@ -1,0 +1,156 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile	2026-12-22 01:13:16.000000000 -0600
++++ b/Makefile	2026-12-22 07:58:27.467272013 -0600
+@@ -153,7 +153,7 @@
+ 
+ $(FPKG_BUILD)/fpkg_bootstrap_worker.bin: src/fpkg/fpkg_bootstrap_worker.S src/fpkg/fpkg_bootstrap_layout.h | $(FPKG_BUILD)
+ 	$(FPKG_A53_CC) --target=aarch64-none-elf -Isrc/fpkg -x assembler-with-cpp -c $< -o $(FPKG_BUILD)/fpkg_bootstrap_worker.o
+-	$(FPKG_A53_LD) --target=aarch64-none-elf -Wl,-e,fpkg_write_blob_start -Wl,-Ttext,0 -nostdlib -o $(FPKG_BUILD)/fpkg_bootstrap_worker.elf $(FPKG_BUILD)/fpkg_bootstrap_worker.o
++	$(FPKG_A53_LD) --target=aarch64-none-elf -fuse-ld=lld -Wl,-e,fpkg_write_blob_start -Wl,-Ttext,0 -Wl,--image-base=0 -nostdlib -o $(FPKG_BUILD)/fpkg_bootstrap_worker.elf $(FPKG_BUILD)/fpkg_bootstrap_worker.o
+ 	$(FPKG_A53_OBJCOPY) -O binary --only-section=.text $(FPKG_BUILD)/fpkg_bootstrap_worker.elf $@
+ 	@test $$(wc -c < $@) -eq 912
+ 
+diff --git a/src/core/core_main.c b/src/core/core_main.c
+--- a/src/core/core_main.c	2026-12-22 01:13:16.000000000 -0600
++++ b/src/core/core_main.c	2026-12-22 08:02:02.612514207 -0600
+@@ -2058,16 +2058,16 @@
+ #ifdef USE_INT3_SYSCALL_HOOK
+ #if KSTUFF_KELF_NO_TF
+     // Every other hook arms kernel debug-register breakpoints, whose #DB never comes back on 14.xx; only the getppid kekcall gate is safe.
+-    static const int syscalls_to_hook_for_ps4[] = { SYS_getppid };
+-    static const int syscalls_to_hook_for_ps5[] = { SYS_getppid };
++    static const int syscalls_to_hook_for_ps4[] = { SYS_getppid, SYS_mprotect };
++    static const int syscalls_to_hook_for_ps5[] = { SYS_getppid, SYS_mprotect };
+ #if KSTUFF_FPKG_P2
+     // FPKG nmount arms the SblPfs:sx poison and its exit frame disarms it; neither touches a debug register.
+     static const int extra_syscalls_to_hook_for_shellcore[] = { SYS_getppid, SYS_nmount, SYS_unmount };
+ #else
+     static const int extra_syscalls_to_hook_for_shellcore[] = { SYS_getppid };
+ #endif
+-    static const int num_syscalls_to_hook_for_ps4 = 1;
+-    static const int num_syscalls_to_hook_for_ps5 = 1;
++    static const int num_syscalls_to_hook_for_ps4 = sizeof(syscalls_to_hook_for_ps4) / sizeof(syscalls_to_hook_for_ps4[0]);
++    static const int num_syscalls_to_hook_for_ps5 = sizeof(syscalls_to_hook_for_ps5) / sizeof(syscalls_to_hook_for_ps5[0]);
+     static const int num_extra_syscalls_to_hook_for_shellcore = sizeof(extra_syscalls_to_hook_for_shellcore) / sizeof(extra_syscalls_to_hook_for_shellcore[0]);
+ #else
+     static const int syscalls_to_hook_for_ps4[] = {
+diff --git a/src/uelf/syscall_fixes.c b/src/uelf/syscall_fixes.c
+--- a/src/uelf/syscall_fixes.c	2026-12-22 01:13:16.000000000 -0600
++++ b/src/uelf/syscall_fixes.c	2026-12-22 08:02:02.612215767 -0600
+@@ -70,9 +70,92 @@
+         (void)copy_u16_to_kernel(appinfo + wire_flag_offset, flags | 0x100);
+ }
+ 
++#if KSTUFF_KELF_NO_TF
++/*
++ * no-TF has no ring-0 #DB, so the old mprotect_fix_start breakpoint cannot
++ * run.  Widen max_protection on the current process's vm_map entries instead
++ * and let the real mprotect syscall update the page tables.  RetroArch's
++ * core loader maps direct memory RW and then calls sceKernelMprotect(RX);
++ * without this, the kernel returns EACCES (0x8002000d).
++ */
++static uint64_t vmem_entry_containing(uint64_t entry, uint64_t addr)
++{
++    for(int i = 0; i < 256 && entry; i++)
++    {
++        uint64_t start = 0, end = 0;
++        if(copy_u64_from_kernel(&start, entry + 0x20)
++        || copy_u64_from_kernel(&end, entry + 0x28))
++            return 0;
++        if(addr < start)
++        {
++            if(copy_u64_from_kernel(&entry, entry + 0x10))
++                return 0;
++        }
++        else if(addr >= end)
++        {
++            if(copy_u64_from_kernel(&entry, entry + 0x18))
++                return 0;
++        }
++        else
++            return entry;
++    }
++    return 0;
++}
++
++static void widen_current_vmem_max_prot(uint64_t addr, uint64_t len, int prot)
++{
++    uint64_t td = 0, proc = 0, vmspace = 0, root = 0;
++    if(!len || addr + len < addr)
++        return;
++    if(copy_current_thread_from_pcpu_cached(&td) || !td
++    || copy_u64_from_kernel(&proc, td + td_proc) || !proc
++    || copy_u64_from_kernel(&vmspace, proc + 0x200) || !vmspace
++    || copy_u64_from_kernel(&root, vmspace + 0x1d0) || !root)
++        return;
++    uint64_t entry = vmem_entry_containing(root, addr);
++    const uint16_t want = (uint16_t)((prot & 7) | 1);
++    for(int i = 0; i < 256 && entry; i++)
++    {
++        uint64_t start = 0;
++        uint16_t max_prot = 0;
++        if(copy_u64_from_kernel(&start, entry + 0x20))
++            return;
++        if(start >= addr + len)
++            break;
++        if(copy_u16_from_kernel(&max_prot, entry + 0x66))
++            return;
++        /* A zero max_protection means "kernel default"; do not narrow it. */
++        if(max_prot && (max_prot & want) != want)
++        {
++            max_prot |= want;
++            if(copy_u16_to_kernel(entry + 0x66, max_prot))
++                return;
++        }
++        if(copy_u64_from_kernel(&entry, entry + 0x08))
++            return;
++    }
++}
++
++static void handle_no_tf_mprotect_syscall(uint64_t* regs)
++{
++    uint64_t addr = 0, len = 0;
++    uint32_t prot = 0;
++    if(!regs[RSI]
++    || copy_u64_from_kernel(&addr, regs[RSI])
++    || copy_u64_from_kernel(&len, regs[RSI] + 8)
++    || copy_u32_from_kernel(&prot, regs[RSI] + 16))
++        return;
++    widen_current_vmem_max_prot(addr, len, (int)prot);
++}
++#endif
++
+ void handle_syscall_fix(uint64_t* regs)
+ {
++#if KSTUFF_KELF_NO_TF
++    handle_no_tf_mprotect_syscall(regs);
++#else
+     start_syscall_with_dbgregs(regs, dbgregs_for_syscall_fix);
++#endif
+ }
+ 
+ int try_handle_syscall_fix_trap(uint64_t* regs)
+diff --git a/src/fpkg/secflags_compat.c b/src/fpkg/secflags_compat.c
+--- /dev/null	2026-12-08 20:02:19.332032613 -0600
++++ b/src/fpkg/secflags_compat.c	2026-12-22 07:58:27.467506393 -0600
+@@ -0,0 +1,8 @@
++#include <stdint.h>
++#include <ps5/kernel.h>
++int32_t kernel_get_secflags(uint32_t* secflags) {
++    return kernel_copyout(KERNEL_ADDRESS_SECURITY_FLAGS, secflags, sizeof(*secflags));
++}
++int32_t kernel_set_secflags(uint32_t secflags) {
++    return kernel_copyin(&secflags, KERNEL_ADDRESS_SECURITY_FLAGS, sizeof(secflags));
++}
+diff --git a/src/fpkg/fpkg_manager.c b/src/fpkg/fpkg_manager.c
+--- a/src/fpkg/fpkg_manager.c	2026-12-22 01:13:16.000000000 -0600
++++ b/src/fpkg/fpkg_manager.c	2026-12-22 07:58:27.467385816 -0600
+@@ -18,6 +18,8 @@
+ #include <unistd.h>
+ 
+ #include <ps5/kernel.h>
++int32_t kernel_get_secflags(uint32_t* secflags);
++int32_t kernel_set_secflags(uint32_t secflags);
+ 
+ #include "utils.h"
+ #include "krw_lock.h"
