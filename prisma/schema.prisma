@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DiscountType {
+  NONE
+  PERCENTAGE
+  AMOUNT
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  OTHER
+}
+
+model Category {
+  id             String    @id @default(cuid())
+  name           String
+  nameAr         String
+  nameNormalized String    @unique
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  products       Product[]
+
+  @@index([name])
+}
+
+model Product {
+  id           String     @id @default(cuid())
+  name         String
+  nameAr       String
+  sku          String     @unique
+  barcode      String?    @unique
+  description  String?
+  priceMinor   Int
+  stockQuantity Int       @default(0)
+  categoryId   String
+  category     Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  saleItems    SaleItem[]
+
+  @@index([categoryId])
+  @@index([isActive])
+  @@index([stockQuantity])
+}
+
+model Sale {
+  id               String         @id @default(cuid())
+  invoiceNumber    String         @unique
+  checkoutRequestId String?       @unique
+  checkoutRequestHash String?
+  currency         String         @default("ILS") @db.Char(3)
+  subtotalMinor    Int
+  discountType     DiscountType   @default(NONE)
+  discountValue    Int            @default(0)
+  discountMinor    Int            @default(0)
+  totalMinor       Int
+  paymentMethod    PaymentMethod
+  paidAmountMinor  Int
+  changeAmountMinor Int           @default(0)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  items            SaleItem[]
+
+  @@index([createdAt])
+  @@index([paymentMethod, createdAt])
+}
+
+model InvoiceSequence {
+  dateKey    String @id @db.VarChar(8)
+  lastNumber Int    @default(0)
+}
+
+model SaleItem {
+  id                    String  @id @default(cuid())
+  saleId                String
+  sale                  Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  productId             String
+  product               Product @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  productNameSnapshot   String
+  productNameArSnapshot String
+  skuSnapshot           String
+  quantity              Int
+  unitPriceMinor        Int
+  lineTotalMinor        Int
+
+  @@index([saleId])
+  @@index([productId])
+}
