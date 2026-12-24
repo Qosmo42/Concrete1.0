@@ -1,0 +1,777 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>How Industries Manufacture Scarcity · Chapter 4</title>
+<style>
+@font-face{font-family:Osw;src:url('fonts/Oswald[wght].ttf') format('truetype');font-weight:200 700}
+@font-face{font-family:Mono;src:url(fonts/SpaceMono-Bold.ttf) format('truetype');font-weight:700}
+html,body{margin:0;background:#141210;overflow:hidden}
+canvas{display:block}
+</style></head><body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import { clamp, lerp, seg, eo, ei, eio, back, hash, mulberry } from '/core/lib.js';
+
+// ============================================================ grid, palette, timeline
+// The Psychology of Scarcity · Chapter 4 "How industries manufacture scarcity" · Constructivist Montage
+// Spine: a calendar machine (a year counter on a red band) with an A + B collision inside it.
+const BPM = 120, BEAT = 60 / BPM;                   // 0.5 s; one bar = 2 s
+const RED = '#D52B1E', INK = '#141210', PAPER = '#EDE4D0';
+const TH = -18 * Math.PI / 180;                      // the constructivist axis
+const W = 1920, H = 1080, FPS = 24;
+// scene starts (s), every one on a beat of the 120 BPM grid
+const T = { title: 0, flood: 9.0, grid: 14.0, price: 17.0, doc: 19.0, name: 25.5, stair: 28.0, tower: 33.0, card: 43.0,
+  y47: 48.0, gerety: 53.5, silence: 65.0, forever: 65.5, strips: 69.0, sell: 74.5, resale: 77.5, collide: 88.0, formula: 92.0,
+  system: 98.0, drop: 108.5, today: 117.0, ledger: 126.0, verdict: 142.0, inkcut: 147.0, end: 147.5 };
+const DUR = 153.5;
+// narration: line id -> start (s); durations from voice/wav/dur.json (Kokoro af_heart)
+const VO = [['v01', 1.0], ['v02', 9.25], ['v03', 17.25], ['v04', 19.5], ['v05', 28.0], ['v06', 33.5], ['v07', 48.5], ['v08', 54.0],
+  ['v09', 65.75], ['v10', 69.25], ['v11', 74.75], ['v12', 77.75], ['v13', 98.5], ['v14', 108.75], ['v15', 117.25], ['v16', 138.0]];
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+
+// ============================================================ assets (all graded by tools/prep.py)
+const img = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => { console.warn('missing ' + src); r(null); }; i.src = src; });
+const PH = ['pit1871', 'pit1872', 'whims', 'wash1888', 'uncut', 'dbcm1902', 'routes',
+  'moppes1', 'moppes2', 'moppes3', 'cutter48', 'bride47', 'wed47a', 'wed47b', 'wed47c', 'wed47d', 'wed47e', 'jackson', 'nylon', 'cigs', 'ap1944', 'ball1920', 'phones'];
+const CUTS = [];
+const A = { ph: {}, cut: {} };
+const LINES = await (await fetch('voice/lines.json')).json();
+const VODUR = await (await fetch('voice/wav/dur.json')).json();
+await Promise.all([...PH.map(k => img(`assets/${k}.jpg`).then(x => A.ph[k] = x)), ...CUTS.map(k => img(`assets/cut_${k}.png`).then(x => A.cut[k] = x))]);
+for (const w of ['700', '600', '500']) await document.fonts.load(`${w} 100px Osw`);
+await document.fonts.load('700 20px Mono');
+
+// paper fibre: a fixed seeded texture multiplied over everything
+const fibre = document.createElement('canvas'); fibre.width = W; fibre.height = H;
+{ const f = fibre.getContext('2d'), d = f.createImageData(W, H), r = mulberry(1888);
+  for (let i = 0; i < W * H; i++) { const v = 235 + r() * 20 - (r() < .002 ? 60 : 0); d.data[i * 4] = v; d.data[i * 4 + 1] = v * .985; d.data[i * 4 + 2] = v * .96; d.data[i * 4 + 3] = 255; }
+  f.putImageData(d, 0, 0); }
+
+// ============================================================ helpers
+let TX = [];
+const frameNo = t => Math.floor(t * FPS + 1e-6);
+function cover(im, x, y, w, h, fx = .5, fy = .5, zoom = 1) {
+  if (!im) { cx.fillStyle = '#3a3632'; cx.fillRect(x, y, w, h); return; }
+  const s = Math.max(w / im.width, h / im.height) * zoom, dw = im.width * s, dh = im.height * s;
+  const ox = clamp(x + w / 2 - fx * dw, x + w - dw, x), oy = clamp(y + h / 2 - fy * dh, y + h - dh, y);
+  cx.drawImage(im, ox, oy, dw, dh);
+}
+function poly(pts) { cx.beginPath(); pts.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.closePath(); }
+function withClip(pts, fn) { cx.save(); poly(pts); cx.clip(); fn(); cx.restore(); }
+function rectClip(x, y, w, h, fn) { cx.save(); cx.beginPath(); cx.rect(x, y, w, h); cx.clip(); fn(); cx.restore(); }
+function band(x, y, L, T_, a, fill) { cx.save(); cx.translate(x, y); cx.rotate(a); cx.fillStyle = fill; cx.fillRect(-L / 2, -T_ / 2, L, T_); cx.restore(); }
+const slam = (t, t0, d = .12) => 1 - eo(seg(t, t0, t0 + d));
+function measure(s, size, wt = 700, ls = 0, font = 'Osw') { cx.save(); cx.font = `${wt} ${size}px ${font}`; cx.letterSpacing = ls + 'px'; const w = cx.measureText(s).width; cx.restore(); return w; }
+function txt(id, s, x, y, o = {}) {
+  const size = o.size || 60, font = o.font || 'Osw', wt = o.wt || 700;
+  cx.save(); cx.translate(x, y); cx.rotate(o.ang || 0); if (o.alpha != null) cx.globalAlpha = o.alpha;
+  cx.font = `${wt} ${size}px ${font}`; cx.textBaseline = 'alphabetic'; cx.letterSpacing = (o.ls || 0) + 'px';
+  const tw = cx.measureText(s).width, asc = size * .8, desc = size * .06;
+  const ax = o.align === 'right' ? -tw : o.align === 'center' ? -tw / 2 : 0, pad = o.pad ?? 0;
+  if (o.bg) { cx.fillStyle = o.bg; cx.fillRect(ax - pad, -asc - pad, tw + pad * 2, asc + desc + pad * 2); }
+  cx.fillStyle = o.fill || INK; cx.fillText(s, ax, 0);
+  const tr = cx.getTransform(), pts = [[ax, -asc], [ax + tw, -asc], [ax, desc], [ax + tw, desc]].map(([u, v]) => [tr.a * u + tr.c * v + tr.e, tr.b * u + tr.d * v + tr.f]);
+  cx.restore();
+  const box = { x0: Math.min(...pts.map(p => p[0])), y0: Math.min(...pts.map(p => p[1])), x1: Math.max(...pts.map(p => p[0])), y1: Math.max(...pts.map(p => p[1])) };
+  if (id && (o.alpha ?? 1) > .5) TX.push({ id, text: s, ...box });
+  return Object.assign(box, { w: tw });
+}
+function reg(id, text, boxes) { TX.push({ id, text, x0: Math.min(...boxes.map(b => b.x0)), y0: Math.min(...boxes.map(b => b.y0)), x1: Math.max(...boxes.map(b => b.x1)), y1: Math.max(...boxes.map(b => b.y1)) }); }
+// tags name what every picture really is; fine print, not timed (pass)
+function tag(s, x, y, o = {}) { const b = txt(null, s, x, y, { font: 'Mono', wt: 700, size: o.size || 17, fill: o.fill || PAPER, bg: o.bg || INK, pad: 6, ang: o.ang || 0, ls: 1, align: o.align }); TX.push({ id: 'tag', text: s, pass: true, ...b }); }
+function flicker(t, x, y, w, h, k = .05) { const f = hash(frameNo(t) * 3.1) - .5; cx.fillStyle = f > 0 ? `rgba(237,228,208,${f * k})` : `rgba(20,18,16,${-f * k})`; cx.fillRect(x, y, w, h); }
+function flash(t, t0, x = 0, y = 0, w = W, h = H, a = .6) { if (t >= t0 && t < t0 + 1.5 / FPS) { cx.fillStyle = `rgba(237,228,208,${a})`; cx.fillRect(x, y, w, h); } }
+function slant(x0, x1, yTop, yBot, a = TH) { const k = Math.tan(a); return [[x0, yTop + k * (x0 - x1)], [x1, yTop], [x1, yBot], [x0, yBot + k * (x0 - x1)]]; }
+const HITS = [];
+function shake(t) { let x = 0, y = 0; for (const [th, amp] of HITS) { const d = t - th; if (d < 0 || d > .35) continue; const e = Math.exp(-d * 14) * amp; x += Math.sin(d * 90) * e; y += Math.cos(d * 77) * e * .7; } return [x, y]; }
+// red wipe: a steep band sweeps across; the next scene is revealed behind it
+const WIPES = [T.doc, T.y47, T.system, T.ledger];
+function wipeAt(t) { for (const w0 of WIPES) if (t >= w0 - .25 && t < w0) return [w0, (t - (w0 - .25)) / .25]; return null; }
+const WIPE_A = 72 * Math.PI / 180;
+const wipeFront = p => lerp(-700, W + 700, eio(p));
+function wipeRegion(xc) { const dx = Math.cos(WIPE_A) / Math.sin(WIPE_A) * H / 2; return [[xc + dx, 0], [W + 2000, 0], [W + 2000, H], [xc - dx, H]]; }
+// a framed photo window: ink border, picture cover-fit, flicker
+function win(im, x, y, w, h, t, o = {}) {
+  cx.fillStyle = o.frame || INK; cx.fillRect(x - (o.b ?? 12), y - (o.b ?? 12), w + 2 * (o.b ?? 12), h + 2 * (o.b ?? 12));
+  rectClip(x, y, w, h, () => { cover(im, x, y, w, h, o.fx ?? .5, o.fy ?? .5, o.z ?? 1); flicker(t, x, y, w, h); });
+}
+
+// ---- the calendar machine: a red band on the axis carrying a rolling year
+function yearOf(t, keys) {      // keys: [[t, year], ...] → integer year, eased between keys
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (t < keys[i][0]) return Math.round(lerp(keys[i - 1][1], keys[i][1], eio(seg(t, keys[i - 1][0], keys[i][0]))));
+  return keys[keys.length - 1][1];
+}
+function yearBand(id, t, t0, keys, x, y, o = {}) {
+  const L = o.L || 900, bt = o.T || 150, off = slam(t, t0, .2) * 2200;
+  const bx = x - off * Math.cos(TH), by = y - off * Math.sin(TH);
+  band(bx, by, L, bt, TH, o.fill || RED);
+  const yr = o.label ?? String(yearOf(t, keys));
+  const size = o.size || 124;
+  cx.save(); cx.translate(bx, by); cx.rotate(TH);
+  cx.font = `700 ${size}px Osw`; cx.letterSpacing = '6px';
+  const tw = cx.measureText(yr).width;
+  cx.restore();
+  const lx = -L / 2 + 70, b = txt(null, yr, bx + Math.cos(TH) * lx - Math.sin(TH) * (size * .4), by + Math.sin(TH) * lx + Math.cos(TH) * (size * .4), { size, fill: o.ink || PAPER, ang: TH, ls: 6 });
+  if (o.read !== false && yearOf(t, keys) === keys[keys.length - 1][1]) TX.push({ id, text: yr, ...b });
+  // the machine's teeth: ticks along the band, sliding with the count
+  cx.save(); cx.translate(bx, by); cx.rotate(TH); cx.fillStyle = o.ink || PAPER;
+  const ph = (yearOf(t, keys) * 23) % 60;
+  for (let k = -L / 2 + lx + tw + 120; k < L / 2 - 30; k += 60) cx.fillRect(k - ph * 0 + ((ph / 60) * 0), bt / 2 - 26, 6, 18);
+  cx.restore();
+}
+
+// ============================================================ S1 0–9: title over the pit
+const BAR = { x: 960, y: 790, T: 150 };
+const onBar = (x, d = 0) => [x - Math.sin(TH) * d, BAR.y + Math.tan(TH) * (x - BAR.x) + Math.cos(TH) * d];
+const TITLE_SEQ = [[0.25, 'pit1872', .5, .55], [4.0, 'pit1871', .5, .5], [6.0, 'whims', .5, .5], [7.5, 'wash1888', .5, .5]];
+function S1(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  if (t >= .25) {
+    const o = slam(t, .25, .16) * 1300, ox = o * Math.cos(TH), oy = o * Math.sin(TH);
+    const L = 880, R = 1880, top = 40, yb = x => onBar(x)[1] - BAR.T / 2 / Math.cos(TH);
+    const pts = [[L + ox, top + oy], [R + ox, top + oy], [R + ox, yb(R) + oy], [L + ox, yb(L) + oy]];
+    let cur = TITLE_SEQ[0]; for (const s of TITLE_SEQ) if (t >= s[0]) cur = s;
+    withClip(pts, () => {
+      cover(A.ph[cur[1]], L + ox, top + oy, R - L, yb(L) - top, cur[2], cur[3], 1.04 + (t - cur[0]) * .025);
+      flicker(t, L, 0, R - L, H);
+      for (const s of TITLE_SEQ.slice(1)) flash(t, s[0], L + ox, 0, R - L, H, .5);
+    });
+    tag(cur[1] === 'wash1888' ? 'ENGRAVING · MINE WASHING GEAR AND FLOORS · KIMBERLEY 1888' : cur[1] === 'whims' ? 'ENGRAVING · HORSE-WHIMS, DIAMOND QUARRIES · HOLUB 1881' : `ENGRAVING · KIMBERLEY KOPJE ${cur[1] === 'pit1872' ? '1872' : '1871'} · HOLUB 1881`, 1868, 72, { align: 'right' });
+  }
+  const bo = slam(t, 0, .22) * 2600;
+  band(BAR.x - bo * Math.cos(TH), BAR.y - bo * Math.sin(TH), 3400, BAR.T, TH, RED);
+  band(BAR.x + 220, BAR.y + 150, 3400, 30, TH, PAPER);
+  // CHAPTER 4, stamped; the title, one line per beat
+  if (t >= .5) { const o = slam(t, .5, .08); txt('c4', 'CHAPTER', 70, 170 - o * 400, { size: 70, wt: 600, fill: PAPER, ls: 12 }); }
+  if (t >= .75) { const s = back(seg(t, .75, .87), 2); cx.save(); cx.translate(560, 175); cx.scale(s, s); txt(null, '4', -50, 0, { size: 210, fill: RED }); cx.restore(); if (s >= 1) TX.push({ id: 'c4n', text: '4', x0: 500, y0: 10, x1: 640, y1: 185 }); }
+  const L1 = [['HOW INDUSTRIES', 1.0, 330], ['MANUFACTURE', 1.5, 455], ['SCARCITY', 2.0, 580]];
+  for (const [s, t0, y] of L1) if (t >= t0) { const o = slam(t, t0, .12) * 900; txt('tl' + t0, s, 70 - o, y, { size: s === 'SCARCITY' ? 124 : 100, fill: s === 'SCARCITY' ? RED : PAPER, ls: 2 }); }
+  if (t >= 2.5) {
+    const o = slam(t, 2.5, .14) * 900, [bx, by] = onBar(640, 44);
+    txt('tlb', 'THE PSYCHOLOGY OF SCARCITY', bx + o * Math.cos(TH), by + o * Math.sin(TH), { size: 64, wt: 600, fill: PAPER, ang: TH, ls: 8 });
+  }
+}
+
+// ============================================================ S2 9–14: 1867 → 1871, the fields flood the world
+function S2(t) {
+  const lt = t - T.flood;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  if (t < 12.0) {          // the 1872 map of routes to the diamond fields, pushing in
+    const z = 1 + lt * .05, o = slam(t, T.flood, .2) * 1200;
+    cx.save(); cx.translate(1120, 470 + o); cx.rotate(-3 * Math.PI / 180);
+    win(A.ph.routes, -700, -440, 1400, 860, t, { z, fx: .5, fy: .45 });
+    cx.restore();
+    tag('MAP · "ROUTES TO THE DIAMOND FIELDS" · SOUTH AFRICA 1872', 1878, 1050 - 120, { align: 'right' });
+  } else {                 // iris in: the stones themselves
+    const p = eio(seg(t, 12.0, 12.5)), R = lerp(40, 1300, p);
+    cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+    cx.save(); cx.beginPath(); cx.arc(1120, 470, R, 0, 7); cx.clip();
+    cover(A.ph.uncut, 280, 0, 1640, 1080, .5, .5, 1.05 + (t - 12) * .03); flicker(t, 0, 0, W, H);
+    cx.restore();
+    cx.strokeStyle = RED; cx.lineWidth = 16; cx.beginPath(); cx.arc(1120, 470, R, 0, 7); cx.stroke();
+    tag('PHOTO · UNCUT DIAMONDS FROM FIVE MINES IN TWO DAYS · KIMBERLEY c.1900–1923', 1878, 1050 - 120, { align: 'right' });
+  }
+  yearBand('yr1871', t, T.flood, [[9.6, 1867], [11.4, 1871]], 680, 760, { L: 1300 });
+  if (t >= 10.0) {
+    const o = slam(t, 10.0, .12) * 900;
+    txt('rush', 'THE DIAMOND RUSH', 60 - o, 140, { size: 96, fill: PAPER, bg: INK, pad: 18, ls: 3 });
+    txt('rushs', 'SOUTH AFRICA', 60 - o, 230, { size: 44, wt: 600, fill: INK, ls: 8 });
+  }
+}
+
+// ============================================================ S3 14–17: the many (a grid that fills cell by cell)
+const GRID = { x: 42, y: 34, cw: 600, ch: 286, g: 18 };
+const CELLS = ['pit1871', 'wash1888', 'uncut', 'whims', null, 'moppes1', 'routes', 'moppes2', 'pit1872'];
+const ORDER = [0, 1, 2, 5, 8, 7, 6, 3, 4];
+function S3(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  ORDER.forEach((c, k) => {
+    const t0 = T.grid + k * .125; if (t < t0) return;
+    const x = GRID.x + (c % 3) * (GRID.cw + GRID.g), y = GRID.y + Math.floor(c / 3) * (GRID.ch + GRID.g);
+    const s = back(seg(t, t0, t0 + .12), 1.6), w = GRID.cw * s, h = GRID.ch * s;
+    rectClip(x + (GRID.cw - w) / 2, y + (GRID.ch - h) / 2, w, h, () => {
+      if (c === 4) { cx.fillStyle = RED; cx.fillRect(x, y, GRID.cw, GRID.ch); }
+      else { cover(A.ph[CELLS[c]], x, y, GRID.cw, GRID.ch, .5, .5, 1.05 + (t - t0) * .05); flicker(t + c, x, y, GRID.cw, GRID.ch); }
+    });
+    flash(t, t0, x, y, GRID.cw, GRID.ch, .5);
+  });
+  if (t >= T.grid + 1.0) {
+    const o = slam(t, T.grid + 1.0, .1);
+    const cxp = GRID.x + GRID.cw + GRID.g, cyp = GRID.y + GRID.ch + GRID.g;
+    txt('flood', 'FLOODED', cxp + 300, cyp + 190 + o * 200, { size: 150, fill: PAPER, align: 'center', ls: 4 });
+  }
+  tag('KIMBERLEY 1870s–1890s · ENGRAVINGS, A MAP, PHOTOGRAPHS · ROUGH DIAMONDS, AMSTERDAM 1932', 1878, 26, { align: 'right' });
+}
+
+// ============================================================ S4 17–19: prices crash
+function S4(t) {
+  const lt = t - T.price;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const o = slam(t, T.price, .12) * 1000;
+  txt('price', 'PRICES', 90 - o, 420, { size: 300, fill: INK, ls: 4 });
+  // the red arrow falls along a steep line, with a hit when it lands
+  const p = eo(seg(t, T.price + .25, T.price + .5));
+  const x0 = 1000, y0 = -200, x1 = 1500, y1 = 900, xa = lerp(x0, x1, p), ya = lerp(y0, y1, p), ang = Math.atan2(y1 - y0, x1 - x0);
+  cx.save(); cx.translate(xa, ya); cx.rotate(ang);
+  cx.fillStyle = RED; cx.fillRect(-1400, -55, 1400, 110); poly([[0, -150], [230, 0], [0, 150]]); cx.fill();
+  cx.restore();
+  if (t >= T.price + .0625) { const o2 = slam(t, T.price + .0625, .06) * 800; txt('crash', 'CRASH', 90 - o2, 720, { size: 230, fill: RED, ls: 6 }); }
+  tag('1870s–1880s · TOO MANY STONES', 90, 860);
+}
+
+// ============================================================ S5 19–25.5: 1888, one company (a document)
+// De Beers Consolidated Mines share document, 1902 (public domain), its heading marked in red
+const DOC = { hx: .27, hy: .075, hw: .5, hh: .08 };      // heading box as fractions of the page (set from the contact sheet)
+function S5(t) {
+  const lt = t - T.doc;
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  const d = A.ph.dbcm1902, push = 1 + eio(seg(lt, 0, 6.5)) * .16, dy = slam(t, T.doc - .25, .25) * 1100;
+  if (d) {
+    const sw = 1500, sh = sw * d.height / d.width;
+    cx.save(); cx.translate(1150, 470 + dy); cx.rotate(-4 * Math.PI / 180); cx.scale(push, push);
+    cx.fillStyle = 'rgba(0,0,0,.45)'; cx.fillRect(-sw / 2 + 18, -sh / 2 + 18, sw, sh);
+    cx.drawImage(d, -sw / 2, -sh / 2, sw, sh);
+    const hl = eo(seg(t, T.doc + 1.0, T.doc + 1.5));
+    cx.globalCompositeOperation = 'multiply'; cx.fillStyle = RED;
+    cx.fillRect(-sw / 2 + DOC.hx * sw, -sh / 2 + (DOC.hy + DOC.hh * .8) * sh, DOC.hw * sw * hl, DOC.hh * .35 * sh);
+    cx.globalCompositeOperation = 'source-over';
+    cx.restore();
+  }
+  tag('DOCUMENT · DE BEERS CONSOLIDATED MINES, LTD. · 1902', 1878, 1050 - 120, { align: 'right' });
+  yearBand('yr1888', t, T.doc, [[19.2, 1871], [20.5, 1888]], 660, 300, { L: 1200 });
+  if (t >= 21.5) {
+    const o = slam(t, 21.5, .14) * 1000;
+    cx.fillStyle = RED; cx.fillRect(0 - o, 560, 820, 112);
+    txt('rh', 'CECIL RHODES', 60 - o, 645, { size: 76, fill: PAPER, ls: 4 });
+    txt('rhs', 'CONSOLIDATES THE MINES', 60 - o, 730, { size: 40, wt: 600, fill: INK, bg: PAPER, pad: 10, ls: 4 });
+  }
+}
+
+// ============================================================ S6 25.5–27.5: the name, once
+function S6(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  // a slanted strip of the winding engine drifting under the type
+  withClip(slant(0, W, 640, 900), () => { cover(A.ph.wash1888, 0, 400, W, 600, .5, .5, 1.1 + (t - T.name) * .05); flicker(t, 0, 400, W, 600); });
+  const o = slam(t, T.name, .1) * 1200;
+  txt('db', 'DE BEERS', 90 - o, 420, { size: 330, fill: PAPER, ls: 10 });
+  if (t >= T.name + .5) { const s = back(seg(t, T.name + .5, T.name + .62), 2); cx.save(); cx.translate(1560, 300); cx.rotate(TH); cx.scale(s, s);
+    cx.fillStyle = RED; cx.fillRect(-230, -110, 460, 220); txt(null, '1888', 0, 70, { size: 190, fill: PAPER, align: 'center' }); cx.restore();
+    if (s >= 1) TX.push({ id: 'db88', text: '1888', x0: 1300, y0: 150, x1: 1820, y1: 450 }); }
+  if (t >= T.name + .25) txt('db1', 'ONE COMPANY', 96, 560, { size: 64, wt: 600, fill: RED, ls: 10 });
+  tag('ENGRAVING · MINE WASHING GEAR AND FLOORS · KIMBERLEY 1888', 1878, 1050, { align: 'right' });
+}
+
+// ============================================================ S7 27.5–33: control the supply (a process staircase)
+function S7(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const steps = [
+    { t0: T.stair, x: 70, y: 480, w: 540, h: 360, k: 'whims', lab: 'MINE', fy: .5, tg: 'ENGRAVING · KIMBERLEY 1870s' },
+    { t0: T.stair + .75, x: 690, y: 320, w: 540, h: 360, k: 'cutter48', lab: 'CUT', fy: .45, tg: 'PHOTO · DIAMOND POLISHER · NETHERLANDS 1948' },
+    { t0: T.stair + 1.5, x: 1310, y: 160, w: 540, h: 360, k: 'moppes2', lab: 'STOCKPILE', fy: .5, red: true, tg: 'PHOTO · ROUGH DIAMONDS · AMSTERDAM' },
+  ];
+  steps.forEach((s, i) => {
+    if (t < s.t0) return;
+    const o = slam(t, s.t0, .14) * 700;
+    win(A.ph[s.k], s.x, s.y + o, s.w, s.h, t, { frame: s.red ? RED : INK, fy: s.fy, z: 1.05 + (t - s.t0) * .02 });
+    txt('st' + i, s.lab, s.x, s.y + o + s.h + 74, { size: 56, fill: s.red ? RED : INK, ls: 6 });
+    tag(s.tg, s.x, s.y + o - 24);
+    if (i < 2 && t >= steps[i + 1].t0 - .1) { cx.fillStyle = RED; poly([[s.x + s.w + 10, s.y - 20], [s.x + s.w + 70, s.y - 90], [s.x + s.w + 70, s.y + 40]]); cx.fill(); }
+  });
+  if (t >= T.stair + 2.0) {
+    const o = slam(t, T.stair + 2.0, .14) * 1100;
+    txt('cs', 'CONTROL THE SUPPLY', 70 - o, 170, { size: 104, fill: PAPER, bg: INK, pad: 18, ls: 3 });
+  }
+  if (t >= T.stair + 2.125) { const o = slam(t, T.stair + 2.125, .06) * 900; txt('cs2', 'THE PRICE NEVER FALLS', 70 - o, 290, { size: 46, wt: 600, fill: RED, ls: 4 }); }
+}
+
+// ============================================================ S8 33–43: the photomontage tower (signature) — a century of grip, floor by floor
+const FLOORS = (() => {
+  const src = ['pit1872', 'wash1888', 'moppes3', 'pit1871', 'cutter48', 'whims', 'moppes1', 'wash1888', 'pit1872', 'moppes3', 'whims', 'cutter48', 'pit1871', 'moppes1'];
+  const r = mulberry(88);
+  return src.map((k, i) => ({ k, t0: i < 10 ? 33.5 + i * .5 : 38.25 + (i - 10) * .25, side: i % 2 ? 1 : -1, w: 1020 - i * 34, fy: .25 + r() * .5, dx: (r() - .5) * 70 }));
+})();
+const FH = 130, CROWN = 39.25, REST = 39.25;
+function S8(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  cx.fillStyle = RED; poly([[0, H], [W * .64, -40], [W * .80, -40], [W * .22, H]]); cx.fill();
+  const builtC = FLOORS.reduce((a, f) => a + eio(seg(t, f.t0, f.t0 + .25)), 0);
+  const camY = Math.max(0, (builtC + 1.6) * FH - 640) + eo(seg(t, CROWN, CROWN + .6)) * 260;
+  const baseY = 950, CX = 1180;
+  cx.save(); cx.translate(0, camY);
+  FLOORS.forEach((f, i) => {
+    if (t < f.t0) return;
+    const y = baseY - (i + 1) * FH, o = slam(t, f.t0, .1) * 1400 * f.side, x = CX - f.w / 2 + f.dx + o;
+    cx.fillStyle = INK; cx.fillRect(x - 12, y + FH - 12, f.w + 24, 12);
+    rectClip(x, y, f.w, FH - 12, () => cover(A.ph[f.k], x, y, f.w, FH - 12, .5, f.fy, 1));
+  });
+  const topY = baseY - FLOORS.length * FH;
+  if (t >= CROWN) {              // the crown: the stockpile, in a red frame
+    const o = slam(t, CROWN, .14) * 900, w = 520, h = 330;
+    cx.fillStyle = RED; cx.fillRect(CX - w / 2 - 14, topY - h - o - 14, w + 28, h + 28);
+    rectClip(CX - w / 2, topY - h - o, w, h, () => { cover(A.ph.uncut, CX - w / 2, topY - h - o, w, h, .5, .5); flicker(t, CX - w / 2, topY - h, w, h); });
+  }
+  cx.restore();
+  // the calendar machine counts the century; then the share
+  yearBand('yr1990', t, T.tower, [[33.6, 1900], [39.0, 1990]], 600, 150, { L: 1000, T: 140, size: 110 });
+  if (t >= REST) {
+    const o = slam(t, REST, .12) * 900;
+    cx.fillStyle = INK; cx.fillRect(40 - o, 330, 620, 300);
+    const a = txt(null, '≈80%', 70 - o, 560, { size: 230, fill: PAPER });
+    reg('p80', '≈80%', [a]);
+    txt('p80s', 'OF THE WORLD\u2019S ROUGH DIAMOND SALES', 40 - o, 690, { size: 34, wt: 600, fill: INK, bg: PAPER, pad: 10, ls: 2 });
+    txt('p80y', 'FOR MOST OF THE 20TH CENTURY', 40 - o, 750, { size: 34, wt: 600, fill: PAPER, bg: INK, pad: 10, ls: 2 });
+    tag('SOURCE · GIA, ECONOMIC REVIEW OF DIAMONDS; SOTHEBY\u2019S', 40 - o, 820);
+  } else if (t >= 33.5) {
+    txt(null, 'STOCKPILING', 60, 420, { size: 80, fill: INK, ls: 6, alpha: .9 });
+  }
+  tag('PHOTOMONTAGE · KIMBERLEY 1870s–1888 · DIAMOND WORK, NETHERLANDS 1932, 1948', 1878, 1050, { align: 'right' });
+}
+
+// ============================================================ S9 43–48: the card
+function S9(t) {
+  const lt = t - T.card;
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  cx.globalAlpha = .28; cover(A.ph.uncut, -40 - lt * 14, -30, W + 120, H + 60, .5, .5, 1.05); cx.globalAlpha = 1;
+  const o = slam(t, T.card, .18) * 2600;
+  band(960 - o * Math.cos(TH), 560 - o * Math.sin(TH), 3200, 360, TH, RED);
+  const a = t >= T.card + .25 ? txt(null, 'DIAMONDS WERE NEVER', 170 - slam(t, T.card + .25, .1) * 1200, 560, { size: 120, fill: PAPER, ang: TH, ls: 4 }) : null;
+  const b = t >= T.card + .75 ? txt(null, 'AS RARE AS WE WERE TOLD.', 250 - slam(t, T.card + .75, .1) * 1200, 720, { size: 120, fill: INK, ang: TH, ls: 4 }) : null;
+  if (a && b) reg('card', 'DIAMONDS WERE NEVER AS RARE AS WE WERE TOLD.', [a, b]);
+  if (t >= T.card + 1.5) {     // a red underline drawn under RARE
+    const p = eo(seg(t, T.card + 1.5, T.card + 2.0));
+    cx.save(); cx.translate(250, 720); cx.rotate(TH); cx.fillStyle = PAPER; cx.fillRect(measure('AS ', 120, 700, 4), 24, measure('RARE', 120, 700, 4) * p, 14); cx.restore();
+  }
+}
+
+// ============================================================ S10 48–53.5: the half that was missing; the year rolls back to 1947
+function S10(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const lt = t - T.y47;
+  win(A.ph.moppes1, 1040, 300, 800, 600, t, { z: 1.05 + lt * .02 });
+  tag('PHOTO · A LARGE ROUGH DIAMOND · AMSTERDAM 1932', 1040, 276);
+  yearBand('yr1947', t, T.y47, [[48.2, 1990], [50.0, 1947]], 720, 190, { L: 1300 });
+  if (t >= 48.6 && t < 50.0) txt(null, '◀◀', 1180, 130, { size: 60, fill: INK, alpha: hash(frameNo(t)) > .3 ? 1 : .3 });
+  if (t >= 49.0) {
+    const o = slam(t, 49.0, .12) * 900;
+    cx.fillStyle = INK; cx.fillRect(70 - o, 400, 820, 200);
+    txt('sup', 'SUPPLY', 110 - o, 545, { size: 150, fill: PAPER, ls: 6 });
+    txt('sup2', 'CONTROLLED', 640 - o, 545, { size: 44, wt: 600, fill: RED, ls: 4 });
+  }
+  if (t >= 50.5) {
+    const o = slam(t, 50.5, .12) * 900, fill = eo(seg(t, 52.5, 52.75));
+    cx.strokeStyle = RED; cx.lineWidth = 10; cx.strokeRect(70 - o, 640, 820, 200);
+    cx.fillStyle = RED; cx.fillRect(70 - o, 640, 820 * fill, 200);
+    txt('des', 'DESIRE', 110 - o, 785, { size: 150, fill: fill > .5 ? PAPER : RED, ls: 6 });
+    txt('des2', 'NEXT', 690 - o, 785, { size: 44, wt: 600, fill: fill > .5 ? INK : RED, ls: 4 });
+  }
+}
+
+// ============================================================ S11 53.5–65: 1947, the copywriter, four words coming
+function S11(t) {
+  const lt = t - T.gerety;
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  // a tall slanted photograph of the era (a bride, then a wedding), tagged for what it is
+  const cut2 = t >= 59.5, o = slam(t, T.gerety, .16) * 1200;
+  const pts = [[60, 40 - o], [940, 40 - o], [840, 1040 - o], [60, 1040 - o]];
+  withClip(pts, () => { cover(cut2 ? A.ph.wed47a : A.ph.bride47, 60, 40 - o, 880, 1000, cut2 ? .5 : .55, .4, 1.05 + (t - (cut2 ? 59.5 : T.gerety)) * .012); flicker(t, 60, 0, 880, H); flash(t, 59.5, 60, 0, 880, H, .5); });
+  tag(cut2 ? 'PHOTO · A FARM WEDDING · HENGELO, NETHERLANDS 1947' : 'PHOTO · A WAR BRIDE · OAK RIDGE, TENNESSEE 1947', 80, 1040);
+  // the year, the person, the agency: set as type, not over the photograph
+  if (t >= 54.0) { const o1 = slam(t, 54.0, .12) * 900; txt('y47', '1947', 1010 + o1, 260, { size: 220, fill: RED, ls: 6 }); }
+  if (t >= 56.5) {
+    const o2 = slam(t, 56.5, .12) * 900;
+    cx.fillStyle = PAPER; cx.fillRect(990 + o2, 330, 880, 110);
+    txt('fg', 'FRANCES GERETY', 1020 + o2, 412, { size: 76, fill: INK, ls: 4 });
+    txt('fg2', 'COPYWRITER', 1020 + o2, 490, { size: 40, wt: 600, fill: PAPER, ls: 8 });
+  }
+  if (t >= 60.0) { const o3 = slam(t, 60.0, .12) * 900; txt('nwa', 'N. W. AYER & SON · ADVERTISING AGENCY', 1020 + o3, 560, { size: 36, wt: 600, fill: INK, bg: RED, pad: 10, ls: 3 }); }
+  // four empty slots, one per beat, waiting for the words
+  if (t >= 61.5) {
+    txt('fw', '4 WORDS', 1020, 680, { size: 64, fill: PAPER, ls: 8 });
+    for (let k = 0; k < 4; k++) {
+      const t0 = 62.0 + k * .5; if (t < t0) continue;
+      const s = back(seg(t, t0, t0 + .12), 2), x = 1020 + k * 215, y = 730;
+      cx.save(); cx.translate(x + 95, y + 70); cx.scale(s, s); cx.strokeStyle = k === 3 ? RED : PAPER; cx.lineWidth = 8; cx.strokeRect(-95, -70, 190, 140); cx.restore();
+    }
+  }
+}
+
+// ============================================================ S12 + S13 65–69: half a bar of nothing, then the four words
+const WORDS = [['A', 65.5, INK], ['DIAMOND', 65.75, INK], ['IS', 66.0, INK], ['FOREVER', 66.25, RED]];
+function S13(t) {
+  if (t < T.forever) { cx.fillStyle = INK; cx.fillRect(0, 0, W, H); cx.fillStyle = RED; cx.beginPath(); cx.arc(960, 540, 14, 0, 7); cx.fill(); return; }
+  const lt = t - T.forever, z = 1 + lt * .01;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  cx.save(); cx.translate(W / 2, H / 2); cx.scale(z, z); cx.translate(-W / 2, -H / 2);
+  // a slanted strip of a diamond being cut, running under the words
+  withClip(slant(0, W, 800, 1000), () => { cover(A.ph.moppes3, 0, 600, W, 500, .5, .5, 1.05 + lt * .04); flicker(t, 0, 600, W, 500); });
+  const boxes = [];
+  const Y = { A: 330, DIAMOND: 330, IS: 600, FOREVER: 600 };
+  const X = { A: 90, DIAMOND: 90 + measure('A ', 260, 700, 6), IS: 90, FOREVER: 90 + measure('IS ', 260, 700, 6) };
+  for (const [w, t0, col] of WORDS) if (t >= t0) { const o = slam(t, t0, .08); boxes.push(txt(null, w, X[w], Y[w] - o * 700, { size: 260, fill: col, ls: 6 })); }
+  if (boxes.length === 4) reg('adf', 'A DIAMOND IS FOREVER', boxes);
+  cx.restore();
+  tag('THE LINE, 1947 · FIRST USED 1948 · SET HERE AS TYPE', 1878, 760, { align: 'right' });
+  tag('PHOTO · DIAMOND CUTTING · VAN MOPPES, AMSTERDAM 1932', 1878, 1050, { align: 'right' });
+}
+
+// ============================================================ S14 69–74.5: job one — forever = love (split strips)
+function S14(t) {
+  const lt = t - T.strips;
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  const SEQ = [['wed47b', 'jackson', 'wed47d', 'bride47'], ['wed47e', 'wed47c', 'wed47a', 'wed47b'], ['jackson', 'wed47d', 'wed47e', 'wed47c']];
+  cx.save(); cx.translate(W / 2, H / 2 - 30); cx.rotate(TH);
+  const SH = 270, GAP = 22, total = SH * 3 + GAP * 2, PW = 1100;
+  for (let i = 0; i < 3; i++) {
+    const y = -total / 2 + i * (SH + GAP), dir = i % 2 ? -1 : 1;
+    const beat = Math.floor(lt / BEAT + 1e-6), ch = Math.floor((beat + (3 - i)) / 3);
+    const ent = slam(t, T.strips + i * .0625, .14) * 2600 * dir, drift = dir * (lt * 70 - 60);
+    for (let j = 0; j < 2; j++) {
+      const name = SEQ[i][(ch + j * 2) % 4], x0 = -PW - 12 + j * (PW + 24) + drift + ent;
+      rectClip(x0, y, PW, SH, () => cover(A.ph[name], x0, y - 40, PW, SH + 80, .5, .4));
+    }
+    if (i === 1) { cx.fillStyle = RED; cx.fillRect(-1500, y - GAP, 3000, GAP); }
+  }
+  cx.restore();
+  if (t >= T.strips + 2.25) {
+    const o = slam(t, T.strips + 2.25, .12) * 1200;
+    cx.fillStyle = RED; cx.fillRect(60 - o, 70, 1010, 170);
+    const a = txt(null, 'FOREVER', 90 - o, 205, { size: 140, fill: PAPER, ls: 6 });
+    const b = txt(null, '= LOVE', 90 - o + a.w + 30, 205, { size: 140, fill: INK, ls: 6 });
+    reg('fl', 'FOREVER = LOVE', [a, b]);
+  }
+  tag('PHOTOS · WEDDINGS · HENGELO & MARKEN (NL) 1947 · U.S. ARMY SIGNAL CORPS 1940s', 1878, 1050, { align: 'right' });
+}
+
+// ============================================================ S15 74.5–77.5: job two — never sell one
+function S15(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  const o = slam(t, T.sell, .1) * 1200;
+  const a = txt('sell', 'SELL?', 520 - o, 700, { size: 420, fill: PAPER, ls: 10 });
+  if (t >= T.sell + .5) {
+    const p = eo(seg(t, T.sell + .5, T.sell + .9));
+    cx.strokeStyle = RED; cx.lineWidth = 16; cx.lineCap = 'round';
+    cx.beginPath(); cx.ellipse((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2, (a.x1 - a.x0) / 2 + 90, (a.y1 - a.y0) / 2 + 70, -.06, 3.6, 3.6 + p * 2 * Math.PI * 1.04); cx.stroke();
+  }
+  if (t >= T.sell + 1.75) {
+    const p = eo(seg(t, T.sell + 1.75, T.sell + 1.9));
+    cx.strokeStyle = RED; cx.lineWidth = 46; cx.beginPath(); cx.moveTo(a.x0 - 60, a.y1 - 40); cx.lineTo(lerp(a.x0 - 60, a.x1 + 60, p), lerp(a.y1 - 40, a.y0 + 40, p)); cx.stroke();
+  }
+  if (t >= T.sell + 1.0) txt('never', 'NEVER', 90, 160, { size: 110, fill: RED, ls: 10 });
+}
+
+// ============================================================ S16 77.5–88: kept, cherished, handed down; the second-hand market squeezed out
+function S16(t) {
+  const lt = t - T.resale;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const o = slam(t, T.resale, .14) * 1200;
+  win(A.ph.wed47c, 1180 + o, 80, 680, 520, t, { z: 1.05 + lt * .012, fy: .4 });
+  tag('PHOTO · WEDDING GUESTS · HENGELO, NETHERLANDS 1947', 1180 + o, 56);
+  const ST = [['KEPT', 78.5], ['CHERISHED', 79.25], ['HANDED DOWN', 80.0]];
+  ST.forEach(([s, t0], i) => { if (t < t0) return; const s2 = back(seg(t, t0, t0 + .12), 2.2);
+    cx.save(); cx.translate(90, 190 + i * 140); cx.scale(s2, s2); txt(s2 >= 1 ? 'kch' + i : null, s, 0, 0, { size: 110, fill: i === 2 ? RED : INK, ls: 6 }); cx.restore(); });
+  // the second-hand market: set as one line of type, then squeezed to almost nothing
+  if (t >= 81.25) {
+    const sq = 1 - .92 * eio(seg(t, 84.0, 85.0)), y = 730;
+    cx.save(); cx.translate(90, y); cx.scale(sq, 1);
+    txt(sq > .99 ? 'shm' : null, 'SECOND-HAND MARKET', 0, 0, { size: 120, fill: INK, ls: 4 }); cx.restore();
+    if (t >= 85.0) { cx.fillStyle = RED; cx.fillRect(90 + measure('SECOND-HAND MARKET', 120, 700, 4) * .08 + 30, y - 90, 14, 100); txt('almost', 'ALMOST NONE', 90 + measure('SECOND-HAND MARKET', 120, 700, 4) * .08 + 80, y, { size: 80, fill: RED, ls: 6 }); }
+  }
+  if (t >= 85.0) {
+    const o2 = slam(t, 85.0, .12) * 1000;
+    txt('nof', 'NO FLOOD OF USED DIAMONDS', 90 - o2, 880, { size: 60, fill: PAPER, bg: INK, pad: 14, ls: 3 });
+    // the price holds: a flat red line drawn across, no axis, no numbers
+    const p = eo(seg(t, 85.25, 85.75));
+    cx.fillStyle = RED; cx.fillRect(1180, 760, 680 * p, 14);
+    if (t >= 85.75) txt('ph', 'PRICE HOLDS', 1860, 730, { size: 52, fill: RED, align: 'right', ls: 4 });
+  }
+}
+
+// ============================================================ S17 88–92: A + B collision — supply against desire, accelerating
+const SUPPLY = ['pit1872', 'uncut', 'wash1888', 'moppes2', 'pit1871', 'whims', 'moppes1', 'cutter48'];
+const DESIRE = ['wed47b', 'jackson', 'wed47e', 'bride47', 'wed47d', 'wed47a', 'wed47c', 'jackson'];
+const ACC = (() => { const a = []; let t = 88.0, k = 0; for (const [n, d] of [[2, .5], [2, .25], [4, .125]]) for (let i = 0; i < n; i++) { a.push([t, k++]); t += d; } return a; })();   // ends at 90.0
+function S17(t) {
+  if (t >= 90.0) {     // one held frame: both, side by side, split on the axis
+    cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+    withClip(slant(0, 980, 0, 1080, -Math.PI / 2 + .32), () => cover(A.ph.pit1872, 0, 0, 1100, H, .5, .5, 1.05));
+    withClip([[1100, 0], [W, 0], [W, H], [760, H]], () => cover(A.ph.wed47e, 760, 0, 1160, H, .5, .4, 1.05));
+    cx.fillStyle = RED; poly([[1060, 0], [1120, 0], [780, H], [720, H]]); cx.fill();
+    txt('sup3', 'SUPPLY', 70, 980, { size: 90, fill: PAPER, bg: INK, pad: 12, ls: 6 });
+    txt('des3', 'DESIRE', 1850, 140, { size: 90, fill: PAPER, bg: RED, pad: 12, ls: 6, align: 'right' });
+    return;
+  }
+  let k = 0; for (let i = 0; i < ACC.length; i++) if (t >= ACC[i][0]) k = i;
+  const [t0] = ACC[k], isS = k % 2 === 0, name = (isS ? SUPPLY : DESIRE)[(k >> 1) % 8];
+  cx.fillStyle = isS ? INK : RED; cx.fillRect(0, 0, W, H);
+  cx.save(); cx.translate(W / 2, H / 2); cx.rotate((isS ? -5 : 5) * Math.PI / 180);
+  cover(A.ph[name], -760, -430, 1520, 860, .5, .45, 1.03 + (t - t0) * .2);
+  cx.restore();
+  flash(t, t0, 0, 0, W, H, .35);
+  txt(null, isS ? 'SUPPLY' : 'DESIRE', isS ? 70 : 1850, isS ? 1010 : 120, { size: 80, fill: PAPER, bg: isS ? RED : INK, pad: 10, ls: 6, align: isS ? 'left' : 'right' });
+}
+
+// ============================================================ S18 92–98: the formula — three blocks, one per bar
+const FORM = [['CONTROL SUPPLY', 92.0, INK, PAPER], ['CREATE DESIRE', 93.5, INK, PAPER], ['KILL THE RESALE MARKET', 95.0, RED, PAPER]];
+function S18(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  FORM.forEach(([s, t0, bg, fg], i) => {
+    if (t < t0) return;
+    const o = slam(t, t0, .12) * 2400, x = 110 + i * 110, y = 430 + i * 230;
+    const bx = x - o * Math.cos(TH), by = y - o * Math.sin(TH);
+    const w = measure(s, 110, 700, 6) + 120;
+    cx.save(); cx.translate(bx, by); cx.rotate(TH); cx.fillStyle = bg; cx.fillRect(-40, -150, w, 190); cx.restore();
+    txt('f' + i, s, bx + 20, by, { size: 110, fill: fg, ang: TH, ls: 6 });
+    txt(null, String(i + 1), bx - 10 + Math.sin(TH) * 10, by - 175 + Math.tan(TH) * 0, { size: 50, fill: RED, ang: TH });
+  });
+  tag('ON-SCREEN LINE · FROM THE CHAPTER SCRIPT', 1878, 1050, { align: 'right' });
+}
+
+// ============================================================ S19 98–108.5: not in the ground — in the system
+function S19(t) {
+  const lt = t - T.system;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const fy = lerp(.9, .15, eio(seg(t, T.system, T.drop)));        // tilt up the pit
+  const o = slam(t, T.system, .16) * 1200;
+  const wpts = [[1000, -20 - o], [1860, -20 - o], [1760, 1100 - o], [900, 1100 - o]];
+  withClip(wpts, () => { cover(A.ph.pit1871, 900, -20 - o, 960, 1120, .5, fy, 1.25); flicker(t, 900, 0, 960, H); });
+  tag('ENGRAVING · KIMBERLEY KOPJE 1871 · HOLUB 1881', 1850, 1050, { align: 'right' });
+  if (t >= 100.0) {
+    const o1 = slam(t, 100.0, .12) * 900;
+    txt('ms', 'MANUFACTURED', 70 - o1, 190, { size: 110, fill: PAPER, bg: INK, pad: 16, ls: 4 });
+    txt('ms2', 'SCARCITY', 70 - o1, 340, { size: 110, fill: PAPER, bg: RED, pad: 16, ls: 4 });
+  }
+  if (t >= 103.0) {
+    const o2 = slam(t, 103.0, .12) * 900;
+    const a = txt('rar', 'RARITY', 70 - o2, 620, { size: 220, fill: INK, ls: 8 });
+    txt('rarg', 'IN THE GROUND', 76 - o2, 700, { size: 48, wt: 600, fill: INK, ls: 6 });
+    if (t >= 104.5) { const p = eo(seg(t, 104.5, 104.65)); cx.fillStyle = RED; cx.fillRect(a.x0 - 20, (a.y0 + a.y1) / 2 - 18, (a.x1 - a.x0 + 40) * p, 36); }
+  }
+  if (t >= 106.0) {
+    const s = back(seg(t, 106.0, 106.14), 2);
+    cx.save(); cx.translate(470, 900); cx.rotate(TH); cx.scale(s, s);
+    cx.fillStyle = RED; cx.fillRect(-420, -150, 840, 200); txt(null, 'SYSTEM', 0, 20, { size: 190, fill: PAPER, align: 'center', ls: 12 });
+    cx.restore();
+    if (s >= 1) TX.push({ id: 'sys', text: 'SYSTEM', x0: 40, y0: 650, x1: 920, y1: 1040 });
+  }
+}
+
+// ============================================================ S20 108.5–117: the control breaks
+function S20(t) {
+  const lt = t - T.drop;
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  yearBand('yr2005', t, T.drop, [[109.0, 1990], [112.0, 2005]], 760, 200, { L: 1400 });
+  // the share bar, to scale: 80% of the width, then down to just under half
+  const p = eio(seg(t, 110.0, 112.0)), share = lerp(.8, .48, p), BW = 1600, X0 = 160, Y0 = 470;
+  cx.strokeStyle = PAPER; cx.lineWidth = 4; cx.strokeRect(X0, Y0, BW, 150);
+  cx.fillStyle = RED; cx.fillRect(X0, Y0, BW * share, 150);
+  cx.fillStyle = PAPER; cx.fillRect(X0 + BW * .5 - 2, Y0 - 30, 4, 210);
+  txt(null, '50%', X0 + BW * .5, Y0 - 44, { size: 34, wt: 600, fill: PAPER, align: 'center' });
+  txt(null, 'SHARE OF THE WORLD\u2019S ROUGH DIAMOND SALES', X0, Y0 + 200, { size: 34, wt: 600, fill: PAPER, ls: 3 });
+  const lab = t < 112.0 ? '≈80%' : '<50%';
+  txt(t >= 112.0 ? 'p50' : null, lab, X0 + 30, Y0 + 120, { size: 110, fill: PAPER });
+  if (t >= 112.0) txt('p50s', 'BY THE MID-2000s', X0 + 30 + measure('<50%', 110) + 30, Y0 + 110, { size: 48, wt: 600, fill: INK, bg: PAPER, pad: 10, ls: 3 });
+  if (t >= 109.0) { const o = slam(t, 109.0, .12) * 900; txt('at', 'ANTITRUST PRESSURE', 160 - o, 860, { size: 54, fill: INK, bg: PAPER, pad: 12, ls: 3 }); }
+  if (t >= 110.5) { const o = slam(t, 110.5, .12) * 900; txt('nc', 'NEW COMPETITORS', 900 + o, 860, { size: 54, fill: PAPER, bg: RED, pad: 12, ls: 3 }); }
+  if (t >= 113.5) { const o = slam(t, 113.5, .12) * 900; txt('idea', 'THE IDEA STAYED', 1760 + o, 300, { size: 80, fill: RED, align: 'right', ls: 6 }); }
+  tag('SOURCE · GIA, ECONOMIC REVIEW OF THE PAST DECADE IN DIAMONDS; WIKIPEDIA, DE BEERS', 160, 760);
+}
+
+// ============================================================ S21 117–126: today's playbook — a century of queues, tagged honestly
+const Q = [['ball1920', 'PHOTO · FANS QUEUE FOR A BALL GAME · WASHINGTON D.C. 1920', .5, .5], ['ap1944', 'PHOTO · QUEUE OUTSIDE A GROCERY · OAK RIDGE, TENN. 1944', .5, .5],
+  ['nylon', 'PHOTO · QUEUE FOR NYLON STOCKINGS · OAK RIDGE, TENN. 1940s', .5, .45], ['cigs', 'PHOTO · QUEUE FOR CIGARETTES · OAK RIDGE, TENN. 1945', .5, .5],
+  ['phones', 'PHOTO · QUEUE FOR TELEPHONES · OAK RIDGE, TENN. 1940s', .5, .5]];
+const QT = (() => { const a = []; let t = 117.0, k = 0; while (t < 124.5) { a.push([t, k++ % Q.length]); t += t < 123.0 ? 1.0 : .25; } return a; })();
+const PLAY = [['LIMITED DROP', 120.5], ['INVITE ONLY', 121.5], ['SOLD OUT ON DAY ONE', 123.0]];
+function S21(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  let k = 0; for (let i = 0; i < QT.length; i++) if (t >= QT[i][0]) k = i;
+  const [t0, qi] = QT[k], [name, tg, fx, fy] = Q[qi];
+  cx.save(); cx.translate(W / 2 + 120, H / 2 - 40); cx.rotate((k % 2 ? 3 : -3) * Math.PI / 180);
+  cx.fillStyle = PAPER; cx.fillRect(-720, -430, 1440, 860);
+  rectClip(-708, -418, 1416, 836, () => cover(A.ph[name], -708, -418, 1416, 836, fx, fy, 1.03 + (t - t0) * .05));
+  cx.restore();
+  flash(t, t0, 0, 0, W, H, .3);
+  tag(tg, 1878, 1050, { align: 'right' });
+  yearBand('today', t, T.today, [[117, 2025]], 500, 140, { L: 900, T: 120, size: 90, label: 'TODAY' });
+  PLAY.forEach(([s, t1], i) => { if (t < t1) return; const o = slam(t, t1, .1) * 1200;
+    txt('pl' + i, s, 70 - o, 420 + i * 170, { size: 104, fill: i === 2 ? PAPER : INK, bg: i === 2 ? RED : PAPER, pad: 16, ls: 4 }); });
+}
+
+// ============================================================ S22 126–142: the ledger (the script's comparison table), held
+const LEDGER = [
+  ['CAUSE', 'Natural limits: land, harvest, a one-off event', 'A business decision to limit supply or timing'],
+  ['WHO CONTROLS IT', 'Nobody, really', 'The seller'],
+  ['IF YOU WAIT', 'It may truly be gone', 'It usually comes back, often cheaper'],
+  ['RESALE VALUE', 'Holds or rises', 'Often drops once the hype fades'],
+  ['EXAMPLE', 'Seats at a one-night concert', 'A \u201climited\u201d sale that returns every month'],
+];
+const ROW0 = 126.5, ROWD = 2.0, MARK = 136.0, GEN = 138.5;
+function S22(t) {
+  const lt = t - T.ledger, z = 1 + lt * .003;
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  cx.save(); cx.translate(W / 2, H / 2); cx.scale(z, z); cx.translate(-W / 2, -H / 2);
+  const C0 = 80, C1 = 520, C2 = 1200, CR = 1850, Y0 = 330, RH = 118;
+  // header
+  const o = slam(t, T.ledger, .14) * 900;
+  txt('lh0', 'GENUINE', C1 - o, Y0 - 60, { size: 70, fill: INK, ls: 6 });
+  cx.fillStyle = RED; cx.fillRect(C2 - 20 + o, Y0 - 140, CR - C2 + 40, 110);
+  txt('lh1', 'MANUFACTURED', C2 + o, Y0 - 60, { size: 70, fill: PAPER, ls: 6 });
+  txt('lt', 'SCARCITY: GENUINE VS. MANUFACTURED', C0, 120, { size: 44, wt: 600, fill: INK, ls: 4 });
+  cx.fillStyle = INK; cx.fillRect(C0, Y0 - 16, (CR - C0) * eo(seg(t, T.ledger + .2, T.ledger + .6)), 6);
+  LEDGER.forEach(([h, g, m], i) => {
+    const t0 = ROW0 + i * ROWD; if (t < t0) return;
+    const y = Y0 + i * RH, o1 = slam(t, t0, .1) * 700, o2 = slam(t, t0 + .25, .1) * 700;
+    txt('lr' + i, h, C0, y + 66, { size: 40, fill: RED, ls: 4 });
+    txt('lg' + i, g, C1 - o1, y + 66, { size: 35, wt: 500, fill: INK });
+    txt('lm' + i, m, C2 + o2, y + 66, { size: 38, wt: 500, fill: INK });
+    cx.fillStyle = 'rgba(20,18,16,.25)'; cx.fillRect(C0, y + RH - 14, CR - C0, 2);
+  });
+  // the manufactured column marked; then the genuine column lit while the voice says "sometimes genuinely"
+  if (t >= MARK && t < GEN) {
+    const p = eo(seg(t, MARK, MARK + .6));
+    cx.strokeStyle = RED; cx.lineWidth = 10; cx.strokeRect(C2 - 30, Y0 - 150, (CR - C2 + 60), (5 * RH + 150) * p);
+  }
+  if (t >= GEN) {
+    const p = eo(seg(t, GEN, GEN + .5));
+    cx.strokeStyle = INK; cx.lineWidth = 10; cx.strokeRect(C1 - 30, Y0 - 150, (C2 - C1 - 20), (5 * RH + 150) * p);
+  }
+  cx.restore();
+  tag('TABLE · FROM THE CHAPTER SCRIPT', 1840, 60, { align: 'right' });
+}
+
+// ============================================================ S23 142–147.5: the verdict, then ink
+function S23(t) {
+  if (t >= T.inkcut) { cx.fillStyle = INK; cx.fillRect(0, 0, W, H); return; }
+  const lt = t - T.verdict, z = 1 + lt * .012;
+  cx.fillStyle = RED; cx.fillRect(0, 0, W, H);
+  cx.save(); cx.translate(W / 2, H / 2); cx.scale(z, z); cx.translate(-W / 2, -H / 2);
+  band(960, 820, 3000, 40, TH, INK);
+  const a = txt(null, 'THE SHORTAGE', 130 - slam(t, T.verdict, .1) * 1400, 440, { size: 180, fill: PAPER, ls: 8 });
+  const b = t >= T.verdict + .5 ? txt(null, 'IS THE MARKETING', 130 - slam(t, T.verdict + .5, .1) * 1400, 660, { size: 180, fill: INK, ls: 8 }) : null;
+  if (b) reg('vd', 'THE SHORTAGE IS THE MARKETING', [a, b]);
+  cx.restore();
+}
+
+// ============================================================ S24 147.5–153.5: end card (the user's film: no library credit)
+const CRED = [
+  'ENGRAVINGS  E. Holub, Seven Years in South Africa (1881); Kimberley Mine, 1888 · public domain · Wikimedia Commons',
+  'PHOTOGRAPHS  Library of Congress; Nationaal Archief / Anefo (CC0); Ed Westcott, U.S. DOE, Oak Ridge; U.S. Army Signal Corps',
+  'DOCUMENT  De Beers Consolidated Mines, Ltd., 1902 · public domain · no company logo shown or endorsed',
+  'Narration Kokoro (Apache 2.0) · samples VSCO 2 CE / VCSL (CC0) · fonts Oswald, Space Mono (OFL) · full list in CREDITS',
+];
+function S24(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  band(1600, 880, 1300, 120, TH, RED);
+  withClip([[1260, 110], [1840, 110], [1840, 520], [1260, 700]], () => cover(A.ph.pit1872, 1260, 110, 580, 590, .5, .5));
+  const o = slam(t, T.end, .12) * 600;
+  txt('ec', 'CHAPTER 4', 90 - o, 180, { size: 70, wt: 600, fill: RED, ls: 12 });
+  txt('et', 'HOW INDUSTRIES', 90 - o, 300, { size: 96, fill: INK, ls: 2 });
+  txt('et2', 'MANUFACTURE SCARCITY', 90 - o, 410, { size: 96, fill: INK, ls: 2 });
+  cx.fillStyle = RED; cx.fillRect(90, 450, 960 * eo(seg(t, T.end + .1, T.end + .4)), 6);
+  txt('en', 'NEXT · CHAPTER 5 · HOW TO MAKE SMARTER DECISIONS', 90, 530, { size: 40, wt: 600, fill: INK, ls: 3 });
+  txt('eby', 'THE PSYCHOLOGY OF SCARCITY', 90, 600, { size: 40, wt: 600, fill: RED, ls: 6 });
+  CRED.forEach((s, i) => { const b = txt(null, s, 90, 720 + i * 36, { font: 'Mono', size: 17, fill: INK }); TX.push({ id: 'cr' + i, text: s, pass: true, ...b }); });
+}
+
+// ============================================================ subtitles (burned in; the .srt is written from the same table)
+// each narration line is split at " | " into cues; cue times share the line's duration by character count
+const SUBS = (() => {
+  const out = [];
+  VO.forEach(([id, t0], i) => {
+    const L = LINES.find(l => l.id === id), d = VODUR[id], parts = L.sub.split(' | ');
+    const next = i + 1 < VO.length ? VO[i + 1][1] - .05 : T.end - .05;
+    const tot = parts.reduce((a, p) => a + p.length, 0); let tt = t0;
+    parts.forEach((p, j) => {
+      const dd = d * p.length / tot, last = j === parts.length - 1;
+      out.push({ id: id + (parts.length > 1 ? '_' + j : ''), t0: +tt.toFixed(3), t1: +(last ? Math.min(tt + Math.max(dd + .6, 1.6), next) : tt + dd).toFixed(3), en: p });
+      tt += dd;
+    });
+  });
+  return out;
+})();
+function subtitles(t) {
+  const s = SUBS.find(s => t >= s.t0 && t < s.t1); if (!s) return;
+  const a = clamp(Math.min((t - s.t0) / .06, (s.t1 - t) / .06));
+  cx.save(); cx.globalAlpha = a;
+  const w = measure(s.en, 34, 500, 1) + 56;
+  cx.fillStyle = 'rgba(20,18,16,.9)'; cx.fillRect(56, 982, w, 66);
+  cx.fillStyle = RED; cx.fillRect(56, 982, 10, 66);
+  txt(null, s.en, 88, 1028, { size: 34, wt: 500, fill: PAPER, ls: 1 });
+  cx.restore();
+}
+
+// ============================================================ timeline
+const SHOTS = [[0, T.flood, S1], [T.flood, T.grid, S2], [T.grid, T.price, S3], [T.price, T.doc, S4], [T.doc, T.name, S5], [T.name, T.stair, S6],
+  [T.stair, T.tower, S7], [T.tower, T.card, S8], [T.card, T.y47, S9], [T.y47, T.gerety, S10], [T.gerety, T.silence, S11], [T.silence, T.strips, S13],
+  [T.strips, T.sell, S14], [T.sell, T.resale, S15], [T.resale, T.collide, S16], [T.collide, T.formula, S17], [T.formula, T.system, S18],
+  [T.system, T.drop, S19], [T.drop, T.today, S20], [T.today, T.ledger, S21], [T.ledger, T.verdict, S22], [T.verdict, T.end, S23], [T.end, DUR + 1, S24]];
+const shotAt = t => SHOTS.find(s => t >= s[0] && t < s[1]) || SHOTS[SHOTS.length - 1];
+HITS.push([0, 16], [.25, 8], [.5, 5], [.75, 8], [1.0, 4], [1.5, 4], [2.0, 6], [2.5, 4], [T.flood, 8], [12.0, 6], [T.grid + 1.0, 8], [T.price, 8], [T.price + .0625, 6], [T.price + .5, 14],
+  [T.doc, 6], [20.5, 6], [21.5, 5], [T.name, 12], [T.name + .5, 8], [T.stair, 5], [T.stair + .75, 5], [T.stair + 1.5, 7], [T.stair + 2, 6], [CROWN, 8], [REST, 9],
+  [T.card, 12], [T.y47, 6], [50.0, 5], [49.0, 6], [50.5, 6], [52.5, 6], [T.gerety, 6], [54.0, 7], [56.5, 5], [59.5, 4], [60.0, 4],
+  [65.5, 10], [65.75, 8], [66.0, 8], [66.25, 18], [T.strips, 7], [T.strips + 2.25, 6], [T.sell, 10], [T.sell + 1.75, 9], [78.5, 5], [79.25, 5], [80.0, 7], [85.5, 5],
+  [90.0, 10], [92.0, 12], [93.5, 12], [95.0, 16], [T.system, 6], [100.0, 5], [103.0, 6], [104.5, 7], [106.0, 12], [T.drop, 6], [112.0, 8], [113.5, 5],
+  [120.5, 8], [121.5, 8], [123.0, 10], [T.ledger, 6], [T.verdict, 16], [T.verdict + .5, 12]);
+for (const f of FLOORS) HITS.push([f.t0, 3]);
+for (let k = 0; k < 9; k++) HITS.push([T.grid + k * .125, 2.5]);
+for (let i = 0; i < 5; i++) HITS.push([ROW0 + i * ROWD, 3]);
+
+function render(t) {
+  TX = [];
+  const [sx, sy] = shake(t);
+  cx.setTransform(1, 0, 0, 1, sx, sy);
+  const w = wipeAt(t);
+  if (w) {
+    const [w0, p] = w, xc = wipeFront(p), prev = shotAt(w0 - 1e-3), next = shotAt(w0 + 1e-3);
+    prev[2](t);
+    const keep = TX; TX = [];
+    cx.save(); poly(wipeRegion(xc).map(([x, y]) => [W - x, y])); cx.clip(); next[2](Math.max(t, w0)); cx.restore();
+    TX = keep;
+    band(W - xc, H / 2, 260, 3000, WIPE_A - Math.PI / 2, RED);
+  } else shotAt(t)[2](t);
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  subtitles(t);
+  cx.globalCompositeOperation = 'multiply'; cx.globalAlpha = .5; cx.drawImage(fibre, 0, 0); cx.globalAlpha = 1;
+  cx.globalCompositeOperation = 'source-over';
+}
+
+// ============================================================ events (sound cues) for audio/mix.py
+const EV = [];
+const ev = (t, type, o = {}) => EV.push({ t: +t.toFixed(4), type, ...o });
+ev(0, 'slam', { g: 1 }); ev(.25, 'window'); ev(.5, 'stamp', { g: .7 }); ev(.75, 'stamp', { g: 1 });
+for (const t0 of [1.0, 1.5, 2.0]) ev(t0, 'type', { g: .7 }); ev(2.5, 'type', { g: .5 });
+for (const s of TITLE_SEQ.slice(1)) ev(s[0], 'cut');
+for (const w0 of WIPES) ev(w0 - .25, 'wipe');
+ev(T.flood, 'paper'); ev(T.flood, 'girder'); ev(9.6, 'counter', { d: 1.8 }); ev(10.0, 'type', { g: .6 }); ev(12.0, 'iris');
+for (let k = 0; k < 9; k++) ev(T.grid + k * .125, 'cell', { k }); ev(T.grid + 1.0, 'slam', { g: .7 });
+ev(T.price, 'slam', { g: .7 }); ev(T.price + .0625, 'stamp', { g: .9 }); ev(T.price + .25, 'fall'); ev(T.price + .5, 'slam', { g: 1 });
+ev(T.doc, 'paper'); ev(T.doc, 'girder'); ev(19.2, 'counter', { d: 1.3 }); ev(20.0, 'marker', { d: .5 }); ev(21.5, 'type', { g: .7 });
+ev(T.name, 'slam', { g: 1 }); ev(T.name + .25, 'type', { g: .5 }); ev(T.name + .5, 'stamp', { g: 1 });
+for (const k of [0, .75, 1.5]) ev(T.stair + k, 'window'); ev(T.stair + 2, 'type', { g: .7 }); ev(T.stair + 2.125, 'type', { g: .5 });
+ev(T.tower, 'girder'); ev(33.6, 'counter', { d: 5.4 });
+for (const f of FLOORS) ev(f.t0, 'floor'); ev(CROWN, 'slam', { g: .7 }); ev(REST, 'stamp', { g: 1 });
+ev(T.card, 'slam', { g: 1 }); ev(T.card + .25, 'type', { g: .6 }); ev(T.card + .75, 'type', { g: .6 }); ev(T.card + 1.5, 'marker', { d: .5 });
+ev(T.y47, 'paper'); ev(T.y47, 'girder'); ev(48.2, 'rewind', { d: 1.8 }); ev(49.0, 'slam', { g: .7 }); ev(50.5, 'slam', { g: .6 }); ev(52.5, 'stamp', { g: .8 });
+ev(T.gerety, 'window'); ev(54.0, 'stamp', { g: .9 }); ev(56.5, 'type', { g: .7 }); ev(59.5, 'cut'); ev(60.0, 'type', { g: .6 }); ev(61.5, 'type', { g: .5 });
+for (let k = 0; k < 4; k++) ev(62.0 + k * .5, 'box', { k });
+ev(T.silence, 'silence');
+for (const [, t0] of WORDS) ev(t0, 'stamp', { g: t0 === 66.25 ? 1.2 : .8 }); ev(66.25, 'final');
+ev(T.strips, 'slam', { g: .6 }); for (let b = 1; b < 11; b++) ev(T.strips + b * BEAT, 'stripcut', { k: b % 3 }); ev(T.strips + 2.25, 'type', { g: .7 });
+ev(T.sell, 'slam', { g: .9 }); ev(T.sell + .5, 'marker', { d: .4 }); ev(T.sell + 1.0, 'type', { g: .5 }); ev(T.sell + 1.75, 'slash');
+ev(T.resale, 'window'); ev(78.5, 'stamp', { g: .7 }); ev(79.25, 'stamp', { g: .7 }); ev(80.0, 'stamp', { g: .9 }); ev(81.25, 'type', { g: .5 }); ev(84.0, 'squeeze', { d: 1.0 });
+ev(85.0, 'stamp', { g: .6 }); ev(85.0, 'type', { g: .6 }); ev(85.25, 'marker', { d: .5 }); ev(85.75, 'type', { g: .4 });
+for (const [t0, k] of ACC) ev(t0, 'flash', { k }); ev(90.0, 'slam', { g: .9 });
+for (const [, t0] of FORM) ev(t0, 'block');
+ev(T.system, 'window'); ev(100.0, 'type', { g: .7 }); ev(103.0, 'type', { g: .8 }); ev(104.5, 'slash'); ev(106.0, 'stamp', { g: 1.2 });
+ev(T.drop, 'girder'); ev(109.0, 'counter', { d: 3.0 }); ev(109.0, 'type', { g: .6 }); ev(110.0, 'drop', { d: 2.0 }); ev(110.5, 'type', { g: .6 }); ev(112.0, 'stamp', { g: .8 }); ev(113.5, 'type', { g: .6 });
+for (const [t0] of QT) ev(t0, 'cut'); ev(T.today, 'girder'); for (const [, t1] of PLAY) ev(t1, 'stamp', { g: 1 });
+ev(T.ledger, 'paper'); ev(T.ledger + .2, 'marker', { d: .4 }); for (let i = 0; i < 5; i++) ev(ROW0 + i * ROWD, 'row', { k: i });
+ev(MARK, 'marker', { d: .6 }); ev(GEN, 'marker', { d: .5 });
+ev(T.verdict, 'verdict'); ev(T.verdict + .5, 'slam', { g: 1 }); ev(T.inkcut, 'silence2'); ev(T.end, 'end');
+for (const [id, t0] of VO) ev(t0, 'vo', { id });
+
+window.DUR = DUR; window.EV = EV; window.SUBS = SUBS;
+window.render = render;
+window.TEXTS = t => { render(t); return TX; };
+window.READY = true;
+render(0);
+</script></body></html>

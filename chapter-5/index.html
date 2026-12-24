@@ -1,0 +1,600 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>How to Make Smarter Decisions · Chapter 5</title>
+<style>
+@font-face{font-family:Osw;src:url('fonts/Oswald[wght].ttf') format('truetype');font-weight:200 700}
+@font-face{font-family:Mono;src:url(fonts/SpaceMono-Bold.ttf) format('truetype');font-weight:700}
+html,body{margin:0;background:#141210;overflow:hidden}
+canvas{display:block}
+</style></head><body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import { clamp, lerp, seg, eo, ei, eio, back, hash, mulberry } from '/core/lib.js';
+
+// ============================================================ grid, palette, timeline
+// The Psychology of Scarcity · Chapter 5 "How to make smarter decisions" · Constructivist Montage
+// Spine: a six-question machine (numbered red blocks), with the countdown timer as the motif that the chapter takes apart.
+const BPM = 120, BEAT = 60 / BPM;                   // 0.5 s; one bar = 2 s
+const RED = '#D52B1E', INK = '#141210', PAPER = '#EDE4D0', GREY = '#8a8070', CARD = '#d9cfb8';
+const TH = -18 * Math.PI / 180;                      // the constructivist axis
+const W = 1920, H = 1080, FPS = 24;
+// scene starts (s), every one on a beat of the 120 BPM grid
+const T = { title: 0, desk: 6.0, test: 13.0, q1: 17.0, q2: 25.0, q3: 34.5, q4: 42.5, q5: 50.0, q6: 58.0, close: 64.5,
+  law: 70.5, list: 85.0, audit: 97.0, verdict: 107.5, silence: 112.5, deceive: 113.0, help: 119.0, end: 129.0 };
+const DUR = 135.0;
+// narration: line id -> start (s); durations from voice/wav/dur.json (Kokoro af_heart)
+const VO = [['v01', 6.5], ['v02', 8.5], ['v03', 13.25], ['v04', 17.25], ['v05', 25.25], ['v06', 34.75], ['v07', 42.75], ['v08', 50.25],
+  ['v09', 58.25], ['v10', 70.75], ['v11', 72.75], ['v12', 85.25], ['v13', 97.25], ['v14', 107.75], ['v15', 113.0]];
+const VS = Object.fromEntries(VO);
+const Wd = (id, s) => VS[id] + s;                    // a word's time: line start + its offset (measured with whisper)
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+
+// ============================================================ assets
+const img = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => { console.warn('missing ' + src); r(null); }; i.src = src; });
+const PH = ['moppes2'];
+const A = { ph: {} };
+const LINES = await (await fetch('voice/lines.json')).json();
+const VODUR = await (await fetch('voice/wav/dur.json')).json();
+await Promise.all(PH.map(k => img(`assets/${k}.jpg`).then(x => A.ph[k] = x)));
+for (const w of ['700', '600', '500']) await document.fonts.load(`${w} 100px Osw`);
+await document.fonts.load('700 20px Mono');
+
+// paper fibre: a fixed seeded texture multiplied over everything
+const fibre = document.createElement('canvas'); fibre.width = W; fibre.height = H;
+{ const f = fibre.getContext('2d'), d = f.createImageData(W, H), r = mulberry(1888);
+  for (let i = 0; i < W * H; i++) { const v = 235 + r() * 20 - (r() < .002 ? 60 : 0); d.data[i * 4] = v; d.data[i * 4 + 1] = v * .985; d.data[i * 4 + 2] = v * .96; d.data[i * 4 + 3] = 255; }
+  f.putImageData(d, 0, 0); }
+
+// ============================================================ helpers
+let TX = [];
+const frameNo = t => Math.floor(t * FPS + 1e-6);
+function cover(im, x, y, w, h, fx = .5, fy = .5, zoom = 1) {
+  if (!im) { cx.fillStyle = '#3a3632'; cx.fillRect(x, y, w, h); return; }
+  const s = Math.max(w / im.width, h / im.height) * zoom, dw = im.width * s, dh = im.height * s;
+  const ox = clamp(x + w / 2 - fx * dw, x + w - dw, x), oy = clamp(y + h / 2 - fy * dh, y + h - dh, y);
+  cx.drawImage(im, ox, oy, dw, dh);
+}
+function poly(pts) { cx.beginPath(); pts.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.closePath(); }
+function withClip(pts, fn) { cx.save(); poly(pts); cx.clip(); fn(); cx.restore(); }
+function rectClip(x, y, w, h, fn) { cx.save(); cx.beginPath(); cx.rect(x, y, w, h); cx.clip(); fn(); cx.restore(); }
+function band(x, y, L, T_, a, fill) { cx.save(); cx.translate(x, y); cx.rotate(a); cx.fillStyle = fill; cx.fillRect(-L / 2, -T_ / 2, L, T_); cx.restore(); }
+const slam = (t, t0, d = .12) => 1 - eo(seg(t, t0, t0 + d));
+function measure(s, size, wt = 700, ls = 0, font = 'Osw') { cx.save(); cx.font = `${wt} ${size}px ${font}`; cx.letterSpacing = ls + 'px'; const w = cx.measureText(s).width; cx.restore(); return w; }
+function txt(id, s, x, y, o = {}) {
+  const size = o.size || 60, font = o.font || 'Osw', wt = o.wt || 700;
+  cx.save(); cx.translate(x, y); cx.rotate(o.ang || 0); if (o.alpha != null) cx.globalAlpha = o.alpha;
+  cx.font = `${wt} ${size}px ${font}`; cx.textBaseline = 'alphabetic'; cx.letterSpacing = (o.ls || 0) + 'px';
+  const tw = cx.measureText(s).width, asc = size * .8, desc = size * .06;
+  const ax = o.align === 'right' ? -tw : o.align === 'center' ? -tw / 2 : 0, pad = o.pad ?? 0;
+  if (o.bg) { cx.fillStyle = o.bg; cx.fillRect(ax - pad, -asc - pad, tw + pad * 2, asc + desc + pad * 2); }
+  cx.fillStyle = o.fill || INK; cx.fillText(s, ax, 0);
+  const tr = cx.getTransform(), pts = [[ax, -asc], [ax + tw, -asc], [ax, desc], [ax + tw, desc]].map(([u, v]) => [tr.a * u + tr.c * v + tr.e, tr.b * u + tr.d * v + tr.f]);
+  cx.restore();
+  const box = { x0: Math.min(...pts.map(p => p[0])), y0: Math.min(...pts.map(p => p[1])), x1: Math.max(...pts.map(p => p[0])), y1: Math.max(...pts.map(p => p[1])) };
+  if (id && (o.alpha ?? 1) > .5) TX.push({ id, text: s, ...box });
+  return Object.assign(box, { w: tw });
+}
+function reg(id, text, boxes) { TX.push({ id, text, x0: Math.min(...boxes.map(b => b.x0)), y0: Math.min(...boxes.map(b => b.y0)), x1: Math.max(...boxes.map(b => b.x1)), y1: Math.max(...boxes.map(b => b.y1)) }); }
+// tags name what every picture really is; fine print, not timed (pass)
+function tag(s, x, y, o = {}) { const b = txt(null, s, x, y, { font: 'Mono', wt: 700, size: o.size || 17, fill: o.fill || PAPER, bg: o.bg || INK, pad: 6, ang: o.ang || 0, ls: 1, align: o.align }); TX.push({ id: 'tag', text: s, pass: true, ...b }); }
+function flicker(t, x, y, w, h, k = .05) { const f = hash(frameNo(t) * 3.1) - .5; cx.fillStyle = f > 0 ? `rgba(237,228,208,${f * k})` : `rgba(20,18,16,${-f * k})`; cx.fillRect(x, y, w, h); }
+function flash(t, t0, x = 0, y = 0, w = W, h = H, a = .6) { if (t >= t0 && t < t0 + 1.5 / FPS) { cx.fillStyle = `rgba(237,228,208,${a})`; cx.fillRect(x, y, w, h); } }
+function slant(x0, x1, yTop, yBot, a = TH) { const k = Math.tan(a); return [[x0, yTop + k * (x0 - x1)], [x1, yTop], [x1, yBot], [x0, yBot + k * (x0 - x1)]]; }
+const HITS = [];
+function shake(t) { let x = 0, y = 0; for (const [th, amp] of HITS) { const d = t - th; if (d < 0 || d > .35) continue; const e = Math.exp(-d * 14) * amp; x += Math.sin(d * 90) * e; y += Math.cos(d * 77) * e * .7; } return [x, y]; }
+// red wipe: a steep band sweeps across; the next scene is revealed behind it
+const WIPES = [T.law, T.help];
+function wipeAt(t) { for (const w0 of WIPES) if (t >= w0 - .25 && t < w0) return [w0, (t - (w0 - .25)) / .25]; return null; }
+const WIPE_A = 72 * Math.PI / 180;
+const wipeFront = p => lerp(-700, W + 700, eio(p));
+function wipeRegion(xc) { const dx = Math.cos(WIPE_A) / Math.sin(WIPE_A) * H / 2; return [[xc + dx, 0], [W + 2000, 0], [W + 2000, H], [xc - dx, H]]; }
+// a framed photo window: ink border, picture cover-fit, flicker
+function win(im, x, y, w, h, t, o = {}) {
+  cx.fillStyle = o.frame || INK; cx.fillRect(x - (o.b ?? 12), y - (o.b ?? 12), w + 2 * (o.b ?? 12), h + 2 * (o.b ?? 12));
+  rectClip(x, y, w, h, () => { cover(im, x, y, w, h, o.fx ?? .5, o.fy ?? .5, o.z ?? 1); flicker(t, x, y, w, h); });
+}
+
+// ---- the calendar machine: a red band on the axis carrying a rolling year
+function yearOf(t, keys) {      // keys: [[t, year], ...] → integer year, eased between keys
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (t < keys[i][0]) return Math.round(lerp(keys[i - 1][1], keys[i][1], eio(seg(t, keys[i - 1][0], keys[i][0]))));
+  return keys[keys.length - 1][1];
+}
+function yearBand(id, t, t0, keys, x, y, o = {}) {
+  const L = o.L || 900, bt = o.T || 150, off = slam(t, t0, .2) * 2200;
+  const bx = x - off * Math.cos(TH), by = y - off * Math.sin(TH);
+  band(bx, by, L, bt, TH, o.fill || RED);
+  const yr = o.label ?? String(yearOf(t, keys));
+  const size = o.size || 124;
+  cx.save(); cx.translate(bx, by); cx.rotate(TH);
+  cx.font = `700 ${size}px Osw`; cx.letterSpacing = '6px';
+  const tw = cx.measureText(yr).width;
+  cx.restore();
+  const lx = -L / 2 + 70, b = txt(null, yr, bx + Math.cos(TH) * lx - Math.sin(TH) * (size * .4), by + Math.sin(TH) * lx + Math.cos(TH) * (size * .4), { size, fill: o.ink || PAPER, ang: TH, ls: 6 });
+  if (o.read !== false && yearOf(t, keys) === keys[keys.length - 1][1]) TX.push({ id, text: yr, ...b });
+  // the machine's teeth: ticks along the band, sliding with the count
+  cx.save(); cx.translate(bx, by); cx.rotate(TH); cx.fillStyle = o.ink || PAPER;
+  const ph = (yearOf(t, keys) * 23) % 60;
+  for (let k = -L / 2 + lx + tw + 120; k < L / 2 - 30; k += 60) cx.fillRect(k - ph * 0 + ((ph / 60) * 0), bt / 2 - 26, 6, 18);
+  cx.restore();
+}
+
+
+// ============================================================ props drawn in code (generic: no real shop, brand or emblem)
+function rr(x, y, w, h, r, fill) { cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fillStyle = fill; cx.fill(); }
+const fmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+// a countdown that restarts at each reset time (the motif: the clock is not real)
+function timerVal(t, t0, start, resets = []) {
+  let base = t0, st = start;
+  for (const r of resets) if (t >= r) { base = r; st = 120; }
+  return Math.max(0, st - Math.floor(Math.max(0, t - base)));
+}
+// the product page from the cold open, on a phone. page: 'shop' | 'bike'; closeAt: the tab slides away to the bike fund
+function phone(x, y, s, t, o = {}) {
+  cx.save(); cx.translate(x, y); cx.scale(s, s);
+  rr(0, 0, 420, 840, 50, INK); rr(18, 18, 384, 804, 34, PAPER);
+  cx.save(); cx.beginPath(); cx.roundRect(18, 18, 384, 804, 34); cx.clip();
+  const pc = o.closeAt != null ? eio(seg(t, o.closeAt, o.closeAt + .35)) : 0;
+  if (pc > 0) bikePage(t, o);
+  if (pc < 1) { cx.save(); cx.translate(0, pc * 860); shopPage(t, o); cx.restore(); }
+  cx.restore();
+  rr(170, 30, 80, 12, 6, '#2c2824');
+  cx.restore();
+}
+function shopPage(t, o) {
+  cx.fillStyle = PAPER; cx.fillRect(18, 18, 384, 804);
+  cx.fillStyle = RED; cx.fillRect(18, 18, 384, 76);
+  txt(null, 'FESTIVE MEGA SALE', 40, 70, { size: 32, wt: 600, fill: PAPER, ls: 2 });
+  cx.fillStyle = CARD; cx.fillRect(40, 112, 340, 240);
+  for (const ex of [150, 270]) { cx.fillStyle = INK; cx.beginPath(); cx.arc(ex, 210, 46, 0, 7); cx.fill(); cx.fillRect(ex - 13, 230, 26, 92); cx.fillStyle = GREY; cx.beginPath(); cx.arc(ex, 210, 20, 0, 7); cx.fill(); }
+  txt(null, 'WIRELESS EARBUDS', 40, 404, { size: 36, wt: 600, fill: INK, ls: 1 });
+  txt(null, 'NOISE-CANCELLING', 40, 434, { font: 'Mono', size: 17, fill: GREY });
+  const b = txt(null, '\u20b99,999', 40, 488, { size: 34, wt: 500, fill: GREY });
+  cx.fillStyle = GREY; cx.fillRect(36, 476, b.w + 8, 3);
+  txt(null, '\u20b93,999', 40, 560, { size: 66, wt: 700, fill: RED });
+  txt(null, '-60%', 270, 548, { size: 30, wt: 600, fill: PAPER, bg: INK, pad: 6 });
+  const fl = o.badgeFlash != null && t >= o.badgeFlash && t < o.badgeFlash + .5 && frameNo(t) % 4 < 2;
+  txt(null, o.left || 'ONLY 2 LEFT IN STOCK', 40, 620, { size: 30, wt: 600, fill: PAPER, bg: fl ? INK : RED, pad: 8, ls: 1 });
+  txt(null, `${o.viewing ?? 14} PEOPLE ARE VIEWING THIS`, 40, 668, { font: 'Mono', size: 16, fill: INK });
+  cx.fillStyle = INK; cx.fillRect(40, 690, 340, 58);
+  txt(null, 'OFFER ENDS IN', 56, 726, { font: 'Mono', size: 17, fill: PAPER });
+  const v = o.timer != null ? o.timer : 119;
+  const rs = o.resetFlash != null && t >= o.resetFlash && t < o.resetFlash + .25;
+  txt(null, fmt(v), 364, 734, { size: 44, wt: 700, fill: rs ? PAPER : RED, align: 'right', ls: 2 });
+  cx.fillStyle = RED; cx.fillRect(40, 762, 340, 50);
+  txt(null, 'BUY NOW', 210, 798, { size: 32, wt: 600, fill: PAPER, align: 'center', ls: 4 });
+}
+function bikePage(t, o) {
+  cx.fillStyle = PAPER; cx.fillRect(18, 18, 384, 804);
+  cx.fillStyle = INK; cx.fillRect(18, 18, 384, 76);
+  txt(null, 'MY SAVINGS', 40, 70, { size: 32, wt: 600, fill: PAPER, ls: 2 });
+  txt(null, 'BIKE FUND', 40, 180, { size: 64, wt: 700, fill: INK, ls: 2 });
+  cx.strokeStyle = INK; cx.lineWidth = 10;
+  for (const wx of [120, 300]) { cx.beginPath(); cx.arc(wx, 340, 62, 0, 7); cx.stroke(); }
+  cx.beginPath(); cx.moveTo(120, 340); cx.lineTo(185, 250); cx.lineTo(270, 250); cx.lineTo(300, 340); cx.moveTo(185, 250); cx.lineTo(215, 340); cx.lineTo(270, 250); cx.stroke();
+  cx.fillStyle = RED; cx.fillRect(170, 236, 40, 12);
+  const f = lerp(.42, .52, eo(seg(t, o.keptAt ?? 1e9, (o.keptAt ?? 1e9) + .6)));
+  cx.strokeStyle = INK; cx.lineWidth = 4; cx.strokeRect(40, 470, 340, 44);
+  cx.fillStyle = RED; cx.fillRect(44, 474, 332 * f, 36);
+  txt(null, `${Math.round(f * 100)}% OF THE GOAL`, 40, 556, { font: 'Mono', size: 18, fill: INK });
+  if (t >= (o.keptAt ?? 1e9)) txt(null, '+\u20b93,999 KEPT', 40, 640, { size: 48, wt: 700, fill: RED, ls: 1 });
+}
+
+// a numbered question head: red block with the number, the question set beside it
+function qhead(n, t, t0, lines, o = {}) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const ob = slam(t, t0, .14) * 600;
+  cx.fillStyle = RED; cx.fillRect(80 - ob, 70, 300, 340);
+  txt(null, String(n), 230 - ob, 370, { size: 330, fill: PAPER, align: 'center' });
+  tag(`THE 6-QUESTION SCARCITY TEST \u00b7 ${n} / 6`, 430, 96);
+  const tq = o.tq ?? t0 + .5;
+  if (t >= tq) {
+    const bs = lines.map((s, i) => txt(null, s, 430 - slam(t, tq + i * .0625, .1) * 1400, 200 + i * (o.size || 84) * 1.08, { size: o.size || 84, fill: INK, ls: 2 }));
+    reg('q' + n, lines.join(' '), bs);
+  }
+}
+
+// ============================================================ S1 0–6: title; the timer from the cold open still running
+function S1(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  if (t >= 1.0) { const o = slam(t, 1.0, .16) * 2400; band(960 - o * Math.cos(TH), 760 - o * Math.sin(TH), 2600, 130, TH, RED);
+    txt('tb', 'THE PSYCHOLOGY OF SCARCITY', 300 - o * Math.cos(TH), 760 - Math.tan(TH) * 660 + 22 - o * Math.sin(TH), { size: 60, wt: 600, fill: PAPER, ang: TH, ls: 10 }); }
+  if (t >= 1.5) { const o = slam(t, 1.5, .16) * 900; phone(1360, 90 + o, .92, t, { timer: timerVal(t, 1.5, 119) }); }
+  if (t >= .25) txt('ec', 'CHAPTER 5', 120 - slam(t, .25, .12) * 900, 230, { size: 70, wt: 600, fill: RED, ls: 12 });
+  if (t >= .5) txt('et1', 'HOW TO MAKE', 120 - slam(t, .5, .12) * 1200, 390, { size: 140, fill: PAPER, ls: 3 });
+  if (t >= .75) txt('et2', 'SMARTER DECISIONS', 120 - slam(t, .75, .12) * 1500, 550, { size: 140, fill: PAPER, ls: 3 });
+}
+
+// ============================================================ S2 6–13: the next morning; same page, no rush
+function S2(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  const rise = eo(seg(t, T.desk, T.desk + 4)) * 60;
+  cx.fillStyle = RED; cx.beginPath(); cx.arc(1560, 420 - rise, 330, 0, 7); cx.fill();
+  phone(1340, 120, .95, t, { timer: timerVal(t, T.desk, 87) });
+  tag('KARTHIK \u00b7 THE NEXT MORNING \u00b7 THE SAME PAGE, NO RUSH', 1340, 1030 - 60, { });
+  if (t >= Wd('v01', 0)) txt('d1', 'HOW DO YOU PROTECT YOURSELF?', 100 - slam(t, Wd('v01', 0), .12) * 1400, 230, { size: 74, fill: INK, ls: 2 });
+  const ts = Wd('v02', .5);
+  if (t >= ts) {
+    const b = txt('d2', 'STOP SHOPPING', 100 - slam(t, ts, .12) * 1200, 460, { size: 120, fill: INK, ls: 3 });
+    const p = eo(seg(t, Wd('v02', 1.0), Wd('v02', 1.3)));
+    if (p > 0) { cx.fillStyle = RED; cx.save(); cx.translate(b.x0 - 10, 420); cx.rotate(-.06); cx.fillRect(0, 0, (b.x1 - b.x0 + 20) * p, 16); cx.restore();
+      if (t >= Wd('v02', 1.3)) txt(null, "DON'T", 104, 330, { size: 44, wt: 600, fill: RED, ls: 6 }); }
+  }
+  const ta = Wd('v02', 2.25);
+  if (t >= ta) {
+    const o = slam(t, ta, .12) * 1400;
+    txt('d3', 'ASK BETTER', 100 - o, 660, { size: 120, fill: PAPER, bg: RED, pad: 16, ls: 3 });
+    txt('d4', 'QUESTIONS', 100 - o, 830, { size: 120, fill: PAPER, bg: RED, pad: 16, ls: 3 });
+  }
+}
+
+// ============================================================ S3 13–17: the test; six blocks slam onto the axis
+function S3(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  if (t >= Wd('v03', 0)) {
+    const o = slam(t, Wd('v03', 0), .12) * 1400;
+    txt('tt1', 'THE 6-QUESTION', 100 - o, 230, { size: 120, fill: PAPER, ls: 3 });
+    txt('tt2', 'SCARCITY TEST', 100 - o, 380, { size: 120, fill: RED, ls: 3 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const t0 = 14.0 + i * .5; if (t < t0) continue;
+    const x = 160 + i * 290, y = 760 + Math.tan(TH) * (x - 160) * .5, o = slam(t, t0, .1) * 700;
+    cx.save(); cx.translate(x, y + o); cx.rotate(TH * .5);
+    cx.fillStyle = i % 2 ? PAPER : RED; cx.fillRect(-100, -110, 200, 220);
+    cx.restore();
+    txt(null, String(i + 1), x, y + o + 70, { size: 190, fill: i % 2 ? INK : PAPER, align: 'center', ang: TH * .5 });
+  }
+}
+
+// ============================================================ S4 17–25: 1 · who controls the supply
+function S4(t) {
+  qhead(1, t, T.q1, ['WHO CONTROLS', 'THE SUPPLY?']);
+  if (t >= T.q1 + 1.0) { const o = slam(t, T.q1 + 1.0, .14) * 700; win(A.ph.moppes2, 100, 500 + o, 720, 400, t, { z: 1.05 + (t - T.q1) * .01 });
+    tag('PHOTO \u00b7 ROUGH DIAMONDS \u00b7 AMSTERDAM \u00b7 FROM CHAPTER 4', 100, 476 + o); }
+  const ts = Wd('v04', 2.25);
+  if (t >= ts) { const o = slam(t, ts, .12) * 1100;
+    const a = txt(null, 'THE SELLER DECIDES', 920 + o, 600, { size: 76, fill: INK, ls: 2 });
+    const b = txt(null, 'HOW MANY EXIST', 920 + o, 700, { size: 76, fill: INK, ls: 2 }); reg('s1', 'THE SELLER DECIDES HOW MANY EXIST', [a, b]); }
+  const tc = Wd('v04', 4.5);
+  if (t >= tc) { const o = slam(t, tc, .12) * 1100;
+    txt('s2', 'A CHOICE, NOT A FACT', 920 + o, 850, { size: 84, fill: PAPER, bg: RED, pad: 14, ls: 2 }); }
+}
+
+// ============================================================ S5 25–34.5: 2 · is the scarcity genuine (refresh, browser, shop)
+const P2 = [[Wd('v05', 2.25), 'REFRESH THE PAGE'], [Wd('v05', 3.75), 'ANOTHER BROWSER'], [Wd('v05', 5.5), 'ANOTHER SHOP']];
+function S5(t) {
+  qhead(2, t, T.q2, ['IS THE SCARCITY', 'GENUINE?']);
+  P2.forEach(([t0, lab], i) => {
+    const show = i === 0 ? T.q2 + 1.0 : t0; if (t < show) return;
+    const x = 430 + i * 480, o = slam(t, show, .14) * 800;
+    const tm = i === 0 ? timerVal(t, T.q2 + 1.0, 9, [t0]) : timerVal(t, t0, 120);
+    phone(x, 450 + o, .58, t, { timer: tm, resetFlash: i === 0 ? t0 : null, badgeFlash: t0, viewing: [14, 23, 9][i] });
+    if (t >= t0) txt('p' + i, lab, x, 440 + o, { size: 34, wt: 600, fill: PAPER, bg: INK, pad: 8, ls: 2 });
+  });
+  const ts = Wd('v05', 6.5);
+  if (t >= ts) { const o = slam(t, ts, .12) * 1400; txt('p3', 'STILL \u201c2 LEFT\u201d?', 1480 + o, 360, { size: 84, fill: PAPER, bg: RED, pad: 14, ls: 2, align: 'right' }); }
+}
+
+// ============================================================ S6 34.5–42.5: 3 · wait 24 hours (a night passes on a counter)
+function S6(t) {
+  qhead(3, t, T.q3, ['WHAT HAPPENS IF', 'I WAIT 24 HOURS?']);
+  const t0 = T.q3 + 1.0; if (t < t0) return;
+  const o = slam(t, t0, .14) * 700;
+  const night = eio(seg(t, Wd('v06', 1.3), Wd('v06', 2.9)));
+  cx.fillStyle = INK; cx.fillRect(100, 500 + o, 820, 420);
+  const hrs = Math.floor(24 * night), mins = Math.floor((24 * night * 60) % 60);
+  txt(null, `${String(hrs).padStart(2, '0')}:${String(night >= 1 ? 0 : mins).padStart(2, '0')}`, 510, 800 + o, { size: 240, fill: night >= 1 ? RED : PAPER, align: 'center', ls: 8 });
+  txt(null, night >= 1 ? 'HOURS LATER' : 'HOURS PASSING', 510, 880 + o, { font: 'Mono', size: 24, fill: PAPER, align: 'center' });
+  // the sun sets and rises behind the counter's window edge
+  const sy = 500 + o + 210 - Math.cos(night * Math.PI * 2) * 160;
+  rectClip(100, 500 + o, 820, 420, () => { cx.fillStyle = 'rgba(213,43,30,.35)'; cx.beginPath(); cx.arc(860, sy, 60, 0, 7); cx.fill(); });
+  const ta = Wd('v06', 3.0), tb = Wd('v06', 5.3);
+  if (t >= ta) { const p = slam(t, ta, .12) * 1100;
+    const a = txt(null, 'REAL NEEDS', 1000 + p, 620, { size: 84, fill: INK, ls: 2 }); const b = txt(null, 'SURVIVE THE NIGHT', 1000 + p, 720, { size: 84, fill: INK, ls: 2 }); reg('w1', 'REAL NEEDS SURVIVE THE NIGHT', [a, b]); }
+  if (t >= tb) { const p = slam(t, tb, .12) * 1100; txt('w2', "PANIC DOESN'T", 1000 + p, 870, { size: 84, fill: PAPER, bg: RED, pad: 14, ls: 2 }); }
+}
+
+// ============================================================ S7 42.5–50: 4 · is the discount real (the anchor)
+function S7(t) {
+  qhead(4, t, T.q4, ['IS THE DISCOUNT', 'ACTUALLY REAL?']);
+  const t0 = T.q4 + 1.0; if (t < t0) return;
+  const o = slam(t, t0, .14) * 900;
+  const a = txt('r1', '\u20b99,999', 110 - o, 720, { size: 230, fill: INK, ls: 4 });
+  const p = eo(seg(t, Wd('v07', 1.6), Wd('v07', 1.9)));
+  if (p > 0) { cx.fillStyle = RED; cx.fillRect(a.x0 - 10, 620, (a.x1 - a.x0 + 20) * p, 18); }
+  txt('r2', '\u20b93,999', 110 - o, 900, { size: 150, fill: RED, ls: 4 });
+  txt(null, '-60%', 720 - o, 880, { size: 70, fill: PAPER, bg: INK, pad: 10 });
+  tag('MOCK PRICE TAG \u00b7 KARTHIK\u2019S EARBUDS, FROM THE STORY', 110 - o, 500);
+  const tw = Wd('v07', 3.5);
+  if (t >= tw) { const q = slam(t, tw, .12) * 1100;
+    const b1 = txt(null, 'WHO EVER', 1000 + q, 700, { size: 96, fill: INK, ls: 2 }); const b2 = txt(null, 'PAID \u20b99,999?', 1000 + q, 820, { size: 96, fill: PAPER, bg: RED, pad: 12, ls: 2 });
+    reg('r3', 'WHO EVER PAID 9,999?', [b1, b2]); }
+}
+
+// ============================================================ S8 50–58: 5 · can I resell it (the value bar halves)
+function S8(t) {
+  qhead(5, t, T.q5, ['CAN I RESELL IT FOR', 'A SIMILAR PRICE?'], { size: 80 });
+  const t0 = T.q5 + 1.25; if (t < t0) return;
+  const o = slam(t, t0, .14) * 1000, L = 1000;
+  txt('v1', 'YOU PAY', 110 - o, 560, { size: 54, fill: INK, ls: 4 });
+  cx.fillStyle = INK; cx.fillRect(400 - o, 505, L, 70); txt(null, '\u20b93,999', 420 - o, 560, { size: 50, wt: 600, fill: PAPER });
+  const t1 = T.q5 + 1.75; if (t < t1) return;
+  const o2 = slam(t, t1, .14) * 1000, half = eio(seg(t, Wd('v08', 4.0), Wd('v08', 4.6)));
+  txt('v2', 'RESALE', 110 - o2, 720, { size: 54, fill: INK, ls: 4 });
+  cx.fillStyle = RED; cx.fillRect(400 - o2, 665, L * (1 - .5 * half), 70);
+  if (half > 0) { cx.strokeStyle = INK; cx.lineWidth = 4; cx.setLineDash([14, 10]); cx.strokeRect(400 - o2 + L * .5, 665, L * .5 * half, 70); cx.setLineDash([]);
+    txt(null, '-50%', 400 + L * .5 + 30, 722, { size: 50, wt: 700, fill: INK }); }
+  txt(null, half >= 1 ? '\u20b91,999' : '\u20b93,999', 420 - o2, 720, { size: 50, wt: 600, fill: PAPER });
+  const tn = Wd('v08', 5.2);
+  if (t >= tn) { const q = slam(t, tn, .12) * 1200; txt('v3', 'IT WAS NEVER RARE', 110 + q, 890, { size: 96, fill: PAPER, bg: RED, pad: 14, ls: 3 }); }
+}
+
+// ============================================================ S9 58–64.5: 6 · the price history (flat for four months, 9,999 for a day)
+function S9(t) {
+  qhead(6, t, T.q6, ['WHAT DOES THE', 'PRICE HISTORY SAY?']);
+  const t0 = T.q6 + .75; if (t < t0) return;
+  const X0 = 140, X1 = 1380, Y0 = 900, yOf = v => Y0 - (v / 10000) * 380, p = eio(seg(t, t0, t0 + 1.75));
+  cx.fillStyle = INK; cx.fillRect(X0, Y0, X1 - X0, 4); cx.fillRect(X0, 500, 4, Y0 - 500);
+  for (const [v, s] of [[4000, '\u20b94,000'], [10000, '\u20b910,000']]) { cx.fillStyle = 'rgba(20,18,16,.2)'; cx.fillRect(X0, yOf(v), X1 - X0, 2); txt(null, s, X0 + 10, yOf(v) - 10, { font: 'Mono', size: 16, fill: GREY }); }
+  ['JUL', 'AUG', 'SEP', 'OCT'].forEach((m, i) => txt(null, m, X0 + 40 + i * 330, Y0 + 34, { font: 'Mono', size: 18, fill: INK }));
+  // 120 days at 3,999, one day at 9,999 just before the sale
+  const pts = []; for (let d = 0; d <= 120; d++) pts.push([X0 + 10 + d * (X1 - X0 - 20) / 120, yOf(d === 112 ? 9999 : 3999)]);
+  const n = Math.max(2, Math.round(pts.length * p));
+  cx.strokeStyle = RED; cx.lineWidth = 8; cx.lineJoin = 'round'; cx.beginPath(); pts.slice(0, n).forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke();
+  if (p >= 1) {
+    txt('h1', '\u20b93,999 FOR 4 MONTHS', X0 + 40, yOf(3999) - 30, { size: 48, wt: 600, fill: INK, ls: 2 });
+    txt('h2', '\u20b99,999 FOR 1 DAY', pts[112][0] - 20, yOf(9999) - 24, { size: 40, wt: 600, fill: RED, ls: 2, align: 'right' });
+  }
+  tag('ILLUSTRATIVE PRICE HISTORY \u00b7 KARTHIK\u2019S EARBUDS, FROM THE STORY', X1, 960, { align: 'right' });
+  const tb = Wd('v09', 4.0);
+  if (t >= tb) { const q = slam(t, tb, .1); cx.save(); cx.translate(1650, 640); cx.rotate(TH * .6); cx.scale(1 + q * 1.5, 1 + q * 1.5);
+    txt(null, '60% OFF!', 0, 0, { size: 76, fill: PAPER, bg: RED, pad: 16, align: 'center' });
+    if (t >= tb + .5) { cx.fillStyle = INK; cx.fillRect(-170, -34, 340 * eo(seg(t, tb + .5, tb + .75)), 14); }
+    cx.restore(); }
+}
+
+// ============================================================ S10 64.5–70.5: he closes the tab; the bike fund
+const CLOSE = 65.5, KEPT = 66.75;
+function S10(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  cx.fillStyle = RED; cx.beginPath(); cx.arc(1500, 300, 260, 0, 7); cx.fill();
+  phone(1260, 110, .95, t, { timer: timerVal(t, T.close, 74), closeAt: CLOSE, keptAt: KEPT });
+  tag('KARTHIK CLOSES THE TAB', 1260, 1000 - 20);
+  if (t >= CLOSE) txt('c1', 'CLOSE THE TAB.', 110 - slam(t, CLOSE, .12) * 1300, 420, { size: 130, fill: INK, ls: 3 });
+  if (t >= KEPT) txt('c2', 'KEEP THE \u20b93,999.', 110 - slam(t, KEPT, .12) * 1300, 600, { size: 130, fill: PAPER, bg: RED, pad: 16, ls: 3 });
+}
+
+// ============================================================ S11 70.5–85: you're not alone; India, 30 November 2023
+function S11(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  if (t >= Wd('v10', 0)) txt('l0', "YOU'RE NOT ALONE", 100 - slam(t, Wd('v10', 0), .12) * 1300, 200, { size: 110, fill: INK, ls: 3 });
+  const tb = Wd('v11', 0);
+  if (t >= tb) yearBand('ly', t, tb, [[tb + .2, 2019], [tb + 1.8, 2023]], 560, 470, { L: 1000, T: 140, size: 110 });
+  const ta = Wd('v11', .75);
+  if (t >= ta) { const o = slam(t, ta, .12) * 1300;
+    const a = txt(null, 'INDIA \u00b7 CENTRAL CONSUMER', 100 - o, 700, { size: 56, wt: 600, fill: INK, ls: 3 });
+    const b = txt(null, 'PROTECTION AUTHORITY', 100 - o, 776, { size: 56, wt: 600, fill: INK, ls: 3 }); reg('l1', 'INDIA CENTRAL CONSUMER PROTECTION AUTHORITY', [a, b]); }
+  const td = Wd('v11', 3.75);
+  if (t >= td) {
+    const o = slam(t, td, .16) * 900;
+    cx.save(); cx.translate(1080, 250 + o); cx.rotate(.03);
+    cx.fillStyle = 'rgba(20,18,16,.25)'; cx.fillRect(14, 14, 720, 640); cx.fillStyle = '#f6efde'; cx.fillRect(0, 0, 720, 640);
+    cx.fillStyle = INK; cx.fillRect(0, 0, 720, 14);
+    for (let k = 0; k < 6; k++) { cx.fillStyle = 'rgba(20,18,16,.18)'; cx.fillRect(60, 430 + k * 30, 600 - (k % 3) * 70, 8); }
+    cx.restore();
+    const ls = ['GUIDELINES FOR', 'PREVENTION AND', 'REGULATION OF', 'DARK PATTERNS, 2023'];
+    const bs = ls.map((s, i) => txt(null, s, 1140, 340 + o + i * 76, { size: 66, fill: i === 3 ? RED : INK, ls: 2, ang: .03 }));
+    reg('l2', ls.join(' '), bs);
+    tag('SET HERE AS TYPE \u00b7 NO OFFICIAL EMBLEM SHOWN', 1140, 230 + o);
+  }
+  const tn = Wd('v11', 8.0);
+  if (t >= tn) { const o = slam(t, tn, .12) * 1000; txt('l3', 'NOTIFIED \u00b7 30 NOVEMBER 2023', 1100 + o, 960 - 40, { size: 56, wt: 600, fill: PAPER, bg: INK, pad: 12, ls: 3 }); }
+}
+
+// ============================================================ S12 85–97: thirteen specified dark patterns; who they cover
+const D13 = ['FALSE URGENCY', 'BASKET SNEAKING', 'CONFIRM SHAMING', 'FORCED ACTION', 'SUBSCRIPTION TRAP', 'INTERFACE INTERFERENCE', 'BAIT AND SWITCH',
+  'DRIP PRICING', 'DISGUISED ADVERTISEMENT', 'NAGGING', 'TRICK QUESTION', 'SAAS BILLING', 'ROGUE MALWARES'];
+const LIT = [Wd('v12', 2.9), Wd('v12', 4.4), Wd('v12', 5.7)];
+const WHO = [[Wd('v12', 8.0), 'PLATFORMS'], [Wd('v12', 8.5), 'SELLERS'], [Wd('v12', 9.0), 'ADVERTISERS']];
+function S12(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  if (t >= Wd('v12', 0)) { const o = slam(t, Wd('v12', 0), .12) * 900; txt('n13', '13', 80 - o, 560, { size: 460, fill: RED, ls: -6 });
+    const a = txt(null, 'SPECIFIED', 100 - o, 660, { size: 60, wt: 600, fill: PAPER, ls: 6 }); const b = txt(null, 'DARK PATTERNS', 100 - o, 740, { size: 60, wt: 600, fill: PAPER, ls: 6 }); reg('n13b', 'SPECIFIED DARK PATTERNS', [a, b]); }
+  const C0 = 640, CW = 300, RH = 104;
+  D13.forEach((s, i) => {
+    const t0 = Wd('v12', .6) + i * .125; if (t < t0) return;
+    const c = i % 4, r = Math.floor(i / 4), x = C0 + c * (CW + 14), y = 110 + r * (RH + 14), o = slam(t, t0, .1) * 400;
+    const lit = i < 3 && t >= LIT[i];
+    cx.fillStyle = lit ? RED : '#2a2622'; cx.fillRect(x, y + o, CW, RH);
+    const words = s.split(' '), two = s.length > 15 && words.length > 1, mid = Math.ceil(words.length / 2);
+    const lines = two ? [words.slice(0, mid).join(' '), words.slice(mid).join(' ')] : [s];
+    const bs = lines.map((l, k) => txt(null, l, x + 18, y + o + (two ? 46 + k * 36 : 64), { size: 28, wt: lit ? 700 : 600, fill: PAPER, ls: 1 }));
+    reg('dp' + i, s, bs);
+    txt(null, String(i + 1).padStart(2, '0'), x + CW - 14, y + o + 26, { font: 'Mono', size: 15, fill: lit ? PAPER : GREY, align: 'right' });
+  });
+  tag('ANNEXURE 1 \u00b7 THE 13 SPECIFIED DARK PATTERNS (GUIDELINES, 2023)', 1878, 712, { align: 'right' });
+  if (t >= WHO[0][0]) txt(null, 'THEY APPLY TO', 640, 800, { font: 'Mono', size: 22, fill: PAPER });
+  WHO.forEach(([t0, s], i) => { if (t < t0) return; const o = slam(t, t0, .1) * 900; txt('who' + i, s, 640 + [0, 420, 780][i] + o, 900, { size: 76, fill: i === 0 ? INK : PAPER, bg: i === 0 ? PAPER : null, pad: 10, ls: 3 }); });
+}
+
+// ============================================================ S13 97–107.5: June 2025; audit yourselves; three months
+const CHK = [[Wd('v13', 5.4), 'AUDIT THEMSELVES'], [Wd('v13', 6.9), 'REMOVE DARK PATTERNS']];
+const MON = Wd('v13', 8.0);
+function S13(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  yearBand('ay', t, T.audit, [[T.audit + .2, 2023], [T.audit + .9, 2025]], 600, 300, { L: 1100, T: 150, size: 116, label: yearOf(t, [[T.audit + .2, 2023], [T.audit + .9, 2025]]) === 2025 ? 'JUNE 2025' : undefined });
+  const tf = Wd('v13', 1.8);
+  if (t >= tf) { const o = slam(t, tf, .12) * 1300; txt('a1', 'THE AUTHORITY WENT FURTHER', 100 - o, 610, { size: 70, fill: INK, ls: 2 }); }
+  const tp = Wd('v13', 4.2);
+  if (t >= tp) txt('a2', 'E-COMMERCE PLATFORMS MUST', 100 - slam(t, tp, .12) * 1300, 720, { size: 50, wt: 600, fill: RED, ls: 4 });
+  CHK.forEach(([t0, s], i) => {
+    if (t < t0) return; const o = slam(t, t0, .1) * 1300, y = 820 + i * 90;
+    const x = 100;
+    cx.strokeStyle = INK; cx.lineWidth = 6; cx.strokeRect(x - o, y - 52, 56, 56);
+    const p = eo(seg(t, t0 + .25, t0 + .5)); if (p > 0) { cx.strokeStyle = RED; cx.lineWidth = 10; cx.beginPath(); cx.moveTo(x - o + 8, y - 26); cx.lineTo(x - o + 26, y - 6 - 0 * p); cx.lineTo(x - o + 26 + 40 * p, y - 64 * p); cx.stroke(); }
+    txt('ck' + i, s, x + 80 - o, y, { size: 56, fill: INK, ls: 2 });
+  });
+  if (t >= MON) { const o = slam(t, MON, .12) * 900;
+    cx.fillStyle = RED; cx.fillRect(1280 + o, 470, 560, 360);
+    txt('m1', '3 MONTHS', 1560 + o, 640, { size: 110, fill: PAPER, align: 'center', ls: 3 });
+    const d = Math.round(90 * eo(seg(t, MON + .2, MON + 1.4)));
+    txt(null, `${d} DAYS \u00b7 A REAL DEADLINE`, 1560 + o, 740, { font: 'Mono', size: 22, fill: PAPER, align: 'center' }); }
+}
+
+// ============================================================ S14 107.5–119: the UK, Europe, India; then the verdict
+const REG = [[Wd('v14', .75), 'UK'], [Wd('v14', 1.75), 'EUROPE'], [Wd('v14', 2.25), 'INDIA']];
+function S14(t) {
+  cx.fillStyle = INK; cx.fillRect(0, 0, W, H);
+  if (t >= T.silence && t < T.deceive) { cx.fillStyle = RED; cx.beginPath(); cx.arc(960, 540, 12, 0, 7); cx.fill(); return; }
+  if (t < T.silence) {
+    REG.forEach(([t0, s], i) => {
+      if (t < t0) return;
+      const x = 300 + i * 560, y = 560 + Math.tan(TH) * (x - 960), o = slam(t, t0, .1) * 900;
+      cx.save(); cx.translate(x, y - o); cx.rotate(TH); cx.fillStyle = i === 2 ? RED : PAPER; cx.fillRect(-240, -100, 480, 200); cx.restore();
+      txt('rg' + i, s, x, y - o + 40, { size: 120, fill: i === 2 ? PAPER : INK, align: 'center', ang: TH, ls: 4 });
+    });
+    if (t >= Wd('v14', 2.5)) txt('rg3', 'ONE MESSAGE', 100, 170, { size: 56, wt: 600, fill: PAPER, ls: 8 });
+    return;
+  }
+  const z = 1 + (t - T.deceive) * .01;
+  cx.save(); cx.translate(W / 2, H / 2); cx.scale(z, z); cx.translate(-W / 2, -H / 2);
+  const a = txt(null, 'FALSE URGENCY', 120 - slam(t, T.deceive, .1) * 1400, 300, { size: 150, fill: PAPER, ls: 4 });
+  const b = t >= T.deceive + .5 ? txt(null, "ISN'T CLEVER MARKETING.", 120 - slam(t, T.deceive + .5, .1) * 1600, 470, { size: 120, fill: PAPER, ls: 3 }) : null;
+  if (b) reg('fu', "FALSE URGENCY ISN'T CLEVER MARKETING.", [a, b]);
+  const td = Wd('v15', 2.5);
+  if (t >= td) { const ba = TH * .25; band(960, 710, 3000, 300, ba, RED); txt('dc', "IT'S DECEPTION.", 120 - slam(t, td, .1) * 1600, 710 + Math.tan(ba) * (120 - 960) + 76, { size: 190, fill: INK, ls: 6, ang: ba }); }
+  cx.restore();
+}
+
+// ============================================================ S15 119–129: the script's call to report (helpline 1915)
+const SHOT = 121.0;
+function S15(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  cx.fillStyle = INK; cx.fillRect(60, 60, 1800, 880);
+  const o0 = slam(t, T.help + .25, .12) * 1500;
+  const a = txt(null, 'SPOTTED A FAKE TIMER', 130 - o0, 200, { size: 76, fill: PAPER, ls: 2 });
+  const b = t >= T.help + .5 ? txt(null, 'OR A FALSE \u201cLOW STOCK\u201d WARNING?', 130 - slam(t, T.help + .5, .12) * 1700, 300, { size: 76, fill: PAPER, ls: 2 }) : null;
+  if (b) reg('hp0', 'SPOTTED A FAKE TIMER OR A FALSE LOW STOCK WARNING?', [a, b]);
+  if (t >= SHOT) { txt('hp1', 'SCREENSHOT IT.', 130, 450, { size: 90, fill: PAPER, bg: RED, pad: 12, ls: 3 }); flash(t, SHOT, 60, 60, 1800, 880, .85); }
+  if (t >= SHOT + 1.0) { const o = slam(t, SHOT + 1.0, .12) * 1500; const c1 = txt(null, 'REPORT IT TO THE', 130 - o, 620, { size: 60, wt: 600, fill: PAPER, ls: 3 });
+    const c2 = txt(null, 'NATIONAL CONSUMER HELPLINE', 130 - o, 700, { size: 60, wt: 600, fill: PAPER, ls: 3 }); reg('hp2', 'REPORT IT TO THE NATIONAL CONSUMER HELPLINE', [c1, c2]); }
+  if (t >= SHOT + 1.5) txt('hp3', '1915', 1180 + slam(t, SHOT + 1.5, .12) * 900, 720, { size: 330, fill: RED, ls: 6 });
+  if (t >= SHOT + 2.5) txt('hp4', 'OR THE NATIONAL CONSUMER HELPLINE APP', 130, 860, { size: 52, wt: 500, fill: PAPER, ls: 3 });
+  tag('ON-SCREEN LINE \u00b7 FROM THE CHAPTER SCRIPT \u00b7 INDIA', 1860, 40, { align: 'right' });
+}
+
+// ============================================================ S16 129–135: end card; the timer hits 00:00 and starts again (the ending's teaser)
+const CRED = [
+  'PHOTOGRAPH  Willem van de Poll, Nationaal Archief (CC0) \u00b7 phone pages, prices and charts are mock-ups made for this film',
+  'DOCUMENT  set as type; no official emblem, real shop or brand shown',
+  'Narration Kokoro (Apache 2.0) \u00b7 samples VSCO 2 CE / VCSL (CC0) \u00b7 fonts Oswald, Space Mono (OFL) \u00b7 full list in CREDITS',
+];
+const ZERO = 132.0, RESET = 133.0;
+function S16(t) {
+  cx.fillStyle = PAPER; cx.fillRect(0, 0, W, H);
+  band(1600, 880, 1300, 120, TH, RED);
+  const o = slam(t, T.end, .12) * 600;
+  txt('ec', 'CHAPTER 5', 90 - o, 180, { size: 70, wt: 600, fill: RED, ls: 12 });
+  txt('et', 'HOW TO MAKE', 90 - o, 300, { size: 96, fill: INK, ls: 2 });
+  txt('et2', 'SMARTER DECISIONS', 90 - o, 410, { size: 96, fill: INK, ls: 2 });
+  cx.fillStyle = RED; cx.fillRect(90, 450, 900 * eo(seg(t, T.end + .1, T.end + .4)), 6);
+  txt('en', 'NEXT \u00b7 THE CLOCK WAS NEVER REAL', 90, 530, { size: 40, wt: 600, fill: INK, ls: 3 });
+  txt('eby', 'THE PSYCHOLOGY OF SCARCITY', 90, 600, { size: 40, wt: 600, fill: RED, ls: 6 });
+  CRED.forEach((s, i) => { const b = txt(null, s, 90, 730 + i * 36, { font: 'Mono', size: 17, fill: INK }); TX.push({ id: 'cr' + i, text: s, pass: true, ...b }); });
+  // the timer block: counts down to zero, holds, and quietly starts over
+  const v = t < RESET ? Math.max(0, 3 - Math.floor(t - (ZERO - 3))) : 120 - Math.floor(t - RESET);
+  cx.fillStyle = INK; cx.fillRect(1320, 170, 460, 230);
+  txt(null, 'OFFER ENDS IN', 1350, 220, { font: 'Mono', size: 22, fill: PAPER });
+  const fl = t >= RESET && t < RESET + .25;
+  txt(null, fmt(v), 1750, 360, { size: 130, fill: fl ? PAPER : RED, align: 'right', ls: 4 });
+}
+
+// ============================================================ subtitles (burned in; the .srt is written from the same table)
+const SUBS = (() => {
+  const out = [];
+  VO.forEach(([id, t0], i) => {
+    const L = LINES.find(l => l.id === id), d = VODUR[id], parts = L.sub.split(' | ');
+    const next = i + 1 < VO.length ? VO[i + 1][1] - .05 : T.end - .05;
+    const tot = parts.reduce((a, p) => a + p.length, 0); let tt = t0;
+    parts.forEach((p, j) => {
+      const dd = d * p.length / tot, last = j === parts.length - 1;
+      out.push({ id: id + (parts.length > 1 ? '_' + j : ''), t0: +tt.toFixed(3), t1: +(last ? Math.min(tt + Math.max(dd + .6, 1.6), next) : tt + dd).toFixed(3), en: p });
+      tt += dd;
+    });
+  });
+  return out;
+})();
+function subtitles(t) {
+  const s = SUBS.find(s => t >= s.t0 && t < s.t1); if (!s) return;
+  const a = clamp(Math.min((t - s.t0) / .06, (s.t1 - t) / .06));
+  cx.save(); cx.globalAlpha = a;
+  const w = measure(s.en, 34, 500, 1) + 56;
+  cx.fillStyle = 'rgba(20,18,16,.9)'; cx.fillRect(56, 982, w, 66);
+  cx.fillStyle = RED; cx.fillRect(56, 982, 10, 66);
+  txt(null, s.en, 88, 1028, { size: 34, wt: 500, fill: PAPER, ls: 1 });
+  cx.restore();
+}
+
+// ============================================================ timeline
+const SHOTS = [[0, T.desk, S1], [T.desk, T.test, S2], [T.test, T.q1, S3], [T.q1, T.q2, S4], [T.q2, T.q3, S5], [T.q3, T.q4, S6], [T.q4, T.q5, S7],
+  [T.q5, T.q6, S8], [T.q6, T.close, S9], [T.close, T.law, S10], [T.law, T.list, S11], [T.list, T.audit, S12], [T.audit, T.verdict, S13],
+  [T.verdict, T.help, S14], [T.help, T.end, S15], [T.end, DUR + 1, S16]];
+const shotAt = t => SHOTS.find(s => t >= s[0] && t < s[1]) || SHOTS[SHOTS.length - 1];
+const QS = [T.q1, T.q2, T.q3, T.q4, T.q5, T.q6];
+HITS.push([.25, 6], [.5, 8], [.75, 10], [1.0, 8], [1.5, 5], [Wd('v02', .5), 6], [Wd('v02', 2.25), 8], [Wd('v03', 0), 8], [T.end, 5],
+  ...QS.map(q => [q, 10]), [Wd('v04', 4.5), 7], [Wd('v05', 6.5), 7], [Wd('v06', 5.3), 7], [Wd('v07', 3.5), 7], [Wd('v08', 5.2), 8], [Wd('v09', 4.0), 8],
+  [CLOSE, 4], [KEPT, 6], [Wd('v12', 0), 12], ...LIT.map(x => [x, 5]), ...WHO.map(([x]) => [x, 5]), [T.audit, 6], [MON, 8],
+  ...REG.map(([x], i) => [x, 10 + 2 * i]), [T.deceive, 10], [Wd('v15', 2.5), 16], [SHOT, 6], [SHOT + 1.5, 10]);
+for (let i = 0; i < 6; i++) HITS.push([14.0 + i * .5, 5]);
+
+function render(t) {
+  TX = [];
+  const [sx, sy] = shake(t);
+  cx.setTransform(1, 0, 0, 1, sx, sy);
+  const w = wipeAt(t);
+  if (w) {
+    const [w0, p] = w, xc = wipeFront(p), prev = shotAt(w0 - 1e-3), next = shotAt(w0 + 1e-3);
+    prev[2](t);
+    const keep = TX; TX = [];
+    cx.save(); poly(wipeRegion(xc).map(([x, y]) => [W - x, y])); cx.clip(); next[2](Math.max(t, w0)); cx.restore();
+    TX = keep;
+    band(W - xc, H / 2, 260, 3000, WIPE_A - Math.PI / 2, RED);
+  } else shotAt(t)[2](t);
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  subtitles(t);
+  cx.globalCompositeOperation = 'multiply'; cx.globalAlpha = .5; cx.drawImage(fibre, 0, 0); cx.globalAlpha = 1;
+  cx.globalCompositeOperation = 'source-over';
+}
+
+// ============================================================ events (sound cues) for audio/mix.py
+const EV = [];
+const ev = (t, type, o = {}) => EV.push({ t: +t.toFixed(4), type, ...o });
+ev(.25, 'type', { g: .7 }); ev(.5, 'stamp', { g: .8 }); ev(.75, 'stamp', { g: 1 }); ev(1.0, 'slam', { g: .7 }); ev(1.5, 'window');
+for (let k = 2; k < 6; k++) ev(k, 'tick', { g: .8 });
+for (const w0 of WIPES) ev(w0 - .25, 'wipe');
+ev(T.desk, 'paper'); ev(Wd('v01', 0), 'type', { g: .6 }); ev(Wd('v02', .5), 'type', { g: .7 }); ev(Wd('v02', 1.0), 'slash'); ev(Wd('v02', 2.25), 'stamp', { g: .9 });
+ev(Wd('v03', 0), 'slam', { g: .8 }); for (let i = 0; i < 6; i++) ev(14.0 + i * .5, 'block', { k: i });
+QS.forEach((q, i) => { ev(q, 'number', { k: i }); ev(q + .5, 'type', { g: .6 }); });
+ev(T.q1 + 1.0, 'window'); ev(Wd('v04', 2.25), 'type', { g: .6 }); ev(Wd('v04', 4.5), 'stamp', { g: 1 });
+ev(T.q2 + 1.0, 'window'); P2.forEach(([t0], i) => { if (i) ev(t0, 'window'); ev(t0, i === 0 ? 'reset' : 'type', { g: .5 }); }); ev(Wd('v05', 6.5), 'stamp', { g: .9 });
+for (let k = 0; k < 5; k++) ev(T.q2 + 1.0 + k, 'tick', { g: .35 });
+ev(T.q3 + 1.0, 'window'); ev(Wd('v06', 1.3), 'counter', { d: 1.6 }); ev(Wd('v06', 2.9), 'stamp', { g: .6 }); ev(Wd('v06', 3.0), 'type', { g: .6 }); ev(Wd('v06', 5.3), 'stamp', { g: .9 });
+ev(T.q4 + 1.0, 'slam', { g: .6 }); ev(Wd('v07', 1.6), 'marker', { d: .3 }); ev(Wd('v07', 3.5), 'stamp', { g: .9 });
+ev(T.q5 + 1.25, 'type', { g: .5 }); ev(T.q5 + 1.75, 'type', { g: .5 }); ev(Wd('v08', 4.0), 'squeeze', { d: .6 }); ev(Wd('v08', 5.2), 'stamp', { g: 1 });
+ev(T.q6 + .75, 'marker', { d: 1.75 }); ev(Wd('v09', 4.0), 'slam', { g: .7 }); ev(Wd('v09', 4.5), 'slash');
+ev(T.close, 'paper'); ev(CLOSE, 'swipe'); ev(CLOSE, 'type', { g: .6 }); ev(KEPT, 'stamp', { g: .9 }); ev(KEPT, 'coin');
+ev(Wd('v10', 0), 'type', { g: .7 }); ev(Wd('v11', 0), 'girder'); ev(Wd('v11', .2), 'counter', { d: 1.6 }); ev(Wd('v11', .75), 'type', { g: .6 }); ev(Wd('v11', 3.75), 'paper'); ev(Wd('v11', 3.75), 'stamp', { g: .5 }); ev(Wd('v11', 8.0), 'stamp', { g: .8 });
+ev(Wd('v12', 0), 'slam', { g: 1 }); D13.forEach((_, i) => ev(Wd('v12', .6) + i * .125, 'tile', { k: i })); LIT.forEach((x, i) => ev(x, 'light', { k: i })); WHO.forEach(([x], i) => ev(x, 'stamp', { g: .7 + .1 * i }));
+ev(T.audit, 'girder'); ev(T.audit + .2, 'counter', { d: .7 }); ev(Wd('v13', 1.8), 'type', { g: .6 }); ev(Wd('v13', 4.2), 'type', { g: .5 }); CHK.forEach(([x]) => { ev(x, 'type', { g: .6 }); ev(x + .25, 'check'); }); ev(MON, 'slam', { g: .8 }); ev(MON + .2, 'counter', { d: 1.2 });
+REG.forEach(([x], i) => ev(x, 'block', { k: i + 6 })); ev(Wd('v14', 2.5), 'type', { g: .5 });
+ev(T.silence, 'silence'); ev(T.deceive, 'slam', { g: .9 }); ev(T.deceive + .5, 'slam', { g: .7 }); ev(Wd('v15', 2.5), 'verdict');
+ev(T.help + .25, 'type', { g: .7 }); ev(T.help + .5, 'type', { g: .6 }); ev(SHOT, 'shutter'); ev(SHOT + 1.0, 'type', { g: .6 }); ev(SHOT + 1.5, 'stamp', { g: 1.1 }); ev(SHOT + 2.5, 'type', { g: .5 });
+ev(T.end, 'end'); for (let k = 0; k < 3; k++) ev(ZERO - 3 + k, 'tick', { g: .7 }); ev(ZERO, 'zero'); ev(RESET, 'reset', { g: .8 }); for (let k = 1; k < 3; k++) ev(RESET + k, 'tick', { g: .5 });
+for (const [id, t0] of VO) ev(t0, 'vo', { id });
+EV.sort((a, b) => a.t - b.t);
+
+window.DUR = DUR; window.EV = EV; window.SUBS = SUBS;
+window.render = render;
+window.TEXTS = t => { render(t); return TX; };
+window.READY = true;
+render(0);
+</script></body></html>
