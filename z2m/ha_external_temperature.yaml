@@ -1,0 +1,58 @@
+# Home Assistant: room-sensor temperature -> patched heads (DP 136, Zigbee2MQTT only).
+#
+# Every minute the automation compares the room sensor with the value the head holds now (the z2m number
+# entity) and sends it when the difference reaches `threshold`. Without a change it still refreshes every
+# `refresh_every` minutes: the head uses the value for 45 min (param_external_timeout), then falls back to its own
+# sensor and reports 0 (the automation then sends at once). A send that did not arrive does not change the entity,
+# so it is repeated the next minute.
+#
+# Simulation (sim/ext_policy.py, 6 room variants), mean room-temperature error, kd = 0 / kd = 10 (D term on):
+#   every 10 min                     RMS 0.20 / 0.15 C   144 messages/day per head
+#   every minute, threshold 0.2 C    RMS 0.19 / 0.16 C   ~95 /day
+#   every minute, threshold 0.1 C    RMS 0.16 / 0.13 C   ~155 /day (a sensor jumping by 0.1 C sends far more)
+# With the D term a 0.1 C threshold pays off more; with a noisy sensor stay at 0.2.
+#
+# HOW TO ADD: Settings -> Automations -> Create automation -> Create new automation ->
+#   menu (three dots) -> Edit in YAML -> replace everything with the block below -> Save.
+# One automation per room; change the sensor and the list of heads (entity names as created by z2m discovery).
+
+alias: "Living room: room temperature to the heads"
+description: >-
+  Sends the room-sensor temperature to the heads when it changes by the threshold (checked every minute),
+  and refreshes it every 30 min without a change.
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: "/1"
+variables:
+  sensor: sensor.living_room_temperature
+  heads:
+    - number.trv_living_room_left_external_temperature_input
+    - number.trv_living_room_right_external_temperature_input
+  threshold: 0.2     # smallest change that is sent, C
+  refresh_every: 30  # minutes, must be less than 45
+  offset: 0          # 0..29, different in every room so the refreshes do not go out in the same minute
+  t: "{{ states(sensor) | float(-99) | round(1) }}"
+  refresh: "{{ now().minute % refresh_every == offset }}"
+conditions:
+  - condition: template
+    value_template: "{{ -19.9 <= t <= 49.9 }}"
+actions:
+  - repeat:
+      for_each: "{{ heads }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: >-
+                {% set s = states(repeat.item) %}
+                {{ s | is_number and (refresh or (t - s | float) | abs | round(1) >= threshold) }}
+          then:
+            - action: number.set_value
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                value: "{{ t }}"
+
+# Back to the head sensor: disable the automation and set 0 in the external_temperature_input entity
+# (or wait 45 min, the head returns by itself).

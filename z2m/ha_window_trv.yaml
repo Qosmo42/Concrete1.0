@@ -1,0 +1,49 @@
+# Home Assistant: window sensor -> patched head (DP 145 window_open_external, Zigbee2MQTT only).
+#
+# HOW TO ADD: Settings -> Automations -> Create automation -> Create new automation ->
+#   menu (three dots, top right) -> Edit in YAML -> replace everything with the block below -> Save.
+# (The UI takes ONE automation, without "automation:" and without the leading "- ".)
+#
+# Entities as created by Zigbee2MQTT discovery (rename to yours):
+#   binary_sensor.living_room_window_contact          window sensor, on = open (e.g. IKEA PARASOLL)
+#   switch.trv_living_room_window_open_external       head: window_open_external
+#
+# The head closes the valve while ON and resumes heating on OFF. If OFF never arrives (network down, HA restart),
+# the head heats again after window_open_timeout minutes (z2m device option, default 180). While the window
+# stays open, the automation renews ON every 30 min, so long airing does not run out.
+# Openings shorter than 30 s are ignored.
+
+alias: "Living room window -> living room head"
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.living_room_window_contact
+    to: ["on", "off"]
+    for: {seconds: 30}
+  - trigger: time_pattern
+    minutes: "/30"
+  - trigger: homeassistant
+    event: start
+conditions:
+  - condition: template
+    value_template: "{{ states('binary_sensor.living_room_window_contact') in ['on', 'off'] }}"
+actions:
+  - if:
+      - condition: state
+        entity_id: binary_sensor.living_room_window_contact
+        state: "on"
+    then:
+      - action: switch.turn_on
+        target: {entity_id: switch.trv_living_room_window_open_external}
+    else:
+      # only after a real change or HA start: no OFF every 30 min while the window is closed
+      - condition: template
+        value_template: "{{ trigger.platform != 'time_pattern' }}"
+      - action: switch.turn_off
+        target: {entity_id: switch.trv_living_room_window_open_external}
+
+# Optional, configuration.yaml of Zigbee2MQTT, per head:
+#   devices:
+#     '0x0000000000000000':          # IEEE address of the head
+#       friendly_name: trv_living_room
+#       window_open_timeout: 120
