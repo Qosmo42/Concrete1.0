@@ -1,0 +1,133 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v0.4.0); vazio apenas valida o build"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pyinstaller
+
+      - name: Build torrscan.exe
+        run: |
+          cat > torrscan_entry.py <<'PY'
+          from torrscan.cli import main
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PY
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onefile \
+            --console \
+            --name torrscan \
+            --collect-all textual \
+            --collect-all rich \
+            --collect-all bencodepy \
+            --hidden-import torrscan.tui \
+            --hidden-import torrscan.intel \
+            --copy-metadata textual \
+            --copy-metadata rich \
+            --add-data "torrscan/tui/styles;torrscan/tui/styles" \
+            torrscan_entry.py
+
+      - name: Smoke test torrscan.exe
+        run: |
+          ./dist/torrscan.exe --help > help.txt
+          grep -q -- "--json" help.txt
+          grep -q -- "--strict-offline" help.txt
+          grep -q -- "--vt" help.txt
+
+          python - <<'PY'
+          from pathlib import Path
+
+          import bencodepy
+
+          info = {
+              "name": "smoke.mkv",
+              "length": 1024,
+              "piece length": 16384,
+              "pieces": b"\x00" * 20,
+          }
+          Path("smoke.torrent").write_bytes(bencodepy.encode({"info": info}))
+          PY
+
+          ./dist/torrscan.exe smoke.torrent --json > smoke.json
+          ./dist/torrscan.exe smoke.torrent --strict-offline --json > smoke-offline.json
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          for name in ("smoke.json", "smoke-offline.json"):
+              payload = json.loads(Path(name).read_text(encoding="utf-8"))
+              assert payload["ok"] is True, payload
+              assert payload["exit_code"] == 0, payload
+              assert payload["torrent"]["name"] == "smoke.mkv", payload
+          PY
+
+          set +e
+          ./dist/torrscan.exe missing.torrent --json > missing.json
+          missing_code=$?
+          set -e
+          test "$missing_code" -eq 3
+
+      - name: Generate SHA-256 checksum
+        id: checksum
+        run: |
+          cd dist
+          sha256sum torrscan.exe > torrscan.exe.sha256
+          cat torrscan.exe.sha256
+          echo "sha256=$(cut -d' ' -f1 torrscan.exe.sha256)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: torrscan-windows
+          path: |
+            dist/torrscan.exe
+            dist/torrscan.exe.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: torrscan ${{ inputs.tag || github.ref_name }}
+          body: |
+            ## Windows (autocontido)
+
+            - `torrscan.exe`: binário autossuficiente (PyInstaller) com `textual`, `rich`, `bencodepy` e os styles/TCSS embutidos.
+            - `torrscan.exe.sha256`: checksum SHA-256 no formato `sha256sum`.
+
+            SHA-256: `${{ steps.checksum.outputs.sha256 }}`
+          files: |
+            dist/torrscan.exe
+            dist/torrscan.exe.sha256
