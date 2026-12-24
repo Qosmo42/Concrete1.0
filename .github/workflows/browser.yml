@@ -1,0 +1,47 @@
+name: Browser
+
+on:
+  pull_request:
+    branches: [main]
+  # Also runs by hand, including from GitHub Mobile.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies (dev and Playwright)
+        run: uv sync --extra dev --extra playwright
+
+      - name: Install Chromium
+        run: uv run playwright install chromium
+
+      - name: Open the launcher and use the setup page
+        run: uv run pytest -v tests/test_browser_e2e.py
+        env:
+          VAGAXCORE_BROWSER_E2E: "1"
+          VAGAXCORE_SCREENSHOTS: ${{ github.workspace }}/screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshots
+          path: screenshots
+          if-no-files-found: warn

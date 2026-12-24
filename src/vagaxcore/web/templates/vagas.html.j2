@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>VagaXcore | Vagas</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  {% include '_nav.html.j2' %}
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1>Vagas triadas (<span id="jobs-total">{{ jobs | length }}</span>)</h1>
+        <p class="subtitle">Filtre por trilha, modalidade, fonte, frescor e faixa de Fit.</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-primary" id="btn-open-manual-job">+ Analisar vaga avulsa</button>
+      </div>
+    </header>
+
+    <div class="disclaimer">
+      Clique em <strong>Raio-X do Fit</strong> em qualquer cartão para ver exatamente como cada ponto (Requisitos /45, Área /20, Local /20, Nível /15) avalia a aderência da vaga ao seu perfil. Triagem local ATS-aware, sem algoritmo fechado.
+    </div>
+
+    <section class="filters-bar" aria-label="Filtros de vagas">
+      <label>
+        Buscar texto
+        <input type="search" id="f-q" placeholder="Cargo, empresa ou stack">
+      </label>
+      <label>
+        Fonte
+        <select id="f-source">
+          <option value="">Todas</option>
+          {% for src in sources %}<option value="{{ src }}">{{ src }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>
+        Trilha
+        <select id="f-track">
+          <option value="">Todas</option>
+          {% for tr in tracks %}<option value="{{ tr.key }}">{{ tr.label }}</option>{% endfor %}
+          <option value="other">Outros</option>
+        </select>
+      </label>
+      <label>
+        Modalidade
+        <select id="f-modality">
+          <option value="">Todas</option>
+          <option value="Remota">Remota</option>
+          <option value="Híbrida">Híbrida</option>
+          <option value="Presencial">Presencial</option>
+          <option value="Não identificada">Não identificada</option>
+        </select>
+      </label>
+      <label>
+        Fit mínimo
+        <select id="f-min">
+          <option value="0">Qualquer</option>
+          <option value="45">≥ 45 (Médio+)</option>
+          <option value="60">≥ 60 (Bom+)</option>
+          <option value="75">≥ 75 (Alto)</option>
+        </select>
+      </label>
+      <label>
+        Nível
+        <select id="f-level">
+          <option value="">Todos</option>
+          <option value="internship">Somente estágio</option>
+          <option value="non-internship">Excluir estágio</option>
+        </select>
+      </label>
+      <label>
+        Ordenar por
+        <select id="f-sort">
+          <option value="fit">Maior Fit</option>
+          <option value="priority">Prioridade de ação</option>
+          <option value="recent">Mais recentes</option>
+          <option value="deadline">Prazo mais próximo</option>
+        </select>
+      </label>
+    </section>
+
+    <p class="subtitle" id="result-count">Mostrando {{ jobs | length }} vaga(s).</p>
+
+    <section id="jobs-list">
+      {% for job in jobs %}
+      <article
+        class="card job-item"
+        id="job-{{ job.id }}"
+        data-index="{{ loop.index0 }}"
+        data-id="{{ job.id }}"
+        data-source="{{ job.source }}"
+        data-track="{{ job.track }}"
+        data-modality="{{ job.modality_label }}"
+        data-score="{{ job.score }}"
+        data-internship="{{ '1' if job.is_internship else '0' }}"
+        data-priority='{{ {"id": job.id or "", "score": job.score or 0, "freshness_date": job.freshness_date or "", "deadline_days": job.deadline_days if job.deadline_days is defined else none, "talent_pool": (true if job.talent_pool else false), "affirmative": (true if job.affirmative else false), "closed_at_source": (true if job.closed_at_source else false), "reposter": (true if job.reposter else false)} | tojson | forceescape }}'
+        data-search="{{ (job.title ~ ' ' ~ job.company ~ ' ' ~ job.location ~ ' ' ~ ((job.multi_city_locations or []) | join(' ')) ~ ' ' ~ (job.covered_terms | join(' ')) ~ ' ' ~ (job.gaps | join(' '))) | lower }}"
+      >
+        <div class="job-card-head">
+          <div>
+            <h2 class="job-title">
+              {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.title }}</a>{% else %}{{ job.title }}{% endif %}
+            </h2>
+            <p class="job-company">{{ job.company or 'Empresa não informada' }} · {{ job.location or 'Local não informado' }}</p>
+          </div>
+          <span class="score-pill {% if job.score >= 75 %}s-high{% elif job.score >= 60 %}s-medium{% elif job.score >= 45 %}s-low{% else %}s-poor{% endif %}">
+            Fit {{ job.score }}
+          </span>
+        </div>
+
+        <div class="job-meta">
+          <span class="badge">{{ job.source }}</span>
+          <span class="badge badge-accent">{{ job.track_label }}</span>
+          <span class="badge">{{ job.modality_label }}</span>
+          {% if job.contract_label %}<span class="badge">{{ job.contract_label }}</span>{% endif %}
+          {% if job.multi_city_locations %}<span class="badge badge-accent" title="Também em: {{ job.multi_city_locations | join(', ') }}">+{{ job.multi_city_locations | length }} cidade(s): {{ job.multi_city_locations[:3] | join(', ') }}{% if job.multi_city_locations | length > 3 %}…{% endif %}</span>{% endif %}
+          {% if job.talent_pool %}<span class="badge badge-warn">Banco de talentos</span>{% endif %}
+          {% if job.freshness_date %}<span class="badge badge-good">Publicada: {{ job.freshness_date }}</span>{% else %}<span class="badge">Data não verificada</span>{% endif %}
+          {% if job.deadline %}<span class="badge badge-warn">Prazo: {{ job.deadline }}</span>{% endif %}
+          {% if job.covered_terms %}<span class="badge badge-good">Cobre: {{ job.covered_terms[:4] | join(', ') }}</span>{% endif %}
+          {% if job.gaps %}<span class="badge badge-warn">Gaps: {{ job.gaps[:4] | join(', ') }}</span>{% endif %}
+          {% for ib in job.info_badges or [] %}<span class="badge badge-info" title="{{ ib.detail }}">{{ ib.label }}</span>{% endfor %}
+          {% for sa in job.scope_alerts or [] %}<span class="badge badge-warn" title="{{ sa.detail }} ({{ sa.matches | join(', ') }})">⚠ {{ sa.label }}</span>{% endfor %}
+        </div>
+
+        <div class="job-actions">
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-diag='{{ {"title": job.title or "", "score": job.score or 0, "technical": job.technical or 0, "technical_detail": job.technical_detail or "", "role": job.role or 0, "role_detail": job.role_detail or "", "location_score": job.location_score or 0, "location_detail": job.location_detail or "", "seniority": job.seniority or 0, "seniority_detail": job.seniority_detail or "", "scope_alerts": job.scope_alerts or [], "info_badges": job.info_badges or []} | tojson | forceescape }}'
+            onclick="openDiagnostic(this)"
+          >Raio-X do Fit</button>
+          <button type="button" class="btn btn-sm" onclick="toggleDesc({{ loop.index }})">Descrição</button>
+          <select aria-label="Alterar status da vaga {{ job.title or '' }}" data-job-id="{{ job.id or '' }}" data-title="{{ job.title or '' }}" data-company="{{ job.company or '' }}" data-url="{{ job.url or '' }}" onchange="changeStatusFromSelect(this)">
+            <option value="">Status…</option>
+            <option value="saved">Salva</option>
+            <option value="shortlisted">Prioridade</option>
+            <option value="applied">Candidatada</option>
+            <option value="interview">Entrevista</option>
+            <option value="rejected">Recusada</option>
+            <option value="archived">Arquivada</option>
+          </select>
+          {% if job.source == 'Manual' %}<button type="button" class="btn btn-sm btn-danger" data-delete-job="{{ job.id }}" data-title="{{ job.title or '' }}" aria-label="Excluir vaga {{ job.title or '' }}">Excluir</button>{% endif %}
+        </div>
+
+        <div class="job-desc-box" id="desc-{{ loop.index }}" hidden>
+          {{ job.role_html | safe }}
+        </div>
+      </article>
+      {% else %}
+      <div class="empty-state">
+        <p><strong>Nenhuma vaga disponível.</strong></p>
+        {% if is_local_desktop %}
+        <p>Clique no botão abaixo para buscar vagas nas fontes públicas configuradas (100% local, sem login).</p>
+        <p style="margin-top:12px"><button type="button" class="btn btn-primary" id="btn-run-empty">Buscar vagas agora</button></p>
+        <p id="run-status-msg" class="subtitle" role="status" aria-live="polite" hidden></p>
+        {% else %}
+        <p>Execute <code>vxcore run</code> no computador para iniciar a coleta.</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </section>
+  </main>
+
+  <dialog class="fit-dialog" id="fit-dialog" aria-labelledby="diag-title">
+    <h2 id="diag-title">Raio-X do Fit</h2>
+    <div id="diag-body"></div>
+    <div class="disclaimer" style="margin-top:12px">
+      Este Fit é uma triagem local transparente que avalia a vaga para o candidato. Não é simulador oficial de algoritmos fechados de ATS nem score de candidato.
+    </div>
+    <form method="dialog" style="text-align:right;margin-top:10px">
+      <button class="btn btn-primary" value="close">Fechar</button>
+    </form>
+  </dialog>
+
+  <dialog class="fit-dialog" id="manual-job-dialog" aria-labelledby="manual-job-title">
+    <h2 id="manual-job-title" style="margin-top:0">Analisar ou adicionar vaga avulsa</h2>
+    <p class="subtitle" style="margin-bottom:12px">Cole uma vaga recebida fora da busca (WhatsApp, indicação ou LinkedIn) para ver o Raio-X local, desvios de função e opcionalmente salvar no Kanban.</p>
+    <form id="manual-job-form">
+      <div class="manual-form-grid">
+        <label class="setup-field">
+          <span>Cargo / Título *</span>
+          <input type="text" id="mj-title" required maxlength="200" placeholder="Ex.: UX/UI Designer Júnior">
+        </label>
+        <label class="setup-field">
+          <span>Empresa</span>
+          <input type="text" id="mj-company" maxlength="120" placeholder="Ex.: Estúdio Exemplo">
+        </label>
+        <label class="setup-field">
+          <span>Cidade / Local</span>
+          <input type="text" id="mj-location" maxlength="120" placeholder="Ex.: Remoto ou São Paulo, SP">
+        </label>
+        <label class="setup-field">
+          <span>Modalidade</span>
+          <select id="mj-modality">
+            <option value="">Não informada</option>
+            <option value="remoto">Remota</option>
+            <option value="hibrido">Híbrida</option>
+            <option value="presencial">Presencial</option>
+          </select>
+        </label>
+      </div>
+      <label class="setup-field" style="margin-top:10px">
+        <span>Link da vaga (opcional)</span>
+        <input type="url" id="mj-url" placeholder="https://...">
+      </label>
+      <div class="manual-form-grid" style="margin-top:10px">
+        <label class="setup-field">
+          <span>Origem / canal (opcional)</span>
+          <select id="mj-origin">
+            <option value="">Não informada</option>
+            <option value="indicacao">Indicação pessoal</option>
+            <option value="networking">Networking</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="recruiter">Tech Recruiter</option>
+            <option value="portal">Portal de vagas</option>
+            <option value="evento">Evento / Comunidade</option>
+            <option value="outro">Outro</option>
+          </select>
+        </label>
+        <label class="setup-field">
+          <span>Quem indicou / contato (opcional)</span>
+          <input type="text" id="mj-referred-by" maxlength="120" placeholder="Ex.: Ana (time de Dados)">
+        </label>
+      </div>
+      <label class="setup-field" style="margin-top:10px">
+        <span>Descrição completa da vaga *</span>
+        <textarea id="mj-desc" rows="6" required maxlength="25000" placeholder="Cole aqui os requisitos e responsabilidades da vaga..."></textarea>
+      </label>
+      <label class="check-pill" style="margin-top:10px">
+        <input type="checkbox" id="mj-kanban" checked>
+        <span>Já salvar no Kanban (status: Salva)</span>
+      </label>
+      <p class="subtitle" id="mj-msg" role="status" aria-live="polite" style="margin-top:8px"></p>
+      <div class="job-actions" style="margin-top:10px">
+        <button type="button" class="btn btn-primary" id="btn-mj-analyze">Analisar Fit agora</button>
+        <button type="button" class="btn" id="btn-mj-save">Salvar nas minhas vagas</button>
+        <button type="button" class="btn" id="btn-mj-close">Fechar</button>
+      </div>
+    </form>
+    <div id="manual-job-result" hidden style="margin-top:14px"></div>
+  </dialog>
+
+  <dialog class="fit-dialog" id="delete-job-dialog" aria-labelledby="delete-job-title">
+    <h2 id="delete-job-title" style="margin-top:0">Excluir esta vaga avulsa?</h2>
+    <p><strong id="delete-job-name"></strong> sai da sua lista de vagas. Não dá para desfazer.</p>
+    <label class="check-pill" id="delete-job-application" hidden>
+      <input type="checkbox" id="delete-job-remove-application">
+      <span id="delete-job-application-label"></span>
+    </label>
+    <p class="subtitle" id="delete-job-msg" role="alert" style="margin-top:8px"></p>
+    <div class="job-actions" style="justify-content:flex-end">
+      <button type="button" class="btn" id="delete-job-cancel" autofocus>Cancelar</button>
+      <button type="button" class="btn btn-danger" id="delete-job-confirm">Excluir vaga</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/job_priority.js"></script>
+  <script src="/static/collect.js"></script>
+  <script>
+    const inputs = ['f-q', 'f-source', 'f-track', 'f-modality', 'f-min', 'f-level', 'f-sort'].map((id) => document.getElementById(id));
+    function sortCards(mode) {
+      const container = document.getElementById('jobs-list');
+      if (!container) return;
+      const cards = Array.from(container.querySelectorAll('.job-item'));
+      const meta = new Map(cards.map((card) => {
+        try {
+          return [card, JSON.parse(card.dataset.priority || '{}')];
+        } catch (_err) {
+          return [card, { id: card.dataset.id, score: Number(card.dataset.score || 0) }];
+        }
+      }));
+      cards.sort((a, b) => {
+        if (mode === 'fit') {
+          return Number(a.dataset.index || 0) - Number(b.dataset.index || 0);
+        }
+        const ma = meta.get(a) || {};
+        const mb = meta.get(b) || {};
+        if (mode === 'priority' && typeof comparePriority === 'function') {
+          return comparePriority(ma, mb);
+        }
+        if (mode === 'recent') {
+          const da = String(ma.freshness_date || '');
+          const db = String(mb.freshness_date || '');
+          if (da !== db) return db.localeCompare(da);
+          return Number(mb.score || 0) - Number(ma.score || 0);
+        }
+        if (mode === 'deadline') {
+          const dla = ma.deadline_days != null && ma.deadline_days >= 0 ? Number(ma.deadline_days) : 99999;
+          const dlb = mb.deadline_days != null && mb.deadline_days >= 0 ? Number(mb.deadline_days) : 99999;
+          if (dla !== dlb) return dla - dlb;
+          return Number(mb.score || 0) - Number(ma.score || 0);
+        }
+        return Number(a.dataset.index || 0) - Number(b.dataset.index || 0);
+      });
+      cards.forEach((card) => container.appendChild(card));
+    }
+
+    function applyFilters() {
+      const [q, source, track, modality, minScore, level, sortMode] = inputs.map((el) => el.value.trim().toLowerCase());
+      sortCards(sortMode || 'fit');
+      let visible = 0;
+      document.querySelectorAll('.job-item').forEach((card) => {
+        const ok =
+          (!q || card.dataset.search.includes(q)) &&
+          (!source || card.dataset.source.toLowerCase() === source) &&
+          (!track || card.dataset.track.toLowerCase() === track) &&
+          (!modality || card.dataset.modality.toLowerCase() === modality) &&
+          (Number(card.dataset.score) >= Number(minScore || 0)) &&
+          (!level || (level === 'internship' ? card.dataset.internship === '1' : card.dataset.internship === '0'));
+        card.hidden = !ok;
+        if (ok) visible++;
+      });
+      document.getElementById('result-count').textContent = `Mostrando ${visible} vaga(s).`;
+    }
+    inputs.forEach((el) => {
+      el.addEventListener('input', applyFilters);
+      el.addEventListener('change', applyFilters);
+    });
+
+    function toggleDesc(idx) {
+      const box = document.getElementById('desc-' + idx);
+      if (box) box.hidden = !box.hidden;
+    }
+
+    function openDiagnostic(btn) {
+      const d = JSON.parse(btn.dataset.diag);
+      document.getElementById('diag-title').textContent = `Raio-X do Fit: ${d.title} (${d.score}/100)`;
+      const body = document.getElementById('diag-body');
+      body.textContent = '';
+      const dims = [
+        ['Requisitos', `${d.technical}/45`, d.technical_detail],
+        ['Área / Trilha', `${d.role}/20`, d.role_detail],
+        ['Localização', `${d.location_score}/20`, d.location_detail],
+        ['Nível / Senioridade', `${d.seniority}/15`, d.seniority_detail],
+      ];
+      dims.forEach(([label, score, detail]) => {
+        const box = document.createElement('div');
+        box.className = 'dim-box';
+        const head = document.createElement('div');
+        head.className = 'dim-head';
+        const lSpan = document.createElement('span');
+        lSpan.textContent = label;
+        const sSpan = document.createElement('span');
+        sSpan.textContent = score;
+        head.append(lSpan, sSpan);
+        const p = document.createElement('p');
+        p.style.margin = '4px 0 0';
+        p.style.whiteSpace = 'pre-line';
+        p.textContent = detail || '';
+        box.append(head, p);
+        body.append(box);
+      });
+      (d.scope_alerts || []).forEach((sa) => {
+        const box = document.createElement('div');
+        box.className = 'dim-box dim-box-warn';
+        const head = document.createElement('div');
+        head.className = 'dim-head';
+        const lSpan = document.createElement('span');
+        lSpan.textContent = `⚠ ${sa.label || 'Ponto de atenção'}`;
+        head.append(lSpan);
+        const p = document.createElement('p');
+        p.style.margin = '4px 0 0';
+        p.textContent = sa.detail || '';
+        box.append(head, p);
+        if (Array.isArray(sa.matches) && sa.matches.length) {
+          const m = document.createElement('p');
+          m.className = 'muted';
+          m.style.margin = '4px 0 0';
+          m.style.fontSize = '0.84rem';
+          m.textContent = `Termos encontrados: ${sa.matches.join(', ')}.`;
+          box.append(m);
+        }
+        body.append(box);
+      });
+      (d.info_badges || []).forEach((ib) => {
+        const box = document.createElement('div');
+        box.className = 'dim-box';
+        const head = document.createElement('div');
+        head.className = 'dim-head';
+        const lSpan = document.createElement('span');
+        lSpan.textContent = ib.label || 'Informação';
+        head.append(lSpan);
+        const p = document.createElement('p');
+        p.style.margin = '4px 0 0';
+        p.textContent = ib.detail || '';
+        box.append(head, p);
+        body.append(box);
+      });
+      document.getElementById('fit-dialog').showModal();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function changeStatusFromSelect(sel) {
+      changeStatus(sel.dataset.jobId, sel.value, sel.dataset.title, sel.dataset.company, sel.dataset.url);
+    }
+
+    async function changeStatus(jobId, status, title, company, url) {
+      if (!status) return;
+      try {
+        const res = await fetch('/api/applications/' + encodeURIComponent(jobId), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status, title, company, url }),
+        });
+        if (!res.ok) throw new Error('erro');
+        showToast('Candidatura atualizada: ' + status);
+      } catch (err) {
+        showToast('Erro ao atualizar. Verifique se o servidor local está ativo.');
+      }
+    }
+
+    (function wireManualJobDeletion() {
+      const byId = (id) => document.getElementById(id);
+      const dialog = byId('delete-job-dialog');
+      const confirmBtn = byId('delete-job-confirm');
+      const alsoApplication = byId('delete-job-remove-application');
+      const STATUS_LABELS = { saved: 'Salvas', shortlisted: 'Prioridade', applied: 'Candidatada', interview: 'Entrevista', offer: 'Proposta', rejected: 'Recusada', archived: 'Arquivada' };
+      let target = null;
+
+      async function ask(button) {
+        target = button;
+        byId('delete-job-name').textContent = button.dataset.title;
+        byId('delete-job-msg').textContent = '';
+        byId('delete-job-application').hidden = true;
+        alsoApplication.checked = false;
+        try {
+          const res = await fetch('/api/applications');
+          if (!res.ok) throw new Error('erro');
+          const application = (await res.json())[button.dataset.deleteJob];
+          if (application) {
+            // Past "Salvas" there may be history worth keeping, so removing it is the user's choice.
+            alsoApplication.checked = application.status === 'saved';
+            byId('delete-job-application-label').textContent = `Tirar também de Candidaturas, com notas e histórico (coluna: ${STATUS_LABELS[application.status] || application.status})`;
+            byId('delete-job-application').hidden = false;
+          }
+        } catch (_err) {
+          showToast('Erro ao consultar as candidaturas. Verifique se o servidor local está ativo.');
+          return;
+        }
+        dialog.showModal();
+      }
+
+      async function remove() {
+        const msg = byId('delete-job-msg');
+        msg.textContent = '';
+        confirmBtn.disabled = true;
+        try {
+          const res = await fetch('/api/jobs/manual/' + encodeURIComponent(target.dataset.deleteJob), {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ remove_application: alsoApplication.checked }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            msg.textContent = data.error || 'Não foi possível excluir a vaga.';
+            return;
+          }
+          target.closest('.job-item').remove();
+          byId('jobs-total').textContent = String(document.querySelectorAll('.job-item').length);
+          applyFilters();
+          dialog.close();
+          byId('btn-open-manual-job').focus();
+          showToast(data.rerendered ? 'Vaga excluída.' : 'Vaga excluída. As outras telas mudam na próxima busca de vagas.');
+        } catch (_err) {
+          msg.textContent = 'Erro ao excluir. Verifique se o servidor local está ativo.';
+        } finally {
+          confirmBtn.disabled = false;
+        }
+      }
+
+      document.querySelectorAll('[data-delete-job]').forEach((button) => button.addEventListener('click', () => ask(button)));
+      byId('delete-job-cancel').addEventListener('click', () => dialog.close());
+      confirmBtn.addEventListener('click', remove);
+    })();
+
+    (function wireManualJobAnalyzer() {
+      const dialog = document.getElementById('manual-job-dialog');
+      const openBtn = document.getElementById('btn-open-manual-job');
+      const closeBtn = document.getElementById('btn-mj-close');
+      const analyzeBtn = document.getElementById('btn-mj-analyze');
+      const saveBtn = document.getElementById('btn-mj-save');
+      const msgEl = document.getElementById('mj-msg');
+      const resultEl = document.getElementById('manual-job-result');
+      if (!dialog || !openBtn) return;
+
+      function payload() {
+        return {
+          title: document.getElementById('mj-title').value.trim(),
+          company: document.getElementById('mj-company').value.trim(),
+          location: document.getElementById('mj-location').value.trim(),
+          modality: document.getElementById('mj-modality').value,
+          url: document.getElementById('mj-url').value.trim(),
+          origin: document.getElementById('mj-origin').value,
+          referred_by: document.getElementById('mj-referred-by').value.trim(),
+          description: document.getElementById('mj-desc').value.trim(),
+          add_to_kanban: document.getElementById('mj-kanban').checked,
+        };
+      }
+
+      function renderResult(job, saved) {
+        resultEl.textContent = '';
+        const head = document.createElement('div');
+        head.className = 'dim-head';
+        const title = document.createElement('span');
+        title.textContent = `${saved ? 'Vaga salva' : 'Prévia local'}: ${job.title || ''}`;
+        const pill = document.createElement('span');
+        pill.textContent = `Fit ${job.score || 0}/100`;
+        head.append(title, pill);
+        resultEl.append(head);
+
+        const dims = [
+          ['Requisitos', `${job.technical || 0}/45`, job.technical_detail],
+          ['Área / Trilha', `${job.role || 0}/20`, job.role_detail],
+          ['Localização', `${job.location_score || 0}/20`, job.location_detail],
+          ['Nível / Senioridade', `${job.seniority || 0}/15`, job.seniority_detail],
+        ];
+        dims.forEach(([label, score, detail]) => {
+          const box = document.createElement('div');
+          box.className = 'dim-box';
+          const dh = document.createElement('div');
+          dh.className = 'dim-head';
+          const ls = document.createElement('span');
+          ls.textContent = label;
+          const ss = document.createElement('span');
+          ss.textContent = score;
+          dh.append(ls, ss);
+          const p = document.createElement('p');
+          p.style.margin = '4px 0 0';
+          p.style.whiteSpace = 'pre-line';
+          p.textContent = detail || '';
+          box.append(dh, p);
+          resultEl.append(box);
+        });
+
+        (job.scope_alerts || []).forEach((sa) => {
+          const box = document.createElement('div');
+          box.className = 'dim-box dim-box-warn';
+          const dh = document.createElement('div');
+          dh.className = 'dim-head';
+          const ls = document.createElement('span');
+          ls.textContent = `⚠ ${sa.label || 'Ponto de atenção'}`;
+          dh.append(ls);
+          const p = document.createElement('p');
+          p.style.margin = '4px 0 0';
+          p.textContent = `${sa.detail || ''}${Array.isArray(sa.matches) && sa.matches.length ? ` (${sa.matches.join(', ')})` : ''}`;
+          box.append(dh, p);
+          resultEl.append(box);
+        });
+
+        (job.info_badges || []).forEach((ib) => {
+          const box = document.createElement('div');
+          box.className = 'dim-box';
+          const dh = document.createElement('div');
+          dh.className = 'dim-head';
+          const ls = document.createElement('span');
+          ls.textContent = ib.label || 'Informação';
+          dh.append(ls);
+          const p = document.createElement('p');
+          p.style.margin = '4px 0 0';
+          p.textContent = ib.detail || '';
+          box.append(dh, p);
+          resultEl.append(box);
+        });
+
+        resultEl.hidden = false;
+      }
+
+      async function submit(endpoint, isSave) {
+        const body = payload();
+        if (!body.title || !body.description) {
+          msgEl.textContent = 'Preencha pelo menos o cargo e a descrição da vaga.';
+          return;
+        }
+        msgEl.textContent = isSave ? 'Salvando vaga localmente...' : 'Calculando Fit local...';
+        analyzeBtn.disabled = true;
+        saveBtn.disabled = true;
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            msgEl.textContent = data.error || 'Não foi possível processar esta vaga.';
+            return;
+          }
+          renderResult(data.job || {}, isSave);
+          msgEl.textContent = isSave
+            ? (data.rerendered
+              ? 'Vaga salva! Ela aparecerá na lista ao recarregar a página.'
+              : 'Vaga salva, mas a lista não foi atualizada agora. Ela aparecerá na próxima busca de vagas.')
+            : 'Análise pronta (nenhum arquivo foi alterado ainda).';
+          if (isSave) showToast('Vaga avulsa salva em data/manual_jobs.json.');
+        } catch (_err) {
+          msgEl.textContent = 'Erro ao comunicar com o servidor local.';
+        } finally {
+          analyzeBtn.disabled = false;
+          saveBtn.disabled = false;
+        }
+      }
+
+      openBtn.addEventListener('click', () => dialog.showModal());
+      closeBtn.addEventListener('click', () => dialog.close());
+      analyzeBtn.addEventListener('click', () => submit('/api/jobs/analyze', false));
+      saveBtn.addEventListener('click', () => submit('/api/jobs/manual', true));
+
+      if (new URLSearchParams(window.location.search).get('analisar') === '1') {
+        dialog.showModal();
+      }
+    })();
+  </script>
+</body>
+</html>

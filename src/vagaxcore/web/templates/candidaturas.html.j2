@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>VagaXcore | Candidaturas</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  {% include '_nav.html.j2' %}
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1>Candidaturas: Kanban local</h1>
+        <p class="subtitle">Acompanhe status, prazos, notas e retornos sem sair da sua máquina.</p>
+      </div>
+    </header>
+
+    <section class="kanban" id="kanban" aria-label="Quadro Kanban de candidaturas"></section>
+
+    <section class="card" style="margin-top:20px" aria-label="Calibração empírica do funil">
+      <h2 style="margin-top:0">Calibração empírica do funil</h2>
+      <p class="subtitle" id="funnel-summary">Carregando métricas locais...</p>
+      <div class="table-wrap" id="funnel-table"></div>
+      <div id="origin-summary" style="margin-top:16px"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/deadline.js"></script>
+  <script>
+    const COLUMNS = [
+      ['saved', 'Salvas'],
+      ['shortlisted', 'Prioridade'],
+      ['applied', 'Candidatada'],
+      ['interview', 'Entrevista'],
+      ['offer', 'Proposta'],
+      ['rejected', 'Recusada'],
+      ['archived', 'Arquivada'],
+    ];
+    const ORIGIN_OPTIONS = [
+      ['', 'Origem / canal...'],
+      ['indicacao', 'Indicação pessoal'],
+      ['networking', 'Networking'],
+      ['linkedin', 'LinkedIn'],
+      ['recruiter', 'Tech Recruiter'],
+      ['portal', 'Portal de vagas'],
+      ['evento', 'Evento / Comunidade'],
+      ['outro', 'Outro'],
+    ];
+    const ORIGIN_LABELS = Object.fromEntries(ORIGIN_OPTIONS.filter(([k]) => k));
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    async function saveCard(jobId, payload) {
+      const res = await fetch('/api/applications/' + encodeURIComponent(jobId), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        showToast('Erro ao salvar candidatura.');
+        return;
+      }
+      showToast('Alteração salva em data/applications.json');
+      await loadBoard();
+    }
+
+    async function loadBoard() {
+      const res = await fetch('/api/applications');
+      const apps = await res.json();
+      const board = document.getElementById('kanban');
+      board.textContent = '';
+
+      COLUMNS.forEach(([status, label]) => {
+        const col = document.createElement('section');
+        col.className = 'kanban-col';
+        const items = Object.values(apps).filter((a) => a.status === status);
+        const h2 = document.createElement('h2');
+        const t = document.createElement('span');
+        t.textContent = label;
+        const c = document.createElement('span');
+        c.className = 'badge';
+        c.textContent = String(items.length);
+        h2.append(t, c);
+        col.append(h2);
+
+        items.forEach((item) => {
+          const card = document.createElement('div');
+          card.className = 'kanban-card';
+          const h3 = document.createElement('h3');
+          if (item.url && /^https?:\/\//i.test(item.url)) {
+            const a = document.createElement('a');
+            a.href = item.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = item.title || item.job_id;
+            h3.append(a);
+          } else {
+            h3.textContent = item.title || item.job_id;
+          }
+          const comp = document.createElement('div');
+          comp.className = 'muted';
+          comp.textContent = item.company || 'Empresa não informada';
+
+          const statusSel = document.createElement('select');
+          statusSel.setAttribute('aria-label', 'Mover status');
+          COLUMNS.forEach(([st, lb]) => {
+            const opt = document.createElement('option');
+            opt.value = st;
+            opt.textContent = lb;
+            opt.selected = st === item.status;
+            statusSel.append(opt);
+          });
+
+          const originSel = document.createElement('select');
+          originSel.setAttribute('aria-label', 'Origem da candidatura');
+          ORIGIN_OPTIONS.forEach(([val, lb]) => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = lb;
+            opt.selected = val === (item.origin || '');
+            originSel.append(opt);
+          });
+
+          const referredInput = document.createElement('input');
+          referredInput.type = 'text';
+          referredInput.maxLength = 120;
+          referredInput.placeholder = 'Quem indicou / contato (opcional)';
+          referredInput.value = item.referred_by || '';
+          referredInput.setAttribute('aria-label', 'Quem indicou ou contato');
+
+          const deadlineInput = document.createElement('input');
+          deadlineInput.type = 'date';
+          deadlineInput.value = item.deadline || '';
+          deadlineInput.setAttribute('aria-label', 'Prazo');
+
+          const noteArea = document.createElement('textarea');
+          noteArea.rows = 2;
+          noteArea.placeholder = 'Notas / próximos passos';
+          noteArea.value = item.note || '';
+
+          const fbArea = document.createElement('textarea');
+          fbArea.rows = 2;
+          fbArea.placeholder = 'Feedback / motivo de retorno ou recusa';
+          fbArea.value = item.feedback || '';
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-sm btn-primary';
+          btn.style.marginTop = '8px';
+          btn.textContent = 'Salvar';
+          btn.addEventListener('click', () => saveCard(item.job_id, {
+            status: statusSel.value,
+            title: item.title || '',
+            company: item.company || '',
+            url: item.url || '',
+            origin: originSel.value || '',
+            referred_by: referredInput.value.trim(),
+            deadline: deadlineInput.value || '',
+            note: noteArea.value || '',
+            feedback: fbArea.value || '',
+          }));
+
+          card.append(h3, comp);
+          if (item.origin || item.referred_by) {
+            const originBadge = document.createElement('span');
+            originBadge.className = 'badge badge-accent';
+            const label = ORIGIN_LABELS[item.origin] || 'Origem';
+            originBadge.textContent = item.referred_by ? `${label}: ${item.referred_by}` : label;
+            card.append(originBadge);
+          }
+          if (item.deadline) {
+            const badge = document.createElement('span');
+            badge.className = 'badge badge-warn';
+            badge.textContent = deadlineBadge(item.deadline);
+            card.append(badge);
+          }
+          card.append(statusSel, originSel, referredInput, deadlineInput, noteArea, fbArea, btn);
+          col.append(card);
+        });
+
+        board.append(col);
+      });
+
+      renderOriginSummary(apps);
+    }
+
+    function renderOriginSummary(apps) {
+      const container = document.getElementById('origin-summary');
+      if (!container) return;
+      const counts = {};
+      Object.values(apps || {}).forEach((item) => {
+        const key = item.origin || '';
+        if (!key) return;
+        counts[key] = (counts[key] || 0) + 1;
+      });
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      container.textContent = '';
+      if (!entries.length) return;
+      const heading = document.createElement('strong');
+      heading.textContent = 'Candidaturas por origem / canal:';
+      const wrap = document.createElement('div');
+      wrap.className = 'job-meta';
+      wrap.style.marginTop = '8px';
+      entries.forEach(([key, count]) => {
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-accent';
+        badge.textContent = `${ORIGIN_LABELS[key] || key}: ${count}`;
+        wrap.append(badge);
+      });
+      container.append(heading, wrap);
+    }
+
+    async function loadFunnel() {
+      const res = await fetch('/api/funnel-calibration');
+      const data = await res.json();
+      document.getElementById('funnel-summary').textContent =
+        `${data.with_frozen_evidence} candidatura(s) com evidência congelada · ${data.legacy_without_evidence} registro(s) sem evidência.`;
+      const wrap = document.getElementById('funnel-table');
+      wrap.textContent = '';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      thead.innerHTML = '<tr><th>Recência no envio</th><th>Candidaturas</th><th>Entrevistas/Propostas</th><th>Recusas</th><th>Taxa (mín. 5)</th></tr>';
+      const tbody = document.createElement('tbody');
+      Object.entries(data.by_age_bucket || {}).forEach(([bucket, stats]) => {
+        const tr = document.createElement('tr');
+        [bucket, stats.applied, stats.interviews, stats.rejected, stats.interview_rate === null ? '-' : `${Math.round(stats.interview_rate * 100)}%`]
+          .forEach((val) => {
+            const td = document.createElement('td');
+            td.textContent = String(val);
+            tr.append(td);
+          });
+        tbody.append(tr);
+      });
+      table.append(thead, tbody);
+      wrap.append(table);
+    }
+
+    loadBoard();
+    loadFunnel();
+  </script>
+</body>
+</html>

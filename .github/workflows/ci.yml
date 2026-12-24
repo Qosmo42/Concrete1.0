@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        python-version: ["3.12"]
+        include:
+          # Python 3.15 reads text as UTF-8 by default, which Windows tools do not always write.
+          - os: windows-latest
+            python-version: "3.15"
+
+    runs-on: ${{ matrix.os }}
+
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Sync dependencies (dev)
+        run: uv sync --extra dev
+
+      - name: Lint with ruff
+        run: uv run ruff check src tests
+
+      - name: Security lint with ruff (Bandit rules)
+        run: uv run ruff check --select S src
+
+      - name: Run unit tests
+        run: uv run pytest -v
+
+      - name: Test download page (Linux)
+        if: runner.os == 'Linux'
+        run: node --test cloudflare/worker.test.mjs
+
+      - name: Update real installs (.zip, Git, package and rollback)
+        run: uv run pytest -v tests/test_update_e2e.py
+        env:
+          VAGAXCORE_E2E: "1"
+
+      - name: Smoke test CLI (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          uv run vxcore init --non-interactive --pack tech-br --level estagio --city "Belo Horizonte" --state MG --data-dir "${{ runner.temp }}/vagaxcore-smoke"
+          uv run vxcore doctor --data-dir "${{ runner.temp }}/vagaxcore-smoke"
+          uv run vxcore run --rerender --no-open --data-dir "${{ runner.temp }}/vagaxcore-smoke"
+          uv run vxcore schedule install --dry-run --data-dir "${{ runner.temp }}/vagaxcore-smoke"
+
+      - name: Smoke test CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "vagaxcore-smoke"
+          uv run vxcore init --non-interactive --pack tech-br --level estagio --city "Belo Horizonte" --state MG --data-dir $smoke
+          uv run vxcore doctor --data-dir $smoke
+          uv run vxcore run --rerender --no-open --data-dir $smoke
+          uv run vxcore schedule install --dry-run --data-dir $smoke
+
+  docker:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Validate Compose and build image
+        run: |
+          docker compose config --quiet
+          docker build -t vagaxcore:ci .
+
+      - name: Smoke test CLI and web server with container restrictions
+        shell: bash
+        run: |
+          data_dir="${{ runner.temp }}/vagaxcore-docker-data"
+          mkdir -p "$data_dir"
+          options=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" -v "$data_dir:/app/data")
+          docker run --rm "${options[@]}" vagaxcore:ci init --non-interactive --pack tech-br --level junior --city "São Paulo" --state SP
+          docker run --rm "${options[@]}" vagaxcore:ci doctor
+          docker run --rm "${options[@]}" vagaxcore:ci run --rerender --no-open
+          test -s "$data_dir/config.yml"
+          container_id=$(docker run -d "${options[@]}" -p 127.0.0.1:17440:7433 vagaxcore:ci)
+          trap 'docker logs "$container_id"; docker rm -f "$container_id"' EXIT
+          curl --fail --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:17440/health
+          curl --fail --silent http://127.0.0.1:17440/ > "${{ runner.temp }}/vagaxcore-docker-home.html"
+          grep -q VagaXcore "${{ runner.temp }}/vagaxcore-docker-home.html"
+          docker exec "$container_id" python -c "import os; assert os.geteuid() != 0"
+          docker exec "$container_id" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7433/health', timeout=3)"
+
+  security:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Anti-leak and repository hygiene check
+        shell: bash
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|^data/|(^|/)\.access_key$'; then
+            echo "::error::Tracked private file detected (.env, data/, or .access_key)."
+            exit 1
+          fi
+          if git grep -nE '[/]home[/][A-Za-z0-9._-]+|[/]Users[/][A-Za-z0-9._-]+|C:\\Users\\|C:/Users/' -- ':(exclude).github/workflows/ci.yml' ':(exclude)uv.lock'; then
+            echo "::error::Absolute machine-local home path detected in tracked files."
+            exit 1
+          fi
+
+      - name: Secret scan with Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Audit locked runtime dependencies (pip-audit)
+        shell: bash
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project --output-file "${{ runner.temp }}/requirements.txt"
+          uvx pip-audit -r "${{ runner.temp }}/requirements.txt" --no-deps

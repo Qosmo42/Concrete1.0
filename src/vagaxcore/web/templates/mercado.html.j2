@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>VagaXcore | Mercado</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  {% include '_nav.html.j2' %}
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1>Mercado e Lacunas</h1>
+        <p class="subtitle">Panorama das {{ market.total }} vagas triadas ({{ market.recommended }} com Fit ≥ 75).</p>
+      </div>
+    </header>
+
+    <div class="two-col">
+      <section class="card">
+        <h2 style="margin-top:0">O que estudar (gaps mais pedidos)</h2>
+        {% if market.gaps %}
+          <p class="muted">Em ordem de quantas vagas pedem como requisito.{% if market.gaps | selectattr("optional") | list %} A parte clara da barra e o número depois do “+” são vagas que citam só como diferencial.{% endif %}</p>
+          {% for gap in market.gaps %}
+          <div class="bar-row">
+            <span>{{ gap.term }}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:{{ gap.pct }}%"></div>{% if gap.optional %}<div class="bar-fill bar-optional" style="width:{{ gap.optional_pct }}%"></div>{% endif %}</div>
+            <span class="bar-count">{{ gap.required }}{% if gap.optional %} <span title="Só como diferencial">+{{ gap.optional }}</span>{% endif %}</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          <p class="muted">Nenhum gap recorrente detectado ainda.</p>
+        {% endif %}
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0">Distribuição por trilha</h2>
+        {% if market.tracks %}
+          {% for tr in market.tracks %}
+          <div class="bar-row">
+            <span>{{ tr.label }}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:{{ tr.pct }}%;background:{{ tr.color }}"></div></div>
+            <span class="bar-count">{{ tr.count }}</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          <p class="muted">Sem dados de trilha ainda.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <div class="two-col">
+      <section class="card">
+        <h2 style="margin-top:0">Modalidade</h2>
+        {% for row in market.modality %}
+        <div class="bar-row">
+          <span>{{ row.label }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:{{ row.pct }}%;background:var(--info)"></div></div>
+          <span class="bar-count">{{ row.count }}</span>
+        </div>
+        {% else %}
+        <p class="muted">Sem dados de modalidade.</p>
+        {% endfor %}
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0">Faixas de Fit</h2>
+        {% for row in market.bands %}
+        <div class="bar-row">
+          <span>{{ row.label }}</span>
+          <div class="bar-track"><div class="bar-fill {{ row.cls }}" style="width:{{ row.pct }}%"></div></div>
+          <span class="bar-count">{{ row.count }}</span>
+        </div>
+        {% endfor %}
+      </section>
+    </div>
+
+    <div class="two-col">
+      <section class="card">
+        <h2 style="margin-top:0">Fontes coletadas</h2>
+        {% for row in market.sources %}
+        <div class="bar-row">
+          <span>{{ row.label }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:{{ row.pct }}%"></div></div>
+          <span class="bar-count">{{ row.count }}</span>
+        </div>
+        {% else %}
+        <p class="muted">Nenhuma fonte coletada ainda.</p>
+        {% endfor %}
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0">Descartes na triagem ({{ market.dropped_count }})</h2>
+        {% for row in market.drops %}
+        <div class="bar-row">
+          <span>{{ row.label }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:{{ row.pct }}%;background:var(--bad)"></div></div>
+          <span class="bar-count">{{ row.count }}</span>
+        </div>
+        {% else %}
+        <p class="muted">Nenhum descarte registrado.</p>
+        {% endfor %}
+      </section>
+    </div>
+
+    {% if health and health.sources %}
+    <section class="card">
+      <h2 style="margin-top:0">Saúde e cobertura por fonte</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fonte</th>
+              <th>Status</th>
+              <th>Vagas</th>
+              <th>Modalidade</th>
+              <th>Data verificada</th>
+              <th>Prazo</th>
+              <th>Descrição ≥200c</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for key, info in health.sources.items() %}
+            <tr>
+              <td>{{ key }}</td>
+              <td>{{ info.status }}</td>
+              <td>{{ info.count }}</td>
+              <td>{{ info.coverage.modality_pct }}%</td>
+              <td>{{ info.coverage.verified_date_pct }}%</td>
+              <td>{{ info.coverage.deadline_pct }}%</td>
+              <td>{{ info.coverage.description_pct }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if market.courses %}
+    <section class="card">
+      <h2 style="margin-top:0">Cursos gratuitos sugeridos</h2>
+      <ul>
+        {% for course in market.courses %}
+        <li>
+          <a href="{{ course.url }}" target="_blank" rel="noopener noreferrer">{{ course.title }}</a>
+          <span class="muted"> ({{ course.provider }})</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

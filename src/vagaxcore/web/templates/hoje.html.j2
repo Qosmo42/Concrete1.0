@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>VagaXcore | Hoje</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  {% include '_nav.html.j2' %}
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1>Hoje: prioridades de triagem</h1>
+        <p class="subtitle">
+          Perfil: <strong>{{ profile.display_name or 'Candidato(a)' }}</strong> ·
+          Modo: <strong>{% if seniority_mode == 'internship' %}Estágio{% elif seniority_mode == 'mid' %}Pleno{% elif seniority_mode == 'senior' %}Sênior{% else %}Formado / Júnior{% endif %}</strong> ·
+          Atualizado em {{ generated_at or 'sem coleta ainda' }}
+        </p>
+      </div>
+      <div class="header-actions">
+        {% if is_local_desktop %}
+        <button type="button" class="btn" id="btn-run-now">Buscar vagas agora</button>
+        {% endif %}
+        <a class="btn" href="/vagas?analisar=1">+ Analisar vaga</a>
+        <a class="btn btn-primary" href="/vagas">Explorar todas as vagas ({{ jobs_count }})</a>
+      </div>
+    </header>
+    <p id="run-status-msg" class="subtitle" role="status" aria-live="polite" hidden style="margin-bottom:14px"></p>
+
+    <div class="disclaimer">
+      <strong>Triagem transparente ATS-aware:</strong> o Fit (0–100) avalia a compatibilidade da <em>vaga para o seu perfil</em> com base em evidências locais. Ele <em>não</em> simula algoritmos proprietários de ATS nem funciona como score punitivo de candidatos. Sem auto-apply, sem spam.
+    </div>
+
+    <section id="update-banner" class="update-banner" hidden aria-live="polite"></section>
+
+    {% if health and health.alerts %}
+    <section class="alert-banner" aria-label="Alertas de saúde das fontes">
+      <strong>Alertas de coleta:</strong>
+      <ul>
+        {% for alert in health.alerts %}
+        <li>{{ alert.message }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="kpi-grid" aria-label="Resumo diário">
+      <div class="kpi">
+        <div class="kpi-value">{{ jobs_count }}</div>
+        <div class="kpi-label">Vagas ativas triadas</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-value">{{ top_jobs | selectattr('is_recommended') | list | length }}</div>
+        <div class="kpi-label">Entre as 25 do topo com Fit ≥ 75</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-value">{{ top_jobs | selectattr('freshness_date') | list | length }}</div>
+        <div class="kpi-label">Com data de publicação verificada</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-value">{{ (health.sources or {}) | length }}</div>
+        <div class="kpi-label">Fontes monitoradas</div>
+      </div>
+    </section>
+
+    {% if shortcuts %}
+    <section class="card" aria-label="Atalhos rápidos de busca">
+      <strong>Atalhos diretos de busca (abrem fora do VagaXcore)</strong>
+      <div class="shortcuts">
+        {% for s in shortcuts %}
+        <a class="btn btn-sm" href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.label }} ↗</a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section aria-label="Melhores vagas para revisar hoje">
+      {% if top_jobs %}
+        {% for job in top_jobs %}
+        <article class="card" data-job-id="{{ job.id }}">
+          <div class="job-card-head">
+            <div>
+              <h2 class="job-title">
+                {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.title }}</a>{% else %}{{ job.title }}{% endif %}
+              </h2>
+              <p class="job-company">{{ job.company or 'Empresa não informada' }} · {{ job.location or 'Local não informado' }}</p>
+            </div>
+            <span class="score-pill {% if job.score >= 75 %}s-high{% elif job.score >= 60 %}s-medium{% elif job.score >= 45 %}s-low{% else %}s-poor{% endif %}">
+              Fit {{ job.score }}
+            </span>
+          </div>
+          <div class="job-meta">
+            <span class="badge">{{ job.source }}</span>
+            <span class="badge badge-accent">{{ job.track_label }}</span>
+            <span class="badge">{{ job.modality_label }}</span>
+            {% if job.contract_label %}<span class="badge">{{ job.contract_label }}</span>{% endif %}
+            {% if job.multi_city_locations %}<span class="badge badge-accent" title="Também em: {{ job.multi_city_locations | join(', ') }}">+{{ job.multi_city_locations | length }} cidade(s)</span>{% endif %}
+            {% if job.talent_pool %}<span class="badge badge-warn">Banco de talentos</span>{% endif %}
+            {% if job.freshness_date %}<span class="badge badge-good">Publicada: {{ job.freshness_date }}</span>{% else %}<span class="badge">Data não verificada</span>{% endif %}
+            {% if job.deadline %}<span class="badge badge-warn">Prazo: {{ job.deadline }}</span>{% endif %}
+            {% for ib in job.info_badges or [] %}<span class="badge badge-info" title="{{ ib.detail }}">{{ ib.label }}</span>{% endfor %}
+            {% for sa in job.scope_alerts or [] %}<span class="badge badge-warn" title="{{ sa.detail }} ({{ sa.matches | join(', ') }})">⚠ {{ sa.label }}</span>{% endfor %}
+            {% for lbl in job.priority_labels %}<span class="badge badge-good">{{ lbl.label }}</span>{% endfor %}
+          </div>
+          {% if job.summary %}
+          <p class="job-summary">{{ job.summary }}</p>
+          {% endif %}
+          <div class="job-actions">
+            <button type="button" class="btn btn-sm" data-job-id="{{ job.id or '' }}" data-status="saved" data-title="{{ job.title or '' }}" data-company="{{ job.company or '' }}" data-url="{{ job.url or '' }}" onclick="setAppStatusFromBtn(this)">Salvar</button>
+            <button type="button" class="btn btn-sm" data-job-id="{{ job.id or '' }}" data-status="shortlisted" data-title="{{ job.title or '' }}" data-company="{{ job.company or '' }}" data-url="{{ job.url or '' }}" onclick="setAppStatusFromBtn(this)">Priorizar</button>
+            <button type="button" class="btn btn-sm btn-primary" data-job-id="{{ job.id or '' }}" data-status="applied" data-title="{{ job.title or '' }}" data-company="{{ job.company or '' }}" data-url="{{ job.url or '' }}" onclick="setAppStatusFromBtn(this)">Marcar candidatada</button>
+            <button type="button" class="btn btn-sm" data-job-id="{{ job.id or '' }}" data-status="archived" data-title="{{ job.title or '' }}" data-company="{{ job.company or '' }}" data-url="{{ job.url or '' }}" onclick="setAppStatusFromBtn(this)">Arquivar</button>
+            <a class="btn btn-sm" href="/vagas#job-{{ job.id }}">Ver raio-X</a>
+          </div>
+        </article>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state">
+          <p><strong>Nenhuma vaga triada ainda.</strong></p>
+          {% if is_local_desktop %}
+          <p>Clique no botão abaixo para buscar vagas nas fontes públicas configuradas (100% local, sem login).</p>
+          <p style="margin-top:12px"><button type="button" class="btn btn-primary" id="btn-run-empty">Buscar vagas agora</button></p>
+          {% else %}
+          <p>Execute <code>vxcore run</code> no terminal para coletar vagas nas fontes configuradas (100% local, sem login).</p>
+          {% endif %}
+        </div>
+      {% endif %}
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/job_priority.js"></script>
+  <script src="/static/deadline.js"></script>
+  <script src="/static/collect.js"></script>
+  <script>
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2600);
+    }
+    function setAppStatusFromBtn(btn) {
+      setAppStatus(btn.dataset.jobId, btn.dataset.status, btn.dataset.title, btn.dataset.company, btn.dataset.url);
+    }
+    async function setAppStatus(jobId, status, title, company, url) {
+      try {
+        const res = await fetch('/api/applications/' + encodeURIComponent(jobId), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status, title, company, url }),
+        });
+        if (!res.ok) throw new Error('Falha ao salvar');
+        showToast('Status atualizado para: ' + status);
+      } catch (err) {
+        showToast('Inicie o servidor (vxcore serve) para salvar alterações.');
+      }
+    }
+  </script>
+</body>
+</html>
