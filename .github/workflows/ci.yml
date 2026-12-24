@@ -1,0 +1,61 @@
+name: CI
+
+on:
+    push:
+        branches: [main, master]
+    pull_request:
+
+jobs:
+    check:
+        name: Syntax & Locale Checks
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "24"
+
+            - name: Check JavaScript syntax
+              run: |
+                  for file in index.js register-commands.js config.example.js $(find src -name '*.js'); do
+                    echo "Checking $file"
+                    node --check "$file"
+                  done
+
+            - name: Validate config.example.js
+              run: node -e "require('./config.example.js'); console.log('config.example.js OK');"
+
+            - name: Validate JSON locales & key parity
+              run: |
+                  node - << 'EOF'
+                  const fs = require('node:fs');
+
+                  const id = JSON.parse(fs.readFileSync('src/locales/id.json', 'utf8'));
+                  const en = JSON.parse(fs.readFileSync('src/locales/en.json', 'utf8'));
+
+                  function flattenKeys(obj, prefix = '') {
+                    return Object.entries(obj).flatMap(([key, val]) => {
+                      const path = prefix ? `${prefix}.${key}` : key;
+                      return val && typeof val === 'object' && !Array.isArray(val)
+                        ? flattenKeys(val, path)
+                        : [path];
+                    });
+                  }
+
+                  const idKeys = new Set(flattenKeys(id));
+                  const enKeys = new Set(flattenKeys(en));
+                  const missingInEn = [...idKeys].filter((k) => !enKeys.has(k));
+                  const missingInId = [...enKeys].filter((k) => !idKeys.has(k));
+
+                  if (missingInEn.length || missingInId.length) {
+                    if (missingInEn.length) console.error('Missing in en.json:', missingInEn);
+                    if (missingInId.length) console.error('Missing in id.json:', missingInId);
+                    process.exit(1);
+                  }
+
+                  console.log(`Locale parity OK (${idKeys.size} keys in id.json and en.json).`);
+                  EOF

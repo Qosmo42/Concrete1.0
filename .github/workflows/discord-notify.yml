@@ -1,0 +1,109 @@
+name: Notify Discord
+
+on:
+    push:
+        branches: ["main"]
+    workflow_run:
+        workflows: ["*"]
+        types: [completed]
+    release:
+        types: [published]
+    # Memungkinkan test notifikasi manual dari tab Actions tanpa commit/push
+    workflow_dispatch:
+        inputs:
+            test_event:
+                description: "Jenis notifikasi yang ingin dites"
+                required: true
+                type: choice
+                options:
+                    - push
+                    - workflow_run
+                    - release
+                default: push
+            test_message:
+                description: "Pesan test kustom (opsional)"
+                required: false
+                type: string
+                default: "test: manual Discord notification check"
+
+jobs:
+    notify:
+        # Cegah infinite loop: jangan kirim notifikasi untuk workflow ini sendiri
+        if: github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Notify Discord'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Send notification to Discord
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  TEST_EVENT: ${{ inputs.test_event }}
+                  TEST_MSG: ${{ inputs.test_message }}
+                  REPO: ${{ github.repository }}
+                  ACTOR: ${{ github.actor }}
+                  BRANCH: ${{ github.ref_name }}
+                  COMMIT_MSG: ${{ github.event.head_commit.message }}
+                  COMPARE_URL: ${{ github.event.compare }}
+                  WF_NAME: ${{ github.event.workflow_run.name }}
+                  WF_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+                  WF_URL: ${{ github.event.workflow_run.html_url }}
+                  REL_TAG: ${{ github.event.release.tag_name }}
+                  REL_NAME: ${{ github.event.release.name }}
+                  REL_BODY: ${{ github.event.release.body }}
+                  REL_URL: ${{ github.event.release.html_url }}
+                  REPO_URL: https://github.com/${{ github.repository }}
+                  WEBHOOK_PUSH: ${{ secrets.DISCORD_PUSH_WEBHOOK }}
+                  WEBHOOK_WF: ${{ secrets.DISCORD_WORKFLOW_WEBHOOK }}
+                  WEBHOOK_REL: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+              run: |
+                  TARGET_EVENT="$EVENT_NAME"
+
+                  # Jika dijalankan manual lewat workflow_dispatch, isi data contoh untuk test
+                  if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+                    TARGET_EVENT="${TEST_EVENT:-push}"
+                    COMMIT_MSG="${TEST_MSG:-test: manual Discord notification check}"
+                    COMPARE_URL="$REPO_URL"
+                    WF_NAME="Manual Test Workflow"
+                    WF_CONCLUSION="success"
+                    WF_URL="$REPO_URL/actions"
+                    REL_TAG="v0.0.0-test"
+                    REL_NAME="Test Release"
+                    REL_BODY="${TEST_MSG:-Manual test release notification.}"
+                    REL_URL="$REPO_URL/releases"
+                  fi
+
+                  if [ "$TARGET_EVENT" = "push" ]; then
+                    WEBHOOK_URL="$WEBHOOK_PUSH"
+                    PAYLOAD=$(jq -n \
+                      --arg title "New Push · $REPO ($BRANCH)" \
+                      --arg desc "$COMMIT_MSG" \
+                      --arg url "$COMPARE_URL" \
+                      --arg footer "by $ACTOR" \
+                      '{ embeds: [{ title: $title, description: $desc, url: $url, color: 3066993, footer: { text: $footer } }] }')
+
+                  elif [ "$TARGET_EVENT" = "workflow_run" ]; then
+                    WEBHOOK_URL="$WEBHOOK_WF"
+                    if [ "$WF_CONCLUSION" = "success" ]; then
+                      COLOR=3066993
+                    else
+                      COLOR=15158332
+                    fi
+                    PAYLOAD=$(jq -n \
+                      --arg title "Workflow: $WF_NAME ($WF_CONCLUSION)" \
+                      --arg desc "Repository: $REPO" \
+                      --arg url "$WF_URL" \
+                      --argjson color "$COLOR" \
+                      --arg footer "by $ACTOR" \
+                      '{ embeds: [{ title: $title, description: $desc, url: $url, color: $color, footer: { text: $footer } }] }')
+
+                  elif [ "$TARGET_EVENT" = "release" ]; then
+                    WEBHOOK_URL="$WEBHOOK_REL"
+                    PAYLOAD=$(jq -n \
+                      --arg title "Release $REL_TAG · $REL_NAME" \
+                      --arg desc "${REL_BODY:-New release published.}" \
+                      --arg url "$REL_URL" \
+                      --arg footer "by $ACTOR" \
+                      '{ embeds: [{ title: $title, description: $desc, url: $url, color: 3447003, footer: { text: $footer } }] }')
+                  fi
+
+                  curl -sfS -X POST "$WEBHOOK_URL" \
+                    -H "Content-Type: application/json" \
+                    -d "$PAYLOAD"
