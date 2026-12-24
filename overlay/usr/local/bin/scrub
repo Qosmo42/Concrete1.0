@@ -1,0 +1,2329 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""
+Scrub: Secure Erase Platform  -  bootable secure-erase + PDF certificate generator.
+
+Erase strategy (auto mode, first method that completes AND verifies wins):
+  NVMe : Sanitize (block erase) -> Sanitize (crypto erase)
+         -> Format NVM SES=2 (crypto) -> Format NVM SES=1 (user data erase)
+  SATA : ATA Security Erase (enhanced if the drive supports it)
+  last resort (any drive): full-device zero overwrite + full read-back verify
+         (NIST SP 800-88 "Clear" only - never reported as "Purge")
+
+Every run produces <base>.pdf and <base>.json (machine-readable record).
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import mmap
+import os
+import random
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import uuid
+from xml.sax.saxutils import escape as xesc
+
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover
+    ZoneInfo = None
+
+VERSION = "1.0.0"
+TOOL_NAME = "Scrub: Secure Erase Platform"
+LOCAL_REPORT_DIR = "/run/scrub/reports"
+DEST_MOUNT = "/mnt/reports"
+DEST_SUBDIR = "scrub-reports"
+ATA_PW = "scrub"
+SAMPLE_BLOCK = 4096
+SAMPLE_EDGE_BLOCKS = 1024          # first 4 MiB and last 4 MiB
+SAMPLE_RANDOM_BLOCKS = 4096        # plus 4096 random 4 KiB blocks
+IO_CHUNK = 8 * 1024 * 1024
+BOOT_MOUNTS = ("/cdrom", "/run/live/medium", "/lib/live/mount/medium")
+BOOT_LABELS = ("SCRUB", "SCRUBEFI")
+REPORT_LABEL = "WIPEREPORTS"
+EXIT_TO_SHELL = 10
+
+ENV = dict(os.environ, LC_ALL="C", LANG="C")
+
+# ---- erase standards ---------------------------------------------------------
+# kind: purge = needs a firmware-level erase;  clear = logical overwrite;  overwrite3 = 3-pass legacy overwrite
+STANDARDS = {
+    "nist-purge": {"short": "NIST 800-88 Purge", "kind": "purge", "name": "NIST SP 800-88 Rev.1 - Purge",
+                   "note": "Firmware-level erase (NVMe Sanitize / Format NVM secure erase, ATA Security Erase). "
+                           "The recommended standard for SSDs and the one most regulations accept."},
+    "pci-dss": {"short": "PCI DSS (via NIST Purge)", "kind": "purge",
+                "name": "PCI DSS secure data disposal - implemented as NIST SP 800-88 Rev.1 Purge",
+                "note": "PCI DSS (Req. 9.4.7 in v4.0, 9.8.2 in v3.2.1) requires cardholder data on media to be rendered "
+                        "unrecoverable but prescribes no wipe method. This applies NIST 800-88 Purge, the accepted way to "
+                        "meet it. Overwrite-only results do NOT satisfy it."},
+    "ieee-2883": {"short": "IEEE 2883-2022 Purge", "kind": "purge", "name": "IEEE 2883-2022 - Purge",
+                  "note": "IEEE Standard for Sanitizing Storage. Its Purge level for ATA/NVMe SSDs is the same firmware-level "
+                          "sanitize/secure-erase commands used for NIST Purge."},
+    "nist-clear": {"short": "NIST 800-88 Clear", "kind": "clear", "name": "NIST SP 800-88 Rev.1 - Clear",
+                   "note": "One logical overwrite pass (zeros) with full read-back verification. For lower-sensitivity data only; "
+                           "it is not Purge and cannot reach blocks the drive keeps hidden."},
+    "dod-3pass": {"short": "DoD 5220.22-M 3-pass (legacy)", "kind": "overwrite3", "name": "DoD 5220.22-M style 3-pass overwrite (legacy)",
+                  "note": "Legacy method: pass 1 zeros, pass 2 ones, pass 3 random, with read-back verification of the last pass. "
+                          "Designed for magnetic disks and no longer specified by current guidance; NOT recommended for SSDs."},
+}
+STD_ORDER = ["nist-purge", "pci-dss", "ieee-2883", "nist-clear", "dod-3pass"]
+OVERWRITE_PASSES = {"overwrite": ["zero"], "overwrite-dod3": ["zero", "ones", "random"]}
+OVERWRITE_LABELS = {"overwrite": "Full-device overwrite (1 pass, zeros) with full read-back verification",
+                    "overwrite-dod3": "3-pass overwrite (zeros, ones, random) with full read-back of final pass"}
+
+# ---- configuration ---------------------------------------------------------------
+CONFIG_NAME = "scrub-config.json"
+SAMPLE_SIZES = {"standard": 4096, "extended": 65536}
+DEFAULT_CFG = {"operator": "", "reference": "", "tzname": "UTC", "standard": "nist-purge", "hw_order": "auto",
+               "fallback": "overwrite", "sample": "standard", "ask_asset": "yes", "show_report": "yes", "after": "menu"}
+YESNO = [("yes", "Yes", ""), ("no", "No", "")]
+CHOICES = {
+    "standard": [(k, STANDARDS[k]["short"], STANDARDS[k]["note"]) for k in STD_ORDER],
+    "hw_order": [("auto", "Auto (block erase first)", "NVMe: Sanitize block erase, then crypto erase, then Format NVM. SATA: ATA Security Erase."),
+                 ("crypto-first", "Crypto erase first (faster)", "NVMe: Sanitize crypto erase first (seconds), then block erase, then Format NVM. "
+                                                                "Crypto erase destroys the drive's encryption key instead of erasing cells.")],
+    "fallback": [("overwrite", "Overwrite (Clear level only)", "If the drive has no usable hardware erase, overwrite it instead. The report states "
+                                                               "that a Purge-based standard was NOT met."),
+                 ("skip", "Skip drive (do not erase)", "If no hardware erase is possible the drive is left untouched and no erase is performed.")],
+    "sample": [("standard", "Standard (~5,600 blocks)", "Hash first 4 MiB, last 4 MiB and 4,096 random 4 KiB blocks before the erase, re-read afterwards."),
+               ("extended", "Extended (~66,000 blocks)", "Same as Standard with 65,536 random blocks. Takes longer on large or slow drives.")],
+    "ask_asset": [("yes", "Yes", "Prompt for an asset tag for each drive before the erase starts."),
+                  ("no", "No", "Never prompt for asset tags.")],
+    "show_report": [("yes", "Yes", "Show the complete report on screen after the erase, as well as saving the PDF."),
+                    ("no", "No", "Only show the result summary.")],
+    "after": [("menu", "Return to menu", "Stay in the tool after the erase finishes."),
+              ("poweroff", "Power off the computer", "Unmount the report stick and power off 15 seconds after the reports are shown.")],
+}
+FIELDS = [("operator", "Operator name", "text"), ("reference", "Organization / ticket / batch reference", "text"),
+          ("tzname", "Timezone (IANA, e.g. Europe/Stockholm)", "text"), ("standard", "Erase standard", "choice"),
+          ("hw_order", "Hardware erase order", "choice"), ("fallback", "If hardware erase is unavailable", "choice"),
+          ("sample", "Verification sample size", "choice"), ("ask_asset", "Ask for asset tag per drive", "choice"),
+          ("show_report", "Show full report on screen", "choice"), ("after", "After the erase finishes", "choice")]
+TEXT_HELP = {"operator": "Printed on every report.", "reference": "Printed on every report (ticket number, customer, disposal batch...).",
+             "tzname": "Used for the date and time on reports. Examples: UTC, Europe/Stockholm, America/New_York."}
+
+
+# ----------------------------------------------------------------------------
+# small helpers
+# ----------------------------------------------------------------------------
+def now_utc():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def iso(t):
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def get_tz(name):
+    if ZoneInfo is None:
+        return dt.timezone.utc
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        return dt.timezone.utc
+
+
+def fmt_local(t, tz):
+    return t.astimezone(tz).strftime("%Y-%m-%d %H:%M:%S %Z (UTC%z)")
+
+
+def fmt_elapsed(sec):
+    sec = int(sec)
+    return "%02d:%02d:%02d" % (sec // 3600, (sec % 3600) // 60, sec % 60)
+
+
+def human_bytes(n):
+    try:
+        n = float(n)
+    except Exception:
+        return "unknown"
+    for u in ("B", "KB", "MB", "GB", "TB", "PB"):
+        if n < 1000 or u == "PB":
+            return ("%d %s" % (n, u)) if u == "B" else ("%.1f %s" % (n, u))
+        n /= 1000.0
+
+
+def to_int(v, default=0):
+    try:
+        if isinstance(v, bool):
+            return int(v)
+        return int(v)
+    except Exception:
+        try:
+            return int(str(v), 0)
+        except Exception:
+            return default
+
+
+def truthy(v):
+    return v is True or str(v).lower() in ("1", "true", "yes")
+
+
+def parse_json(text):
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+def safe_name(s):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(s or "")).strip("_")[:40] or "unknown"
+
+
+def clip(s, n):
+    s = str(s)
+    return s if len(s) <= n else s[: n - 1] + "~"
+
+
+def run(cmd, log=None, timeout=None, input_text=None):
+    """Run a command, return (rc, stdout, stderr); optionally append to an audit log."""
+    t0 = time.time()
+    start = now_utc()
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
+                           timeout=timeout, input=input_text, env=ENV)
+        rc, out, err = p.returncode, p.stdout, p.stderr
+    except FileNotFoundError as e:
+        rc, out, err = 127, "", "command not found: %s" % e
+    except subprocess.TimeoutExpired as e:
+        rc = 124
+        out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = "timeout after %ss" % timeout
+    if log is not None:
+        log.append({"time": iso(start), "cmd": " ".join(cmd), "rc": rc,
+                    "seconds": round(time.time() - t0, 1),
+                    "output": (out + ("\n" + err if err.strip() else "")).strip()[:1500]})
+    return rc, out, err
+
+
+# ----------------------------------------------------------------------------
+# disk discovery
+# ----------------------------------------------------------------------------
+LSBLK_COLS = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,RM,VENDOR,REV,WWN,LOG-SEC,PHY-SEC,FSTYPE,LABEL,PARTTYPENAME,MOUNTPOINTS"
+
+
+def walk(node):
+    yield node
+    for c in node.get("children") or []:
+        yield from walk(c)
+
+
+def lsblk_tree():
+    rc, out, _ = run(["lsblk", "-J", "-b", "-o", LSBLK_COLS])
+    data = parse_json(out)
+    return (data or {}).get("blockdevices", [])
+
+
+def scan_disks():
+    disks = []
+    for n in lsblk_tree():
+        if n.get("type") != "disk":
+            continue
+        name = n.get("name") or ""
+        if name.startswith(("zram", "ram", "loop", "nbd", "md", "dm-", "fd", "sr")):
+            continue
+        size = to_int(n.get("size"))
+        mounts = [m for x in walk(n) for m in (x.get("mountpoints") or []) if m]
+        labels = [x.get("label") for x in walk(n) if x.get("label")]
+        is_boot = any(m in BOOT_MOUNTS for m in mounts) or any(l in BOOT_LABELS for l in labels)
+        tran = (n.get("tran") or "").lower()
+        if name.startswith("nvme"):
+            tran = "nvme"
+        rota = truthy(n.get("rota"))
+        parts = [{"name": x.get("name"), "size": to_int(x.get("size")), "fstype": x.get("fstype"),
+                  "label": x.get("label"), "parttype": x.get("parttypename")}
+                 for x in walk(n) if x is not n]
+        d = {"path": n.get("path") or "/dev/" + name, "name": name, "size": size,
+             "model": (n.get("model") or "").strip(), "serial": (n.get("serial") or "").strip(),
+             "tran": tran, "rota": rota, "removable": truthy(n.get("rm")),
+             "vendor": (n.get("vendor") or "").strip(), "rev": (n.get("rev") or "").strip(),
+             "wwn": (n.get("wwn") or "").strip(), "logsec": to_int(n.get("log-sec"), 512),
+             "physsec": to_int(n.get("phy-sec"), 512), "partitions": parts,
+             "mounts": mounts, "is_boot": is_boot}
+        d["blocked"] = ("BOOT MEDIA" if is_boot else
+                        "IN USE (mounted)" if mounts else
+                        "NO MEDIA" if size == 0 else "")
+        disks.append(d)
+    return disks
+
+
+def sysfs_attr(name, attr):
+    for base in ("/sys/block/%s/device/%s", "/sys/class/block/%s/device/%s"):
+        try:
+            with open(base % (name, attr)) as f:
+                return f.read().strip()
+        except Exception:
+            pass
+    return ""
+
+
+def read_dmi():
+    out = {}
+    for k in ("sys_vendor", "product_name", "product_version", "product_serial",
+              "board_vendor", "board_name", "board_serial", "bios_vendor", "bios_version", "bios_date"):
+        try:
+            with open("/sys/class/dmi/id/" + k) as f:
+                out[k] = f.read().strip()
+        except Exception:
+            out[k] = ""
+    return out
+
+
+# ----------------------------------------------------------------------------
+# identity / SMART
+# ----------------------------------------------------------------------------
+MAKE_BY_MODEL = [
+    (r"samsung|^MZ[A-Z0-9]{2}", "Samsung"), (r"crucial|^CT\d|micron|^MTFD|^MTF", "Crucial / Micron"),
+    (r"sandisk|^SD[A-Z]{3,}|^WDS|western digital|^WD|^WDC", "Western Digital / SanDisk"),
+    (r"kingston|^SA400|^SKC|^SNV|^SUV|^SV300", "Kingston"), (r"intel|^SSD(SC|PE|PF)", "Intel"),
+    (r"kioxia|^KXG|^KBG|^BG\d|^XG\d", "KIOXIA"), (r"toshiba|^THNS", "Toshiba"),
+    (r"hynix|^HFS|^HFM|^HFB", "SK hynix"), (r"seagate|^ST\d|^ZP\d|firecuda|barracuda", "Seagate"),
+    (r"adata|^SX\d{3}|^ASU\d|^AS\d{3}", "ADATA"), (r"corsair|^force", "Corsair"),
+    (r"sabrent|^rocket", "Sabrent"), (r"lexar", "Lexar"), (r"transcend|^TS\d", "Transcend"),
+    (r"patriot|^burst", "Patriot"), (r"^PNY|PNY ", "PNY"), (r"hgst|hitachi|^HTS|^HUS", "HGST / Hitachi"),
+    (r"lite-?on|^CV\d|^CA\d", "Lite-On"), (r"netac", "Netac"), (r"plextor", "Plextor"),
+    (r"OCZ", "OCZ"), (r"toshiba|^THN", "Toshiba"), (r"QEMU", "QEMU (virtual disk)"),
+]
+PCI_VENDORS = {0x144d: "Samsung", 0x15b7: "SanDisk / Western Digital", 0x1344: "Micron / Crucial",
+               0x8086: "Intel", 0x1c5c: "SK hynix", 0x1e0f: "KIOXIA", 0x1179: "Toshiba",
+               0x1987: "Phison", 0x2646: "Kingston", 0x1cc1: "ADATA", 0x126f: "Silicon Motion",
+               0x1b36: "Red Hat / QEMU (virtual)"}
+
+
+def infer_make(model, family, pci_vid):
+    notes = []
+    for rx, name in MAKE_BY_MODEL:
+        if re.search(rx, model or "", re.I):
+            notes.append((name, "inferred from model string"))
+            break
+    if not notes and family:
+        m = re.match(r"^([A-Za-z]+)", family)
+        if m:
+            notes.append((m.group(1), "from smartmontools drive database family '%s'" % family))
+    if pci_vid in PCI_VENDORS:
+        pv = PCI_VENDORS[pci_vid]
+        if not notes:
+            notes.append((pv, "NVMe PCI vendor ID 0x%04x" % pci_vid))
+        else:
+            notes[0] = (notes[0][0], notes[0][1] + "; NVMe PCI vendor ID 0x%04x = %s (controller vendor)" % (pci_vid, pv))
+    if notes:
+        return "%s (%s)" % notes[0]
+    return "Not reported by device (see model)"
+
+
+def parse_hdparm_security(text):
+    res = {"present": False, "supported": False, "enabled": None, "locked": None, "frozen": None,
+           "expired": None, "enhanced": False, "erase_min": None, "enh_erase_min": None}
+    lines = text.splitlines()
+    start = None
+    for i, l in enumerate(lines):
+        if re.match(r"^Security:\s*$", l):
+            start = i
+            break
+    if start is None:
+        return res
+    res["present"] = True
+    for l in lines[start + 1:]:
+        if l and not l[0].isspace():
+            break
+        s = l.strip()
+        m = re.match(r"^(not\s+)?(enabled|locked|frozen|expired)\b", s)
+        if m:
+            res[m.group(2)] = (m.group(1) is None)
+        if s == "supported":
+            res["supported"] = True
+        if re.match(r"^supported:\s*enhanced erase", s):
+            res["enhanced"] = True
+        m = re.search(r"(\d+)\s*min for SECURITY ERASE UNIT", s)
+        if m:
+            res["erase_min"] = int(m.group(1))
+        m = re.search(r"(\d+)\s*min for ENHANCED SECURITY ERASE UNIT", s)
+        if m:
+            res["enh_erase_min"] = int(m.group(1))
+    return res
+
+
+def wwn_string(w):
+    if isinstance(w, dict):
+        try:
+            return "%x %06x %09x" % (w.get("naa", 0), w.get("oui", 0), w.get("id", 0))
+        except Exception:
+            return json.dumps(w)
+    return str(w or "")
+
+
+class Job:
+    def __init__(self, disk, tz):
+        self.disk = dict(disk)
+        self.dev = disk["path"]
+        self.tz = tz
+        self.kind = "nvme" if disk["name"].startswith("nvme") else ("ata" if disk["tran"] in ("sata", "ata") else "other")
+        self.cmdlog = []
+        self.events = []
+        self.state = "queued"
+        self.progress = ""
+        self.ident = {}
+        self.smart_before = None
+        self.smart_before_text = ""
+        self.smart_after = None
+        self.smart_after_text = ""
+        self.smart_dtype = []
+        self.hdparm_text = ""
+        self.ata_sec = None
+        self.nvme_ctrl = None
+        self.nvme_ns = None
+        self.plan = []
+        self.notes = []
+        self.attempts = []
+        self.verification = None
+        self.result = None
+        self.asset_tag = ""
+        self.t_start = None
+        self.t_end = None
+        self.paths = {}
+        self.rec = None
+        self.std = "nist-purge"
+        self.sample_blocks = SAMPLE_RANDOM_BLOCKS
+        self.last_pass = None
+        self.cfg = None
+        self.lock = threading.Lock()
+
+    def ev(self, msg):
+        self.events.append({"time": iso(now_utc()), "event": msg})
+
+
+def gather(job, session):
+    """Collect identity, SMART and capability data (read-only)."""
+    d, dev, log = job.disk, job.dev, job.cmdlog
+    dtype = []
+    rc, out, _ = run(["smartctl", "-x", "-j"] + dtype + [dev], log)
+    sj = parse_json(out)
+    if (not sj or not (sj.get("model_name") or sj.get("serial_number"))) and job.kind != "nvme":
+        dtype = ["-d", "sat"]
+        rc2, out2, _ = run(["smartctl", "-x", "-j"] + dtype + [dev], log)
+        sj2 = parse_json(out2)
+        if sj2 and (sj2.get("model_name") or sj2.get("serial_number")):
+            sj = sj2
+        else:
+            dtype = []
+    job.smart_dtype = dtype
+    job.smart_before = sj
+    _, txt, err = run(["smartctl", "-x"] + dtype + [dev], log)
+    job.smart_before_text = txt if txt.strip() else err
+
+    if job.kind == "ata":
+        _, job.hdparm_text, _ = run(["hdparm", "-I", dev], log)
+        job.ata_sec = parse_hdparm_security(job.hdparm_text)
+    if job.kind == "nvme":
+        _, o, _ = run(["nvme", "id-ctrl", dev, "-o", "json"], log)
+        job.nvme_ctrl = parse_json(o)
+        _, o, _ = run(["nvme", "id-ns", dev, "-o", "json"], log)
+        job.nvme_ns = parse_json(o)
+
+    sj = sj or {}
+    model = sj.get("model_name") or d["model"] or sysfs_attr(d["name"], "model")
+    serial = sj.get("serial_number") or d["serial"] or sysfs_attr(d["name"], "serial")
+    fw = sj.get("firmware_version") or d["rev"] or sysfs_attr(d["name"], "firmware_rev")
+    if job.hdparm_text:
+        for key, rx in (("model", r"Model Number:\s*(.+)"), ("serial", r"Serial Number:\s*(.+)"),
+                        ("fw", r"Firmware Revision:\s*(.+)")):
+            m = re.search(rx, job.hdparm_text)
+            if m:
+                v = m.group(1).strip()
+                if key == "model" and not model: model = v
+                if key == "serial" and not serial: serial = v
+                if key == "fw" and not fw: fw = v
+    if job.nvme_ctrl:
+        model = model or str(job.nvme_ctrl.get("mn", "")).strip()
+        serial = serial or str(job.nvme_ctrl.get("sn", "")).strip()
+        fw = fw or str(job.nvme_ctrl.get("fr", "")).strip()
+    pci = to_int((sj.get("nvme_pci_vendor") or {}).get("id"), 0) or to_int((job.nvme_ctrl or {}).get("vid"), 0)
+    rot = sj.get("rotation_rate")
+    if job.kind == "nvme":
+        media = "NVMe SSD"
+    elif rot is not None and to_int(rot) > 0:
+        media = "HDD (%d rpm)" % to_int(rot)
+    elif rot == 0 or (isinstance(rot, int) and rot == 0):
+        media = "SSD"
+    else:
+        media = "HDD" if d["rota"] else "SSD"
+    if "ssd" in media.lower() and sj.get("rotation_rate") is None and d["rota"]:
+        media = "HDD"
+    size = to_int((sj.get("user_capacity") or {}).get("bytes")) or d["size"]
+    iface = {"nvme": "NVMe (PCIe)", "sata": "SATA", "ata": "ATA", "usb": "USB-attached"}.get(d["tran"], d["tran"] or "unknown")
+    job.ident = {
+        "device_node": dev, "make": infer_make(model, sj.get("model_family", ""), pci),
+        "model": model or "UNKNOWN", "model_family": sj.get("model_family", ""),
+        "serial": serial or "UNKNOWN", "firmware": fw or "UNKNOWN",
+        "wwn": wwn_string(sj.get("wwn")) or d["wwn"], "media_type": media, "interface": iface,
+        "capacity_bytes": size, "capacity_human": human_bytes(size),
+        "logical_sector": to_int(sj.get("logical_block_size")) or d["logsec"],
+        "physical_sector": to_int(sj.get("physical_block_size")) or d["physsec"],
+        "form_factor": (sj.get("form_factor") or {}).get("name", ""),
+        "ata_version": (sj.get("ata_version") or {}).get("string", ""),
+        "nvme_version": (sj.get("nvme_version") or {}).get("string", ""),
+        "smartctl_device_type": " ".join(dtype) or "auto",
+    }
+    job.disk["size"] = size
+    job.smart_before_overview = smart_overview(sj)
+
+
+def smart_overview(sj):
+    items = []
+    if not sj:
+        return items
+    st = sj.get("smart_status") or {}
+    if "passed" in st:
+        items.append(("SMART overall health", "PASSED" if st["passed"] else "FAILED"))
+    pot = (sj.get("power_on_time") or {}).get("hours")
+    if pot is not None:
+        items.append(("Power-on hours", "%s h (~%.1f days)" % (format(pot, ","), pot / 24.0)))
+    if sj.get("power_cycle_count") is not None:
+        items.append(("Power cycle count", format(sj["power_cycle_count"], ",")))
+    t = (sj.get("temperature") or {}).get("current")
+    if t is not None:
+        items.append(("Temperature", "%s C" % t))
+    nv = sj.get("nvme_smart_health_information_log")
+    if nv:
+        for k, label in (("critical_warning", "Critical warning flags"), ("available_spare", "Available spare (%)"),
+                         ("available_spare_threshold", "Available spare threshold (%)"),
+                         ("percentage_used", "Percentage used (endurance)"),
+                         ("media_errors", "Media and data integrity errors"),
+                         ("num_err_log_entries", "Error log entries"),
+                         ("unsafe_shutdowns", "Unsafe shutdowns")):
+            if k in nv:
+                items.append((label, format(nv[k], ",") if isinstance(nv[k], int) else str(nv[k])))
+        for k, label in (("data_units_written", "Data written"), ("data_units_read", "Data read")):
+            if k in nv:
+                items.append((label, "%s data units (~%s)" % (format(nv[k], ","), human_bytes(nv[k] * 512000))))
+    table = (sj.get("ata_smart_attributes") or {}).get("table") or []
+    byid = {a.get("id"): a for a in table}
+    wanted = [(5, "Reallocated sector count"), (197, "Current pending sector count"),
+              (198, "Offline uncorrectable sectors"), (187, "Reported uncorrectable errors"),
+              (241, "Total LBAs written"), (242, "Total LBAs read")]
+    for i, label in wanted:
+        if i in byid:
+            items.append((label, str((byid[i].get("raw") or {}).get("string", (byid[i].get("raw") or {}).get("value", "")))))
+    for a in table:
+        if re.search(r"wear|life|percent.*(used|life)|media_wearout|remain", a.get("name", ""), re.I):
+            items.append(("%s (id %s)" % (a.get("name"), a.get("id")),
+                          "normalized value %s (worst %s, threshold %s)" % (a.get("value"), a.get("worst"), a.get("thresh"))))
+            break
+    return items
+
+
+def smart_table(sj):
+    """Return (kind, header, rows) for full SMART attribute / health table."""
+    if not sj:
+        return None, [], []
+    if sj.get("nvme_smart_health_information_log"):
+        nv = sj["nvme_smart_health_information_log"]
+        rows = []
+        for k, v in nv.items():
+            if isinstance(v, list):
+                v = ", ".join(str(x) for x in v)
+            rows.append([k, str(v)])
+        return "nvme", ["NVMe SMART / Health Information Log field", "Value"], rows
+    table = (sj.get("ata_smart_attributes") or {}).get("table")
+    if table:
+        rows = [[str(a.get("id")), str(a.get("name")), str(a.get("value")), str(a.get("worst")),
+                 str(a.get("thresh")), str((a.get("flags") or {}).get("string", "")),
+                 str((a.get("raw") or {}).get("string", (a.get("raw") or {}).get("value", ""))),
+                 str(a.get("when_failed", ""))] for a in table]
+        return "ata", ["ID", "Attribute", "Value", "Worst", "Thresh", "Flags", "Raw", "Failed"], rows
+    return None, [], []
+
+
+# ----------------------------------------------------------------------------
+# erase planning
+# ----------------------------------------------------------------------------
+def nvme_lbaf_index(ns):
+    """Current LBA format index from id-ns FLBAS (bits 3:0 + bits 6:5 as upper bits)."""
+    fl = to_int((ns or {}).get("flbas"), 0)
+    return (fl & 0x0F) | (((fl >> 5) & 0x03) << 4)
+
+
+def hardware_methods(job, cfg, scan):
+    methods = []
+    if job.kind == "nvme" and job.nvme_ctrl:
+        sc = to_int(job.nvme_ctrl.get("sanicap"))
+        fna = to_int(job.nvme_ctrl.get("fna"))
+        oacs = to_int(job.nvme_ctrl.get("oacs"))
+        siblings = [x for x in scan if x["serial"] and x["serial"] == job.disk["serial"]
+                    and x["path"] != job.dev and x["name"].startswith("nvme")]
+        if siblings:
+            job.notes.append("Controller has other namespaces (%s): Sanitize (controller-wide) is not used, "
+                             "Format NVM (per-namespace) is used instead." % ", ".join(s["path"] for s in siblings))
+            sc = 0
+        san = []
+        if sc & 0b10:
+            san.append(("nvme-sanitize-block", "NVMe Sanitize - Block Erase", "PURGE"))
+        if sc & 0b01:
+            san.append(("nvme-sanitize-crypto", "NVMe Sanitize - Cryptographic Erase", "PURGE"))
+        if cfg.get("hw_order") == "crypto-first":
+            san.reverse()
+        methods += san
+        if oacs & 0b10:
+            if fna & 0b100:
+                methods.append(("nvme-format-ses2", "NVMe Format NVM - Cryptographic Erase (SES=2)", "PURGE"))
+            methods.append(("nvme-format-ses1", "NVMe Format NVM - User Data Erase (SES=1)", "PURGE"))
+    elif job.kind == "ata" and job.ata_sec and job.ata_sec["supported"]:
+        if job.ata_sec["frozen"]:
+            job.notes.append("Drive security state is FROZEN by firmware/BIOS: ATA Security Erase unavailable.")
+        elif job.ata_sec["locked"] or job.ata_sec["enabled"]:
+            job.notes.append("ATA security is already ENABLED with an unknown password: hardware erase unavailable.")
+        elif job.ata_sec["enhanced"]:
+            methods.append(("ata-enhanced", "ATA Enhanced Security Erase", "PURGE"))
+        else:
+            methods.append(("ata-normal", "ATA Security Erase", "PURGE"))
+    elif job.kind == "ata":
+        job.notes.append("Drive does not report ATA Security feature set support.")
+    else:
+        job.notes.append("Interface '%s': no hardware erase command is issued." % (job.disk["tran"] or "unknown"))
+    return methods
+
+
+def plan_methods(job, cfg, scan):
+    std = STANDARDS[job.std]
+    job.notes = []
+    methods = []
+    if std["kind"] == "purge":
+        hw = hardware_methods(job, cfg, scan)
+        methods += hw
+        if cfg.get("fallback") == "overwrite":
+            methods.append(("overwrite", OVERWRITE_LABELS["overwrite"], "CLEAR"))
+            if not hw:
+                job.notes.append("%s cannot be met on this drive: overwrite fallback is Clear level only "
+                                 "(the report will say the standard was NOT met)." % std["short"])
+        elif not hw:
+            job.notes.append("No hardware erase available and the fallback is disabled: this drive will be SKIPPED.")
+    elif std["kind"] == "clear":
+        methods.append(("overwrite", OVERWRITE_LABELS["overwrite"], "CLEAR"))
+    else:
+        methods.append(("overwrite-dod3", OVERWRITE_LABELS["overwrite-dod3"], "CLEAR"))
+        if "HDD" not in job.ident.get("media_type", ""):
+            job.notes.append("%s is designed for magnetic disks. Overwriting flash cannot reach remapped/over-provisioned "
+                             "blocks; NIST Purge is recommended for SSDs." % std["short"])
+    job.plan = methods
+
+
+# ----------------------------------------------------------------------------
+# I/O primitives (O_DIRECT so verification never reads stale page cache)
+# ----------------------------------------------------------------------------
+def open_direct(dev, write=False):
+    flags = (os.O_RDWR if write else os.O_RDONLY) | getattr(os, "O_DIRECT", 0)
+    return os.open(dev, flags)
+
+
+def pread_full(fd, mv, off):
+    n = 0
+    while n < len(mv):
+        r = os.preadv(fd, [mv[n:]], off + n)
+        if r <= 0:
+            raise OSError("short read at offset %d" % (off + n))
+        n += r
+    return n
+
+
+def is_blank(b):
+    return b.count(0) == len(b) or b.count(255) == len(b)
+
+
+def take_samples(dev, size, nrand=SAMPLE_RANDOM_BLOCKS):
+    """Hash edge blocks + random blocks. Returns {offset: (digest, blank)} and read-error count."""
+    nblocks = size // SAMPLE_BLOCK
+    offs = set(range(min(SAMPLE_EDGE_BLOCKS, nblocks)))
+    offs |= set(range(max(0, nblocks - SAMPLE_EDGE_BLOCKS), nblocks))
+    rnd = random.SystemRandom()
+    if nblocks > 0:
+        offs |= set(rnd.sample(range(nblocks), min(nrand, nblocks)))
+    fd = open_direct(dev)
+    buf = mmap.mmap(-1, SAMPLE_BLOCK)
+    mv = memoryview(buf)
+    samples, errors = {}, 0
+    try:
+        for b in sorted(offs):
+            try:
+                pread_full(fd, mv, b * SAMPLE_BLOCK)
+                data = bytes(buf)
+                samples[b] = (hashlib.sha256(data).digest()[:16], is_blank(data))
+            except OSError:
+                errors += 1
+    finally:
+        mv.release()
+        os.close(fd)
+        buf.close()
+    return samples, errors
+
+
+def compare_samples(dev, before):
+    fd = open_direct(dev)
+    buf = mmap.mmap(-1, SAMPLE_BLOCK)
+    mv = memoryview(buf)
+    res = {"sampled_blocks": len(before), "blocks_with_data_before": 0, "retained_unchanged": 0,
+           "changed": 0, "read_errors_after": 0, "blank_after": 0}
+    try:
+        for b, (dig, blank) in sorted(before.items()):
+            if blank:
+                continue
+            res["blocks_with_data_before"] += 1
+            try:
+                pread_full(fd, mv, b * SAMPLE_BLOCK)
+                data = bytes(buf)
+            except OSError:
+                res["read_errors_after"] += 1
+                continue
+            if hashlib.sha256(data).digest()[:16] == dig:
+                res["retained_unchanged"] += 1
+            else:
+                res["changed"] += 1
+            if is_blank(data):
+                res["blank_after"] += 1
+    finally:
+        mv.release()
+        os.close(fd)
+        buf.close()
+    return res
+
+
+def signature_check(job):
+    dev = job.dev
+    run(["blockdev", "--flushbufs", dev], job.cmdlog)
+    run(["blockdev", "--rereadpt", dev], job.cmdlog)
+    try:
+        with open("/proc/sys/vm/drop_caches", "w") as f:
+            f.write("3\n")
+    except Exception:
+        pass
+    rc, out, err = run(["wipefs", "--no-act", "--json", dev], job.cmdlog)
+    sigs = None
+    j = parse_json(out)
+    if isinstance(j, dict):
+        sigs = j.get("signatures", [])
+    elif rc == 0 and not out.strip():
+        sigs = []
+    return sigs, rc
+
+
+def overwrite_pass(job, size, pattern, seed, label):
+    """One full-device pass. pattern: zero | ones | random (random is reproducible from seed for verification)."""
+    fd = open_direct(job.dev, write=True)
+    buf = mmap.mmap(-1, IO_CHUNK)           # page aligned, zero-filled
+    mv = memoryview(buf)
+    rng = random.Random(seed) if pattern == "random" else None
+    if pattern == "ones":
+        buf[:] = b"\xff" * IO_CHUNK
+    t0, last, off = time.time(), 0, 0
+    try:
+        while off < size:
+            n = min(IO_CHUNK, size - off)
+            if rng is not None:
+                buf[:n] = rng.randbytes(n)
+            done = 0
+            while done < n:
+                w = os.pwritev(fd, [mv[done:n]], off + done)
+                if w <= 0:
+                    raise OSError("short write at offset %d" % (off + done))
+                done += w
+            off += n
+            if time.time() - last > 0.5:
+                last = time.time()
+                job.progress = "%s %5.1f%%  %4.0f MB/s" % (label, 100.0 * off / size, off / 1e6 / max(1e-3, last - t0))
+        os.fsync(fd)
+    finally:
+        mv.release()
+        os.close(fd)
+        buf.close()
+
+
+def verify_pattern_full(job, size, pattern, seed):
+    fd = open_direct(job.dev)
+    buf = mmap.mmap(-1, IO_CHUNK)
+    mv = memoryview(buf)
+    rng = random.Random(seed) if pattern == "random" else None
+    fixed = (b"\xff" if pattern == "ones" else b"\x00") * IO_CHUNK if rng is None else None
+    bad, first_bad, errors, off = 0, None, 0, 0
+    t0, last = time.time(), 0
+    try:
+        while off < size:
+            n = min(IO_CHUNK, size - off)
+            expect = fixed[:n] if fixed is not None else rng.randbytes(n)
+            try:
+                pread_full(fd, mv[:n], off)
+                if buf[:n] != expect:
+                    bad += 1
+                    first_bad = off if first_bad is None else first_bad
+            except OSError:
+                errors += 1
+            off += n
+            if time.time() - last > 0.5:
+                last = time.time()
+                job.progress = "Verify   %5.1f%%  %4.0f MB/s" % (100.0 * off / size, off / 1e6 / max(1e-3, last - t0))
+    finally:
+        mv.release()
+        os.close(fd)
+        buf.close()
+    return {"bytes_checked": size, "mismatched_chunks": bad, "first_bad_offset": first_bad, "read_errors": errors}
+
+
+def run_live(job, cmd, label, timeout=None):
+    """Run a (possibly very long) command, updating job.progress with elapsed time."""
+    t0, start = time.time(), now_utc()
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env=ENV)
+    except FileNotFoundError as e:
+        job.cmdlog.append({"time": iso(start), "cmd": " ".join(cmd), "rc": 127, "seconds": 0, "output": str(e)})
+        return 127, "", str(e)
+    while True:
+        try:
+            out, err = p.communicate(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            job.progress = "%s  elapsed %s" % (label, fmt_elapsed(time.time() - t0))
+            if timeout and time.time() - t0 > timeout:
+                p.kill()
+                out, err = p.communicate()
+                err += "\nkilled after timeout"
+                break
+    rc = p.returncode
+    job.cmdlog.append({"time": iso(start), "cmd": " ".join(cmd), "rc": rc, "seconds": round(time.time() - t0, 1),
+                       "output": (out + ("\n" + err if err.strip() else "")).strip()[:1500]})
+    return rc, out, err
+
+
+# ----------------------------------------------------------------------------
+# erase methods.  Each returns (ok, detail)
+# ----------------------------------------------------------------------------
+def m_nvme_sanitize(job, action, label):
+    dev = job.dev
+    run(["nvme", "sanitize-log", dev, "-o", "json"], job.cmdlog)
+    rc, out, err = run_live(job, ["nvme", "sanitize", dev, "--sanact=%d" % action], label)
+    if rc != 0:
+        return False, "sanitize command rejected (rc=%d): %s" % (rc, (err or out).strip()[:300])
+    t0 = time.time()
+    while True:
+        time.sleep(3)
+        rc, out, err = run(["nvme", "sanitize-log", dev, "-o", "json"], None)
+        j = parse_json(out)
+        if not isinstance(j, dict):
+            if time.time() - t0 > 120 and rc != 0:
+                return False, "cannot read sanitize log: %s" % (err or out).strip()[:200]
+            job.progress = "%s  elapsed %s" % (label, fmt_elapsed(time.time() - t0))
+            continue
+        sstat = to_int(j.get("sstat", j.get("sanitize_status")))
+        sprog = to_int(j.get("sprog", j.get("sanitize_progress")))
+        state = sstat & 7
+        if state == 2:
+            job.progress = "%s  %.0f%%  elapsed %s" % (label, 100.0 * sprog / 65536.0, fmt_elapsed(time.time() - t0))
+            continue
+        job.cmdlog.append({"time": iso(now_utc()), "cmd": "nvme sanitize-log %s -o json (final)" % dev, "rc": rc,
+                           "seconds": 0, "output": out.strip()[:800]})
+        if state in (1, 4):
+            return True, "sanitize completed successfully (SSTAT=0x%x)" % sstat
+        if state == 3:
+            return False, "controller reported sanitize FAILED (SSTAT=0x%x)" % sstat
+        return False, "unexpected sanitize state SSTAT=0x%x" % sstat
+
+
+def m_nvme_format(job, ses, label):
+    ns = job.nvme_ns
+    if not ns:
+        return False, "cannot read namespace identify data"
+    lbaf = nvme_lbaf_index(ns)
+    rc, out, err = run_live(job, ["nvme", "format", job.dev, "--ses=%d" % ses, "--lbaf=%d" % lbaf, "--force"], label)
+    if rc != 0:
+        return False, "format command failed (rc=%d): %s" % (rc, (err or out).strip()[:300])
+    time.sleep(2)
+    return True, "format NVM completed (SES=%d, LBAF=%d retained)" % (ses, lbaf)
+
+
+def m_ata_security(job, enhanced, label):
+    dev = job.dev
+    rc, out, _ = run(["hdparm", "-I", dev], job.cmdlog)
+    sec = parse_hdparm_security(out)
+    if not sec["supported"]:
+        return False, "drive does not report ATA Security support"
+    if sec["frozen"]:
+        return False, "drive is FROZEN"
+    if sec["enabled"] or sec["locked"]:
+        return False, "ATA security already enabled with unknown password"
+    rc, o, e = run(["hdparm", "--user-master", "u", "--security-set-pass", ATA_PW, dev], job.cmdlog)
+    if rc != 0:
+        return False, "could not set temporary ATA password (rc=%d): %s" % (rc, (e or o).strip()[:200])
+    ok, detail = False, ""
+    try:
+        flag = "--security-erase-enhanced" if enhanced else "--security-erase"
+        rc, o, e = run_live(job, ["hdparm", "--user-master", "u", flag, ATA_PW, dev], label)
+        _, o2, _ = run(["hdparm", "-I", dev], job.cmdlog)
+        after = parse_hdparm_security(o2)
+        if rc == 0 and after["enabled"] is False:
+            ok, detail = True, "ATA %s completed; drive security returned to 'not enabled'" % ("enhanced erase" if enhanced else "erase")
+        else:
+            detail = "erase command failed (rc=%d, security enabled afterwards=%s): %s" % (rc, after["enabled"], (e or o).strip()[:200])
+    finally:
+        _, o3, _ = run(["hdparm", "-I", dev], job.cmdlog)
+        if parse_hdparm_security(o3)["enabled"]:
+            run(["hdparm", "--user-master", "u", "--security-disable", ATA_PW, dev], job.cmdlog)
+            job.ev("temporary ATA password removed from drive after failed erase")
+    return ok, detail
+
+
+def m_overwrite(job, label, key):
+    size = job.disk["size"]
+    passes = OVERWRITE_PASSES[key]
+    try:
+        for i, pat in enumerate(passes, 1):
+            seed = int.from_bytes(os.urandom(16), "big")
+            overwrite_pass(job, size, pat, seed, "Pass %d/%d (%s)" % (i, len(passes), pat))
+            job.last_pass = (pat, seed)
+            job.ev("overwrite pass %d/%d (%s) written" % (i, len(passes), pat))
+    except OSError as e:
+        return False, "overwrite failed: %s" % e
+    run(["blockdev", "--flushbufs", job.dev], job.cmdlog)
+    return True, "wrote %d pass(es) (%s) over %s" % (len(passes), ", ".join(passes), human_bytes(size))
+
+
+def execute_method(job, key, label):
+    if key == "nvme-sanitize-block":
+        return m_nvme_sanitize(job, 2, label)
+    if key == "nvme-sanitize-crypto":
+        return m_nvme_sanitize(job, 4, label)
+    if key == "nvme-format-ses2":
+        return m_nvme_format(job, 2, label)
+    if key == "nvme-format-ses1":
+        return m_nvme_format(job, 1, label)
+    if key == "ata-enhanced":
+        return m_ata_security(job, True, label)
+    if key == "ata-normal":
+        return m_ata_security(job, False, label)
+    if key.startswith("overwrite"):
+        return m_overwrite(job, label, key)
+    return False, "unknown method"
+
+
+# ----------------------------------------------------------------------------
+# job thread
+# ----------------------------------------------------------------------------
+def run_job(job, session):
+    job.t_start = now_utc()
+    size = job.disk["size"]
+    try:
+        job.ev("erase job started on %s" % job.dev)
+        job.state = "sampling"
+        job.progress = "Reading pre-erase verification samples"
+        before, before_err = take_samples(job.dev, size, job.sample_blocks)
+        sigs_before, _ = signature_check(job)
+        job.sigs_before = sigs_before
+        job.ev("pre-erase samples: %d blocks read, %d non-blank, %d read errors; signatures: %s" % (
+            len(before), sum(1 for v in before.values() if not v[1]), before_err,
+            json.dumps(sigs_before) if sigs_before else "none"))
+        final = None
+        for key, label, klass in job.plan:
+            att = {"method": key, "label": label, "class": klass, "started": iso(now_utc())}
+            job.attempts.append(att)
+            job.state = "erasing"
+            job.progress = label
+            job.ev("starting: %s" % label)
+            ok, detail = execute_method(job, key, label)
+            att["ok"], att["detail"], att["ended"] = ok, detail, iso(now_utc())
+            job.ev("%s -> %s (%s)" % (label, "command OK" if ok else "FAILED", detail))
+            if not ok:
+                continue
+            job.state = "verifying"
+            job.progress = "Verifying"
+            ver = verify(job, key, klass, before, before_err, size)
+            att["verification"] = ver["verdict"]
+            job.verification = ver
+            job.ev("verification: %s" % ver["verdict"])
+            if ver["passed"]:
+                final = (key, label, klass, ver)
+                break
+        job.state = "reporting"
+        job.progress = "Collecting post-erase SMART and writing report"
+        post_smart(job)
+        job.t_end = now_utc()
+        job.result = classify(job, final)
+    except Exception as e:  # always produce a report documenting the failure
+        job.ev("INTERNAL ERROR: %s" % e)
+        job.cmdlog.append({"time": iso(now_utc()), "cmd": "(internal)", "rc": 1, "seconds": 0,
+                           "output": traceback.format_exc()[-1200:]})
+        job.t_end = now_utc()
+        job.result = {"status": "FAILED", "headline": "ERASE FAILED - internal error: %s" % e,
+                      "nist": "None", "detail": "The tool stopped with an internal error; drive must be treated as NOT erased."}
+    try:
+        write_report(job, session)
+    except Exception as e:
+        job.ev("REPORT ERROR: %s" % e)
+        job.cmdlog.append({"time": iso(now_utc()), "cmd": "(report)", "rc": 1, "seconds": 0,
+                           "output": traceback.format_exc()[-1500:]})
+    job.state = "DONE" if job.result["status"].startswith("SUCCESS") else "FAILED"
+    job.progress = job.result["headline"]
+
+
+def verify(job, key, klass, before, before_err, size):
+    ver = {"method": "", "passed": False, "verdict": "", "details": {}}
+    sigs, _ = signature_check(job)
+    ver["details"]["signatures_after"] = sigs
+    if key.startswith("overwrite"):
+        pat, seed = job.last_pass
+        r = verify_pattern_full(job, size, pat, seed)
+        ver["method"] = "Full read-back of every byte; all bytes must equal the final overwrite pass (%s)" % pat
+        ver["details"].update(r)
+        ver["passed"] = (r["mismatched_chunks"] == 0 and r["read_errors"] == 0 and not sigs and sigs is not None)
+        ver["verdict"] = ("PASS - 100%% of %s read back identical to the final pass (%s)" % (human_bytes(size), pat)) if ver["passed"] else \
+            "FAIL - %d mismatching chunk(s), %d read error(s), signatures=%s" % (r["mismatched_chunks"], r["read_errors"], sigs)
+        return ver
+    r = compare_samples(job.dev, before)
+    r["read_errors_before"] = before_err
+    ver["method"] = ("Statistical: %d blocks (first 4 MiB, last 4 MiB, %d random 4 KiB blocks) hashed before erase and "
+                     "re-read with O_DIRECT after erase; no block that held data may be unchanged. "
+                     "Partition-table/filesystem signature scan (wipefs) must be clean." % (len(before), job.sample_blocks))
+    ver["details"].update(r)
+    sig_ok = (sigs is not None and len(sigs) == 0)
+    if r["retained_unchanged"] > 0 or not sig_ok:
+        ver["verdict"] = "FAIL - %d sampled block(s) unchanged, signatures after erase: %s" % (
+            r["retained_unchanged"], json.dumps(sigs) if sigs else ("none" if sigs is not None else "scan failed"))
+    elif r["blocks_with_data_before"] == 0:
+        ver["passed"] = True
+        ver["verdict"] = "PASS (limited) - erase command succeeded; all sampled blocks were already blank before erase"
+    else:
+        ver["passed"] = True
+        ver["verdict"] = "PASS - 0 of %d sampled data blocks retained; no partition/filesystem signatures remain" % r["blocks_with_data_before"]
+    return ver
+
+
+def post_smart(job):
+    dev = job.dev
+    _, out, _ = run(["smartctl", "-a", "-j"] + job.smart_dtype + [dev], job.cmdlog)
+    job.smart_after = parse_json(out)
+    _, txt, err = run(["smartctl", "-a"] + job.smart_dtype + [dev], job.cmdlog)
+    job.smart_after_text = txt if txt.strip() else err
+
+
+def classify(job, final):
+    std = STANDARDS[job.std]
+    base = {"standard_id": job.std, "standard": std["name"]}
+    if final is None:
+        tried = "; ".join("%s: %s" % (a["label"], a.get("detail", "")) for a in job.attempts) or "no method could be attempted"
+        base.update({"status": "FAILED", "standard_met": False,
+                     "headline": "ERASE FAILED - drive must be treated as NOT erased",
+                     "nist": "None", "detail": tried})
+        return base
+    key, label, klass, ver = final
+    limited = "limited" in ver["verdict"]
+    if std["kind"] == "purge":
+        met = klass == "PURGE"
+    elif std["kind"] == "clear":
+        met = True
+    else:
+        met = key == "overwrite-dod3"
+    base["standard_met"] = met
+    if klass == "PURGE":
+        base.update({"status": "SUCCESS_PURGE",
+                     "headline": "ERASE SUCCESSFUL - %s met%s" % (std["short"], " (limited verification)" if limited else ", verified"),
+                     "nist": "NIST SP 800-88 Rev.1 - PURGE (firmware-level sanitization)",
+                     "detail": "Method: %s. %s" % (label, ver["verdict"])})
+        return base
+    caveat = ("SSD wear-levelling/over-provisioning may retain data in blocks that are not host-addressable; "
+              "for high-sensitivity data use a drive with hardware erase support or physically destroy the drive.")
+    base.update({"status": "SUCCESS_CLEAR",
+                 "headline": ("ERASE SUCCESSFUL - %s met, verified" % std["short"]) if met else
+                             "COMPLETED - OVERWRITE ONLY: requested standard (%s) NOT met" % std["short"],
+                 "nist": "NIST SP 800-88 Rev.1 - CLEAR (logical overwrite). No hardware secure-erase command was used.",
+                 "detail": "Method: %s. %s. %s" % (label, ver["verdict"], caveat)})
+    return base
+
+
+# ----------------------------------------------------------------------------
+# report (JSON record + PDF)
+# ----------------------------------------------------------------------------
+def build_record(job, session):
+    rec = {
+        "report_id": str(uuid.uuid4()),
+        "tool": {"name": TOOL_NAME, "version": VERSION},
+        "operator": session["operator"], "organization_reference": session["reference"], "asset_tag": job.asset_tag,
+        "clock": {"start_utc": iso(job.t_start), "end_utc": iso(job.t_end),
+                  "start_local": fmt_local(job.t_start, job.tz), "end_local": fmt_local(job.t_end, job.tz),
+                  "timezone": session["tzname"], "clock_confirmed_by_operator": session["clock_confirmed"],
+                  "duration": fmt_elapsed((job.t_end - job.t_start).total_seconds())},
+        "host": session["host"], "drive": job.ident,
+        "partitions_before_erase": job.disk["partitions"],
+        "signatures_before_erase": getattr(job, "sigs_before", None),
+        "plan": [{"method": k, "label": l, "class": c} for k, l, c in job.plan], "notes": job.notes,
+        "standard": {"id": job.std, "name": STANDARDS[job.std]["name"], "note": STANDARDS[job.std]["note"],
+                     "met": bool(job.result.get("standard_met"))}, "settings": job.cfg,
+        "attempts": job.attempts, "verification": job.verification, "result": job.result,
+        "smart_before": {"overview": getattr(job, "smart_before_overview", []), "json": job.smart_before},
+        "smart_after": {"overview": smart_overview(job.smart_after), "json": job.smart_after},
+        "ata_security_state_before": job.ata_sec, "events": job.events, "command_log": job.cmdlog,
+        "smart_text_before": job.smart_before_text, "smart_text_after": job.smart_after_text,
+    }
+    canon = json.dumps(rec, sort_keys=True, separators=(",", ":"), default=str).encode()
+    rec["record_sha256"] = hashlib.sha256(canon).hexdigest()
+    return rec
+
+
+def write_report(job, session):
+    os.makedirs(LOCAL_REPORT_DIR, exist_ok=True)
+    rec = build_record(job, session)
+    job.rec = rec
+    stamp = job.t_start.astimezone(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    base = "SCRUB_%s_%s_%s_%s" % (stamp, safe_name(job.ident.get("model")), safe_name(job.ident.get("serial")),
+                                    rec["result"]["status"])
+    jpath = os.path.join(LOCAL_REPORT_DIR, base + ".json")
+    ppath = os.path.join(LOCAL_REPORT_DIR, base + ".pdf")
+    with open(jpath, "w") as f:
+        json.dump(rec, f, indent=1, default=str)
+    render_pdf(rec, ppath)
+    job.paths = {"pdf": ppath, "json": jpath}
+    job.ev("report written: %s" % ppath)
+
+
+# ----------------------------------------------------------------------------
+# on-screen report (same data as the PDF)
+# ----------------------------------------------------------------------------
+def text_report(rec, color=True, width=78):
+    import textwrap
+    def c(code, t):
+        return (code + t + C_RST) if color else t
+    res, d, ck = rec["result"], rec["drive"], rec["clock"]
+    col = C_RED if res["status"] == "FAILED" else (C_GRN if res.get("standard_met") else C_YEL)
+    L = ["=" * width, c(C_BLD, " DRIVE DATA SANITIZATION REPORT"), "=" * width, "",
+         c(col, " " + res["headline"]), " " + res.get("nist", "")]
+    L += ["   " + x for x in textwrap.wrap(res.get("detail", ""), width - 4)]
+
+    def h(t):
+        L.extend(["", c(C_CYN, "-- " + t + " " + "-" * max(0, width - len(t) - 4))])
+
+    def kv(k, v):
+        w = textwrap.wrap(str(v), width - 27) or [""]
+        L.append(" %-25s%s" % (k + ":", w[0]))
+        L.extend(" " * 26 + x for x in w[1:])
+
+    h("1. Drive")
+    for k, v in (("Make", d["make"]), ("Model", d["model"]), ("Serial number", d["serial"]), ("Firmware", d["firmware"]),
+                 ("WWN", d["wwn"] or "n/a"), ("Media / interface", "%s / %s" % (d["media_type"], d["interface"])),
+                 ("Capacity", "%s (%s bytes)" % (d["capacity_human"], format(d["capacity_bytes"], ","))),
+                 ("Sector size (log/phys)", "%s / %s" % (d["logical_sector"], d["physical_sector"])),
+                 ("Asset tag", rec["asset_tag"] or "-")):
+        kv(k, v)
+    h("2. Date, operator, host")
+    kv("Erase started", "%s  [%s]" % (ck["start_local"], ck["start_utc"]))
+    kv("Erase finished", "%s  [%s]" % (ck["end_local"], ck["end_utc"]))
+    kv("Duration", ck["duration"])
+    kv("Clock confirmed", "YES" if ck["clock_confirmed_by_operator"] else "NO - date may be inaccurate")
+    kv("Operator", rec["operator"] or "-")
+    kv("Reference", rec["organization_reference"] or "-")
+    kv("Erase host", host_str(rec["host"]))
+    h("3. Erase procedure")
+    if rec.get("standard"):
+        kv("Standard requested", rec["standard"]["name"])
+        kv("Standard met", "YES" if rec["standard"]["met"] else "NO")
+    for n in rec["notes"]:
+        kv("Note", n)
+    for a in rec["attempts"]:
+        kv(a["class"] + " method", a["label"])
+        kv("  result", ("command OK: " if a.get("ok") else "FAILED: ") + a.get("detail", ""))
+        if a.get("verification"):
+            kv("  verification", a["verification"])
+    h("4. Verification")
+    v = rec["verification"]
+    if v:
+        kv("Verdict", v["verdict"])
+        dd = v["details"]
+        for k, label in (("sampled_blocks", "Blocks sampled"), ("blocks_with_data_before", "Held data before erase"),
+                         ("retained_unchanged", "Still unchanged after"), ("bytes_checked", "Bytes read back"),
+                         ("mismatched_chunks", "Mismatching chunks")):
+            if k in dd:
+                kv(label, dd[k])
+        kv("Signatures before", sig_str(rec["signatures_before_erase"]))
+        kv("Signatures after", sig_str(dd.get("signatures_after")))
+    else:
+        L.append(" No verification: no erase method completed.")
+    h("5. S.M.A.R.T. summary")
+    ob, oa = dict(rec["smart_before"]["overview"]), dict(rec["smart_after"]["overview"])
+    keys = list(ob) + [k for k in oa if k not in ob]
+    if keys:
+        L.append(" %-30s %-22s %s" % ("Item", "Before erase", "After erase"))
+        for k in keys:
+            b, a = ob.get(k, "-"), oa.get(k, "-")
+            if len(b) > 22 or len(a) > 22:
+                L.append(" " + k)
+                L.append("     before: " + b)
+                L.append("     after:  " + a)
+            else:
+                L.append(" %-30s %-22s %s" % (clip(k, 30), b, a))
+    else:
+        L.append(" SMART data could not be read from this device (see PDF appendix).")
+    kind, hdr, rows = smart_table(rec["smart_before"]["json"])
+    if kind == "ata":
+        h("6. SMART attributes (before erase)")
+        L.append(" %-4s %-28s %5s %5s %6s  %s" % ("ID", "Attribute", "Val", "Worst", "Thresh", "Raw"))
+        for r in rows:
+            L.append(" %-4s %-28s %5s %5s %6s  %s" % (r[0], clip(r[1], 28), r[2], r[3], r[4], r[6]))
+    elif kind == "nvme":
+        h("6. NVMe health log (before erase)")
+        for r in rows:
+            L.append(" %-34s %s" % (clip(r[0], 34), clip(r[1], 40)))
+    h("Report")
+    kv("Report ID", rec["report_id"])
+    kv("Record SHA-256", rec["record_sha256"])
+    return "\n".join(L)
+
+
+def pager(lines, title, status_color=None):
+    """Scrollable viewer. Up/Down = line, PgUp/PgDn/Space = page, Home/End, Enter = page down (exits at end), q/Esc = done."""
+    import curses
+    os.environ.setdefault("ESCDELAY", "50")
+
+    def ui(scr):
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+        scr.keypad(True)
+        colors = {}
+        if curses.has_colors():
+            curses.start_color()
+            try:
+                curses.use_default_colors()
+            except curses.error:
+                pass
+            for n, (nm, fg) in enumerate((("green", curses.COLOR_GREEN), ("yellow", curses.COLOR_YELLOW),
+                                           ("red", curses.COLOR_RED)), 1):
+                curses.init_pair(n, fg, -1)
+                colors[nm] = curses.color_pair(n) | curses.A_BOLD
+        top = 0
+        while True:
+            H, W = scr.getmaxyx()
+            body = max(1, H - 2)
+            maxtop = max(0, len(lines) - body)
+            top = max(0, min(top, maxtop))
+            scr.erase()
+            hdr = " %s " % title
+            try:
+                scr.addstr(0, 0, hdr.ljust(W - 1)[: W - 1], curses.A_REVERSE)
+            except curses.error:
+                pass
+            for r in range(body):
+                i = top + r
+                if i >= len(lines):
+                    break
+                ln = lines[i]
+                attr = 0
+                if ln.startswith("-- "):
+                    attr = curses.A_BOLD
+                elif i == 4 and status_color:
+                    attr = colors.get(status_color, curses.A_BOLD)
+                try:
+                    scr.addstr(1 + r, 0, ln[: W - 1], attr)
+                except curses.error:
+                    pass
+            pos = "lines %d-%d of %d" % (top + 1, min(len(lines), top + body), len(lines))
+            more = " +" if top < maxtop else " END"
+            ft = " %s%s | Up/Down PgUp/PgDn Home/End Enter=page q=done" % (pos, more)
+            try:
+                scr.addstr(H - 1, 0, ft.ljust(W - 1)[: W - 1], curses.A_REVERSE)
+            except curses.error:
+                pass
+            scr.redrawwin()
+            scr.refresh()
+            k = scr.getch()
+            if k == curses.KEY_UP:
+                top -= 1
+            elif k == curses.KEY_DOWN:
+                top += 1
+            elif k in (curses.KEY_NPAGE, ord(" ")):
+                top += body - 1
+            elif k in (curses.KEY_PPAGE, ord("b")):
+                top -= body - 1
+            elif k == curses.KEY_HOME:
+                top = 0
+            elif k == curses.KEY_END:
+                top = maxtop
+            elif k in (10, 13, curses.KEY_ENTER):
+                if top >= maxtop:
+                    return
+                top += body - 1
+            elif k in (27, ord("q"), ord("Q")):
+                return
+
+    curses.wrapper(ui)
+
+
+def paginate_plain(lines):
+    n = 20
+    for i in range(0, len(lines), n):
+        print("\n".join(lines[i:i + n]))
+        if i + n < len(lines):
+            ask("-- more (Enter) --")
+
+
+def show_reports(jobs, session, pause):
+    for k, j in enumerate(jobs, 1):
+        if not j.rec:
+            continue
+        extra = []
+        if j.paths:
+            extra = ["", " Saved as PDF + JSON: %s" % os.path.basename(j.paths["pdf"]),
+                     " Location: %s" % (os.path.join(session["dest"], DEST_SUBDIR) if session.get("dest") else
+                                        "RAM only (%s) - lost at power-off" % LOCAL_REPORT_DIR)]
+        if pause and sys.stdout.isatty():
+            lines = text_report(j.rec, color=False).split("\n") + extra
+            res = j.rec["result"]
+            sc = "red" if res["status"] == "FAILED" else ("green" if res.get("standard_met") else "yellow")
+            title = "Report %d of %d - %s %s SN %s" % (k, len(jobs), j.dev, j.ident.get("model", ""), j.ident.get("serial", ""))
+            try:
+                pager(lines, title, sc)
+                continue
+            except Exception:
+                clear()
+                paginate_plain(lines)
+                ask("\nPress Enter to continue")
+                continue
+        print(text_report(j.rec, color=sys.stdout.isatty()))
+        print("\n".join(extra))
+        if pause:
+            ask("\nPress Enter to continue")
+
+
+# ----------------------------------------------------------------------------
+# PDF rendering (reportlab, A4, built-in fonts => ASCII/Latin-1 only)
+# ----------------------------------------------------------------------------
+def l1(s):
+    return str(s if s is not None else "").encode("latin-1", "replace").decode("latin-1")
+
+
+def render_pdf(rec, path):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table,
+                                    TableStyle)
+
+    ss = getSampleStyleSheet()
+    base = ParagraphStyle("b", parent=ss["Normal"], fontName="Helvetica", fontSize=8.5, leading=11)
+    small = ParagraphStyle("s", parent=base, fontSize=7, leading=8.6)
+    bold = ParagraphStyle("bd", parent=base, fontName="Helvetica-Bold")
+    h1 = ParagraphStyle("h1", parent=ss["Title"], fontName="Helvetica-Bold", fontSize=17, leading=21, alignment=0, spaceAfter=2)
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=10.5, leading=13, textColor=colors.HexColor("#17365d"),
+                        spaceBefore=9, spaceAfter=3)
+    banner_style = ParagraphStyle("bn", parent=base, fontName="Helvetica-Bold", fontSize=12.5, leading=16, textColor=colors.white)
+    mono = ParagraphStyle("m", fontName="Courier", fontSize=5.8, leading=6.8)
+
+    def P(t, st=base):
+        return Paragraph(xesc(l1(t)), st)
+
+    res = rec["result"]
+    colr = "#b00020" if res["status"] == "FAILED" else ("#1b7f3b" if res.get("standard_met") else "#b36b00")
+    W = A4[0] - 30 * mm
+    GRID = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#b0b7c0")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+
+    def kv(rows, w1=46 * mm):
+        t = Table([[P(k, bold), P(v)] for k, v in rows], colWidths=[w1, W - w1])
+        t.setStyle(TableStyle(GRID + [("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#eef2f7"))]))
+        return t
+
+    def grid(header, rows, widths, st=small):
+        data = [[P(h, ParagraphStyle("th", parent=st, fontName="Helvetica-Bold")) for h in header]]
+        data += [[P(c, st) for c in r] for r in rows]
+        t = Table(data, colWidths=widths, repeatRows=1)
+        t.setStyle(TableStyle(GRID + [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dfe6ee"))]))
+        return t
+
+    d, ck = rec["drive"], rec["clock"]
+    story = [P("Drive Data Sanitization Report", h1),
+             P("Generated by %s v%s  |  Report ID %s" % (rec["tool"]["name"], rec["tool"]["version"], rec["report_id"]), small),
+             Spacer(1, 5)]
+    bt = Table([[Paragraph(xesc(l1(res["headline"])), banner_style)]], colWidths=[W])
+    bt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(colr)), ("TOPPADDING", (0, 0), (-1, -1), 7),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("LEFTPADDING", (0, 0), (-1, -1), 8)]))
+    story += [bt, Spacer(1, 3), P(res.get("nist", ""), bold), P(res.get("detail", "")), Spacer(1, 2)]
+
+    story += [P("1. Drive identification", h2), kv([
+        ("Make", d["make"]), ("Model", d["model"]), ("Serial number", d["serial"]), ("Firmware", d["firmware"]),
+        ("WWN", d["wwn"] or "n/a"), ("Media type", d["media_type"]), ("Interface", d["interface"]),
+        ("Capacity", "%s (%s bytes)" % (d["capacity_human"], format(d["capacity_bytes"], ","))),
+        ("Sector size (logical / physical)", "%s / %s bytes" % (d["logical_sector"], d["physical_sector"])),
+        ("Form factor / spec", ", ".join(x for x in (d.get("form_factor"), d.get("ata_version"), d.get("nvme_version")) if x) or "n/a"),
+        ("Device node during erase", d["device_node"]), ("Asset tag", rec["asset_tag"] or "(none entered)")])]
+
+    story += [P("2. Date, operator and host", h2), kv([
+        ("Erase started", "%s   [%s]" % (ck["start_local"], ck["start_utc"])),
+        ("Erase finished", "%s   [%s]" % (ck["end_local"], ck["end_utc"])),
+        ("Duration", ck["duration"]),
+        ("Clock", "System clock of the erase host; confirmed by operator at start of session: %s" %
+         ("YES" if ck["clock_confirmed_by_operator"] else "NO (not confirmed - date may be inaccurate)")),
+        ("Operator", rec["operator"] or "(not entered)"), ("Organization / reference", rec["organization_reference"] or "(not entered)"),
+        ("Erase host", host_str(rec["host"]))])]
+
+    rows = []
+    for a in rec["attempts"]:
+        rows.append([a["label"], a["class"], ("command OK" if a.get("ok") else "FAILED") + ": " + a.get("detail", ""),
+                     a.get("verification", "-")])
+    story += [P("3. Erase procedure", h2)]
+    stdrec = rec.get("standard")
+    if stdrec:
+        story += [kv([("Erase standard requested", stdrec["name"]),
+                      ("Requested standard met", "YES" if stdrec["met"] else "NO"),
+                      ("About this standard", stdrec["note"])]), Spacer(1, 3)]
+    story.append(P("Planned methods (in order of preference): " + " > ".join(p["label"] for p in rec["plan"])))
+    for n in rec["notes"]:
+        story.append(P("Note: " + n))
+    story.append(Spacer(1, 3))
+    if rows:
+        story.append(grid(["Method", "NIST class", "Result", "Verification"], rows, [48 * mm, 18 * mm, 68 * mm, W - 134 * mm]))
+    v = rec["verification"]
+    story += [P("4. Verification", h2)]
+    if v:
+        vr = [("Verdict", v["verdict"]), ("Method", v["method"])]
+        dd = v["details"]
+        for k, label in (("sampled_blocks", "Blocks sampled"), ("blocks_with_data_before", "Sampled blocks that held data before erase"),
+                         ("retained_unchanged", "Of those, still unchanged after erase"), ("changed", "Of those, changed/erased"),
+                         ("blank_after", "Of those, blank (all 0x00/0xFF) after erase"), ("read_errors_after", "Read errors after erase"),
+                         ("bytes_checked", "Bytes read back"), ("mismatched_chunks", "8 MiB chunks differing from expected pattern")):
+            if k in dd:
+                vr.append((label, str(dd[k])))
+        vr.append(("Signatures before erase", sig_str(rec["signatures_before_erase"])))
+        vr.append(("Partition/FS signatures after erase", sig_str(dd.get("signatures_after"))))
+        story.append(kv(vr))
+    else:
+        story.append(P("No verification was performed because no erase method completed."))
+    if rec["partitions_before_erase"]:
+        story += [Spacer(1, 3), P("Partitions present before erase:", bold),
+                  grid(["Device", "Size", "Filesystem", "Label", "Type"],
+                       [[p["name"], human_bytes(p["size"]), p["fstype"] or "-", p["label"] or "-", p["parttype"] or "-"]
+                        for p in rec["partitions_before_erase"]], [30 * mm, 25 * mm, 30 * mm, 45 * mm, W - 130 * mm])]
+
+    story += [P("5. S.M.A.R.T. summary (before erase | after erase)", h2)]
+    ob = dict(rec["smart_before"]["overview"])
+    oa = dict(rec["smart_after"]["overview"])
+    keys = list(ob.keys()) + [k for k in oa if k not in ob]
+    if keys:
+        story.append(grid(["Item", "Before erase", "After erase"], [[k, ob.get(k, "-"), oa.get(k, "-")] for k in keys],
+                          [55 * mm, (W - 55 * mm) / 2, (W - 55 * mm) / 2]))
+    else:
+        story.append(P("S.M.A.R.T. data could not be read from this device (e.g. unsupported USB bridge, virtual disk, or read error). "
+                       "See raw smartctl output in the appendix."))
+
+    kind, hdr, trows = smart_table(rec["smart_before"]["json"])
+    if kind:
+        story += [P("6. Full S.M.A.R.T. attribute table (captured before erase)", h2)]
+        if kind == "ata":
+            story.append(grid(hdr, trows, [10 * mm, 52 * mm, 14 * mm, 14 * mm, 14 * mm, 16 * mm, W - 140 * mm, 20 * mm]))
+        else:
+            story.append(grid(hdr, trows, [W * 0.6, W * 0.4]))
+
+    story += [P("7. Event timeline and command audit log", h2)]
+    story.append(grid(["Time (UTC)", "Event"], [[e["time"], e["event"]] for e in rec["events"]], [38 * mm, W - 38 * mm]))
+    story.append(Spacer(1, 4))
+    story.append(grid(["Time (UTC)", "Command", "RC", "Sec"],
+                      [[c["time"], c["cmd"], str(c["rc"]), str(c["seconds"])] for c in rec["command_log"]
+                       if not c["cmd"].startswith("smartctl")], [38 * mm, W - 38 * mm - 20 * mm, 10 * mm, 10 * mm]))
+
+    story += [P("8. Attestation", h2),
+              P("This report documents the actions performed by software at the date and time shown. Sanitization categories follow "
+                "NIST SP 800-88 Rev.1: CLEAR = logical overwrite; PURGE = firmware-level erase (ATA Security Erase, NVMe Sanitize / "
+                "Format NVM secure erase). Verification is based on host-visible reads; it cannot prove the absence of data in "
+                "non-addressable flash. Physical destruction remains the only absolute guarantee."),
+              Spacer(1, 10),
+              Table([[P("Operator signature: ______________________________"), P("Date: ____________________")],
+                     [P("Witness / reviewer: ______________________________"), P("Date: ____________________")]],
+                    colWidths=[W * 0.6, W * 0.4], rowHeights=[16 * mm, 12 * mm]),
+              Spacer(1, 4), P("Record integrity - SHA-256 of the accompanying .json record (all fields except this hash): " +
+                              rec["record_sha256"], small)]
+
+    story += [PageBreak(), P("Appendix A - raw smartctl output BEFORE erase", h2)]
+    for chunk in chunk_lines(rec["smart_text_before"], 110):
+        story.append(Preformatted(l1(chunk), mono))
+    story += [PageBreak(), P("Appendix B - raw smartctl output AFTER erase", h2)]
+    for chunk in chunk_lines(rec["smart_text_after"], 110):
+        story.append(Preformatted(l1(chunk), mono))
+    outs = [c for c in rec["command_log"] if not c["cmd"].startswith("smartctl") and c["output"]]
+    if outs:
+        story += [PageBreak(), P("Appendix C - command output (truncated)", h2)]
+        for c in outs:
+            story.append(P(c["cmd"] + "  (rc=%s)" % c["rc"], bold))
+            story.append(Preformatted(l1(c["output"][:900]), mono))
+            story.append(Spacer(1, 3))
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 6.5)
+        canvas.setFillColor(colors.HexColor("#555555"))
+        canvas.drawString(15 * mm, 9 * mm, l1("%s %s | %s | %s | SN %s" % (rec["tool"]["name"], rec["tool"]["version"],
+                          res["status"], d["model"], d["serial"])))
+        canvas.drawRightString(A4[0] - 15 * mm, 9 * mm, "Report %s  |  page %d" % (rec["report_id"][:8], doc.page))
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=16 * mm,
+                            title="Drive Data Sanitization Report - %s %s" % (d["model"], d["serial"]),
+                            author=l1(rec["operator"] or TOOL_NAME), subject="Secure erase certificate", creator=TOOL_NAME)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+
+
+def host_str(h):
+    a = " ".join(x for x in (h.get("sys_vendor"), h.get("product_name"), h.get("product_version")) if x)
+    parts = [a or "unknown machine"]
+    if h.get("product_serial"):
+        parts.append("serial " + h["product_serial"])
+    if h.get("bios_vendor") or h.get("bios_version"):
+        parts.append("BIOS %s %s %s" % (h.get("bios_vendor", ""), h.get("bios_version", ""), h.get("bios_date", "")))
+    return ", ".join(parts).strip()
+
+
+def sig_str(sigs):
+    if sigs is None:
+        return "scan failed"
+    if not sigs:
+        return "none found"
+    return "; ".join("%s @ %s%s" % (x.get("type", "?"), x.get("offset", "?"),
+                                    (" (uuid %s)" % x["uuid"]) if x.get("uuid") else "") for x in sigs)
+
+
+def chunk_lines(text, n):
+    lines = (text or "(no output)").replace("\t", "    ").splitlines()
+    return ["\n".join(lines[i:i + n]) for i in range(0, len(lines), n)] or [""]
+
+
+# ----------------------------------------------------------------------------
+# report destination (USB stick / other disk)
+# ----------------------------------------------------------------------------
+FS_OK = ("vfat", "exfat", "ext2", "ext3", "ext4", "ntfs", "xfs", "btrfs", "f2fs")
+
+
+def dest_candidates():
+    out = []
+    for n in lsblk_tree():
+        for x in walk(n):
+            fs = x.get("fstype")
+            if x.get("type") not in ("part", "disk") or fs not in FS_OK or x.get("children"):
+                continue
+            if x.get("label") in BOOT_LABELS:
+                continue
+            mps = [m for m in (x.get("mountpoints") or []) if m]
+            if mps and DEST_MOUNT not in mps:
+                continue                      # in use by the system
+            out.append({"path": x.get("path") or "/dev/" + x["name"], "fstype": fs, "label": x.get("label") or "",
+                        "size": to_int(x.get("size")), "tran": (n.get("tran") or "").lower(), "model": (n.get("model") or "").strip(),
+                        "mounted": bool(mps)})
+    return out
+
+
+def umount_dest(session):
+    if session.get("dest_dev"):
+        os.sync()
+        run(["umount", DEST_MOUNT])
+    session["dest"], session["dest_dev"] = None, None
+
+
+def mount_dest(session, dev):
+    umount_dest(session)
+    run(["umount", DEST_MOUNT])          # drop a stale mount from an earlier run, if any
+    os.makedirs(DEST_MOUNT, exist_ok=True)
+    rc, o, e = run(["mount", "-o", "rw,noatime", dev, DEST_MOUNT])
+    if rc != 0:
+        return False, (e or o).strip()
+    try:
+        d = os.path.join(DEST_MOUNT, DEST_SUBDIR)
+        os.makedirs(d, exist_ok=True)
+        t = os.path.join(d, ".write-test")
+        with open(t, "w") as f:
+            f.write("ok")
+            f.flush()
+            os.fsync(f.fileno())
+        os.remove(t)
+    except OSError as ex:
+        run(["umount", DEST_MOUNT])
+        return False, "mounted but not writable (%s). Filesystem may be read-only/dirty." % ex
+    session["dest"], session["dest_dev"] = DEST_MOUNT, dev
+    return True, ""
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def deliver(job, session):
+    """Copy report files to the destination and verify the copy by hash."""
+    if not session.get("dest") or not job.paths:
+        return False, "no report destination selected - report only exists in RAM (%s)" % (job.paths.get("pdf") if job.paths else "n/a")
+    d = os.path.join(session["dest"], DEST_SUBDIR)
+    try:
+        os.makedirs(d, exist_ok=True)
+        for k in ("pdf", "json"):
+            dst = os.path.join(d, os.path.basename(job.paths[k]))
+            shutil.copyfile(job.paths[k], dst)
+            with open(dst, "rb") as f:
+                os.fsync(f.fileno())
+            if sha256_file(dst) != sha256_file(job.paths[k]):
+                return False, "copy verification failed for %s" % dst
+        os.sync()
+        return True, os.path.join(d, os.path.basename(job.paths["pdf"]))
+    except OSError as e:
+        return False, "could not write report to destination: %s" % e
+
+
+# ----------------------------------------------------------------------------
+# saved configuration + settings page
+# ----------------------------------------------------------------------------
+def sanitize_cfg(d):
+    cfg = dict(DEFAULT_CFG)
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if k not in DEFAULT_CFG:
+                continue
+            if k in CHOICES:
+                if v in [c[0] for c in CHOICES[k]]:
+                    cfg[k] = v
+            elif isinstance(v, str):
+                cfg[k] = v[:120]
+    if ZoneInfo is not None:
+        try:
+            ZoneInfo(cfg["tzname"])
+        except Exception:
+            cfg["tzname"] = "UTC"
+    return cfg
+
+
+def apply_cfg(session):
+    cfg = session["cfg"]
+    session["operator"], session["reference"] = cfg["operator"], cfg["reference"]
+    session["tzname"], session["tz"] = cfg["tzname"], get_tz(cfg["tzname"])
+
+
+def config_file(session):
+    return os.path.join(session["dest"], CONFIG_NAME) if session.get("dest_dev") and session.get("dest") else None
+
+
+def save_config(session):
+    p = config_file(session)
+    if not p:
+        return None, "no report stick selected (set 'Report destination' first)"
+    try:
+        tmp = p + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"version": 1, "saved_utc": iso(now_utc()), "config": session["cfg"]}, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+        os.sync()
+        return p, ""
+    except OSError as e:
+        return None, str(e)
+
+
+def read_config(session):
+    p = config_file(session)
+    if not p or not os.path.exists(p):
+        return None
+    try:
+        with open(p) as f:
+            d = json.load(f)
+        return sanitize_cfg(d.get("config")), str(d.get("saved_utc", "unknown"))
+    except (OSError, ValueError):
+        return None
+
+
+def choice_label(key, value):
+    for v, lab, _ in CHOICES.get(key, []):
+        if v == value:
+            return lab
+    return str(value)
+
+
+def cfg_summary_lines(cfg):
+    return ["  Operator:            %s" % (cfg["operator"] or "-"), "  Reference:           %s" % (cfg["reference"] or "-"),
+            "  Timezone:            %s" % cfg["tzname"], "  Erase standard:      %s" % STANDARDS[cfg["standard"]]["short"],
+            "  Hardware order:      %s" % choice_label("hw_order", cfg["hw_order"]),
+            "  No hardware erase:   %s" % choice_label("fallback", cfg["fallback"]),
+            "  Verification sample: %s" % choice_label("sample", cfg["sample"]),
+            "  Asset tag prompt:    %s   Show report: %s   After erase: %s" % (
+                choice_label("ask_asset", cfg["ask_asset"]), choice_label("show_report", cfg["show_report"]),
+                choice_label("after", cfg["after"]))]
+
+
+def offer_load_config(session):
+    r = read_config(session)
+    if not r:
+        return False
+    cfg, saved = r
+    print("\nSaved configuration found on the report stick (saved %s UTC):" % saved)
+    print("\n".join(cfg_summary_lines(cfg)))
+    if yesno("\nLoad this configuration?", True):
+        session["cfg"] = cfg
+        session["cfg_loaded"] = True
+        apply_cfg(session)
+        print(C_GRN + "Configuration loaded." + C_RST)
+        return True
+    return False
+
+
+def settings_page(session):
+    import curses
+    import textwrap
+    os.environ.setdefault("ESCDELAY", "50")
+    cfg = session["cfg"]
+
+    def ui(scr):
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+        scr.keypad(True)
+        rows = [("field", f) for f in FIELDS] + [("dest", None), ("load", None), ("save", None), ("done", None)]
+        state = {"sel": 0, "msg": ""}
+
+        def put(y, x, text, attr=0, win=None):
+            w_ = win or scr
+            h, w = w_.getmaxyx()
+            if 0 <= y < h and 0 <= x < w - 1:
+                try:
+                    w_.addstr(y, x, text[: w - x - 1], attr)
+                except curses.error:
+                    pass
+
+        def value_of(kind, f):
+            if kind == "field":
+                v = cfg[f[0]]
+                return choice_label(f[0], v) if f[2] == "choice" else (v or "(empty)")
+            if kind == "dest":
+                return session["dest_dev"] if session.get("dest_dev") else "none - RAM only"
+            return ""
+
+        def label_of(kind, f):
+            return {"field": lambda: f[1], "dest": lambda: "Report destination (USB stick / disk)",
+                    "load": lambda: "Load saved configuration from stick", "save": lambda: "Save configuration to stick",
+                    "done": lambda: "Done - back to main menu"}[kind]()
+
+        def help_of(kind, f):
+            if kind == "field":
+                if f[2] == "choice":
+                    for v, lab, desc in CHOICES[f[0]]:
+                        if v == cfg[f[0]]:
+                            return desc
+                return TEXT_HELP.get(f[0], "")
+            return {"dest": "Where PDF/JSON reports and the saved configuration are stored. Choose a stick labelled WIPEREPORTS.",
+                    "load": "Replace the settings above with the configuration saved on the report stick.",
+                    "save": "Write these settings to the report stick so they can be reloaded at the next boot.",
+                    "done": "Return to the main menu (settings stay active for this session)."}[kind]
+
+        def draw():
+            scr.erase()
+            put(0, 1, "SCRUB - SETTINGS", curses.A_BOLD)
+            put(1, 1, "Up/Down: select field    Enter: change value    Esc: back")
+            for i, (kind, f) in enumerate(rows):
+                y = 3 + i + (1 if i >= len(FIELDS) else 0)
+                attr = curses.A_REVERSE if i == state["sel"] else 0
+                lab = label_of(kind, f)
+                if kind in ("field", "dest"):
+                    line = " %-40s [%s]" % (lab, clip(value_of(kind, f), 34))
+                else:
+                    line = " %-40s" % ("< " + lab + " >")
+                put(y, 0, line.ljust(78), attr)
+            kind, f = rows[state["sel"]]
+            for j, t in enumerate(textwrap.wrap(help_of(kind, f), 76)[:4]):
+                put(19 + j, 2, t)
+            if state["msg"]:
+                put(23, 1, state["msg"], curses.A_BOLD)
+            scr.redrawwin()                  # repaint fully (removes popup remnants)
+            scr.refresh()
+
+        def popup(title, items, cur):
+            H, W = scr.getmaxyx()
+            w = min(W - 4, 76)
+            h = min(len(items) + 8, H - 2)
+            win = curses.newwin(h, w, max(0, (H - h) // 2), max(0, (W - w) // 2))
+            win.keypad(True)
+            i = cur
+            vis = max(1, h - 7)
+            top = 0
+            while True:
+                if i < top:
+                    top = i
+                if i >= top + vis:
+                    top = i - vis + 1
+                win.erase()
+                win.box()
+                put(0, 2, " " + title + " ", curses.A_BOLD, win)
+                for r, it in enumerate(items[top: top + vis]):
+                    put(1 + r, 2, (" " + it[0]).ljust(w - 5), curses.A_REVERSE if top + r == i else 0, win)
+                for r, t in enumerate(textwrap.wrap(items[i][1], w - 6)[:3]):
+                    put(h - 4 + r, 3, t, 0, win)
+                put(h - 1, 3, " Up/Down, Enter = select, Esc = cancel ", 0, win)
+                win.refresh()
+                k = win.getch()
+                if k == curses.KEY_UP:
+                    i = (i - 1) % len(items)
+                elif k == curses.KEY_DOWN:
+                    i = (i + 1) % len(items)
+                elif k in (10, 13, curses.KEY_ENTER):
+                    return i
+                elif k == 27:
+                    return None
+
+        def edit_text(y, x, width, initial):
+            buf = list(initial)
+            try:
+                curses.curs_set(1)
+            except curses.error:
+                pass
+            try:
+                while True:
+                    put(y, x - 1, "[" + "".join(buf)[-width:].ljust(width) + "]", curses.A_REVERSE)
+                    scr.move(y, min(x + len(buf), x + width - 1))
+                    scr.refresh()
+                    k = scr.getch()
+                    if k in (10, 13, curses.KEY_ENTER):
+                        return "".join(buf)
+                    if k == 27:
+                        return None
+                    if k in (curses.KEY_BACKSPACE, 127, 8):
+                        if buf:
+                            buf.pop()
+                    elif 32 <= k <= 126 and len(buf) < 100:
+                        buf.append(chr(k))
+            finally:
+                try:
+                    curses.curs_set(0)
+                except curses.error:
+                    pass
+
+        while True:
+            draw()
+            k = scr.getch()
+            state["msg"] = ""
+            if k == curses.KEY_UP:
+                state["sel"] = (state["sel"] - 1) % len(rows)
+            elif k == curses.KEY_DOWN:
+                state["sel"] = (state["sel"] + 1) % len(rows)
+            elif k == 27:
+                break
+            elif k in (10, 13, curses.KEY_ENTER):
+                kind, f = rows[state["sel"]]
+                if kind == "done":
+                    break
+                if kind == "field" and f[2] == "text":
+                    y = 3 + state["sel"]
+                    new = edit_text(y, 44, 34, cfg[f[0]])
+                    if new is not None:
+                        if f[0] == "tzname" and ZoneInfo is not None:
+                            try:
+                                ZoneInfo(new)
+                            except Exception:
+                                state["msg"] = "Unknown timezone '%s' - not changed" % new
+                                continue
+                        cfg[f[0]] = new.strip()
+                elif kind == "field":
+                    items = [(lab, desc) for _, lab, desc in CHOICES[f[0]]]
+                    cur = [v for v, _, _ in CHOICES[f[0]]].index(cfg[f[0]])
+                    pick = popup(f[1], items, cur)
+                    if pick is not None:
+                        cfg[f[0]] = CHOICES[f[0]][pick][0]
+                elif kind == "dest":
+                    cands = dest_candidates()
+                    items = [("None - keep reports in RAM only (lost at power-off)", "")] + [
+                        ("%-12s %-6s %-9s %s" % (c["path"], c["fstype"], human_bytes(c["size"]), c["label"] or "(no label)"),
+                         "Reports are written to the '%s' folder; configuration to the root of this volume." % DEST_SUBDIR) for c in cands]
+                    pick = popup("Report destination", items, 0)
+                    if pick == 0:
+                        umount_dest(session)
+                        state["msg"] = "Report destination cleared."
+                    elif pick is not None:
+                        ok, m = mount_dest(session, cands[pick - 1]["path"])
+                        state["msg"] = ("Mounted %s." % cands[pick - 1]["path"] + (" Saved configuration found." if read_config(session) else "")) if ok else "Mount failed: " + m[:60]
+                elif kind == "load":
+                    r = read_config(session)
+                    if r:
+                        cfg.clear()
+                        cfg.update(r[0])
+                        session["cfg_loaded"] = True
+                        state["msg"] = "Loaded configuration saved %s UTC." % r[1]
+                    else:
+                        state["msg"] = "No saved configuration on the report stick."
+                elif kind == "save":
+                    path, err = save_config(session)
+                    state["msg"] = ("Saved to %s" % path) if path else "NOT saved: " + err
+
+    curses.wrapper(ui)
+    apply_cfg(session)
+
+
+# ----------------------------------------------------------------------------
+# user interface
+# ----------------------------------------------------------------------------
+C_RED, C_GRN, C_YEL, C_CYN, C_BLD, C_RST = "\033[1;31m", "\033[1;32m", "\033[1;33m", "\033[1;36m", "\033[1m", "\033[0m"
+
+
+def ask(prompt, default=None):
+    try:
+        v = input(prompt + (" [%s]" % default if default else "") + ": ").strip()
+    except EOFError:
+        print()
+        raise SystemExit(0)
+    return v or (default or "")
+
+
+def yesno(prompt, default=False):
+    v = ask(prompt + (" [Y/n]" if default else " [y/N]")).lower()
+    return default if not v else v.startswith("y")
+
+
+def clear():
+    if sys.stdout.isatty():
+        sys.stdout.write("\033[2J\033[H")
+
+
+def banner():
+    clear()
+    print(C_CYN + "=" * 78)
+    print("  %s  v%s" % (TOOL_NAME, VERSION))
+    print("  Secure erase for SSD/NVMe drives + PDF sanitization report")
+    print("=" * 78 + C_RST)
+
+
+def set_clock(session):
+    session["tz"] = get_tz(session["tzname"])
+    print("Timezone: %s  (change it in Settings)" % session["tzname"])
+    print("System clock now: %s" % fmt_local(now_utc(), session["tz"]))
+    print("(This live system has no guaranteed network time; the report date comes from this clock.)")
+    if yesno("Is this date and time correct?", True):
+        session["clock_confirmed"] = True
+        return
+    while True:
+        v = ask("Enter the correct LOCAL date and time as YYYY-MM-DD HH:MM[:SS]")
+        naive = None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+            try:
+                naive = dt.datetime.strptime(v, fmt)
+                break
+            except ValueError:
+                pass
+        if naive is None:
+            print("Could not parse that.")
+            continue
+        utc = naive.replace(tzinfo=session["tz"]).astimezone(dt.timezone.utc)
+        rc, o, e = run(["date", "-u", "-s", utc.strftime("%Y-%m-%d %H:%M:%S")])
+        run(["hwclock", "--systohc", "--utc"])
+        print("Clock set. Now: %s" % fmt_local(now_utc(), session["tz"]))
+        session["clock_confirmed"] = (rc == 0)
+        return
+
+
+def disk_table(disks):
+    print(C_BLD + "%-3s %-13s %-8s %-9s %-26s %-22s %s" % ("#", "Device", "Type", "Size", "Model", "Serial", "Status") + C_RST)
+    for i, d in enumerate(disks, 1):
+        typ = "NVMe" if d["tran"] == "nvme" else (d["tran"].upper() if d["tran"] else "?")
+        typ += "/HDD" if d["rota"] and d["tran"] != "nvme" else ("/SSD" if d["tran"] != "nvme" else "")
+        st = (C_RED + d["blocked"] + C_RST) if d["blocked"] else (C_GRN + "available" + C_RST)
+        print("%-3s %-13s %-8s %-9s %-26s %-22s %s" % (i, d["path"], clip(typ, 8), human_bytes(d["size"]), clip(d["model"], 26),
+                                                      clip(d["serial"], 22), st))
+        if d["partitions"] and not d["blocked"]:
+            pr = ", ".join("%s%s" % (p["fstype"] or "?", ("[%s]" % p["label"]) if p["label"] else "") for p in d["partitions"][:6])
+            print("      contains: " + clip(pr, 68))
+
+
+def choose_destination(session):
+    cands = dest_candidates()
+    for c in cands:   # auto-select a partition labelled WIPEREPORTS
+        pass
+    print("\nWhere should the PDF reports be saved? (reports in RAM are LOST at power-off)")
+    for i, c in enumerate(cands, 1):
+        print("  %d) %-12s %-6s %-9s label=%-12s %s %s" % (i, c["path"], c["fstype"], human_bytes(c["size"]), c["label"] or "-",
+                                                         c["model"], "<-- recommended" if c["label"].upper() == REPORT_LABEL else ""))
+    print("  0) none (keep in RAM only)")
+    v = ask("Choose destination number", "0" if not cands else "1")
+    if v == "0" or not v.isdigit() or not (1 <= int(v) <= len(cands)):
+        umount_dest(session)
+        print("No destination: reports will exist only in RAM.")
+        return
+    ok, msg = mount_dest(session, cands[int(v) - 1]["path"])
+    print((C_GRN + "Mounted. Reports will be saved to %s/%s" % (DEST_MOUNT, DEST_SUBDIR) + C_RST) if ok else (C_RED + "Mount failed: " + msg + C_RST))
+    if ok and not session.get("cfg_loaded"):
+        offer_load_config(session)
+
+
+def auto_destination(session):
+    labelled = [c for c in dest_candidates() if c["label"].upper() == REPORT_LABEL]
+    if len(labelled) == 1 and not session.get("dest"):
+        ok, msg = mount_dest(session, labelled[0]["path"])
+        if ok:
+            print(C_GRN + "Report destination auto-selected: %s (label %s)" % (labelled[0]["path"], REPORT_LABEL) + C_RST)
+
+
+def parse_selection(txt, disks):
+    avail = [i for i, d in enumerate(disks) if not d["blocked"]]
+    if txt.strip().lower() == "all":
+        return avail
+    sel = []
+    for tok in re.split(r"[,\s]+", txt.strip()):
+        if tok.isdigit() and 1 <= int(tok) <= len(disks) and (int(tok) - 1) in avail:
+            sel.append(int(tok) - 1)
+        elif tok:
+            print(C_RED + "Ignoring '%s' (invalid or not available)" % tok + C_RST)
+    return sorted(set(sel))
+
+
+def try_unfreeze(jobs, session, scan):
+    frozen = [j for j in jobs if j.kind == "ata" and j.ata_sec and j.ata_sec.get("frozen")]
+    if not frozen:
+        return
+    print(C_YEL + "\nFROZEN drive(s): " + ", ".join(j.dev for j in frozen) + C_RST)
+    print("The BIOS froze the ATA security state at boot, so hardware Secure Erase is blocked.")
+    print("A suspend/resume cycle usually unfreezes it (the computer sleeps ~10 s and wakes itself).")
+    if yesno("Try suspend-to-RAM now?", True):
+        os.sync()
+        rc, o, e = run(["rtcwake", "-m", "mem", "-s", "10"])
+        if rc != 0:
+            print(C_RED + "Suspend failed: %s" % (e or o).strip()[:200] + C_RST)
+        time.sleep(4)
+        run(["udevadm", "settle"])
+    else:
+        print("Alternatively hot-unplug and re-plug the drive's SATA data cable (not power) now.")
+        ask("Press Enter when done (or Enter to skip)")
+    by_serial = {d["serial"]: d for d in scan_disks() if d["serial"]}
+    for j in frozen:
+        nd = by_serial.get(j.disk["serial"])
+        if nd:
+            j.disk["path"], j.dev, j.disk["name"] = nd["path"], nd["path"], nd["name"]
+            _, j.hdparm_text, _ = run(["hdparm", "-I", j.dev], j.cmdlog)
+            j.ata_sec = parse_hdparm_security(j.hdparm_text)
+            print("  %s: %s" % (j.dev, C_RED + "still FROZEN" + C_RST if j.ata_sec["frozen"] else C_GRN + "unfrozen" + C_RST))
+        else:
+            print("  %s: drive not found after resume!" % j.dev)
+
+
+def show_plan(jobs):
+    print(C_BLD + "\nERASE PLAN" + C_RST)
+    for j in jobs:
+        i = j.ident
+        std = STANDARDS[j.std]
+        print("\n %s  %s  SN %s  %s  [%s]" % (C_BLD + j.dev + C_RST, i["model"], i["serial"], i["capacity_human"], i["media_type"]))
+        for n, (k, l, c) in enumerate(j.plan, 1):
+            print("     %d. %-72s [%s]" % (n, l, c))
+        meets = (j.plan[0][2] == "PURGE") if std["kind"] == "purge" else (std["kind"] == "clear" or j.plan[0][0] == "overwrite-dod3")
+        print("     Standard: %s -> %s" % (std["short"], (C_GRN + "expected to be met" + C_RST) if meets else
+                                         (C_RED + "will NOT be met (first method is not a hardware purge)" + C_RST)))
+        for n in j.notes:
+            print(C_YEL + "     ! " + n + C_RST)
+
+
+def render_status(jobs, started):
+    if sys.stdout.isatty():
+        sys.stdout.write("\033[H\033[J")
+    print(C_CYN + "ERASING - DO NOT POWER OFF OR UNPLUG ANY DRIVE.   Elapsed %s" % fmt_elapsed(time.time() - started) + C_RST)
+    print()
+    for j in jobs:
+        col = C_GRN if j.state == "DONE" else C_RED if j.state == "FAILED" else C_YEL
+        print(" %-13s %s%-10s%s %s" % (j.dev, col, j.state, C_RST, clip(j.progress, 52)))
+        print("   %s %s  SN %s" % (j.ident["model"], j.ident["capacity_human"], j.ident["serial"]))
+
+
+def run_jobs(jobs, session):
+    threads = [threading.Thread(target=run_job, args=(j, session)) for j in jobs]
+    old = signal.signal(signal.SIGINT, lambda *a: None)
+    started = time.time()
+    for t in threads:
+        t.start()
+    last_plain = 0
+    try:
+        while any(t.is_alive() for t in threads):
+            if sys.stdout.isatty():
+                render_status(jobs, started)
+            elif time.time() - last_plain > 15:
+                last_plain = time.time()
+                print(" | ".join("%s %s %s" % (j.dev, j.state, j.progress) for j in jobs), flush=True)
+            time.sleep(1)
+    finally:
+        signal.signal(signal.SIGINT, old)
+    for t in threads:
+        t.join()
+    if sys.stdout.isatty():
+        render_status(jobs, started)
+
+
+def final_summary(jobs, session):
+    print("\n" + C_BLD + "RESULTS" + C_RST)
+    allok = True
+    for j in jobs:
+        st = j.result["status"] if j.result else "FAILED"
+        met = bool(j.result and j.result.get("standard_met"))
+        col = C_GRN if (st.startswith("SUCCESS") and met) else C_YEL if st.startswith("SUCCESS") else C_RED
+        allok &= st.startswith("SUCCESS") and met
+        print(" %s%-14s%s %s %s  SN %s\n     %s" % (col, st, C_RST, j.dev, j.ident.get("model"), j.ident.get("serial"),
+                                                   j.result["headline"] if j.result else "no result"))
+        if j.paths:
+            ok, msg = deliver(j, session)
+            print("     report: %s" % (C_GRN + msg + C_RST if ok else C_RED + msg + C_RST))
+    return allok
+
+
+def prepare_jobs(disks, idx, session, interactive=True):
+    cfg = session["cfg"]
+    jobs = [Job(disks[i], session["tz"]) for i in idx]
+    for j in jobs:
+        j.std, j.cfg = cfg["standard"], dict(cfg)
+        j.sample_blocks = SAMPLE_SIZES[cfg["sample"]]
+        gather(j, session)
+        plan_methods(j, cfg, disks)
+    return jobs
+
+
+def erase_flow(session):
+    banner()
+    cfg = session["cfg"]
+    disks = scan_disks()
+    if not disks:
+        print("No drives found.")
+        ask("Press Enter")
+        return
+    disk_table(disks)
+    print("\nBoot media and mounted drives are protected and cannot be selected.")
+    print("Erase standard: %s%s%s   (change in Settings)" % (C_BLD, STANDARDS[cfg["standard"]]["short"], C_RST))
+    sel = ask("\nDrive numbers to ERASE (e.g. 1,3 or 'all'; Enter = cancel)")
+    idx = parse_selection(sel, disks) if sel else []
+    if not idx:
+        return
+    print("\nReading drive information (read-only)...")
+    jobs = prepare_jobs(disks, idx, session)
+    try_unfreeze(jobs, session, disks)
+    for j in jobs:
+        plan_methods(j, cfg, disks)       # re-plan (frozen state may have changed)
+    skipped = [j for j in jobs if not j.plan]
+    for j in skipped:
+        print(C_YEL + "\nSKIPPING %s (%s): no hardware erase available and fallback is disabled. Drive left untouched." % (j.dev, j.ident["model"]) + C_RST)
+    jobs = [j for j in jobs if j.plan]
+    if not jobs:
+        ask("Press Enter")
+        return
+    show_plan(jobs)
+    if cfg["ask_asset"] == "yes":
+        for j in jobs:
+            j.asset_tag = ask("Asset tag / label for %s (SN %s), optional" % (j.dev, j.ident["serial"]))
+    if not session.get("dest"):
+        print(C_YEL + "\nNo report destination selected." + C_RST)
+        if yesno("Choose one now?", True):
+            choose_destination(session)
+    print(C_RED + "\nALL DATA ON THE FOLLOWING DRIVES WILL BE PERMANENTLY DESTROYED:" + C_RST)
+    for j in jobs:
+        print("   %s  %s  SN %s  %s" % (j.dev, j.ident["model"], j.ident["serial"], j.ident["capacity_human"]))
+    if ask("Type ERASE to start") != "ERASE":
+        print("Aborted, nothing was erased.")
+        ask("Press Enter")
+        return
+    path, _ = save_config(session)
+    if path:
+        print("Configuration saved as 'last used' on the report stick.")
+    run_jobs(jobs, session)
+    allok = final_summary(jobs, session)
+    if cfg["show_report"] == "yes":
+        ask("\nPress Enter to view the full report(s) on screen (scroll with the arrow keys)")
+        show_reports(jobs, session, True)
+    if not session.get("dest"):
+        print(C_YEL + "\nWARNING: reports are only in RAM (%s) and vanish at power-off." % LOCAL_REPORT_DIR + C_RST)
+    print((C_GRN + "\nAll drives erased and the requested standard was met." + C_RST) if allok else
+          (C_RED + "\nOne or more drives did NOT meet the requested standard - see the reports." + C_RST))
+    if cfg["after"] == "poweroff":
+        print("Powering off in 15 seconds - press Ctrl-C to cancel.")
+        try:
+            time.sleep(15)
+        except KeyboardInterrupt:
+            print("Cancelled.")
+            ask("Press Enter")
+            return
+        umount_dest(session)
+        run(["systemctl", "poweroff"])
+        time.sleep(30)
+    ask("\nPress Enter to return to the menu")
+
+
+KEYMAPS = {"US": ["us"], "Swedish": ["sv-latin1", "se-lat6", "se"], "German": ["de-latin1", "de"], "French": ["fr-latin9", "fr"],
+           "UK": ["uk", "gb"], "Norwegian": ["no-latin1", "no"], "Danish": ["dk-latin1", "dk"], "Finnish": ["fi"],
+           "Spanish": ["es"], "Italian": ["it"]}
+
+
+def keyboard_menu():
+    names = list(KEYMAPS)
+    for i, n in enumerate(names, 1):
+        print("  %d) %s" % (i, n))
+    v = ask("Keyboard layout number (Enter = keep)")
+    if v.isdigit() and 1 <= int(v) <= len(names):
+        for km in KEYMAPS[names[int(v) - 1]]:
+            rc, _, _ = run(["loadkeys", km])
+            if rc == 0:
+                print("Layout set: %s (%s)" % (names[int(v) - 1], km))
+                return
+        print("Could not load a keymap for that layout.")
+
+
+def power(action, session):
+    if session.get("dest_dev") is None and os.path.isdir(LOCAL_REPORT_DIR) and os.listdir(LOCAL_REPORT_DIR):
+        if not yesno(C_YEL + "Reports exist only in RAM and will be lost. Continue anyway?" + C_RST, False):
+            return
+    umount_dest(session)
+    run(["systemctl", action])
+    time.sleep(30)
+
+
+def main_menu(session):
+    while True:
+        cfg = session["cfg"]
+        banner()
+        print(" Operator: %s | Ref: %s | Time: %s" % (session["operator"] or "-", session["reference"] or "-", fmt_local(now_utc(), session["tz"])))
+        print(" Erase standard: %s" % STANDARDS[cfg["standard"]]["short"])
+        print(" Report destination: %s" % ((session["dest_dev"] + " -> " + DEST_MOUNT + "/" + DEST_SUBDIR) if session.get("dest_dev") else C_YEL + "NONE (RAM only)" + C_RST))
+        print("\n  1) Erase drives")
+        print("  2) Settings (erase standard, operator, options)")
+        print("  3) Choose report destination (USB stick / disk)")
+        print("  4) Show detected drives (read-only)")
+        print("  5) Set date/time")
+        print("  6) Keyboard layout")
+        print("  7) Safely unmount report destination (before removing the stick)")
+        print("  s) Shell        r) Reboot        p) Power off\n")
+        c = ask("Select").lower()
+        if c == "1":
+            erase_flow(session)
+        elif c == "2":
+            settings_page(session)
+        elif c == "3":
+            choose_destination(session)
+            ask("Press Enter")
+        elif c == "4":
+            disk_table(scan_disks())
+            ask("\nPress Enter")
+        elif c == "5":
+            session["clock_confirmed"] = False
+            set_clock(session)
+            ask("Press Enter")
+        elif c == "6":
+            keyboard_menu()
+            ask("Press Enter")
+        elif c == "7":
+            umount_dest(session)
+            print("Report destination unmounted - the stick can be removed.")
+            ask("Press Enter")
+        elif c == "s":
+            umount_dest(session)
+            sys.exit(EXIT_TO_SHELL)
+        elif c == "r":
+            power("reboot", session)
+        elif c == "p":
+            power("poweroff", session)
+
+
+def new_session(args=None):
+    session = {"operator": "", "reference": "", "tzname": "UTC", "tz": get_tz("UTC"), "clock_confirmed": False,
+               "host": read_dmi(), "dest": None, "dest_dev": None, "cfg": dict(DEFAULT_CFG), "cfg_loaded": False}
+    return session
+
+
+def require_tools():
+    missing = [t for t in ("lsblk", "smartctl", "hdparm", "nvme", "wipefs", "blockdev") if not shutil.which(t)]
+    if missing:
+        print("Missing required tools: " + ", ".join(missing))
+        sys.exit(1)
+    try:
+        import reportlab  # noqa
+    except ImportError:
+        print("python3-reportlab is required for PDF reports")
+        sys.exit(1)
+
+
+def cli_erase(args, session):
+    cfg = dict(DEFAULT_CFG)
+    cfg.update(operator=args.operator or "", reference=args.reference or "", tzname=args.tz, fallback=args.fallback,
+               hw_order=args.hw_order, sample=args.sample,
+               standard=args.standard or ("nist-clear" if args.method == "overwrite" else "nist-purge"))
+    session["cfg"] = sanitize_cfg(cfg)
+    apply_cfg(session)
+    session["clock_confirmed"] = args.clock_confirmed
+    if args.report_dir:
+        os.makedirs(args.report_dir, exist_ok=True)
+        session["dest"] = args.report_dir
+    else:
+        auto_destination(session)
+    scan = scan_disks()
+    idx = []
+    for p in args.erase:
+        d = next((x for x in scan if x["path"] == p), None)
+        if not d:
+            print("ERROR: %s is not a whole-disk device that was detected" % p)
+            return 3
+        if d["blocked"]:
+            print("ERROR: refusing %s: %s" % (p, d["blocked"]))
+            return 3
+        idx.append(scan.index(d))
+    jobs = prepare_jobs(scan, idx, session, interactive=False)
+    for j in jobs:
+        if not j.plan:
+            print("%s: SKIPPED - no hardware erase available and fallback disabled" % j.dev)
+    jobs = [j for j in jobs if j.plan]
+    if not jobs:
+        return 3
+    for j in jobs:
+        print("%s: %s SN %s standard: %s plan: %s" % (j.dev, j.ident["model"], j.ident["serial"], STANDARDS[j.std]["short"],
+                                                   " > ".join(l for _, l, _ in j.plan)), flush=True)
+    run_jobs(jobs, session)
+    ok = final_summary(jobs, session)
+    show_reports(jobs, session, False)
+    umount_dest(session) if session.get("dest_dev") else os.sync()
+    return 0 if ok else 2
+
+
+def main():
+    ap = argparse.ArgumentParser(description=TOOL_NAME)
+    ap.add_argument("--list", action="store_true", help="list drives and exit")
+    ap.add_argument("--erase", action="append", metavar="/dev/X", help="non-interactive: erase this whole-disk device (repeatable)")
+    ap.add_argument("--yes-destroy-data", action="store_true", help="required with --erase")
+    ap.add_argument("--standard", choices=STD_ORDER, help="erase standard (default nist-purge)")
+    ap.add_argument("--method", choices=("auto", "overwrite"), default="auto", help="legacy: 'overwrite' = --standard nist-clear")
+    ap.add_argument("--fallback", choices=("overwrite", "skip"), default="overwrite")
+    ap.add_argument("--hw-order", choices=("auto", "crypto-first"), default="auto")
+    ap.add_argument("--sample", choices=tuple(SAMPLE_SIZES), default="standard")
+    ap.add_argument("--operator"), ap.add_argument("--reference")
+    ap.add_argument("--tz", default="UTC"), ap.add_argument("--clock-confirmed", action="store_true")
+    ap.add_argument("--report-dir", default=None, help="directory for reports (default: auto-mount a WIPEREPORTS partition, else RAM)")
+    args = ap.parse_args()
+    if os.geteuid() != 0:
+        print("Must run as root")
+        sys.exit(1)
+    require_tools()
+    session = new_session()
+    if args.list:
+        disk_table(scan_disks())
+        return
+    if args.erase:
+        if not args.yes_destroy_data:
+            print("--erase requires --yes-destroy-data")
+            sys.exit(1)
+        sys.exit(cli_erase(args, session))
+    banner()
+    print(" Welcome. This tool securely erases drives and writes a PDF report per drive.\n")
+    auto_destination(session)
+    loaded = offer_load_config(session) if session.get("dest_dev") else False
+    if not loaded:
+        print("\nNo saved configuration loaded.")
+        if yesno("Open the settings page now?", True):
+            settings_page(session)
+    apply_cfg(session)
+    print()
+    set_clock(session)
+    main_menu(session)
+
+
+if __name__ == "__main__":
+    main()

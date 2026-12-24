@@ -1,0 +1,18 @@
+#!/bin/bash
+# Runs on tty1 at boot. Restarts the tool when it exits; exit code 10 = drop to a shell.
+export TERM=${TERM:-linux} LANG=C.UTF-8 HOME=/root
+cd /root
+dmesg -n 1 2>/dev/null   # keep kernel messages off the operator console
+while true; do
+    /usr/local/bin/scrub
+    rc=$?
+    if [ "$rc" -eq 10 ]; then
+        echo; echo "Shell. Type 'exit' to return to the erase tool, or run: scrub"; echo
+        /bin/bash --login
+    elif [ "$rc" -ne 0 ]; then
+        echo; echo "scrub exited with code $rc."
+        echo "Press Enter for a shell (exit the shell to restart the tool)."
+        read -r _; /bin/bash --login
+    fi
+    sleep 1
+done
