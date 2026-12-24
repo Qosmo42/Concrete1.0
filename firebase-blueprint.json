@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly minimal learner or admin profile record; private contact info lives in a private subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the CodeBuddy workspace."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "Display role state synchronized with admins collection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Owner-only and admin-auditable private contact information.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified account email address."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authoritative admin membership record keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Admin Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the granted administrator."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "SavedSnippet": {
+      "title": "SavedSnippet",
+      "description": "Learner code snippet and AI explanation summary saved to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the snippet creator."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["Python", "Java", "C", "C++", "JavaScript", "TypeScript", "HTML", "CSS"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Short learner-friendly title for the saved snippet."
+        },
+        "code": {
+          "type": "string",
+          "description": "Source code text."
+        },
+        "overview": {
+          "type": "string",
+          "description": "Plain-English program overview returned by CodeBuddy."
+        },
+        "expectedOutput": {
+          "type": "string",
+          "description": "Expected output summary."
+        },
+        "issuesCount": {
+          "type": "integer",
+          "description": "Number of issues detected during analysis."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "language",
+        "title",
+        "code",
+        "overview",
+        "expectedOutput",
+        "issuesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CuratedSample": {
+      "title": "CuratedSample",
+      "description": "Admin-curated starter code example shown in the Sample Code library.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["Python", "Java", "C", "C++", "JavaScript", "TypeScript", "HTML", "CSS"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Valid Demo", "Syntax Error", "Undefined Variable", "Logic Bug"]
+        },
+        "description": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "language",
+        "category",
+        "description",
+        "code",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Learner and administrator workspace profiles, readable by owner or admin."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Owner-only and admin-readable private contact record."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Authoritative admin role directory writable only by existing admins."
+    },
+    "/snippets/{snippetId}": {
+      "schema": { "$ref": "#/entities/SavedSnippet" },
+      "description": "Cloud-persisted learner code analyses scoped to ownerId and auditable by admins."
+    },
+    "/curated_samples/{sampleId}": {
+      "schema": { "$ref": "#/entities/CuratedSample" },
+      "description": "Starter programs curated by administrators for all CodeBuddy learners."
+    }
+  }
+}

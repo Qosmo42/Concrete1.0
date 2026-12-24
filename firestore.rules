@@ -1,0 +1,311 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'guddetivishnuvardhanreddy2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isSupportedLanguage(lang) {
+      return lang in ['Python', 'Java', 'C', 'C++', 'JavaScript', 'TypeScript', 'HTML', 'CSS'];
+    }
+
+    function isSampleCategory(cat) {
+      return cat in ['Valid Demo', 'Syntax Error', 'Undefined Variable', 'Logic Bug'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 1024
+        && data.role in ['user', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateContact(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminRole(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.grantedBy is string
+        && data.grantedBy.size() >= 1
+        && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidSavedSnippet(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'language',
+          'title',
+          'code',
+          'overview',
+          'expectedOutput',
+          'issuesCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'language',
+          'title',
+          'code',
+          'overview',
+          'expectedOutput',
+          'issuesCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isSupportedLanguage(data.language)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 25000
+        && data.overview is string
+        && data.overview.size() >= 1
+        && data.overview.size() <= 4000
+        && data.expectedOutput is string
+        && data.expectedOutput.size() <= 2000
+        && data.issuesCount is int
+        && data.issuesCount >= 0
+        && data.issuesCount <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCuratedSample(data) {
+      return data.keys().hasAll([
+          'title',
+          'language',
+          'category',
+          'description',
+          'code',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'language',
+          'category',
+          'description',
+          'code',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && isSupportedLanguage(data.language)
+        && isSampleCategory(data.category)
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 500
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 15000
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isEmailVerified()
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.role == 'user' || isAdmin());
+
+      allow update: if isValidId(userId)
+        && isEmailVerified()
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+            && request.resource.data.role == resource.data.role)
+          ||
+          (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId)
+          && docId == 'contact'
+          && isEmailVerified()
+          && (isOwner(userId) || isAdmin())
+          && isValidPrivateContact(request.resource.data, userId);
+
+        allow update: if isValidId(userId)
+          && docId == 'contact'
+          && isEmailVerified()
+          && (isOwner(userId) || isAdmin())
+          && isValidPrivateContact(request.resource.data, userId)
+          && request.resource.data.uid == resource.data.uid;
+
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminRole(request.resource.data, userId)
+        && request.resource.data.grantedBy == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isValidId(userId)
+        && isAdmin()
+        && userId != request.auth.uid;
+    }
+
+    match /snippets/{snippetId} {
+      allow get: if isValidId(snippetId)
+        && (isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid));
+
+      allow list: if isAdmin()
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isValidId(snippetId)
+        && isEmailVerified()
+        && isValidSavedSnippet(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(snippetId)
+        && isEmailVerified()
+        && (isAdmin() || resource.data.ownerId == request.auth.uid)
+        && isValidSavedSnippet(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'language',
+          'title',
+          'code',
+          'overview',
+          'expectedOutput',
+          'issuesCount',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(snippetId)
+        && isEmailVerified()
+        && (isAdmin() || resource.data.ownerId == request.auth.uid);
+    }
+
+    match /curated_samples/{sampleId} {
+      allow get: if isValidId(sampleId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(sampleId)
+        && isAdmin()
+        && isValidCuratedSample(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(sampleId)
+        && isAdmin()
+        && isValidCuratedSample(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'language',
+          'category',
+          'description',
+          'code',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(sampleId) && isAdmin();
+    }
+  }
+}
