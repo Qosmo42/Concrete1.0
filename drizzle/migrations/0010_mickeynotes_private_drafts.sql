@@ -1,0 +1,3 @@
+ALTER TABLE public.source_drafts DROP CONSTRAINT source_drafts_source_check;
+ALTER TABLE public.source_drafts ADD CONSTRAINT source_drafts_source_check CHECK (source IN ('gmail','calendar','weather','technology','mickeynotes_note','mickeynotes_person'));
+ALTER TABLE public.source_drafts ADD CONSTRAINT mickeynotes_drafts_personal CHECK (source NOT IN ('mickeynotes_note','mickeynotes_person') OR privacy='personal');

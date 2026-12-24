@@ -1,0 +1,2 @@
+CREATE FUNCTION public.music_save_mix(p_user uuid,p_name text,p_tracks jsonb,p_diagnostics jsonb,p_duration integer,p_station uuid DEFAULT NULL) RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path=public AS $$ SELECT public.music_store_mix(p_user,p_station,p_name,p_tracks,p_diagnostics,p_duration); $$;
+REVOKE ALL ON FUNCTION public.music_save_mix(uuid,text,jsonb,jsonb,integer,uuid) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.music_save_mix(uuid,text,jsonb,jsonb,integer,uuid) TO authenticated,service_role;

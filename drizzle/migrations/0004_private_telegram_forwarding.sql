@@ -1,0 +1,13 @@
+CREATE TABLE public.telegram_links (user_id uuid PRIMARY KEY, chat_id bigint UNIQUE, pairing_code text UNIQUE, pairing_expires_at timestamptz);
+GRANT SELECT ON public.telegram_links TO authenticated;
+GRANT ALL ON public.telegram_links TO service_role;
+ALTER TABLE public.telegram_links ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Own Telegram link" ON public.telegram_links FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
+CREATE TABLE public.telegram_messages (update_id bigint PRIMARY KEY, user_id uuid NOT NULL, chat_id bigint NOT NULL, text text NOT NULL CHECK (char_length(text) <= 4096), created_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT, DELETE ON public.telegram_messages TO authenticated;
+GRANT ALL ON public.telegram_messages TO service_role;
+ALTER TABLE public.telegram_messages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Own Telegram messages" ON public.telegram_messages FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
+CREATE POLICY "Delete own Telegram messages" ON public.telegram_messages FOR DELETE TO authenticated USING ((select auth.uid()) = user_id);
+CREATE INDEX telegram_messages_user_created_idx ON public.telegram_messages(user_id, created_at DESC);
+CREATE INDEX telegram_messages_chat_idx ON public.telegram_messages(chat_id);

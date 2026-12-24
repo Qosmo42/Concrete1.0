@@ -1,0 +1,3 @@
+CREATE POLICY radio_audio_read ON storage.objects FOR SELECT TO authenticated USING (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text);
+CREATE POLICY radio_audio_insert ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text);
+CREATE POLICY radio_audio_delete ON storage.objects FOR DELETE TO authenticated USING (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text);

@@ -1,0 +1,41 @@
+CREATE FUNCTION public.listener_progress_state(p_device uuid,p_episode uuid,p_position numeric,p_completed boolean,p_takeover boolean,p_playing boolean) RETURNS text LANGUAGE plpgsql SET search_path=public AS $$ DECLARE u uuid; BEGIN
+ SELECT user_id INTO u FROM public.listener_devices WHERE id=p_device AND revoked_at IS NULL FOR UPDATE;
+ IF u IS NULL OR NOT EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=u AND role='source_owner') OR NOT EXISTS(SELECT 1 FROM public.episodes WHERE id=p_episode AND user_id=u AND NOT is_sample) THEN RETURN 'unavailable'; END IF;
+ IF NOT public.playback_save_internal(u,p_device,p_episode::text,p_position,p_completed,NULL,p_takeover) THEN RETURN 'conflict'; END IF;
+ IF p_playing THEN UPDATE public.listening_states SET last_source='episodes',last_source_at=clock_timestamp() WHERE user_id=u; END IF;
+ RETURN 'saved'; END $$;
+REVOKE ALL ON FUNCTION public.listener_progress_state(uuid,uuid,numeric,boolean,boolean,boolean) FROM public,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.listener_progress_state(uuid,uuid,numeric,boolean,boolean,boolean) TO service_role;
+CREATE OR REPLACE FUNCTION public.listener_progress_handoff(p_device uuid,p_episode uuid,p_position numeric,p_completed boolean,p_takeover boolean) RETURNS text LANGUAGE plpgsql SET search_path=public AS $$ BEGIN RETURN public.listener_progress_state(p_device,p_episode,p_position,p_completed,p_takeover,true); END $$;
+DO $$ DECLARE u uuid; e uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); stale uuid:=gen_random_uuid(); v text; at timestamptz; music_at timestamptz:='2000-01-01T00:00:00Z'; original_queue text[]; BEGIN
+ SELECT user_id INTO u FROM public.user_roles WHERE role='source_owner' LIMIT 1;
+ IF u IS NULL THEN RAISE EXCEPTION 'Source test owner missing'; END IF;
+ BEGIN
+ SELECT queue_ids INTO original_queue FROM public.listening_states WHERE user_id=u;
+ INSERT INTO public.episodes(id,user_id,station_id,title,privacy,is_sample) VALUES(e,u,'curiosity','General listening-source development fixture','general',false);
+ INSERT INTO public.listener_devices(id,user_id,name,token_hash) VALUES(d,u,'General listening-source development fixture',encode(digest(d::text,'sha256'),'hex')),(stale,u,'General stale-device development fixture',encode(digest(stale::text,'sha256'),'hex'));
+ IF public.listener_progress_state(d,e,12.345,false,true,true)<>'saved' THEN RAISE EXCEPTION 'Playing listener save failed'; END IF;
+ SELECT last_source,last_source_at INTO v,at FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'episodes' OR at IS NULL THEN RAISE EXCEPTION 'Playing listener did not stamp episodes'; END IF;
+ UPDATE public.listening_states SET last_source='music',last_source_at=music_at WHERE user_id=u;
+ IF public.listener_progress_state(d,e,12.345,false,false,false)<>'saved' THEN RAISE EXCEPTION 'Paused listener save failed'; END IF;
+ SELECT last_source,last_source_at INTO v,at FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'music' OR at IS DISTINCT FROM music_at THEN RAISE EXCEPTION 'Paused listener replaced source'; END IF;
+ IF public.listener_progress_state(stale,e,999,false,false,true)<>'conflict' THEN RAISE EXCEPTION 'Stale listener accepted'; END IF;
+ SELECT last_source,last_source_at INTO v,at FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'music' OR at IS DISTINCT FROM music_at THEN RAISE EXCEPTION 'Stale listener replaced source'; END IF;
+ IF NOT public.listener_progress(d,e,12.345,false) THEN RAISE EXCEPTION 'Legacy save failed'; END IF;
+ SELECT last_source INTO v FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'episodes' THEN RAISE EXCEPTION 'Legacy source missing'; END IF;
+ UPDATE public.listening_states SET last_source='music',last_source_at=music_at WHERE user_id=u;
+ PERFORM set_config('request.jwt.claim.sub',u::text,true);
+ PERFORM set_config('request.jwt.claims',json_build_object('sub',u::text,'role','authenticated','amr',json_build_array(json_build_object('method','oauth')))::text,true);
+ IF NOT public.playback_save_state(d,e::text,12.345,false,false,NULL,false) THEN RAISE EXCEPTION 'Paused web save failed'; END IF;
+ SELECT last_source,last_source_at INTO v,at FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'music' OR at IS DISTINCT FROM music_at THEN RAISE EXCEPTION 'Paused web replaced source'; END IF;
+ IF NOT public.playback_save_state(d,e::text,12.345,false,true,NULL,false) THEN RAISE EXCEPTION 'Playing web save failed'; END IF;
+ SELECT last_source,last_source_at INTO v,at FROM public.listening_states WHERE user_id=u;
+ IF v IS DISTINCT FROM 'episodes' OR at IS NULL OR at=music_at THEN RAISE EXCEPTION 'Playing web source missing'; END IF;
+ IF original_queue IS NOT NULL AND (SELECT queue_ids FROM public.listening_states WHERE user_id=u) IS DISTINCT FROM original_queue THEN RAISE EXCEPTION 'Source saves changed queue'; END IF;
+ RAISE EXCEPTION USING ERRCODE='P0002',MESSAGE='Rollback source verification fixtures';
+ EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL; END; END $$;

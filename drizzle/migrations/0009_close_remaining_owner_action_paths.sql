@@ -1,0 +1,4 @@
+DO $$ DECLARE d text; BEGIN SELECT pg_get_functiondef(p.oid) INTO d FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='worker_finalize_script'; EXECUTE replace(d,'IF u IS NULL THEN','IF NOT public.is_radio_owner() THEN'); END $$;
+ALTER POLICY radio_audio_read ON storage.objects USING (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text AND (select public.is_radio_owner()));
+ALTER POLICY radio_audio_insert ON storage.objects WITH CHECK (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text AND (select public.is_radio_owner()));
+ALTER POLICY radio_audio_delete ON storage.objects USING (bucket_id='radio-audio' AND (storage.foldername(name))[1]=(select auth.uid())::text AND (select public.is_radio_owner()));

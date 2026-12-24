@@ -1,0 +1,15 @@
+ALTER TABLE public.music_connections ADD COLUMN refresh_lock_until timestamptz;
+CREATE OR REPLACE FUNCTION public.music_store_mix(p_user uuid,p_station uuid,p_name text,p_tracks jsonb,p_diagnostics jsonb,p_duration integer) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ DECLARE mid uuid; BEGIN
+IF auth.role() IS DISTINCT FROM 'service_role' AND (p_user IS DISTINCT FROM auth.uid() OR public.is_radio_owner() IS NOT TRUE) THEN RAISE EXCEPTION 'Unauthorized'; END IF;
+IF jsonb_typeof(p_tracks)<>'array' OR jsonb_array_length(p_tracks)>300 OR p_duration<0 THEN RAISE EXCEPTION 'Invalid mix'; END IF;
+IF p_station IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.music_stations WHERE id=p_station AND user_id=p_user) THEN RAISE EXCEPTION 'Invalid station'; END IF;
+IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_tracks) t WHERE NOT EXISTS(SELECT 1 FROM public.music_candidates c WHERE c.id=(t->>'id')::uuid AND c.user_id=p_user AND NOT c.excluded AND (c.snoozed_until IS NULL OR c.snoozed_until<=now()))) THEN RAISE EXCEPTION 'Invalid candidate'; END IF;
+INSERT INTO public.music_mixes(user_id,station_id,name,tracks,diagnostics,duration_ms) VALUES(p_user,p_station,left(p_name,100),p_tracks,p_diagnostics,p_duration) RETURNING id INTO mid;
+UPDATE public.music_candidates SET selected_count=selected_count+1,last_selected_at=now() WHERE user_id=p_user AND id IN(SELECT (t->>'id')::uuid FROM jsonb_array_elements(p_tracks) t);
+RETURN mid; END $$;
+CREATE OR REPLACE FUNCTION public.music_apply_feedback(p_user uuid,p_candidate uuid,p_action text,p_days integer DEFAULT 30) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN
+IF auth.role() IS DISTINCT FROM 'service_role' AND (p_user IS DISTINCT FROM auth.uid() OR public.is_radio_owner() IS NOT TRUE) THEN RAISE EXCEPTION 'Unauthorized'; END IF;
+IF p_action NOT IN ('up','down','love','snooze','exclude','restore','familiar','discovery','skip') OR p_days NOT BETWEEN 1 AND 365 THEN RAISE EXCEPTION 'Invalid feedback'; END IF;
+PERFORM 1 FROM public.music_candidates WHERE id=p_candidate AND user_id=p_user FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Invalid candidate'; END IF;
+UPDATE public.music_candidates SET excluded=CASE WHEN p_action IN('down','exclude') THEN true WHEN p_action='restore' THEN false ELSE excluded END, snoozed_until=CASE WHEN p_action='snooze' THEN now()+make_interval(days=>p_days) WHEN p_action='restore' THEN NULL ELSE snoozed_until END, loved=CASE WHEN p_action='love' THEN true ELSE loved END, category=CASE WHEN p_action IN('up','love') THEN 'favorite' WHEN p_action='familiar' THEN 'familiar' WHEN p_action='discovery' THEN 'discovery' ELSE category END WHERE id=p_candidate AND user_id=p_user;
+INSERT INTO public.music_feedback(user_id,candidate_id,action) VALUES(p_user,p_candidate,p_action); END $$;

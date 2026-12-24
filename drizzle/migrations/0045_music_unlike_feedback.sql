@@ -1,0 +1,8 @@
+CREATE OR REPLACE FUNCTION public.music_apply_feedback(p_user uuid, p_candidate uuid, p_action text, p_days integer DEFAULT 30)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$ BEGIN
+IF auth.role() IS DISTINCT FROM 'service_role' AND (p_user IS DISTINCT FROM auth.uid() OR public.is_radio_owner() IS NOT TRUE) THEN RAISE EXCEPTION 'Unauthorized'; END IF;
+IF p_action NOT IN ('up','unlike','down','love','snooze','exclude','restore','familiar','discovery','skip') OR p_days NOT BETWEEN 1 AND 365 THEN RAISE EXCEPTION 'Invalid feedback'; END IF;
+PERFORM 1 FROM public.music_candidates WHERE id=p_candidate AND user_id=p_user FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Invalid candidate'; END IF;
+UPDATE public.music_candidates SET excluded=CASE WHEN p_action IN('down','exclude') THEN true WHEN p_action='restore' THEN false ELSE excluded END, snoozed_until=CASE WHEN p_action='snooze' THEN now()+make_interval(days=>p_days) WHEN p_action='restore' THEN NULL ELSE snoozed_until END, loved=CASE WHEN p_action='love' THEN true WHEN p_action='unlike' THEN false ELSE loved END, category=CASE WHEN p_action IN('up','love') THEN 'favorite' WHEN p_action='unlike' AND category='favorite' THEN 'familiar' WHEN p_action='familiar' THEN 'familiar' WHEN p_action='discovery' THEN 'discovery' ELSE category END WHERE id=p_candidate AND user_id=p_user;
+INSERT INTO public.music_feedback(user_id,candidate_id,action) VALUES(p_user,p_candidate,p_action); END $function$;

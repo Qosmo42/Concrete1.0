@@ -1,0 +1,2 @@
+INSERT INTO public.stations (id, name, description, accent, sort_order) VALUES ('spanish','Spanish Radio','Spanish at your level, every day.','coral',7) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS spanish_level text NOT NULL DEFAULT 'beginner' CHECK (spanish_level IN ('beginner','elementary','intermediate','upper_intermediate','advanced'));

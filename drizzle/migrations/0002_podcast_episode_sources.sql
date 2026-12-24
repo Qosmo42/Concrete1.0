@@ -1,0 +1,5 @@
+ALTER TABLE public.episodes ADD COLUMN audio_url text, ADD COLUMN source_url text, ADD COLUMN publisher text, ADD COLUMN artwork_url text, ADD COLUMN source_guid text;
+CREATE UNIQUE INDEX episodes_user_source_guid ON public.episodes(user_id,source_guid) WHERE source_guid IS NOT NULL;
+CREATE FUNCTION public.limit_radio_generations() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(NEW.user_id::text,0)); IF (SELECT count(*) FROM public.generation_jobs WHERE user_id=NEW.user_id AND created_at>now()-interval '1 hour')>=5 THEN RAISE EXCEPTION 'Hourly narration limit reached'; END IF; RETURN NEW; END; $$;
+CREATE TRIGGER limit_radio_generations BEFORE INSERT ON public.generation_jobs FOR EACH ROW EXECUTE FUNCTION public.limit_radio_generations();
+REVOKE DELETE ON public.generation_jobs FROM authenticated;

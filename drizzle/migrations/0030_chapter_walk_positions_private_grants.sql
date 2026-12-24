@@ -1,0 +1,1 @@
+REVOKE ALL ON TABLE public.chapter_walk_book_positions FROM anon, PUBLIC;

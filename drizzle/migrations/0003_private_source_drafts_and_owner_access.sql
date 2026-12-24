@@ -1,0 +1,16 @@
+CREATE TYPE public.app_role AS ENUM ('source_owner');
+CREATE TABLE public.user_roles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, role public.app_role NOT NULL, UNIQUE(user_id, role));
+GRANT SELECT ON public.user_roles TO authenticated;
+GRANT ALL ON public.user_roles TO service_role;
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Read own source role" ON public.user_roles FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
+CREATE UNIQUE INDEX one_source_owner ON public.user_roles(role) WHERE role = 'source_owner';
+CREATE TABLE public.source_drafts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, source text NOT NULL CHECK (source IN ('gmail','calendar','weather','technology')), title text NOT NULL, script text NOT NULL CHECK (char_length(script) <= 1800), station_id text NOT NULL REFERENCES public.stations(id), privacy text NOT NULL CHECK (privacy IN ('personal','general')), source_links jsonb NOT NULL DEFAULT '[]', fetched_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT, INSERT, DELETE ON public.source_drafts TO authenticated;
+GRANT ALL ON public.source_drafts TO service_role;
+ALTER TABLE public.source_drafts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Own source drafts" ON public.source_drafts FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
+CREATE POLICY "Create own source drafts" ON public.source_drafts FOR INSERT TO authenticated WITH CHECK ((select auth.uid()) = user_id);
+CREATE POLICY "Delete own source drafts" ON public.source_drafts FOR DELETE TO authenticated USING ((select auth.uid()) = user_id);
+CREATE INDEX source_drafts_user_fetched_idx ON public.source_drafts(user_id, fetched_at DESC);
+CREATE INDEX source_drafts_station_idx ON public.source_drafts(station_id);

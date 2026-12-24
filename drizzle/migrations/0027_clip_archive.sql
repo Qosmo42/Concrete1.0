@@ -1,0 +1,1 @@
+ALTER TABLE public.listening_clips ADD COLUMN archived_at timestamptz;
