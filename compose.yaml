@@ -1,0 +1,183 @@
+name: collectiva
+
+# Build the same local image for the application, queue, and scheduler.
+x-app: &app
+    image: collectiva-app:manual
+    build:
+        context: .
+        dockerfile: Dockerfile
+    user: '33:33'
+    read_only: true
+    init: true
+    restart: unless-stopped
+    env_file:
+        - path: ./shared/.env
+    environment:
+        DB_HOST: database
+        DB_PORT: '5432'
+        REDIS_HOST: redis
+        REDIS_PORT: '6379'
+        CLAMAV_HOST: clamav
+        CLAMAV_PORT: '3310'
+        TRUSTED_PROXIES: 127.0.0.1
+    volumes:
+        - ./data/storage:/var/www/html/storage
+    tmpfs:
+        - /tmp:rw,noexec,nosuid,uid=33,gid=33,size=512m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [frontend, backend]
+    depends_on:
+        clamav: { condition: service_healthy }
+        database: { condition: service_healthy }
+        redis: { condition: service_healthy }
+
+services:
+    clamav:
+        image: clamav/clamav:1.5.5_base-debian13-slim@sha256:8dbaccaf163cccbfc556114c373d5af4a4ea9e9840bbe7780f9a3e46b19bffd4
+        restart: unless-stopped
+        volumes:
+            - ./data/clamav:/var/lib/clamav
+            - ./config/infra/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+        environment:
+            CLAMAV_NO_MILTERD: 'true'
+            CLAMD_STARTUP_TIMEOUT: '3600'
+            FRESHCLAM_CHECKS: '4'
+        healthcheck:
+            test:
+                [
+                    CMD-SHELL,
+                    "clamdcheck.sh && test -n \"$$(find /var/lib/clamav -maxdepth 1 -type f \\( -name 'daily.cld' -o -name 'daily.cvd' \\) -mmin -2880 -print -quit)\"",
+                ]
+            interval: 60s
+            timeout: 15s
+            retries: 3
+            start_period: 30m
+        cpus: 2.0
+        mem_limit: 4g
+        pids_limit: 128
+        security_opt: [no-new-privileges:true]
+        networks: [frontend, backend]
+
+    database:
+        image: postgres:17.12@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+        restart: unless-stopped
+        shm_size: 256mb
+        environment:
+            POSTGRES_USER: postgres
+            POSTGRES_DB: collectiva
+            POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+        secrets: [postgres_password, app_password]
+        volumes:
+            - postgres-data:/var/lib/postgresql/data
+            - ./config/infra/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+        healthcheck:
+            test:
+                [
+                    CMD-SHELL,
+                    'PGPASSWORD="$$(cat /run/secrets/app_password)" psql -h database -U collectiva_app -d collectiva -Atqc ''SELECT 1'' | grep -qx 1',
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 6
+            start_period: 30s
+        security_opt: [no-new-privileges:true]
+        depends_on:
+            clamav: { condition: service_healthy }
+        networks: [backend]
+
+    redis:
+        image: redis:8.2.13@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
+        command: [redis-server, --appendonly, 'yes', --save, '60', '1000']
+        restart: unless-stopped
+        volumes:
+            - ./data/redis:/data
+        healthcheck:
+            test: [CMD, redis-cli, ping]
+            interval: 10s
+            timeout: 5s
+            retries: 6
+            start_period: 10s
+        security_opt: [no-new-privileges:true]
+        depends_on:
+            database: { condition: service_healthy }
+        networks: [backend]
+
+    app:
+        <<: *app
+        stop_grace_period: 11m30s
+        command: [php, /usr/local/bin/collectiva-serve.php]
+        networks:
+            frontend:
+                ipv4_address: 172.30.10.10
+            backend: {}
+        healthcheck:
+            test:
+                [
+                    CMD-SHELL,
+                    "wget -q -O /dev/null --header='Host: collectiva.plai.ac.id' http://127.0.0.1:8080/up",
+                ]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+            start_period: 45s
+
+    queue:
+        <<: *app
+        command:
+            [
+                php,
+                artisan,
+                queue:work,
+                --sleep=3,
+                --tries=3,
+                --timeout=120,
+                --no-interaction,
+            ]
+        depends_on:
+            app: { condition: service_healthy }
+        volumes:
+            - ./data/storage:/var/www/html/storage
+        healthcheck:
+            test: [CMD, php, /usr/local/bin/collectiva-preflight.php]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+            start_period: 30s
+
+    scheduler:
+        <<: *app
+        command: [php, artisan, schedule:work, --no-interaction]
+        depends_on:
+            app: { condition: service_healthy }
+        volumes:
+            - ./data/storage:/var/www/html/storage
+        healthcheck:
+            test: [CMD, php, /usr/local/bin/collectiva-preflight.php]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+            start_period: 30s
+
+
+networks:
+    frontend:
+        driver: bridge
+        ipam:
+            config: [{ subnet: 172.30.10.0/24 }]
+    backend:
+        driver: bridge
+        internal: true
+        ipam:
+            config: [{ subnet: 172.30.20.0/24 }]
+
+volumes:
+    postgres-data:
+        name: collectiva_postgres-data
+        external: true
+
+secrets:
+    postgres_password:
+        file: ./shared/secrets/postgres-password
+    app_password:
+        file: ./shared/secrets/app-password

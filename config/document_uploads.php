@@ -1,0 +1,30 @@
+<?php
+
+return [
+    'disk' => env('DOCUMENT_UPLOAD_DISK', 'participant-private'),
+    'maximum_file_size_kb' => 512000,
+    'ordinary_upload_max_kb' => 1536,
+    'chunk_size_kb' => 5120,
+    'session_ttl_hours' => 24,
+    'scanner' => env('DOCUMENT_SCANNER', 'clamd'),
+    'clamav_binary' => env('CLAMAV_BINARY', 'clamscan'),
+    'clamav_host' => env('CLAMAV_HOST', '127.0.0.1'),
+    'clamav_port' => (int) env('CLAMAV_PORT', 13310),
+    'clamav_connect_timeout_seconds' => (float) env('CLAMAV_CONNECT_TIMEOUT_SECONDS', 3),
+    'clamav_timeout_seconds' => (int) env('CLAMAV_TIMEOUT_SECONDS', 600),
+    'clamav_maximum_stream_bytes' => 629145600,
+    'clamav_signature_max_age_seconds' => 172800,
+    'clamav_signature_timezone' => env('CLAMAV_SIGNATURE_TIMEZONE', 'UTC'),
+    'pdfinfo_binary' => env('PDFINFO_BINARY', 'pdfinfo'),
+    'pdfdetach_binary' => env('PDFDETACH_BINARY', 'pdfdetach'),
+    'pdf_validation_timeout_seconds' => 5,
+    'ffprobe_binary' => env('FFPROBE_BINARY'),
+    'ffprobe_timeout_seconds' => 30,
+    'mime_extensions' => [
+        'application/pdf' => ['pdf'],
+        'image/jpeg' => ['jpg', 'jpeg'],
+        'image/png' => ['png'],
+        'video/mp4' => ['mp4'],
+        'video/quicktime' => ['mov'],
+    ],
+];

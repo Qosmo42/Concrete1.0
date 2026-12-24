@@ -1,0 +1,5 @@
+# Deployment contract
+
+The active container source is [Docker infrastructure](DOCKER_INFRASTRUCTURE.md). The historical NETISH/native and optional Compose examples have been retired; their target-specific commands and paths are not a campus VPS deployment procedure. `docs/NETISH_INFRASTRUCTURE.md` and `docs/PRODUCTION_READINESS_AUDIT.md` remain historical evidence only.
+
+The campus VPS is the only prospective production target. Production execution is disabled until initial infrastructure authorization establishes the integration and all mandatory automated release and target gates pass. Those gates include target identity, ingress, subnet compatibility, resource capacity, PostgreSQL identity or approved restore, protected configuration, current ClamAV signatures and live scan, backups with isolated restore, migration and rollback compatibility, SMTP, and registration controls. Once the integration is authorized and enabled, no operator approval is required for each release. See [Deployment](DEPLOYMENT.md) for the unimplemented host adapter and its requirements. Do not replace shared services or activate registration as part of deployment.

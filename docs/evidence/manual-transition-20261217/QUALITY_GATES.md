@@ -1,0 +1,5 @@
+# Quality gates
+
+`CI_APPROVED` requires every check listed in `.github/workflows/tests.yml`, including isolated PostgreSQL Pest tests, static analysis, formatting, dependency and secret scans, Compose topology, and production Docker build. `DELIVERY_APPROVED` requires exact upstream CI evidence, pushed image digest verification, high/critical image scan, digest-bound Compose rendering, isolated healthy Compose rehearsal, SBOM, archive checksum, and rollback compatibility. Required evidence is bound to the same source SHA and run.
+
+`PRE_DEPLOYMENT_APPROVED` remains unavailable until an authorized operator supplies campus VPS evidence for target and SSH identity, resource capacity, container runtime, route and Docker network conflict preflight, database and scanner health, private environment, backup plus isolated restore, migration authorization, previous release compatibility, and deployment lock. The dry-run marks these checks pending and rejects approval. Production deployment and registration have separate gates. See [Docker infrastructure](DOCKER_INFRASTRUCTURE.md).

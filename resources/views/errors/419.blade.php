@@ -1,0 +1,1 @@
+@include('errors.festival', ['code' => '419', 'title' => 'Sesimu sudah berakhir.', 'detail' => 'Buka kembali halaman melalui beranda, lalu ulangi tindakanmu. Periksa data yang sudah tersimpan sebelum mengirim ulang.'])
