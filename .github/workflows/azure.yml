@@ -1,0 +1,70 @@
+name: Photo Lab Azure
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photolab-azure-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install -r app/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: app
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: lab-azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+      APP_NAME: ${{ vars.APP_NAME }}
+      ACA_ENVIRONMENT: ${{ vars.ACA_ENVIRONMENT }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      RUNTIME_IDENTITY: ${{ vars.RUNTIME_IDENTITY }}
+      STORAGE_NAME: ${{ vars.STORAGE_NAME }}
+      COSMOS_NAME: ${{ vars.COSMOS_NAME }}
+      AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+      LAB_ACCESS_TOKEN: ${{ secrets.LAB_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and publish immutable image
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="$(az acr show --name "$ACR_NAME" --query loginServer --output tsv)"
+          az acr login --name "$ACR_NAME"
+          if az acr repository show --name "$ACR_NAME" --image "photolab:$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "Reusing the image already published for this commit."
+          else
+            docker build -f app/Dockerfile.azure -t "$registry/photolab:$GITHUB_SHA" app
+            docker push "$registry/photolab:$GITHUB_SHA"
+          fi
+      - name: Provision or update a separate v3 Container App
+        run: python tools/deploy_azure.py
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export APP_URL="$(az deployment group show --resource-group "$RESOURCE_GROUP" --name photolab-v3 --query properties.outputs.url.value --output tsv)"
+          python tools/smoke.py

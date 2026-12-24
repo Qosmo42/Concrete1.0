@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Photo Lab v3 compute only. Reuses v1 bucket/table; never imports or deletes them.
+Parameters:
+  ImageUri:
+    Type: String
+  PhotoBucket:
+    Type: String
+  PhotoTable:
+    Type: String
+  BedrockModelId:
+    Type: String
+  RuntimeRoleArn:
+    Type: String
+  GroupId:
+    Type: String
+    AllowedPattern: 'b[0-9]{2}'
+  LabAccessToken:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+Resources:
+  PhotoFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      PackageType: Image
+      Code: {ImageUri: !Ref ImageUri}
+      FunctionName: !Sub photolab-v3-${GroupId}
+      Role: !Ref RuntimeRoleArn
+      Architectures: [x86_64]
+      MemorySize: 1024
+      Timeout: 90
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          PHOTO_BACKEND: aws
+          APP_VERSION: v3
+          GENAI_ENABLED: 'true'
+          PHOTO_BUCKET: !Ref PhotoBucket
+          PHOTO_TABLE: !Ref PhotoTable
+          LAB_ACCESS_TOKEN: !Ref LabAccessToken
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+  PublicUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt PhotoFunction.Arn
+      AuthType: NONE
+  AllowUrl:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PhotoFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+  AllowUrlInvocation:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PhotoFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+Outputs:
+  Url:
+    Value: !GetAtt PublicUrl.FunctionUrl
+  FunctionName:
+    Value: !Ref PhotoFunction
