@@ -1,0 +1,50 @@
+name: Generate profile animations
+
+on:
+  schedule:
+    - cron: "0 */12 * * *"   # every 12 hours (UTC)
+  workflow_dispatch:
+  push:
+     branches: [main, Dev]
+    paths:
+      - ".github/workflows/snake.yml"
+      - "scripts/generate_cards.py"
+
+permissions:
+  contents: write   # needed only to push the output branch
+
+concurrency:
+  group: profile-animations
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Generate contribution snake
+        uses: Platane/snk/svg-only@v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            dist/github-snake.svg?color_snake=#990000&color_dots=#ebedf0,#ffc9cc,#ff7a81,#e50914,#990000
+            dist/github-snake-dark.svg?color_snake=#FFFFFF&color_dots=#161616,#4d0000,#800000,#b30000,#e50914
+
+      - name: Generate analytics cards
+        run: python3 scripts/generate_cards.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROFILE_USER: ${{ github.repository_owner }}
+
+      - name: Publish to the output branch
+        uses: crazy-max/ghaction-github-pages@v5
+        with:
+          target_branch: output
+          build_dir: dist
+          jekyll: false
+          commit_message: "chore: update profile animations"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
