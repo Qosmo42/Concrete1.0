@@ -1,0 +1,48 @@
+name: Update free cricket score
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"   # har 30 min (free API: 100 hits/day, ye ~48/day use karta hai)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-score:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout website
+        uses: actions/checkout@v4
+
+      - name: Fetch CricketData live matches
+        env:
+          CRICKETDATA_API_KEY: ${{ secrets.CRICKETDATA_API_KEY }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          (async () => {
+            const key = process.env.CRICKETDATA_API_KEY;
+            if (!key) { console.log('CRICKETDATA_API_KEY secret nahi mila - auto feed skip (optional feature).'); return; }
+            const res = await fetch(`https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(key)}&offset=0`);
+            if (!res.ok) throw new Error(`Cricket API HTTP ${res.status}`);
+            const payload = await res.json();
+            if (payload.status !== 'success' || !Array.isArray(payload.data)) throw new Error(`Cricket API error: ${payload.reason || payload.status}`);
+            const list = payload.data;
+            const live = list.find(m => m.matchStarted && !m.matchEnded) || list.find(m => /live|in progress|innings break/i.test(m.status || '')) || list[0];
+            if (!live) { console.log('Koi current match nahi mila.'); return; }
+            const teams = Array.isArray(live.teams) ? live.teams : [];
+            const sc = Array.isArray(live.score) ? live.score : [];
+            const txt = s => s ? `${s.r ?? 0}/${s.w ?? 0} (${s.o ?? 0} ov)` : '—';
+            const match = { series: live.name || live.matchType || 'CRICKET', team1: teams[0] || 'Team 1', score1: txt(sc[0]), team2: teams[1] || 'Team 2', score2: sc[1] ? txt(sc[1]) : 'Yet to bat', status: live.status || 'MATCH CENTRE', venue: live.venue || '', matchId: live.id || '' };
+            fs.writeFileSync('live-score.json', JSON.stringify({ match, fetchedAt: new Date().toISOString() }, null, 2) + '\n');
+            console.log(`Updated: ${match.team1} ${match.score1} vs ${match.team2} ${match.score2}`);
+          })().catch(e => { console.error(e); process.exit(1); });
+          NODE
+
+      - name: Publish updated score file
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live-score.json
+          git diff --cached --quiet || (git commit -m "Update live cricket score" && git push)
