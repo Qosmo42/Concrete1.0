@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Document Q&amp;A AI Agent (RAG)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">RAG</div>
+        <div>
+          <h1>Document Q&amp;A AI Agent</h1>
+          <p class="subtitle">LangChain · ChromaDB · FastAPI · Semantic Search</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span id="providerBadge" class="pill pill-neutral">Loading config...</span>
+        <span id="indexStatsBadge" class="pill pill-accent">0 docs · 0 chunks</span>
+        <a href="/docs" target="_blank" rel="noopener noreferrer" class="api-docs-link">API Docs ↗</a>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar">
+        <section class="card">
+          <div class="card-header">
+            <h2>1. Upload Document</h2>
+            <span class="hint">PDF or TXT</span>
+          </div>
+
+          <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Upload PDF or TXT document">
+            <input id="fileInput" type="file" accept=".pdf,.txt" hidden />
+            <div class="drop-icon">📄</div>
+            <p class="drop-title">Drop a PDF or TXT file here</p>
+            <p class="drop-sub">or <span class="browse-link">browse from your computer</span></p>
+          </div>
+
+          <div id="uploadStatus" class="status-banner hidden" role="status"></div>
+        </section>
+
+        <section class="card docs-card">
+          <div class="card-header">
+            <h2>2. Knowledge Base</h2>
+            <button id="refreshDocsBtn" class="btn-ghost" type="button" title="Refresh document list">Refresh</button>
+          </div>
+
+          <div class="scope-row">
+            <label for="documentScopeSelect">Search scope</label>
+            <select id="documentScopeSelect">
+              <option value="">All uploaded documents</option>
+            </select>
+          </div>
+
+          <ul id="documentList" class="doc-list">
+            <li class="empty-state">No documents indexed yet.</li>
+          </ul>
+        </section>
+
+        <section class="card pipeline-card">
+          <h2>RAG Pipeline Workflow</h2>
+          <ol class="workflow-steps">
+            <li>Upload PDF / TXT via FastAPI</li>
+            <li>Extract text with LangChain loaders</li>
+            <li>Split with RecursiveCharacterTextSplitter</li>
+            <li>Generate vector embeddings</li>
+            <li>Store vectors &amp; chunks in ChromaDB</li>
+            <li>Embed question &amp; run similarity search</li>
+            <li>Generate grounded answer + sources</li>
+          </ol>
+        </section>
+      </aside>
+
+      <section class="chat-panel card">
+        <div class="chat-header">
+          <div>
+            <h2>Ask Questions About Your Documents</h2>
+            <p class="chat-subtitle">Answers are generated strictly from retrieved ChromaDB context with citations.</p>
+          </div>
+          <div class="chat-controls">
+            <label class="topk-label" for="topKSelect">
+              Top-K
+              <select id="topKSelect">
+                <option value="2">2</option>
+                <option value="4" selected>4</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+            <button id="clearChatBtn" class="btn-ghost" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div id="chatMessages" class="chat-messages">
+          <div class="welcome-card">
+            <h3>Ready for Document Q&amp;A</h3>
+            <p>Upload a PDF or TXT document on the left, then ask anything about its content. Each answer includes the retrieved source chunks, page numbers, and similarity scores.</p>
+            <div class="quick-prompts">
+              <button type="button" class="prompt-chip">Summarize the key points in the document.</button>
+              <button type="button" class="prompt-chip">What are the main conclusions or recommendations?</button>
+              <button type="button" class="prompt-chip">List any important dates, figures, or definitions mentioned.</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="askForm" class="ask-form">
+          <textarea
+            id="questionInput"
+            rows="2"
+            placeholder="Ask a question about your uploaded documents... (Enter to send, Shift+Enter for newline)"
+            required
+          ></textarea>
+          <button id="askBtn" type="submit" class="btn-primary">Ask AI</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
