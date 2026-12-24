@@ -1,0 +1,44 @@
+@startuml
+actor Motorista
+participant "MainWindow" as UI
+participant "ParkingService" as Service
+participant "ParkingRepository" as Repo
+participant "RouteGraph / A*" as Graph
+participant "ParkingMapView" as Map
+Motorista -> UI : seleciona vaga (mapa/código)
+UI -> Service : spot(code)
+Service -> Repo : get_spot(code)
+Repo --> Service : ParkingSpot(status, posição)
+Service --> UI : vaga selecionada
+Motorista -> UI : confirma registrar veículo
+UI -> Service : register_car(code)
+Service -> Repo : validar estado e ausência de carro ativo
+Repo -> Repo : transação: marca ocupada e grava active_parking
+Repo --> Service : registro confirmado
+Service --> UI : sucesso
+UI -> Map : refresh_map(...)
+Map --> Motorista : box marcado como ocupado
+Motorista -> UI : escolhe origem e solicita rota
+UI -> Service : find_car_route(origin)
+Service -> Repo : active_car_code() / list_edges()
+Repo --> Service : destino e rede de pedestres
+Service -> Graph : shortest_path(origin, S_code)
+Graph --> Service : RouteResult (nós, custo, instruções e índices-alvo)
+Service --> UI : RouteResult
+UI -> UI : converte custo para metros estimados
+UI -> Map : refresh_map(..., route, progress=0)
+Map --> Motorista : rota destacada, origem e instrução inicial
+loop etapa solicitada pelo motorista
+  Motorista -> UI : Próxima etapa
+  UI -> UI : progress = progress + 1 (uma instrução)
+  UI -> Map : refresh_map(..., progress)
+  Map -> Map : marker_node_index(progress)
+  Map --> Motorista : marcador no fim do segmento da instrução atual
+end
+Motorista -> UI : confirma retirada e encerrar
+UI -> Service : end_parking()
+Service -> Repo : transação: libera vaga e remove active_parking
+Repo --> Service : código liberado
+Service --> UI : confirmação
+UI -> Map : refresh_map(...)
+@enduml

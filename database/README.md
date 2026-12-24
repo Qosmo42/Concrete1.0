@@ -1,0 +1,1 @@
+O banco de execução não é distribuído nesta pasta. Na primeira execução, `ParkingRepository` cria `parkflow.db` na pasta persistente do perfil do usuário (`%LOCALAPPDATA%\ParkFlow` no Windows). Essa decisão mantém os dados graváveis e fora da pasta temporária do PyInstaller. Os testes usam bancos temporários isolados.

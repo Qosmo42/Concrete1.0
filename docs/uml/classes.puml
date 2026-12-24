@@ -1,0 +1,102 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+class ParkingSpot <<dataclass>> {
+  +code: str
+  +status: SpotStatus
+  +x: float
+  +y: float
+  +access_node: str
+  +is_available: bool
+}
+enum SpotStatus {
+  FREE = livre
+  OCCUPIED = ocupada
+  BLOCKED = bloqueada
+}
+class RouteNode <<dataclass>> {
+  +node_id: str
+  +x: float
+  +y: float
+  +label: str
+  +reference: bool
+}
+class RouteEdge <<dataclass>> {
+  +edge_id: str
+  +source: str
+  +target: str
+  +distance: float
+  +blocked: bool
+}
+class RouteResult <<dataclass>> {
+  +nodes: tuple
+  +distance: float
+  +instructions: tuple
+  +instruction_targets: tuple[int, ...]
+  +found: bool
+  +step_count: int
+  +marker_node_index(completed_steps): int
+}
+interface RouteStrategy {
+  +calculate(graph, start, goal): RouteResult
+}
+class AStarStrategy
+class DijkstraStrategy
+RouteStrategy <|.. AStarStrategy
+RouteStrategy <|.. DijkstraStrategy
+class RouteGraph {
+  +nodes: dict
+  +edges: tuple
+  +strategy: RouteStrategy
+  +shortest_path(start, goal): RouteResult
+}
+class ParkingService {
+  +spots()
+  +spot(code)
+  +register_car(code)
+  +end_parking()
+  +change_spot_status(code,status)
+  +origin_options()
+  +find_car_route(origin): RouteResult
+  +operator_search(status,query)
+}
+class ParkingRepository <<Repository>> {
+  +initialize()
+  +list_spots()
+  +get_spot(code)
+  +list_edges()
+  +register_car(code)
+  +end_parking()
+  +update_spot_status(code,status)
+  +search_spots(status,query)
+  +counts()
+}
+class MainWindow <<PySide6>>
+class ParkingMapView <<QGraphicsView>> {
+  +refresh_map(spots,nodes,edges,route,progress)
+  +rendered_spot_count: int
+  +spot_clicked(code)
+  +node_clicked(node_id)
+}
+class MapDefinition <<geometria canônica>> {
+  +SPOT_DEFINITIONS
+  +REFERENCE_NODES
+  +build_complete_nodes()
+  +build_seed_edges()
+  +spot_access_edges()
+}
+ParkingSpot --> SpotStatus
+RouteGraph o-- RouteNode
+RouteGraph o-- RouteEdge
+RouteGraph --> RouteStrategy : delega cálculo
+RouteGraph ..> RouteResult : produz
+ParkingService --> ParkingRepository : Repository
+ParkingService --> RouteGraph : calcula rota
+MainWindow --> ParkingService
+MainWindow --> ParkingMapView
+ParkingMapView ..> MapDefinition : desenha geometria
+ParkingMapView ..> ParkingSpot : exibe
+ParkingRepository ..> ParkingSpot : persiste
+MapDefinition ..> RouteNode : gera
+MapDefinition ..> RouteEdge : gera
+@enduml
