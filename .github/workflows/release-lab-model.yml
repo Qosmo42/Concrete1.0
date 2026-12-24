@@ -1,0 +1,37 @@
+name: TraceGuard receipt-backed local-model smoke
+on:
+  push:
+    branches: [qa-release-lab]
+    paths:
+      - scripts/release-lab/local-model-smoke.mjs
+      - .github/workflows/release-lab-model.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Install pinned official Ollama release
+        run: |
+          mkdir -p "$RUNNER_TEMP/ollama"
+          curl -fL --retry 2 -o "$RUNNER_TEMP/ollama.tar.zst" https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst
+          echo "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama"
+          rm "$RUNNER_TEMP/ollama.tar.zst"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+      - name: Load the local open-weight model
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+        run: |
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:11434/api/version; then break; fi; sleep 2; done
+          ollama pull qwen2.5:1.5b
+          ollama list
+      - name: Execute actual model smoke with browser receipts and local Sentry SDK receiver
+        run: node scripts/release-lab/local-model-smoke.mjs evidence/playwright-receipts.json

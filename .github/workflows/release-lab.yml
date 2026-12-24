@@ -1,0 +1,30 @@
+name: TraceGuard isolated Playwright release lab
+on:
+  push:
+    branches: [qa-release-lab]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm test
+      - run: sha256sum -c evidence/source-sha256.txt
+      - run: node scripts/verify-campaign.mjs
+      - run: node scripts/verify-sentry-evidence.mjs --check
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: python scripts/release-lab/playwright_receipts.py
+      - run: node scripts/release-lab/independent-campaign.mjs results/release-lab/playwright-receipts.json
+      - run: node scripts/release-lab/build-results.mjs
+      - run: git diff --exit-code -- docs/release-lab/results.html
+      - run: python scripts/test-explorer.py

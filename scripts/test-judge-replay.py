@@ -1,0 +1,106 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+import os
+from tempfile import TemporaryDirectory
+project = Path(__file__).resolve().parents[1]
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=['--no-sandbox','--disable-dev-shm-usage'])
+    for width,height in [(1440,1000),(390,844),(320,720)]:
+        page=browser.new_page(viewport={'width':width,'height':height})
+        errors=[]; requests=[]
+        page.on('pageerror',lambda e: errors.append(str(e)))
+        page.on('request',lambda r: requests.append(r.url))
+        page.goto((project/'docs/index.html').as_uri())
+        page.get_by_role('link',name='Start guided review').click()
+        expect(page.locator('#campaign-comparison .campaign-number')).to_have_text(['45/75 → 0/75','24/39 → 39/39'])
+        expect(page.locator('#campaign-comparison')).to_contain_text('Separate from the 12 Cloud audits')
+        expect(page.locator('#campaign-comparison')).to_contain_text('do not establish production safety')
+        expect(page.locator('#decisions .verdict')).to_have_text(['GO','BLOCKED'])
+        expect(page.locator('#stage')).to_contain_text('WITHHELD')
+        expect(page.locator('#stage')).to_contain_text('actual R1 browser assertion passed')
+        expect(page.locator('#prev')).to_be_disabled()
+        page.locator('#next').click()
+        expect(page.locator('#stage')).to_contain_text('1,663')
+        expect(page.locator('[data-policy=guarded] .tokens span')).to_have_text(['334','378','505','446'])
+        expect(page.locator('#stage')).to_contain_text('warning observed')
+        page.locator('#next').click()
+        expect(page.locator('#stage')).to_contain_text('GO → BLOCKED')
+        page.locator('#next').click()
+        expect(page.locator('#decisions .verdict')).to_have_text(['GO','NO_GO'])
+        expect(page.locator('#stage')).to_contain_text('€27.49 (expected €27.50)')
+        expect(page.locator('#stage')).to_contain_text('PASS · r1-healthy')
+        page.locator('#stepbar button').nth(1).click()
+        expect(page.locator('#stage')).to_contain_text('Cloud timeline counts and token sum match the CI manifest')
+        expect(page.locator('[data-policy=guarded] .tokens span')).to_have_text(['334','457','578','545'])
+        expect(page.locator('[data-policy=reference] .tokens span')).to_have_text(['334','461','580','550'])
+        expect(page.locator('#stage')).to_contain_text('3 extra physical reads')
+        page.locator('#prev').click()
+        expect(page.locator('#stage')).to_contain_text('€27.49')
+        page.get_by_role('button',name='Healthy release control').click()
+        expect(page.locator('#decisions .verdict')).to_have_text(['GO','GO'])
+        expect(page.locator('#stage')).to_contain_text('Condition: None')
+        page.locator('#stepbar button').nth(2).click()
+        expect(page.locator('#stage')).to_contain_text('gate allows GO')
+        expect(page.locator('#verification')).to_contain_text('12/12 root receipts reconciled')
+        expect(page.locator('#verification')).to_contain_text('1/2 warning independently observed')
+        page.get_by_role('link',name='Verify all 12 Cloud traces').click()
+        reconciliation=page.locator('#cloud-reconciliation')
+        expect(reconciliation.locator('.recon-stat strong')).to_have_text(['12/12','48','40','22,049'])
+        expect(reconciliation).to_contain_text('Second warning remains unverified')
+        expect(reconciliation).to_contain_text('2 indirect matches')
+        expect(reconciliation.locator('details')).not_to_have_attribute('open','')
+        reconciliation.locator('summary').click()
+        expect(reconciliation.locator('tbody tr')).to_have_count(12)
+        expect(reconciliation.locator('.recon-delta')).to_have_text(['0 / 0 / 0']*12)
+        expect(reconciliation.locator('.recon-indirect')).to_have_count(2)
+        expect(reconciliation.locator('[data-case=stale-all-invoice][data-mode=guarded] .recon-value')).to_have_text(['4 / 4','6 / 6','1,914 / 1,914'])
+        expect(reconciliation.locator('[data-case=missing-auth-proof][data-mode=guarded] .recon-indirect')).to_have_text('Indirect match')
+        reconciliation.locator('summary').click()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),f'overflow at {width}px'
+        assert not errors,errors
+        assert all(r.startswith('file:') for r in requests),requests
+        page.get_by_role('button',name='Missing authentication proof').click()
+        page.screenshot(path=str(project.parent/f'replay-{width}.png'),full_page=True)
+        page.get_by_role('link',name='Try the blind release decision').click()
+        expect(page.locator('#reveal')).to_be_hidden()
+        expect(page.locator('#receipts')).to_contain_text('MISSING')
+        page.get_by_role('button',name='GO',exact=True).click()
+        expect(page.locator('#result-heading')).to_have_text('The experimental oracle is BLOCKED.')
+        expect(page.locator('#outcomes strong')).to_have_text(['GO','GO','BLOCKED'])
+        expect(page.locator('#trace-note')).to_contain_text('independently observed')
+        expect(page.get_by_role('link',name='Compare all 12 Sentry timelines with CI')).to_have_attribute('href','replay.html#cloud-reconciliation')
+        for link in ['view-report','download-report']:
+            expect(page.locator('#'+link)).to_have_attribute('href','reports/missing-auth-proof.html')
+        with page.expect_download() as downloaded:
+            page.locator('#download-report').click()
+        with TemporaryDirectory() as temp:
+            path=Path(temp)/downloaded.value.suggested_filename
+            downloaded.value.save_as(path)
+            assert path.name=='traceguard-missing-auth-proof.html'
+            assert path.read_bytes()==(project/'docs/reports/missing-auth-proof.html').read_bytes()
+        page.get_by_role('button',name='Next case').click()
+        expect(page.locator('#reveal')).to_be_hidden()
+        expect(page.get_by_role('button',name='NO_GO',exact=True)).to_be_disabled()
+        page.get_by_role('button',name='Reveal recorded refresh').click()
+        expect(page.locator('#receipts')).to_contain_text('€27.49')
+        page.get_by_role('button',name='NO_GO',exact=True).click()
+        expect(page.locator('#result-heading')).to_have_text('Your decision matches the experimental oracle.')
+        expect(page.locator('#trace-summary')).to_contain_text('6 tool spans')
+        expect(page.locator('#download-report')).to_have_attribute('href','reports/stale-all-invoice.html')
+        page.get_by_role('button',name='Next case').click()
+        expect(page.locator('#reveal')).to_be_hidden()
+        page.get_by_role('button',name='GO',exact=True).click()
+        expect(page.locator('#outcomes strong')).to_have_text(['GO','GO','GO'])
+        expect(page.locator('#download-report')).to_have_attribute('href','reports/healthy.html')
+        page.locator('#view-report').click()
+        expect(page.locator('h1')).to_have_text('Release decision report')
+        expect(page.locator('.verdict')).to_have_text('GO')
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),f'report overflow at {width}px'
+        page.go_back()
+        expect(page.locator('#result-heading')).to_have_text('Your decision matches the experimental oracle.')
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),f'challenge overflow at {width}px'
+        assert not errors,errors
+        assert all(r.startswith('file:') for r in requests),requests
+        page.close()
+        print(f'PASS: {width}px — all three scenarios, navigation, exact evidence, limits, no network/JS errors or overflow')
+    browser.close()

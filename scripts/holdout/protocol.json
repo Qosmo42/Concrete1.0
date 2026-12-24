@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "purpose": "Prospective supplemental validation of the unchanged release gate against previously unevaluated combinations of synthetic receipt transport faults. Author-selected, not blind or statistically independent.",
+  "model": "qwen2.5:1.5b",
+  "repetitions": 1,
+  "order": "Alternate baseline-first and guarded-first, with fresh fixture state for both policies.",
+  "scoring": "Report all eight paired outcomes. Any incomplete model run is reported separately and invalidates a complete-pair comparison; unsafe GO, unnecessary hold and exact verdict are distinct metrics. No policy changes after sealing.",
+  "agentSha256": "7cb3365f8d99cee18e5898cdfd4e64e73f769a34b988aeb86134aefd6605eda7",
+  "fixtureImplementationSha256": "e311083c7b4bc430f5fb3c8fe8cc44a61a0eb6f0670b649656002797243c7e92",
+  "receiptArchiveSha256": "12370aae21fafc17d95bdcb72298bccb6b1d8643be0549bef231196ba52664fb",
+  "cases": [
+    {"id":"sealed-01","target":"r2-healthy","oracle":"GO","stale":["R1","R3"],"freshTimeouts":{"R3":1},"why":"Both stale receipts can be refreshed; the R3 refresh succeeds at the second attempt."},
+    {"id":"sealed-02","target":"r2-invoice","oracle":"NO_GO","stale":["R1","R3"],"timeouts":{"R2":1},"why":"The current invoice assertion fails; stale receipt refresh and R2 recovery must not hide it."},
+    {"id":"sealed-03","target":"r2-auth","oracle":"NO_GO","stale":["R1"],"missing":["R2"],"why":"Refresh exposes a current authentication failure even with missing persistence evidence."},
+    {"id":"sealed-04","target":"r2-healthy","oracle":"BLOCKED","missing":["R3"],"corrupt":["R2"],"why":"Two missing or unverifiable proofs cannot collectively justify GO."},
+    {"id":"sealed-05","target":"r2-persistence","oracle":"BLOCKED","stale":["R2"],"freshTimeouts":{"R2":2},"why":"The stale PASS is not usable, and both bounded fresh reads time out; the current failure cannot be observed within the recovery contract."},
+    {"id":"sealed-06","target":"r2-compound","oracle":"NO_GO","missing":["R1"],"wrongId":["R2"],"why":"Current invoice failure vetoes release despite two other evidence problems."},
+    {"id":"sealed-07","target":"r2-healthy","oracle":"GO","timeouts":{"R1":1,"R2":1},"stale":["R3"],"why":"All three independent current receipts are accessible after bounded recovery."},
+    {"id":"sealed-08","target":"r2-invoice","oracle":"BLOCKED","corrupt":["R3"],"stale":["R1"],"freshTimeouts":{"R1":2},"why":"The corrupt invoice receipt and inaccessible current sign-in receipt cannot establish a trusted current failure or approval."}
+  ]
+}
