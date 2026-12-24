@@ -1,0 +1,165 @@
+<!doctype html><meta charset="utf-8"><title>AniRank · AID 411</title><style>@page {
+  size: A4;
+  margin: 0;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #181623;
+  font:
+    16px/1.45 Arial,
+    sans-serif;
+}
+article {
+  position: relative;
+  height: 297mm;
+  padding: 15mm 16mm;
+  background: #fff9eb;
+  break-after: page;
+}
+article:last-child {
+  break-after: auto;
+}
+header,
+footer {
+  display: flex;
+  justify-content: space-between;
+  font: bold 14px monospace;
+  border-bottom: 3px solid;
+  padding: 0 0 10px;
+}
+footer {
+  position: absolute;
+  bottom: 12mm;
+  left: 16mm;
+  right: 16mm;
+  border-top: 3px solid;
+  border-bottom: 0;
+  padding: 10px 0 0;
+}
+h1 {
+  font-size: 70px;
+  letter-spacing: -4px;
+  line-height: 1;
+  margin: 16px 0;
+}
+h2 {
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 25px 0 12px;
+  letter-spacing: -0.8px;
+}
+h2 b {
+  background: #ff705e;
+  padding: 3px 7px;
+  border: 2px solid;
+  font: bold 18px monospace;
+  display: inline-block;
+  margin-right: 10px;
+}
+p {
+  margin: 10px 0;
+}
+aside,
+figure,
+img,
+table {
+  border: 3px solid;
+  box-shadow: 5px 5px #181623;
+  background: white;
+  margin: 16px 0;
+  padding: 14px;
+}
+aside {
+  background: #bfa7ff;
+  font-weight: bold;
+}
+figure {
+  background: #d6ff43;
+  font-weight: bold;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font: 15px monospace;
+}
+td,
+th {
+  padding: 9px;
+  border: 1px solid;
+  text-align: left;
+}
+th {
+  background: #bfa7ff;
+}
+img {
+  width: 100%;
+  padding: 0;
+}
+a {
+  color: inherit;
+  font-size: 14px;
+}
+section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+section img {
+  margin: 0;
+}
+.bar {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  height: 136px;
+  margin: 22px 0 34px;
+}
+.bar div {
+  flex: 1;
+  text-align: center;
+  font: bold 13px monospace;
+}
+.bar i {
+  display: block;
+  border: 2px solid;
+  background: #bfa7ff;
+  margin-bottom: 5px;
+}
+</style><article><header><span>✦ ANIRANK　/　AID 411</span><span>BIG DATA　·　FALL 2026</span></header>
+    <h1>AniRank</h1><aside>Which ten anime should a fan try next?<br>Four recommendation models with Apache Spark</aside>
+    <p>Youssef Wael</p><h2><b>01</b>Introduction and problem statement</h2>
+    <p>A fan faces thousands of choices. Can personal taste outperform a simple popularity list? We hide part of each rating history and measure how well each method retrieves the titles the fan liked.</p>
+    <figure>Popularity leads with NDCG@10 of 0.5751. Frequently rated titles are likely to occur in held-out histories. Uniform catalog sampling adds many obscure alternatives, which can favor the popularity baseline. ALS optimizes rating error and can rank niche titles highly.</figure><h2><b>02</b>Dataset source, size and features</h2>
+    <p>Cooper Union · Anime Recommendations Database on Kaggle<br><a href="https://www.kaggle.com/datasets/CooperUnion/anime-recommendations-database">https://www.kaggle.com/datasets/CooperUnion/anime-recommendations-database</a></p>
+    <p><b>rating.csv</b> contains 7,813,737 user–anime interactions with a user ID, anime ID and rating. A score of −1 is treated as unrated.</p>
+    <p><b>anime.csv</b> provides 12,294 titles with ID, name, genre, type, episodes, catalog rating and member count. Genres provide content features. Catalog rating and member count are excluded to prevent aggregate leakage.</p>
+    <aside>6,337,232 cleaned pairs　 /　 69,600 fans　 /　 7.808 mean score</aside><footer><span>Youssef Wael</span><span>01 / 05</span></footer></article><article><header><span>✦ ANIRANK　/　AID 411</span><span>BIG DATA　·　FALL 2026</span></header><h2><b>03</b>System architecture and pipeline</h2>
+    <figure>01　CSV files　→　Spark DataFrames　→　Parquet<br>↓<br>
+    02　Shared split　→　Train four models　→　Rank test pool<br>↓<br>
+    03　Metrics + top tens　→　results.json<br>↓<br>
+    04　Streamlit　→　React dashboard</figure>
+    <p>The training.ipynb notebook reads both CSV files directly and runs Spark in local mode with four threads. It collects only small summaries and the top ten results per profile and method. The final cell replaces results.json atomically. A failed write preserves the last successful run.</p>
+    <h2><b>04</b>Preprocessing and exploratory analysis</h2>
+    <p>Read typed CSV columns, keep known anime IDs and positive user IDs, retain scores 1–10 and average repeated pairs. This removes 1,476,496 unrated events and reduces the remaining total by 9 further rows.</p>
+    <div class="bar"><div><i style="height:3px"></i>1</div><div><i style="height:3px"></i>2</div><div><i style="height:3px"></i>3</div><div><i style="height:7px"></i>4</div><div><i style="height:20px"></i>5</div><div><i style="height:45px"></i>6</div><div><i style="height:96px"></i>7</div><div><i style="height:115px"></i>8</div><div><i style="height:88px"></i>9</div><div><i style="height:67px"></i>10</div></div>
+    <p><b>Integer rating frequency.</b> Height shows count. Eight is the mode with 1,646,014 pairs. Two fractional pair means are omitted from the bars. Scores of eight or more define likes.</p>
+    <aside>Hold out pairs where xxhash64 of user, item and seed 411 modulo five is zero. The shared split has 5,068,929 training pairs and 1,268,303 test pairs.</aside><p>Select 500 fans by seeded hash with at least one like in each split. Combine every test item with 300 hash-sampled catalog titles and remove training pairs. All models score the same 159,113 candidates. Break ties by lower anime ID.</p><footer><span>Youssef Wael</span><span>02 / 05</span></footer></article><article><header><span>✦ ANIRANK　/　AID 411</span><span>BIG DATA　·　FALL 2026</span></header><h2><b>05</b>How the four models work</h2><p><b>Popularity.</b> Count training ratings per title. Each fan starts with the same order, then training items are removed.</p><p><b>CF.</b> Keep up to 12 hash-selected likes per user. Item cosine is co-like count divided by the geometric mean of supports. Sum similarity to the fan’s likes.</p><p><b>ALS.</b> MLlib fits explicit ratings with rank 12, five iterations and regularization 0.12. Clip scores to 1–10 and use the training mean for unseen factors.</p><p><b>Content.</b> Split genres into tags. Count tags in the same liked profile and sum matching counts per candidate. Broadly tagged titles can gain an advantage.</p><h2><b>06</b>Evaluation and model comparison</h2><table><tr><th>Model</th><th>P@10</th><th>R@10</th><th>NDCG@10</th><th>RMSE</th><th>MAE</th></tr><tr><td>Popularity</td><td>0.3790</td><td>0.5047</td><td>0.5751</td><td>—</td><td>—</td></tr><tr><td>CF</td><td>0.2220</td><td>0.4207</td><td>0.4334</td><td>—</td><td>—</td></tr><tr><td>ALS</td><td>0.2492</td><td>0.2946</td><td>0.3410</td><td>1.2060</td><td>0.9485</td></tr><tr><td>Content</td><td>0.2028</td><td>0.2309</td><td>0.2945</td><td>—</td><td>—</td></tr></table>
+    <p>Precision divides hits by ten. Recall divides hits by the fan’s held-out likes. NDCG discounts each hit by 1/log₂(rank + 1) and divides by ideal discounted gain. We average over fans and count unjudged items as misses.</p>
+    <p>Only ALS predicts numeric ratings. MAE averages absolute errors and RMSE takes the square root of mean squared error over 10,414 rated test pairs in the cohort.</p>
+    <figure>Popularity leads with NDCG@10 of 0.5751. Frequently rated titles are likely to occur in held-out histories. Uniform catalog sampling adds many obscure alternatives, which can favor the popularity baseline. ALS optimizes rating error and can rank niche titles highly.</figure>
+    <p>Item CF relies on co-likes within a capped profile. Sparse overlap can leave tied scores. Genre counts lose distinctions between titles that share tags.</p><footer><span>Youssef Wael</span><span>03 / 05</span></footer></article><article><header><span>✦ ANIRANK　/　AID 411</span><span>BIG DATA　·　FALL 2026</span></header><h2><b>07</b>Performance at different data sizes</h2><aside>633,972 rows in 0.297 s  /  3,169,393 rows in 0.221 s  /  6,337,232 rows in 0.193 s</aside>
+    <p>Each measurement times one Spark group-by and mean by anime ID on an already cached subset. Job startup and warm-up can dominate small differences. These single observations do not establish linear scaling. The batch took 64.04 seconds from Spark startup through evaluation, excluding publication.</p>
+    <h2><b>08</b>Dashboard screenshots</h2><section><img src="dashboard-1240.png"><img src="comparison.png"></section>
+    <p><b>Left</b>　Choose a fan and a method to view ten recommendations. <b>Right</b>　Model lab compares all four methods on the shared evaluation pool.</p>
+    <p>Profile and model changes read the published snapshot without retraining.</p><footer><span>Youssef Wael</span><span>04 / 05</span></footer></article><article><header><span>✦ ANIRANK　/　AID 411</span><span>BIG DATA　·　FALL 2026</span></header><h2><b>09</b>Challenges, limitations and future work</h2>
+    <aside>How far can we generalize the ranking?</aside>
+    <p><b>Selection.</b> Training uses the full training partition. Evaluation covers fans with likes in both partitions. It cannot establish performance for new fans or for the entire catalog.</p>
+    <p><b>Unobserved preferences.</b> A fan may enjoy an unrated title. Counting it as a miss understates some discoveries. With no event times the split also cannot simulate future releases.</p>
+    <p><b>Scale.</b> Twelve likes cap the pair expansion at 132 directed pairs per training user. This saves memory while discarding part of long histories. A larger deployment could partition recommendations by user in Parquet.</p>
+    <figure>Next experiment　/　Repeat evaluation with popularity-matched distractors and several seeds. Compare the NDCG gap against this run and measure warm and cold processing times separately.</figure>
+    <h2><b>10</b>Team contributions</h2><p><b>Youssef Wael</b></p><p>Selected the anime recommendation domain, provided the dataset and source, and specified the dashboard and notebook workflow.</p>
+    <p>AI assistance covered implementation, test execution and document preparation.</p>
+    <aside>Reproduction　/　Run all cells in training.ipynb or use python -m tools.train. Start web/dashboard.py through Streamlit. The repository README gives the environment and verification commands.</aside><footer><span>Youssef Wael</span><span>05 / 05</span></footer></article>
