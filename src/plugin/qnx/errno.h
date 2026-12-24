@@ -1,0 +1,1 @@
+#define EOK 0

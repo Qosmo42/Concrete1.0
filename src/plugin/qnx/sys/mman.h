@@ -1,0 +1,3 @@
+#define PROT_READ 0x100
+#define PROT_WRITE 0x200
+#define PROT_EXEC 0x400

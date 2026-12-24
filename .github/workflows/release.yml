@@ -1,0 +1,26 @@
+name: release
+# A tag v* makes a DRAFT release with the three zips and the tag's CHANGELOG.md section as its text; a prerelease only for -rc tags.
+# It becomes visible only when somebody publishes it by hand.
+on:
+  push: {tags: ["v*"]}
+permissions: {contents: write}
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/get_deps.py
+      - run: ./build.sh
+      - run: python3 tools/make_release.py --tag "$GITHUB_REF_NAME"
+      - name: notes from CHANGELOG.md (its section of this version, links made whole)
+        run: |
+          awk -v t="## $GITHUB_REF_NAME" '$0 == t || index($0, t " ") == 1 {f = 1; next} /^## / {if (f) exit} f' CHANGELOG.md \
+            | sed -E "s#\]\(([^h)][^)]*)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1)#g" > notes.md
+          test -s notes.md || { echo "no section \"## $GITHUB_REF_NAME\" in CHANGELOG.md"; exit 1; }
+          printf '\n---\nWindows: download the zip that ends in "-windows.zip", unpack it and double-click nbt-wireless.bat; "-windows-experimental.zip" is a trial with a window. macOS, Linux: the other zip. Not the source code; how to install it is in README.md.\n' >> notes.md
+      - name: draft release (a prerelease only for an rc tag)
+        run: |
+          pre=; case "$GITHUB_REF_NAME" in *-rc*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --draft $pre --verify-tag --title "nbt-wireless $GITHUB_REF_NAME" --notes-file notes.md
+        env: {GH_TOKEN: "${{ github.token }}"}
