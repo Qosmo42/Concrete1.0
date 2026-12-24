@@ -1,0 +1,3 @@
+# KyronixStudiosVFX
+
+@AGENTS.md

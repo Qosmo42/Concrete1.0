@@ -1,0 +1,38 @@
+# fc25b1ce31bb: WrathPumpHalloween.rbxm :: WrathPump/Head
+
+- Category: **misc**; tags: aura, dark, fire, flash, smoke, star
+- Layers: 26 emitters, 0 beams, 0 trails, 0 mesh parts, 1 lights; estimated length 13.72 s
+- Fired by: EmitCount attributes
+- Pack file: `2026 OS Jan-April (part 2)/WrathPumpHalloween.rbxm` (instance referent 9). Watch it in Studio: `kit/scripts/rbxcut.py --id fc25b1ce31bb --studio`, then `P.load("fx_fc25b1ce31bb")` (needs the pack: `kit/scripts/get_pack.py`)
+- Frames: `gallery/effects/misc/fc25b1ce31bb.jpg`
+
+## Layers (one line each, in firing order; E emitter, B beam, T trail, P part, S script)
+```
+E fire           | tex 13365068138 (M Grid8x8 Colorful Aur) | col #29211C | LE1 LI0 Br20 | life 1.49 | size const 7.68 | tr 0.97..0.71 vis 0.50-0.50 ->0.97 | spd 0 drag 0.672 spread -1e+03-1e+03 rotSpd -6.72-6.72 | FacingCamera/Sphere | squash shrink 0->-0.317 | flip Grid8x8 OneShot 26.9 | locked | RATE 1.9 (continuous) | z 3
+E fire dark      | tex 13365068138 (M Grid8x8 Colorful Aur) | col #29211C | LE0 LI0 Br15 | life 1.49 | size const 9.22 | tr 0.97..0.73 vis 0.50-0.50 ->0.97 | spd 0 drag 0.672 spread -1e+03-1e+03 rotSpd -6.72-6.72 | FacingCamera/Sphere | squash grow 0->0.727 | flip Grid8x8 OneShot 26.9 | locked | RATE 1.9 (continuous) | z 3
+E en             | tex 16263103935 | col #0A0A0A | LE0 LI0 Br8 | life 0.595-1.49 | size grow 0->1.09 | tr 0.97..0.07 vis 0.30-0.40 ->0.97 | spd 0.964 drag 2.69 | VelocityParallel | flip Grid4x4 OneShot 0.672 | locked | EMIT 0 @0 | z -1
+E embers1        | tex 11448304274 (D  specs) | col #1C1311 | LE0 LI0 Br25 | life 0.0645-0.558 | size swell 0.001->0.152@0.23->0.001 | tr flat 0.00 | spd 1.34-12.8 drag 12.9 spread 360--360 acc 11.3-11.3-11.3 | VelocityParallel | squash shrink 1.61->0.29 | locked | EMIT 0 @0 | z 0.5
+E contrast       | tex 13013256540 (M Grid4x4 Purple Light) | col #0A0A0A | LE0 LI0 Br2 | life 1.12-2.6 | size grow 0->1.52 | tr 0.49..0.49 vis 0.00-0.78 ->0.94 | spd 0.672 drag 2.02 rotSpd -20.2-20.2 | FacingCamera | flip Grid4x4 OneShot 0.672 | EMIT 25 @0 | z -1
+E Specs11        | tex 15081972937 | col #1C1311 | LE-3 LI0 Br40 | life 0.446-2.97 | size swell 0.001->0.289@0.26->0.001 | tr flat 0.00 | spd 0.672 drag 0.672 spread 360 | FacingCamera | flip Grid4x4 OneShot 1.2 | EMIT 0 @0 | z -1
+E Smoke4 [4]     | tex 9470659899 (A Grid8x8 Smoke4 [4]) | col #1C1311 | LE1 LI0 Br3.33 | life 0.372 | size grow 0->2.12 | tr 0.97..0.23 vis 0.50-0.50 ->0.97 | spd 0.0117 drag 3.36 spread 360 acc 1.88-1.88-1.88 | FacingCamera | flip Grid8x8 OneShot 0.672 | locked | EMIT 0 @0 | z -0.5
+E Smoke4 [4]     | tex 11917388916 (M Grid4x4 ParticleEmit) | col #1C1311 | LE0.75 LI0 Br15 | life 0.372 | size grow 0->1 | tr 0.97..0.23 vis 0.50-0.50 ->0.97 | spd 0.00554 drag 3.36 spread 360 acc 1.88-1.88-1.88 rotSpd -33.6-33.6 | FacingCamera | flip Grid4x4 Loop 13.4 | locked | EMIT 0 @0 | z -0.5
+E Smoke          | tex 12441202218 (A Grid8x8 Smoke) | col #1C1311 | LE0.75 LI0 Br15 | life 1.49-2.97 | size const 1.2 | tr 0.57..0.57 vis 0.00-0.00 ->0.97 | spd 2.02 drag 4.71 spread 300 acc 0-2.37-0 | FacingCamera/Sphere | flip Grid8x8 OneShot 0.672 | locked | EMIT 0 @0 | z -1
+E ParticleEmitte | tex 13052525496 (D Grid4x4 ParticleEmit) | col #1C1311 | LE0.1 LI0 Br15 | life 0.717-1.08 | size const 0.973 | tr 0.97..0.00 vis 0.50-0.50 ->0.97 | spd 0.892-1.78 drag 6.97 spread 30 | FacingCamera | squash grow 0->0.5 | flip Grid4x4 Loop 27.9-34.9 | locked | EMIT 0 @0 | z -1
+E ParticleEmitte | tex 11843575561 (A Grid4x4 ParticleEmit) | col #1C1311 | LE1 LI0 Br0.1 | life 0.717-1.08 | size grow 0->1.9 | tr 0.97..0.00 vis 0.50-0.50 ->0.97 | spd 1.39-2.79 drag 5.58 spread 30 | FacingCamera | flip Grid4x4 OneShot 13.9-20.9 | locked | EMIT 0 @0
+E ParticleEmitte | tex 7709167392 (D  ParticleEmit) | col #1C1311 | LE1 LI0 Br0.86 | life 0.297-0.744 | size swell 0.001->2.25@0.10->0.533 | tr 0.97..0.19 vis 0.41-0.41 ->0.97 | spd 0.00114 spread 360 | FacingCameraWorldUp | squash swell 0->0.462@0.60->0 | locked | EMIT 22 @0 | z 5
+E Glow           | tex 867619398 (M  Glow) | col #1C1311 | LE0.5 LI0 Br5 | life 1.49 | size grow 0->2.28 | tr 0.97..0.96 vis 0.00-1.00 ->0.97 | spd 0.00067 | FacingCamera | locked | EMIT 0 @0 | z 1
+E Flashy flame a | tex 101367627503350 | col #1C1311 | LE1 LI0 Br20 | life 0.446-2.97 | size const 1.98 | tr 0.97..0.00 vis 0.16-0.64 ->0.97 | spd 0.437 | FacingCamera | flip Grid8x8 OneShot 0.672 | locked | EMIT 0 @0 for 5 | z -1
+E Flames         | tex 103729148385429 | col #1C1311 | LE1 LI0 Br20 | life 1.12-1.86 | size grow 0->3.06 | tr 0.97..0.73 vis 0.30-0.30 ->0.97 | spd 0.00067-0.672 spread 360--360 | FacingCamera | squash const 0.5 | flip Grid4x4 OneShot 0.672 | locked | EMIT 0 @0 | z -1
+E Flame1 [20]    | tex 18467101033 | col #1C1311 | LE0.4 LI0 Br10 | life 0.918-1.65 | size shrink 1.99->0.486 | tr 0.97..0.72 vis 1.00-1.00 ->0.72 | spd 0.495-2.6 drag 2.45 spread 25 | FacingCamera | flip Grid4x4 OneShot 0.272 | locked | EMIT 5 @0 | z -1
+E Fire2          | tex 12285525899 (A Grid4x4 Fire2) | col #1C1311 | LE0.4 LI0 Br25 | life 0.297-0.558 | size grow 0->1.02 | tr 0.00..0.00 vis 0.00-0.50 ->0.97 | spd 0.454-2.72 drag 10.1 spread 360--360 | FacingCamera | flip Grid4x4 OneShot 2.02 | locked | EMIT 0 @0 | z -1
+E Aura pieces    | tex 118804921280192 | col #0A0A0A | LE-1 LI0 Br5 | life 2.23-2.97 | size swell 0.001->0.251@0.50->0.001 | tr 0.61..0.61 vis 0.00-0.00 ->0.97 | spd 0.148-0.445 spread 360--360 | FacingCamera | EMIT 0 @0 | z 1.1
+E flare          | tex 16511998441 (M  ParticleEmit) | col #100D0B | LE1 LI0 Br6 | life 0.446-1.49 | size swell 0.001->1.4@0.50->0.001 | tr flat 0.00 | spd 0.00097 drag 13.4 spread 180 | FacingCamera | squash const -0.25 | locked | EMIT 20 @0 | z 3
+E flare          | tex 16511998441 (M  ParticleEmit) | col #100D0B | LE1 LI0 Br6 | life 0.446-1.49 | size swell 0.001->1.4@0.50->0.001 | tr flat 0.00 | spd 0.00097 drag 13.4 spread 180 | FacingCamera | squash const -0.25 | locked | EMIT 20 @0 | z 3.01
+E fire black     | tex 11458438415 (A Grid8x8 EnergyVFX10 ) | col #100D0B | LE-2 LI0 Br5 | life 0.446-1.49 | size const 0.836 | tr flat 0.00 | spd 1.34 drag 13.4 spread -30-30 rotSpd -6.72-6.72 | FacingCamera | squash const -0.5 | flip Grid8x8 OneShot 0.672 | locked | EMIT 20 @0 | z 3.01
+E fire           | tex 11458438415 (A Grid8x8 EnergyVFX10 ) | col #100D0B | LE1 LI0 Br150 | life 0.446-1.49 | size const 0.76 | tr flat 0.00 | spd 1.34 drag 13.4 spread -30-30 rotSpd -6.72-6.72 | FacingCamera | squash const -0.5 | flip Grid8x8 OneShot 0.672 | locked | EMIT 20 @0 | z 3.01
+E fire black     | tex 11458438415 (A Grid8x8 EnergyVFX10 ) | col #100D0B | LE-2 LI0 Br5 | life 0.446-1.49 | size const 0.836 | tr flat 0.00 | spd 1.34 drag 13.4 spread -30-30 rotSpd -6.72-6.72 | FacingCamera | squash const -0.5 | flip Grid8x8 OneShot 0.672 | locked | EMIT 20 @0 | z 3.01
+E fire           | tex 11458438415 (A Grid8x8 EnergyVFX10 ) | col #100D0B | LE1 LI0 Br150 | life 0.446-1.49 | size const 0.76 | tr flat 0.00 | spd 1.34 drag 13.4 spread -30-30 rotSpd -6.72-6.72 | FacingCamera | squash const -0.5 | flip Grid8x8 OneShot 0.672 | locked | EMIT 20 @0 | z 3.01
+E Fire           | tex 15134133231 | col #1C1311 | LE0.5 LI0 Br15 | life 1 | size const 5.33 | tr 0.92..0.92 vis 0.00-0.00 ->0.97 | spd 0.0169 | FacingCamera | squash grow 0->1.12 | flip Grid8x8 OneShot 1.2 | locked | EMIT 2 @0 | z 1
+E FIRE11         | tex 11458438415 (A Grid8x8 EnergyVFX10 ) | col #1C1311 | LE1 LI0 Br20 | life 1.49 | size grow 0->3.77 | tr 0.46..0.46 vis 0.00-0.00 ->0.97 | spd 0.043 drag 1.34 spread 15 acc 0-0.542-0 | FacingCamera | flip Grid8x8 OneShot 0.672 | locked | EMIT 5 @2.23 for 10 | z 5
+P {"k": "Part", "name": "Head", "size": [2.0, 1.0, 1.0], "mat": "Plastic", "transp": 0.0}
+```

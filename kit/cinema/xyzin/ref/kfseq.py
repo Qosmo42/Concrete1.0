@@ -1,0 +1,171 @@
+"""Exact reference data: read KeyframeSequence dumps (studio/export_keyframes.lua) and evaluate them like Roblox does.
+
+Dump format: {"rigname", "joints": {name: {c0, c1, p0, p1}} (or a rigs2-style dict keyed by full path),
+              "anims": {name: A} or [A, ...]}   A = {name, loop, priority, keys: [{t, poses: {part: {cf[12], es, ed, w}}}]}
+FK: Part1 = Part0 * C0 * Pose.CFrame * C1^-1, rooted at the HumanoidRootPart; full C0/C1 matrices (R6 joint frames are
+rotated). Weight-0 poses are placeholders for unkeyed joints and are SKIPPED. A pose's easing applies to the segment leaving it.
+
+    import kfseq
+    S = kfseq.load("evade.json")                     # or kfseq.load("Combat_Animations_1.json", joints="rigs2.json")
+    print(kfseq.summary(S, "Run"))                   # ranges + speeds, the numbers the skill quotes
+    fr = kfseq.frames(S, "Run", fps=60)              # [{part: (centre, R)}] in generator axes -> critic_tools.metrics(fr)
+"""
+import json
+
+import numpy as np
+from scipy.spatial.transform import Rotation as Rot, Slerp
+
+ORDER = ["Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg"]
+SIZE = {"Torso": (2, 2, 1), "Head": (1.2, 1.2, 1.2), "Right Arm": (1, 2, 1), "Left Arm": (1, 2, 1), "Right Leg": (1, 2, 1), "Left Leg": (1, 2, 1)}
+SOCK = {"Right Arm": np.array([1, 0.5, 0]), "Left Arm": np.array([-1, 0.5, 0]), "Right Leg": np.array([1, -1, 0]), "Left Leg": np.array([-1, -1, 0])}
+CORN = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)])
+
+
+def M(c):
+    x, y, z, a, b, cc, d, e, f, g, h, i = c
+    T = np.eye(4)
+    T[:3, :3] = [[a, b, cc], [d, e, f], [g, h, i]]
+    T[:3, 3] = [x, y, z]
+    return T
+
+
+class Set:
+    def __init__(self, anims, joints, rigname=""):
+        self.anims, self.rigname = anims, rigname
+        self.child = {}  # part -> (parent, C0, C1)
+        for j in joints.values():
+            self.child[j["p1"]] = (j["p0"], M(j["c0"]), M(j["c1"]))
+
+
+def load(path, joints=None, rig=None):
+    D = json.load(open(path))
+    anims = D["anims"] if isinstance(D, dict) else D
+    if isinstance(anims, list):
+        anims = {A["name"]: A for A in anims}
+    J = D.get("joints") if isinstance(D, dict) else None
+    if joints:
+        R = json.load(open(joints))
+        if rig is None:  # rigs2-style: {rigname: {path: joint}}; take the first rig unless named
+            rig = next(iter(R))
+        J = R[rig] if rig in R else R
+    if J is None:
+        raise ValueError("no joints: pass joints= (a rigs dump) for animation-only files")
+    return Set(anims, J, D.get("rigname", "") if isinstance(D, dict) else "")
+
+
+def ease(u, es, ed):
+    if es == "Constant":
+        return 0.0
+    if es == "Linear":
+        return u
+    p = {"Quad": 2, "Cubic": 3, "CubicV2": 3, "Quart": 4, "Quint": 5}.get(es)
+    if p is None:  # Elastic / Bounce / Sine etc.: approximate with a cubic of the same direction
+        p = 3
+    if ed == "In":
+        return u ** p
+    if ed == "Out":
+        return 1 - (1 - u) ** p
+    return (2 ** (p - 1)) * u ** p if u < 0.5 else 1 - (-2 * u + 2) ** p / 2
+
+
+def keys(S, name):
+    A = S.anims[name]
+    return sorted(A["keys"], key=lambda k: k["t"]), A
+
+
+def transform_at(ks, part, t):
+    seq = [(k["t"], M(k["poses"][part]["cf"]), k["poses"][part].get("es", "Linear"), k["poses"][part].get("ed", "In"))
+           for k in ks if part in k["poses"] and k["poses"][part].get("w", 1) > 0]
+    if not seq:
+        return np.eye(4)
+    ts = np.array([s[0] for s in seq])
+    if t <= ts[0]:
+        return seq[0][1]
+    if t >= ts[-1]:
+        return seq[-1][1]
+    i = np.searchsorted(ts, t, side="right") - 1
+    t0, A0, es, ed = seq[i]
+    t1, A1, _, _ = seq[i + 1]
+    u = ease((t - t0) / (t1 - t0), es, ed)
+    R = Slerp([0, 1], Rot.from_matrix([A0[:3, :3], A1[:3, :3]]))(u).as_matrix()
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = A0[:3, 3] * (1 - u) + A1[:3, 3] * u
+    return T
+
+
+def pose_world(S, ks, t):
+    W = {"HumanoidRootPart": np.eye(4)}
+    for p in ORDER:
+        par, C0, C1 = S.child[p]
+        W[p] = W[par] @ C0 @ transform_at(ks, p, t) @ np.linalg.inv(C1)
+    return W
+
+
+def length(S, name):
+    ks, _ = keys(S, name)
+    return ks[-1]["t"]
+
+
+def frames(S, name, fps=60):
+    """generator-axes frames: [{part: (centre, R)}], HRP at (0, 3, 0) so the rest feet touch y = 0 (critic_tools input)."""
+    ks, _ = keys(S, name)
+    L = ks[-1]["t"]
+    out = []
+    for i in range(int(round(L * fps)) + 1):
+        W = pose_world(S, ks, min(i / fps, L))
+        out.append({p: (W[p][:3, 3] + np.array([0, 3, 0]), W[p][:3, :3]) for p in ORDER})
+    return out
+
+
+def summary(S, name, fps=30):
+    """the numbers the skill quotes: torso angle/position ranges, limb swing/abduction/detach, lowest foot, speeds."""
+    ks, A = keys(S, name)
+    L = ks[-1]["t"]
+    n = int(round(L * fps))
+    rows, Ws = [], []
+    for i in range(n + 1):
+        W = pose_world(S, ks, min(i / fps, L))
+        Ws.append(W)
+        T = W["Torso"]
+        R = T[:3, :3]
+        yv, zv = R[:, 1], R[:, 2]
+        r = {"pitch": np.degrees(np.arctan2(-yv[2], yv[1])), "roll": np.degrees(np.arctan2(-yv[0], yv[1])),
+             "yaw": np.degrees(np.arctan2(zv[0], zv[2])), "pos": T[:3, 3]}
+        low = 1e9
+        for p in SOCK:
+            P = W[p]
+            top, bot = P[:3, :3] @ [0, 1, 0] + P[:3, 3], P[:3, :3] @ [0, -1, 0] + P[:3, 3]
+            v = bot - top
+            r[p + "_sw"] = np.degrees(np.arctan2(-v[2], -v[1]))
+            r[p + "_abd"] = np.degrees(np.arctan2(v[0] if "Right" in p else -v[0], np.hypot(v[1], v[2])))
+            _, _, C1 = S.child[p]
+            loc = np.linalg.inv(T) @ np.append((P @ C1)[:3, 3], 1)
+            r[p + "_off"] = np.linalg.norm(loc[:3] - SOCK[p])
+            if "Leg" in p:
+                low = min(low, ((CORN * np.array(SIZE[p])) @ P[:3, :3].T + P[:3, 3])[:, 1].min())
+        r["foot_low"] = low
+        rows.append(r)
+    g = lambda k: np.array([r[k] for r in rows])
+    yaw = np.degrees(np.unwrap(np.radians(g("yaw"))))
+    sp = {p: np.array([np.degrees(Rot.from_matrix(Ws[i + 1][p][:3, :3] @ Ws[i][p][:3, :3].T).magnitude()) for i in range(n)])
+          for p in ORDER}
+    P = g("pos")
+    out = {"length_s": round(L, 3), "loop": A.get("loop"), "priority": A.get("priority"), "keys": len(ks),
+           "torso": {k: [round(float(v.min()), 1), round(float(v.max()), 1)] for k, v in (("pitch", g("pitch")), ("roll", g("roll")), ("yaw", yaw))},
+           "torso_pos": {ax: [round(float(P[:, i].min()), 2), round(float(P[:, i].max()), 2)] for i, ax in enumerate("xyz")},
+           "limbs": {p: {"swing": [round(float(g(p + "_sw").min())), round(float(g(p + "_sw").max()))],
+                         "abd": [round(float(g(p + "_abd").min())), round(float(g(p + "_abd").max()))],
+                         "detach": [round(float(g(p + "_off").min()), 2), round(float(g(p + "_off").max()), 2)]} for p in SOCK},
+           "lowest_foot": round(float(g("foot_low").min()), 2),
+           f"max_deg_per_frame@{fps}": {p: round(float(v.max()), 1) for p, v in sp.items() if len(v)},
+           f"mean_deg_per_frame@{fps}": {p: round(float(v.mean()), 1) for p, v in sp.items() if len(v)}}
+    return out
+
+
+if __name__ == "__main__":
+    import sys
+    S = load(sys.argv[1], *(sys.argv[3:4] or [None]))
+    names = [sys.argv[2]] if len(sys.argv) > 2 and sys.argv[2] != "*" else list(S.anims)
+    for nm in names:
+        print(nm, json.dumps(summary(S, nm)))
