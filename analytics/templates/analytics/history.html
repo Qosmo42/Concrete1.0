@@ -1,0 +1,20 @@
+{% extends "analytics/base.html" %}
+{% block title %}Prediction history{% endblock %}
+{% block heading %}Prediction history{% endblock %}
+{% block sub %}Saved revenue forecasts and customer spend predictions{% endblock %}
+{% block content %}
+<section class="glass panel">
+  <div class="cc-head"><h2>{{ total }} saved prediction{{ total|pluralize }}</h2><div class="cc-tools">
+    <div class="seg"><a href="?kind=" class="{% if not kind %}on{% endif %}">All</a><a href="?kind=sales_forecast" class="{% if kind == 'sales_forecast' %}on{% endif %}">Forecasts</a><a href="?kind=customer_spend" class="{% if kind == 'customer_spend' %}on{% endif %}">Customers</a></div>
+    <a class="btn ghost sm" href="{% url 'report_csv' 'predictions' %}">CSV</a>
+    {% if total %}<form method="post" action="{% url 'history_clear' %}" class="js-confirm-form" data-confirm="Delete all saved predictions?">{% csrf_token %}<button class="btn danger sm" type="submit">Clear all</button></form>{% endif %}</div></div>
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>When</th><th>Type</th><th>Model</th><th>Inputs</th><th>Result</th><th>Explanation</th><th></th></tr></thead><tbody>
+  {% for r in records %}<tr><td>{{ r.created_at|date:"d M Y H:i" }}</td><td><span class="badge info">{% if r.kind == 'sales_forecast' %}forecast{% else %}customer{% endif %}</span></td><td>{{ r.model_name }}</td>
+    <td class="small muted">{% if r.kind == 'sales_forecast' %}{% if r.inputs.date %}date {{ r.inputs.date }}{% else %}{{ r.inputs.days }} trading days{% endif %}{% elif r.inputs.customer_id %}customer {{ r.inputs.customer_id }}{% else %}what-if inputs{% endif %}</td>
+    <td>{% if r.kind == 'sales_forecast' %}£{{ r.output.target_value|floatformat:0 }} on {{ r.output.target_date }}<br><span class="faint small">total £{{ r.output.total|floatformat:0 }}</span>{% else %}£{{ r.output.prediction|floatformat:0 }} / 90 days{% endif %}</td>
+    <td class="small muted" style="max-width:340px">{{ r.explanation|default:"-"|truncatechars:260 }}</td>
+    <td><form method="post" action="{% url 'history_delete' r.id %}">{% csrf_token %}<button class="btn ghost sm" type="submit" aria-label="Delete">✕</button></form></td></tr>
+  {% empty %}<tr><td colspan="7" class="muted">No predictions yet. Run one from <a href="{% url 'forecasting' %}">Forecasting</a> or <a href="{% url 'customers' %}">Customers</a>.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}
+{% block scripts %}{% load static %}<script src="{% static 'analytics/js/reports.js' %}"></script>{% endblock %}

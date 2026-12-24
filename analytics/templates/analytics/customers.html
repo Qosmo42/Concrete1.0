@@ -1,0 +1,44 @@
+{% extends "analytics/base.html" %}
+{% block title %}Customers{% endblock %}
+{% block heading %}Customer intelligence{% endblock %}
+{% block sub %}Customer segments, RFM grid, and 90-day spend predictions · {{ n_customers }} customers{% endblock %}
+{% block content %}
+{% if has_data %}
+<section class="glass panel">
+  <div class="cc-head"><h2>Predict 90-day customer spend</h2></div>
+  {% if spend %}
+  <form id="cust-form" data-mode="lookup">
+    <div class="seg" style="margin-bottom:14px"><button type="button" class="on" data-ctab="lookup">Existing customer</button><button type="button" data-ctab="whatif">New customer data</button></div>
+    <div class="form-row">
+      <div class="f-group" style="max-width:240px"><label for="cf-model">Model</label><select id="cf-model">{% for n, m in spend.models.items %}{% if m.status == 'ok' %}<option {% if n == spend.best_model %}selected{% endif %}>{{ n }}</option>{% endif %}{% endfor %}</select></div>
+      <div class="f-group" id="ctab-lookup" style="max-width:240px"><label for="cf-id">Customer ID</label><input id="cf-id" type="number" min="1" placeholder="e.g. {{ top_customers.0.customer_id }}"></div>
+      <div class="cc-tools">
+        <button class="btn" type="submit">Predict &amp; save</button>
+        <button class="btn ghost" id="cf-random" type="button">Random values</button>
+      </div>
+    </div>
+    <div id="ctab-whatif" style="display:none;margin-top:14px"><div class="feat-grid">
+      {% for f in spend_features %}<div class="f-group"><label>{{ f }}</label><input type="number" step="any" min="0" data-feat="{{ f }}" value="{% if f == 'is_uk' %}1{% elif f == 'recency_days' %}30{% elif f == 'frequency' %}3{% elif f == 'monetary' %}900{% elif f == 'aov' %}300{% elif f == 'n_products' %}40{% elif f == 'tenure_days' %}150{% elif f == 'avg_gap_days' %}40{% elif f == 'spend_30d' %}150{% elif f == 'spend_90d' %}500{% elif f == 'orders_90d' %}2{% else %}200{% endif %}"></div>{% endfor %}</div></div>
+  </form>
+  <div id="cf-result" style="margin-top:14px"></div>
+  {% else %}<p class="notice">Customer spend model unavailable for this dataset.</p>{% endif %}
+</section>
+<section class="chart-card glass" id="cust-live-card" style="display:none"><div class="cc-head"><h3>Your customer spend prediction</h3></div><div id="cust-live" style="min-height:340px"></div></section>
+
+<div class="grid g2">
+  {% include "analytics/_chart.html" with chart="segments_scatter" title="Customer segments (PCA)" height="440" nofilter="1" %}
+  {% include "analytics/_chart.html" with chart="segment_sizes" title="Segment size vs revenue" height="440" nofilter="1" %}
+</div>
+{% include "analytics/_chart.html" with chart="rfm_heatmap" title="RFM spending grid" height="420" nofilter="1" %}
+
+{% if seg.profile %}
+<section class="glass panel"><h2>Segment profiles</h2>
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>Segment</th><th class="num">Customers</th><th class="num">Median recency (d)</th><th class="num">Median orders</th><th class="num">Median spend £</th><th class="num">Avg order £</th><th class="num">Revenue share</th></tr></thead><tbody>
+  {% for p in seg.profile %}<tr><td><b>{{ p.cluster_label }}</b></td><td class="num">{{ p.customers }}</td><td class="num">{{ p.recency|floatformat:0 }}</td><td class="num">{{ p.frequency|floatformat:0 }}</td><td class="num">{{ p.monetary|floatformat:0 }}</td><td class="num">{{ p.aov|floatformat:0 }}</td><td class="num">{% widthratio p.revenue_share 1 100 %}%</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+
+{% if top_customers %}<section class="glass panel"><h2>Highest predicted spenders (next 90 days)</h2>
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>Customer</th><th>Country</th><th>Segment</th><th>RFM segment</th><th class="num">Recency (d)</th><th class="num">Orders</th><th class="num">Lifetime £</th><th class="num">Predicted 90d £</th></tr></thead><tbody>
+  {% for c in top_customers %}<tr><td>{{ c.customer_id }}</td><td>{{ c.country }}</td><td>{{ c.cluster_label }}</td><td>{{ c.rfm_segment }}</td><td class="num">{{ c.recency }}</td><td class="num">{{ c.frequency }}</td><td class="num">{{ c.monetary|floatformat:0 }}</td><td class="num"><b>{{ c.predicted_90d_spend|floatformat:0 }}</b></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endif %}
+{% endblock %}

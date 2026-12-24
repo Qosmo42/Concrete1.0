@@ -1,0 +1,48 @@
+{% extends "analytics/base.html" %}
+{% block title %}Anomalies{% endblock %}
+{% block heading %}Anomaly detection{% endblock %}
+{% block sub %}Unusual trading days, invoices, and live anomaly scoring{% endblock %}
+{% block content %}
+{% if has_data %}
+<section class="glass panel">
+  <div class="cc-head"><h2>Check new data for anomaly</h2></div>
+  <form id="anom-form">
+    <div class="seg" style="margin-bottom:14px"><button type="button" class="on" data-atab="daily">Daily summary</button><button type="button" data-atab="invoice">Single invoice</button></div>
+    <div id="atab-daily" class="form-row">
+      <div class="f-group"><label for="af-rev">Revenue (£)</label><input id="af-rev" type="number" step="any" min="1" value="32000"></div>
+      <div class="f-group"><label for="af-ord">Orders</label><input id="af-ord" type="number" min="1" value="65"></div>
+      <div class="f-group"><label for="af-cust">Customers</label><input id="af-cust" type="number" min="1" value="58"></div>
+      <div class="f-group"><label for="af-qty">Units</label><input id="af-qty" type="number" min="1" value="18000"></div>
+      <div class="f-group"><label for="af-dow">Weekday</label><select id="af-dow"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+    </div>
+    <div id="atab-invoice" class="form-row" style="display:none">
+      <div class="f-group"><label for="afi-rev">Invoice value (£)</label><input id="afi-rev" type="number" step="any" min="1" value="420"></div>
+      <div class="f-group"><label for="afi-qty">Units</label><input id="afi-qty" type="number" min="1" value="180"></div>
+      <div class="f-group"><label for="afi-lines">Distinct products</label><input id="afi-lines" type="number" min="1" value="15"></div>
+      <div class="f-group"><label for="afi-price">Avg unit price (£)</label><input id="afi-price" type="number" step="any" min="0.01" value="2.5"></div>
+    </div>
+    <div class="cc-tools" style="margin-top:12px">
+      <button class="btn" type="submit">Check anomaly</button>
+      <button class="btn ghost" id="af-random" type="button">Random values</button>
+    </div>
+  </form>
+  <div id="af-result" style="margin-top:14px"></div>
+</section>
+<section class="chart-card glass" id="anom-live-card" style="display:none"><div class="cc-head"><h3>Your anomaly check</h3></div><div id="anom-live" style="min-height:340px"></div></section>
+
+{% include "analytics/_chart.html" with chart="anomaly_daily" title="Daily revenue anomalies" height="460" nofilter="" %}
+{% include "analytics/_chart.html" with chart="anomaly_invoices" title="Unusual invoices" height="460" %}
+<div class="anom-tables">
+  <section class="glass panel">
+    <div class="cc-head"><h2>Most anomalous days</h2><span class="badge info">{{ n_days }} flagged</span></div>
+    <div class="tbl-wrap tbl-scroll"><table class="data"><thead><tr><th class="nowrap">Date</th><th class="num">Revenue £</th><th class="num">Expected £</th><th class="nowrap">Type</th><th>Reason</th></tr></thead><tbody>
+    {% for a in days %}<tr><td class="nowrap">{{ a.date|date:"D d M Y" }}</td><td class="num">{{ a.revenue|floatformat:0 }}</td><td class="num">{{ a.expected|floatformat:0 }}</td><td class="nowrap"><span class="badge {% if a.direction == 'spike' %}good{% else %}warn{% endif %}">{{ a.direction }}</span></td><td class="small muted">{{ a.reason }}</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+  <section class="glass panel">
+    <div class="cc-head"><h2>Most unusual invoices</h2><span class="badge info">{{ n_inv }} flagged</span></div>
+    <div class="tbl-wrap tbl-scroll"><table class="data"><thead><tr><th class="nowrap">Invoice</th><th class="nowrap">Date</th><th class="nowrap">Country</th><th class="num">Value £</th><th class="num">Units</th><th>Reason</th></tr></thead><tbody>
+    {% for a in invoices %}<tr><td class="nowrap">{{ a.invoice_no }}</td><td class="nowrap">{{ a.date|date:"d M Y" }}</td><td class="nowrap">{{ a.country }}</td><td class="num">{{ a.revenue|floatformat:0 }}</td><td class="num">{{ a.quantity }}</td><td class="small muted">{{ a.reason }}</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

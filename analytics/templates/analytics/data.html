@@ -1,0 +1,20 @@
+{% extends "analytics/base.html" %}
+{% block title %}Data &amp; upload{% endblock %}
+{% block heading %}Data &amp; upload{% endblock %}
+{% block sub %}Upload a new dataset to clean data and retrain models{% endblock %}
+{% block content %}
+<section class="glass panel">
+  <div class="cc-head"><h2>Upload dataset</h2><a class="btn ghost sm" href="{% url 'realtime' %}">Quick-predict without replacing</a></div>
+  <p class="muted small">Accepts <b>.xlsx</b> or <b>.csv</b> in the Online Retail format (max {{ max_mb }} MB). Uploading replaces the active dataset and retrains models.</p>
+  <div class="drop" id="drop" role="button" tabindex="0"><svg width="34" height="34" style="color:var(--a1)"><use href="#i-down"/></svg><p><b>Drop a file here</b> or click to browse</p><input type="file" id="file-input" accept=".xlsx,.xlsm,.xls,.csv" hidden></div>
+  <div id="up-status" {% if running %}data-running="{{ running.id }}"{% endif %} style="margin-top:12px"></div>
+</section>
+{% if active_dataset %}
+<section class="glass panel"><h2>Active dataset</h2>
+  <div class="stat-row"><div class="stat"><b>{{ active_dataset.name|truncatechars:30 }}</b><span>Name</span></div><div class="stat"><b>{{ active_dataset.rows_raw|floatformat:0 }}</b><span>Raw rows</span></div><div class="stat"><b>{{ active_dataset.rows_clean|floatformat:0 }}</b><span>Clean rows</span></div><div class="stat"><b>{{ active_dataset.date_min|date:"d M Y" }} → {{ active_dataset.date_max|date:"d M Y" }}</b><span>Period</span></div></div>
+  {% if cleaning %}<h3>Cleaning summary</h3><div class="tbl-wrap"><table class="data"><thead><tr><th>Step</th><th class="num">Rows after</th><th class="num">Removed</th></tr></thead><tbody>
+  {% for s in cleaning.steps %}<tr><td>{{ s.step }}{% if s.note %} <span class="faint small">({{ s.note }} lines)</span>{% endif %}</td><td class="num">{{ s.rows }}</td><td class="num">{{ s.removed }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>{% endif %}
+<section class="glass panel"><h2>Processing history</h2><div class="tbl-wrap"><table class="data"><thead><tr><th>File</th><th>Status</th><th class="num">Clean rows</th><th>Uploaded</th><th>Message</th></tr></thead><tbody>
+{% for d in datasets %}<tr><td>{{ d.original_filename|default:d.name }}</td><td><span class="badge {% if d.status == 'success' %}good{% elif d.status == 'failed' %}bad{% else %}info{% endif %}">{{ d.status }}</span>{% if d.is_active %} <span class="badge good">active</span>{% endif %}</td><td class="num">{{ d.rows_clean }}</td><td>{{ d.created_at|date:"d M Y H:i" }}</td><td class="small muted">{{ d.error|default:d.stage }}</td></tr>{% empty %}<tr><td colspan="5" class="muted">Nothing processed yet. Run <code>python manage.py run_pipeline</code> or upload a file.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

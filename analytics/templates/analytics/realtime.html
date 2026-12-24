@@ -1,0 +1,70 @@
+{% extends "analytics/base.html" %}
+{% block title %}Real-time{% endblock %}
+{% block heading %}Real-time predictions{% endblock %}
+{% block sub %}Score live current-date transactions or batch-predict new files without replacing history{% endblock %}
+{% block content %}
+<div class="kpis" id="rt-kpis">
+  <div class="kpi glass"><div class="lbl"><span>Live events</span></div><div class="val" id="rt-n">0</div><div class="delta flat" id="rt-last">Today · {{ today_iso }}</div></div>
+  <div class="kpi glass"><div class="lbl"><span>Live revenue</span></div><div class="val" id="rt-rev">£0</div><div class="delta flat" id="rt-aov">Avg order £0</div></div>
+  <div class="kpi glass"><div class="lbl"><span>Live units</span></div><div class="val" id="rt-qty">0</div><div class="delta flat">Real-time total</div></div>
+  <div class="kpi glass"><div class="lbl"><span>Flagged anomalies</span></div><div class="val" id="rt-anom">0</div><div class="delta flat">Isolation Forest</div></div>
+</div>
+
+<section class="glass panel">
+  <div class="cc-head">
+    <h2>Live transaction predictor</h2>
+    <div class="cc-tools">
+      <button class="btn ghost sm" id="rt-stream-btn" type="button">Start live stream</button>
+      <button class="btn danger sm" id="rt-clear-btn" type="button">Clear stream</button>
+    </div>
+  </div>
+  <form id="rt-form">
+    <div class="form-row">
+      <div class="f-group"><label for="rt-time">Date &amp; time</label><input id="rt-time" type="datetime-local" value="{{ now_local }}"></div>
+      <div class="f-group"><label for="rt-inv">Invoice #</label><input id="rt-inv" type="text" placeholder="LIVE-10001"></div>
+      <div class="f-group"><label for="rt-sku">Stock code</label><input id="rt-sku" type="text" value="85123A"></div>
+      <div class="f-group"><label for="rt-qty-in">Quantity</label><input id="rt-qty-in" type="number" min="1" value="24"></div>
+      <div class="f-group"><label for="rt-price">Unit price (£)</label><input id="rt-price" type="number" step="any" min="0.01" value="4.95"></div>
+      <div class="f-group"><label for="rt-cid">Customer ID (optional)</label><input id="rt-cid" type="number" min="1" placeholder="e.g. 17850"></div>
+      <div class="f-group"><label for="rt-country">Country</label><input id="rt-country" type="text" value="United Kingdom"></div>
+    </div>
+    <div class="cc-tools" style="margin-top:12px">
+      <button class="btn" type="submit">Predict &amp; record</button>
+      <button class="btn ghost" id="rt-random-btn" type="button">Random values</button>
+    </div>
+  </form>
+  <div id="rt-latest" style="margin-top:14px"></div>
+</section>
+
+<section class="chart-card glass">
+  <div class="cc-head">
+    <h3>Live forecast anchored to today ({{ today_iso }})</h3>
+    <div class="cc-tools"><span class="badge info" id="rt-fc-badge">Ready</span></div>
+  </div>
+  <div id="rt-live-chart" style="min-height:310px"></div>
+</section>
+
+<section class="glass panel">
+  <div class="cc-head"><h2>Batch predict new file (CSV / XLSX)</h2><span class="badge info">No DB overwrite</span></div>
+  <div class="form-row" style="margin-bottom:12px">
+    <div class="f-group" style="max-width:240px"><label for="rt-batch-model">Forecast model</label><select id="rt-batch-model">{% for m in ok_models %}<option {% if m == best_model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+    <div class="f-group" style="max-width:200px"><label for="rt-batch-h">Forecast days</label><input id="rt-batch-h" type="number" min="1" max="30" value="14"></div>
+  </div>
+  <div class="drop" id="rt-drop" role="button" tabindex="0"><svg width="34" height="34" style="color:var(--a1)"><use href="#i-down"/></svg><p><b>Drop a new CSV or XLSX file</b> to score immediately (max {{ max_mb }} MB)</p><input type="file" id="rt-file-input" accept=".xlsx,.xlsm,.xls,.csv" hidden></div>
+  <div id="rt-batch-status" style="margin-top:12px"></div>
+</section>
+<section class="chart-card glass" id="rt-batch-card" style="display:none">
+  <div class="cc-head"><h3>Batch file forecast &amp; anomalies</h3><a class="btn ghost sm" id="rt-batch-csv" href="#">Download predictions CSV</a></div>
+  <div id="rt-batch-chart" style="min-height:300px"></div>
+</section>
+
+<section class="glass panel">
+  <div class="cc-head"><h2>Live event feed</h2><span class="badge info" id="rt-feed-badge">0 events</span></div>
+  <div class="tbl-wrap tbl-scroll">
+    <table class="data">
+      <thead><tr><th class="nowrap">Time</th><th class="nowrap">Invoice</th><th>Product</th><th class="num">Qty</th><th class="num">Revenue £</th><th class="nowrap">Country</th><th class="nowrap">Tier</th><th class="num">Cust 90d £</th><th class="nowrap">Status</th></tr></thead>
+      <tbody id="rt-feed"><tr><td colspan="9" class="muted">No live events yet. Submit a transaction above or click <b>Random values</b>.</td></tr></tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

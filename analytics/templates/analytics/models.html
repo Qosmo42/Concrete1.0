@@ -1,0 +1,54 @@
+{% extends "analytics/base.html" %}
+{% block title %}Model lab{% endblock %}
+{% block heading %}Model lab{% endblock %}
+{% block sub %}Model accuracy metrics and feature importance{% endblock %}
+{% block content %}
+{% if has_data %}
+{% if fc %}
+<section class="glass panel">
+  <h2>Sales forecast evaluation (1 day ahead, test block)</h2>
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>Model</th><th class="num">MAE £</th><th class="num">RMSE £</th><th class="num">R²</th><th class="num">MAPE %</th><th class="num">MASE</th><th class="num">RMSE £ (h 1–14)</th><th class="num">CV RMSE £</th><th>Status</th></tr></thead><tbody>
+  {% for r in rows %}{% if r.ok %}<tr class="{% if r.best %}best{% endif %}"><td><b>{{ r.name }}</b>{% if r.best %} <span class="badge good">selected</span>{% endif %}</td>
+    <td class="num">{{ r.test.MAE|floatformat:0 }}</td><td class="num">{{ r.test.RMSE|floatformat:0 }}</td><td class="num">{{ r.test.R2|floatformat:3 }}</td><td class="num">{{ r.test.MAPE|floatformat:1 }}</td><td class="num">{{ r.test.MASE|floatformat:2 }}</td>
+    <td class="num">{{ r.ms_test.RMSE|floatformat:0 }}</td><td class="num">{% if r.cv %}{{ r.cv|floatformat:0 }} ± {{ r.cv_std|floatformat:0 }}{% else %}n/a{% endif %}</td>
+    <td>{% if r.beats %}<span class="badge good">beats baseline</span>{% else %}<span class="badge warn">below baseline</span>{% endif %}</td></tr>
+  {% else %}<tr><td><b>{{ r.name }}</b></td><td colspan="8"><span class="badge warn">not trained</span> {{ r.note }}</td></tr>{% endif %}{% endfor %}
+  {% for b in baselines %}<tr><td class="muted">{{ b.name }} <span class="badge">baseline</span></td><td class="num">{{ b.test.MAE|floatformat:0 }}</td><td class="num">{{ b.test.RMSE|floatformat:0 }}</td><td class="num">{{ b.test.R2|floatformat:3 }}</td><td class="num">{{ b.test.MAPE|floatformat:1 }}</td><td class="num">{{ b.test.MASE|floatformat:2 }}</td><td class="num">{{ b.pooled.RMSE|floatformat:0 }}</td><td class="num">-</td><td></td></tr>{% endfor %}
+  </tbody></table></div>
+  <h3>Hyper-parameters</h3>
+  <div class="tbl-wrap"><table class="data"><tbody>{% for r in rows %}{% if r.ok %}<tr><td><b>{{ r.name }}</b></td><td class="small muted">{% for k, v in r.params.items %}{{ k }}={{ v }}{% if not forloop.last %}, {% endif %}{% empty %}default (OLS){% endfor %} · {{ r.secs }}s</td></tr>{% endif %}{% endfor %}</tbody></table></div>
+</section>
+
+<section class="chart-card glass" data-chart="model_comparison" data-filtered="false">
+  <div class="cc-head"><h3>Model performance comparison</h3><div class="cc-tools">
+    <select data-param="metric" aria-label="Metric"><option>RMSE</option><option>MAE</option><option value="R2">R²</option><option>MAPE</option><option>MASE</option><option>Bias</option></select>
+    <select data-param="split" aria-label="Split"><option value="test">Test block</option><option value="val">Validation block</option></select>
+    <select data-param="view" aria-label="Horizon view"><option value="h1">1 day ahead</option><option value="pooled">Horizons 1–14 pooled</option></select>
+    <button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div>
+  <div class="plot" style="min-height:440px"><div class="skeleton"></div></div>
+</section>
+<div class="grid g2">
+  <section class="chart-card glass" data-chart="feature_importance" data-filtered="false">
+    <div class="cc-head"><h3>Feature importance</h3><div class="cc-tools">
+      <select data-param="model" aria-label="Model">{% for m in ok_models %}<option {% if m == fc.best_model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+      <select data-param="kind" aria-label="Importance kind"><option value="permutation">Permutation (test)</option><option value="native">Native</option></select>
+      <button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div>
+    <div class="plot" style="min-height:420px"><div class="skeleton"></div></div></section>
+  {% include "analytics/_chart.html" with chart="error_by_horizon" title="Error vs forecast horizon" height="420" nofilter="1" %}
+</div>
+{% else %}<div class="notice bad">Forecast results unavailable: {{ fc_error|default:"run the pipeline again" }}</div>{% endif %}
+
+<section class="glass panel">
+  <h2>Customer spend prediction (next 90 days)</h2>
+  {% if sp %}
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>Model</th><th class="num">MAE £</th><th class="num">RMSE £</th><th class="num">R²</th><th class="num">Val RMSE £</th></tr></thead><tbody>
+  {% for r in spend_rows %}<tr class="{% if r.best %}best{% endif %}"><td><b>{{ r.name }}</b>{% if r.best %} <span class="badge good">selected</span>{% endif %}</td><td class="num">{{ r.test.MAE|floatformat:0 }}</td><td class="num">{{ r.test.RMSE|floatformat:0 }}</td><td class="num">{{ r.test.R2|floatformat:3 }}</td><td class="num">{{ r.val.RMSE|floatformat:0 }}</td></tr>{% endfor %}
+  {% for b in spend_bl %}<tr><td class="muted">{{ b.name }} <span class="badge">baseline</span></td><td class="num">{{ b.test.MAE|floatformat:0 }}</td><td class="num">{{ b.test.RMSE|floatformat:0 }}</td><td class="num">{{ b.test.R2|floatformat:3 }}</td><td class="num">{{ b.val.RMSE|floatformat:0 }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="notice">{{ sp_error|default:"Not available." }}</p>{% endif %}
+</section>
+{% if sp %}
+<section class="chart-card glass" data-chart="spend_model_comparison" data-filtered="false"><div class="cc-head"><h3>Spend model comparison</h3><div class="cc-tools"><select data-param="metric" aria-label="Metric"><option>MAE</option><option>RMSE</option><option value="R2">R²</option></select><button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div><div class="plot" style="min-height:420px"><div class="skeleton"></div></div></section>
+{% endif %}
+{% endif %}
+{% endblock %}

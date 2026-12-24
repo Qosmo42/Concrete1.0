@@ -1,0 +1,46 @@
+{% extends "analytics/base.html" %}
+{% block title %}Forecasting{% endblock %}
+{% block heading %}Sales forecasting{% endblock %}
+{% block sub %}Predict revenue from the dataset or enter new daily data{% endblock %}
+{% block content %}
+{% if ok_models %}
+<section class="glass panel">
+  <div class="cc-head"><h2>Run a forecast</h2>{% if best_model %}<span class="badge info">Selected: {{ best_model }}</span>{% endif %}</div>
+  <form id="predict-form" class="form-row">
+    <div class="f-group" style="max-width:210px"><label for="pf-model">Model</label><select id="pf-model">{% for m in ok_models %}<option {% if m == best_model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+    <div class="f-group" style="max-width:300px"><label>Input mode</label><div class="radio-row"><label><input type="radio" name="pf-mode" value="days" checked> Horizon</label><label><input type="radio" name="pf-mode" value="date"> Date</label><label><input type="radio" name="pf-mode" value="custom"> New data</label></div></div>
+    <div class="f-group" id="pf-days-wrap" style="max-width:240px"><label for="pf-days">Trading days ahead: <b id="pf-days-out">14</b></label><input type="range" id="pf-days" min="1" max="{{ max_h }}" value="14"></div>
+    <div class="f-group" id="pf-date-wrap" style="display:none;max-width:220px"><label for="pf-date">Target date</label><input type="date" id="pf-date" value="{{ today_iso }}"></div>
+    <div class="cc-tools">
+      <button class="btn" type="submit">Predict &amp; save</button>
+      <button class="btn ghost" id="pf-random" type="button">Random values</button>
+    </div>
+    <div id="pf-custom-wrap" style="display:none;flex:1 1 100%;width:100%">
+      <div class="form-row">
+        <div class="f-group" style="flex:1 1 420px">
+          <label for="pf-custom">New daily revenue series (14+ comma-separated values)</label>
+          <input type="text" id="pf-custom" placeholder="e.g. 22500, 24100, 19800, 26400, 31200, 28900, 25300, 27100, 23400, 29800, 32500, 30100, 27600, 31400">
+        </div>
+        <div class="f-group" style="max-width:200px">
+          <label for="pf-last-date">Last data date</label>
+          <input type="date" id="pf-last-date" value="{{ today_iso }}">
+        </div>
+      </div>
+    </div>
+  </form>
+  <div id="pf-result" style="margin-top:14px"></div>
+</section>
+<section class="chart-card glass" id="fc-live-card" style="display:none"><div class="cc-head"><h3>Your forecast</h3></div><div id="fc-live" style="min-height:340px"></div></section>
+{% endif %}
+
+{% if has_data and fc %}
+{% include "analytics/_chart.html" with chart="revenue_forecast" title="Revenue forecast (selected model)" height="460" nofilter="1" %}
+<section class="chart-card glass" data-chart="actual_vs_predicted" data-filtered="true">
+  <div class="cc-head"><h3>Actual vs predicted sales</h3><div class="cc-tools">
+    <select data-param="h" aria-label="Forecast horizon"><option value="1">1 day ahead</option><option value="7">7 days ahead</option><option value="14">14 days ahead</option></select>
+    <select data-param="baseline" aria-label="Baseline"><option value="">No baseline</option><option value="1">Show best baseline</option></select>
+    <button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div>
+  <div class="plot" style="min-height:460px"><div class="skeleton"></div></div>
+</section>
+{% elif has_data %}<div class="notice info">Dataset-level backtest charts require at least 120 trading days ({{ fc_error|default:"skipped" }}). You can still predict above using <b>New data</b>.</div>{% endif %}
+{% endblock %}

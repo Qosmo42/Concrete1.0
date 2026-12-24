@@ -1,0 +1,41 @@
+{% extends "analytics/base.html" %}
+{% block title %}Products{% endblock %}
+{% block heading %}Product analysis{% endblock %}
+{% block sub %}Top products, ABC concentration, basket pairs, and tier prediction{% endblock %}
+{% block content %}
+{% if has_data %}
+<section class="glass panel">
+  <div class="cc-head"><h2>Predict product ABC tier &amp; momentum</h2></div>
+  <form id="prod-predict-form" class="form-row">
+    <div class="f-group"><label for="pr-rev">Revenue (£)</label><input id="pr-rev" type="number" step="any" min="0" value="12000"></div>
+    <div class="f-group"><label for="pr-qty">Units sold</label><input id="pr-qty" type="number" min="0" value="2400"></div>
+    <div class="f-group"><label for="pr-ord">Orders</label><input id="pr-ord" type="number" min="1" value="180"></div>
+    <div class="f-group"><label for="pr-last">Last 90d £</label><input id="pr-last" type="number" step="any" min="0" value="4200"></div>
+    <div class="f-group"><label for="pr-prev">Previous 90d £</label><input id="pr-prev" type="number" step="any" min="0" value="3100"></div>
+    <div class="cc-tools">
+      <button class="btn" type="submit">Predict tier</button>
+      <button class="btn ghost" id="pr-random" type="button">Random values</button>
+    </div>
+  </form>
+  <div id="pr-result" style="margin-top:14px"></div>
+</section>
+<section class="chart-card glass" id="prod-live-card" style="display:none"><div class="cc-head"><h3>Your product tier &amp; momentum</h3></div><div id="prod-live" style="min-height:340px"></div></section>
+
+<div class="grid g2">
+  <section class="chart-card glass" data-chart="top_products"><div class="cc-head"><h3>Top 10 best-selling products</h3><div class="cc-tools"><div class="seg" data-param="by"><button data-value="revenue" class="on" type="button">By revenue</button><button data-value="quantity" type="button">By units</button></div><button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div><div class="plot" style="min-height:440px"><div class="skeleton"></div></div></section>
+  {% include "analytics/_chart.html" with chart="product_pareto" title="Pareto - revenue concentration" height="440" %}
+</div>
+<section class="chart-card glass" data-chart="product_trend">
+  <div class="cc-head"><h3>Product explorer</h3><div class="cc-tools"><button class="btn ghost sm" id="prod-random" type="button">Random product</button><button class="icon-btn sm js-expand" type="button" aria-label="Expand chart" title="Expand"><svg><use href="#i-expand"/></svg></button></div></div>
+  <div class="form-row" style="margin-bottom:8px"><div class="f-group" style="max-width:360px"><label for="prod-q">Search product (name or code)</label><input id="prod-q" type="search" placeholder="e.g. REGENCY CAKESTAND" autocomplete="off"></div></div>
+  <div id="prod-results" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+  <div class="plot" style="min-height:420px"><div class="skeleton"></div></div>
+</section>
+{% include "analytics/_chart.html" with chart="basket_pairs" title="Frequently bought together" height="500" nofilter="1" %}
+
+<section class="glass panel"><h2>Best sellers (all time)</h2>
+  <p class="muted small">ABC classes: A ({{ abc.A }} products, top 80% revenue) · B ({{ abc.B }}, next 15%) · C ({{ abc.C }}, bottom 5%).</p>
+  <div class="tbl-wrap"><table class="data"><thead><tr><th>Code</th><th>Product</th><th class="num">Revenue £</th><th class="num">Units</th><th class="num">Orders</th><th class="num">Customers</th><th>ABC</th><th class="num">90d growth</th></tr></thead><tbody>
+  {% for p in top_table %}<tr><td>{{ p.stock_code }}</td><td>{{ p.description }}</td><td class="num">{{ p.revenue|floatformat:0 }}</td><td class="num">{{ p.quantity }}</td><td class="num">{{ p.orders }}</td><td class="num">{{ p.customers }}</td><td>{{ p.abc_class }}</td><td class="num">{% if p.growth_pct != None %}{{ p.growth_pct|floatformat:0 }}%{% else %}-{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}
