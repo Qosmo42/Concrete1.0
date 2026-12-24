@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {amount,decimal,parseCsv,inspectFocus,allocate,reconcile,compare,budgets,exportCsv,report} from './core.mjs';
+import worker from './worker.mjs';
+const csv='BillingCurrency,BilledCost,InvoiceId,BillingAccountId,ServiceName\nUSD,120.50,inv-1,shared,Compute\nUSD,-10,inv-1,shared,Credit';
+const rules=[{match:{BillingAccountId:'shared'},split:[{team:'Product',weight:3},{team:'Platform',weight:1}]}];
+test('CSV handles quoted commas, newlines and escaped quotes',()=>{assert.deepEqual(parseCsv('a,b\n"x,y","hello\n""world"""').rows,[{a:'x,y',b:'hello\n"world"'}]);assert.throws(()=>parseCsv('a,b\n"bad'))});
+test('decimal arithmetic is exact and rejects excessive precision',()=>{assert.equal(decimal(amount('0.1')+amount('0.2')),'0.3');assert.throws(()=>amount('0.0000000001'))});
+test('weighted allocations conserve credits and costs',()=>{const a=allocate(csv,rules);assert.equal(a.teams.reduce((n,t)=>n+amount(t.cost),0n),amount('110.5'));assert.equal(a.unallocatedRows,0);assert.equal(allocate(csv).unallocatedRows,2)});
+test('invoice reconciliation separates currencies and catches mismatches',()=>{assert.equal(reconcile(csv,[{currency:'USD',invoiceId:'inv-1',cost:'110.5'}]).matched,true);assert.equal(reconcile(csv,[{currency:'USD',invoiceId:'inv-1',cost:'110'}]).matched,false)});
+test('scenario comparisons and budgets',()=>{assert.ok(compare(csv,[],rules).changes.length);assert.equal(budgets(allocate(csv,rules),[{currency:'USD',team:'Product',cost:'50'}])[0].over,true)});
+test('validates required fields and escapes spreadsheet formulas',()=>{assert.equal(inspectFocus('a\n1').valid,false);assert.match(exportCsv({teams:[{dimensions:['USD','=SUM(1)'],cost:'1'}]}),/'=SUM/);assert.equal(report({csv,rules}).allocation.rows,2)});
+test('MCP and unpaid quote',async()=>{const req=(p,x)=>new Request('https://example.test'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(x)});const r=await worker.fetch(req('/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'}));assert.equal((await r.json()).result.tools.length,9);const q=await worker.fetch(req('/v1/spend-report',{csv,rules}));assert.equal(q.status,402);assert.equal((await q.json()).accepts[0].amount,'3000000')});
