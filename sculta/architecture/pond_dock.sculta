@@ -1,0 +1,64 @@
+units("m")
+
+# Lakeside timber-and-stone viewing pier
+# x in [-3.7, 3.7], y in [-1.65, 1.65], deck surface ~ z=0.0..0.12, pilings down to z=-1.95.
+# Lantern positioned at (3.1, -1.35, 1.15) => Three.js (3.1, 1.15, +1.35).
+
+# Twin longitudinal timber stringers under the planks
+_stringer = box(7.25, 0.22, 0.22, at=(0, 0, -0.14))
+  | mat("aged_wood", color=(0.42, 0.29, 0.20), metallic=0.04, roughness=0.80)
+stringers = inst(
+  _stringer,
+  at=[(0, -1.15, 0), (0, 1.15, 0)],
+  name="dock_stringer"
+)
+
+# Beveled individual weathered wooden deck planks
+_plank = box(0.46, 3.22, 0.11, z0=-0.02) | bevel(all, 0.016, segs=1)
+  | mat("aged_wood", color=(0.42, 0.29, 0.20), metallic=0.04, roughness=0.78)
+planks = inst(_plank, at=[(-3.36 + i * 0.517, 0, 0) for i in range(14)], name="dock_plank")
+
+# 6 pilings extending into lakebed with stone collar footings
+_piling = cyl(0.15, 2.55, segs=10, z0=-1.95)
+  | mat("aged_wood", color=(0.42, 0.29, 0.20), metallic=0.04, roughness=0.82)
+pilings = inst(
+  _piling,
+  at=[(-3.0, -1.35, 0), (0, -1.35, 0), (3.0, -1.35, 0),
+      (-3.0, 1.35, 0), (0, 1.35, 0), (3.0, 1.35, 0)],
+  name="dock_piling"
+)
+
+_footing = cyl(0.24, 0.36, segs=8, z0=-1.85)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.74)
+footings = inst(
+  _footing,
+  at=[(-3.0, -1.35, 0), (0, -1.35, 0), (3.0, -1.35, 0),
+      (-3.0, 1.35, 0), (0, 1.35, 0), (3.0, 1.35, 0)],
+  name="dock_footing"
+)
+
+# Carved Chinese wooden side railings (open at both short ends)
+_rail_bar = box(6.35, 0.12, 0.09, at=(0, 0, 0.68)) | bevel(all, 0.015, segs=1)
+_rail_low = box(6.25, 0.09, 0.07, at=(0, 0, 0.34))
+_rail_side = _rail_bar | add(_rail_low)
+  | mat("aged_wood", color=(0.42, 0.29, 0.20), metallic=0.04, roughness=0.76)
+railings = inst(_rail_side, at=[(0, -1.35, 0), (0, 1.35, 0)], name="dock_rail")
+
+# Gilded post caps on 5 standard posts
+_cap = cone(0.18, 0.04, 0.16, segs=8, z0=0.72)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.28)
+post_caps = inst(
+  _cap,
+  at=[(-3.0, -1.35, 0), (0, -1.35, 0), (-3.0, 1.35, 0), (0, 1.35, 0), (3.0, 1.35, 0)],
+  name="dock_cap"
+)
+
+# Tall lantern post at corner (3.0, -1.35) => Three.js (3.0, y, +1.35)
+lantern_post = cyl(0.12, 1.32, segs=8, z0=0.10, at=(3.0, -1.35, 0))
+  | mat("aged_wood", color=(0.42, 0.29, 0.20), metallic=0.04, roughness=0.78)
+lantern_arm = box(0.32, 0.09, 0.09, at=(3.08, -1.35, 1.40))
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.26)
+lantern_cap = cone(0.36, 0.05, 0.24, segs=6, at=(3.12, -1.35, 1.36))
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.26)
+lantern_orb = icosphere(0.22, subdiv=1, at=(3.12, -1.35, 1.12))
+  | mat("lantern_glow", color=(1.0, 0.89, 0.56), emissive=(1.0, 0.82, 0.40), emissive_strength=2.2, roughness=0.18)

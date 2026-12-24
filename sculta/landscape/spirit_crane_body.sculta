@@ -1,0 +1,45 @@
+units("m")
+
+# Sculpted flying red-crowned immortal crane body facing -Y (Three.js +Z), length ~ 2.6m
+
+def oval(rx, rz, n=10) = [(rx * cos(i * 2 * pi / n), rz * sin(i * 2 * pi / n)) for i in range(n)]
+
+# Streamlined body lofted along Z then rotated so head aims toward -Y
+body = loft([
+  (-0.85, oval(0.06, 0.05)),
+  (-0.45, oval(0.24, 0.19)),
+  (0.0, oval(0.32, 0.25)),
+  (0.45, oval(0.22, 0.18)),
+  (0.75, oval(0.11, 0.10)),
+], segs=10) | rot(90, 0, 0)
+  | mat("crane_feather", color=(0.95, 0.98, 0.98), emissive=(0.55, 0.89, 0.91), emissive_strength=0.35, roughness=0.38)
+
+# Graceful extended neck & head sweeping toward -Y
+neck = sweep(
+  oval(0.095, 0.085, 8),
+  [(0, -0.55, 0.04), (0, -0.92, 0.12), (0, -1.25, 0.16), (0, -1.38, 0.15)],
+  scale_end=0.85
+) | mat("crane_feather", color=(0.95, 0.98, 0.98), emissive=(0.55, 0.89, 0.91), emissive_strength=0.35, roughness=0.38)
+
+# Head & red immortal crown crest
+head = sphere(0.11, segs=10, rings=8) | move(0, -1.42, 0.16)
+  | mat("crane_feather", color=(0.95, 0.98, 0.98), emissive=(0.55, 0.89, 0.91), emissive_strength=0.35, roughness=0.38)
+crown = sphere(0.062, segs=8, rings=6) | scale(1.0, 1.35, 0.6) | move(0, -1.41, 0.255)
+  | mat("crane_crown", color=(0.86, 0.14, 0.18), emissive=(0.92, 0.20, 0.22), emissive_strength=0.45, roughness=0.42)
+
+# Pointed golden beak aiming toward -Y
+beak = cone(0.042, 0.008, 0.34, segs=6, rot=(90, 0, 0), at=(0, -1.67, 0.14))
+  | mat("gold_trim", color=(0.92, 0.76, 0.38), metallic=0.35, roughness=0.38)
+
+# Fanned black primary tail plume
+tail = loft([
+  (0.68, oval(0.16, 0.06, 8)),
+  (1.05, oval(0.32, 0.04, 8)),
+  (1.24, oval(0.22, 0.025, 8)),
+], segs=8) | rot(-90, 0, 0)
+  | mat("crane_tip", color=(0.13, 0.20, 0.24), roughness=0.58)
+
+# Tucked trailing legs extending along +Y
+_leg = cyl(0.022, 0.68, segs=6, rot=(90, 0, 0))
+  | mat("crane_tip", color=(0.13, 0.20, 0.24), roughness=0.58)
+legs = inst(_leg, at=[(-0.08, 0.95, -0.06), (0.08, 0.95, -0.06)], name="crane_leg")

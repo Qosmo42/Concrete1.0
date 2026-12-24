@@ -1,0 +1,111 @@
+units("m")
+
+# Grand 4-pillar 3-bay Yellow Maple Valley Paifang archway
+# Spans x in [-7.6, 7.6], z0=0..11.6m, front facing -Y (Three.js +Z).
+
+def rect_ring(hx, hy) = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
+
+# 4 stepped white-jade drum-stone bases (抱鼓石) at x = -6.2, -2.5, 2.5, 6.2
+_base_block = box(1.56, 1.56, 0.42, z0=0.0) | bevel(all, 0.06, segs=1)
+_base_upper = box(1.24, 1.24, 0.56, z0=0.38) | bevel(vertical, 0.14, segs=2)
+_drum_stone = _base_block | add(_base_upper)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+bases = inst(_drum_stone, at=[(-6.2, 0, 0), (-2.5, 0, 0), (2.5, 0, 0), (6.2, 0, 0)], name="arch_base")
+
+# Decorative side clamping drums (抱鼓) on the 4 pillars
+_drum_wheel = cyl(0.46, 0.28, segs=16, axis=x)
+_drum_front = _drum_wheel | move(0, -0.82, 0.62)
+_drum_back = _drum_wheel | move(0, 0.82, 0.62)
+_drum_pair = _drum_front | add(_drum_back)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.68)
+drums = inst(_drum_pair, at=[(-6.2, 0, 0), (-2.5, 0, 0), (2.5, 0, 0), (6.2, 0, 0)], name="arch_drum")
+
+# 4 crimson lacquered columns (center taller: 8.4m, outer: 6.8m)
+_col_outer = cone(0.49, 0.42, 6.85, segs=14, z0=0.90)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+outer_cols = inst(_col_outer, at=[(-6.2, 0, 0), (6.2, 0, 0)], name="arch_col_outer")
+
+_col_inner = cone(0.51, 0.43, 8.55, segs=14, z0=0.90)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+inner_cols = inst(_col_inner, at=[(-2.5, 0, 0), (2.5, 0, 0)], name="arch_col_inner")
+
+# Gold collars near column bottoms and lintels
+_collar = torus(0.48, 0.065, segs=18, rings=8)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+collars = inst(
+  _collar,
+  at=[(-6.2, 0, 1.15), (6.2, 0, 1.15), (-2.5, 0, 1.15), (2.5, 0, 1.15),
+      (-6.2, 0, 6.75), (6.2, 0, 6.75), (-2.5, 0, 8.45), (2.5, 0, 8.45)],
+  name="arch_collar"
+)
+
+# Lower & main cross-beams
+main_beam = box(14.5, 0.92, 0.68, z0=6.88) | bevel(all, 0.06, segs=1)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+lower_tie_left = box(3.85, 0.56, 0.42, at=(-4.35, 0, 6.08)) | bevel(all, 0.04, segs=1)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+lower_tie_right = box(3.85, 0.56, 0.42, at=(4.35, 0, 6.08)) | bevel(all, 0.04, segs=1)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+upper_beam = box(6.8, 0.94, 0.72, z0=8.58) | bevel(all, 0.06, segs=1)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+# Gold ornamental Dougong bracket blocks under eaves
+_dougong = box(0.38, 1.24, 0.36, z0=0.0) | bevel(all, 0.03, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.28)
+brackets_main = inst(_dougong, at=[(i * 1.15 - 2.3, 0, 9.26) for i in range(5)], name="dougong_mid")
+brackets_left = inst(_dougong, at=[(-5.9 + i * 0.95, 0, 7.50) for i in range(3)], name="dougong_l")
+brackets_right = inst(_dougong, at=[(4.0 + i * 0.95, 0, 7.50) for i in range(3)], name="dougong_r")
+
+# Embossed gold plaque frame front (-Y) and back (+Y)
+_plaque_frame = box(3.95, 0.24, 1.32, at=(0, 0, 0))
+  | bevel(all, 0.04, segs=1)
+  | cut(box(3.38, 0.42, 0.88, at=(0, 0, 0)))
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+plaques = inst(_plaque_frame, at=[(0, -0.44, 8.05), (0, 0.44, 8.05)], name="arch_plaque")
+
+plaque_core = box(3.55, 0.62, 0.98, at=(0, 0, 8.05))
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+# Sweeping upturned glazed hip-and-gable center grand roof
+def hip_roof(cx, cz, hw, hd, h) = loft([
+  (cz, rect_ring(hw, hd)),
+  (cz + h * 0.18, rect_ring(hw * 0.88, hd * 0.74)),
+  (cz + h * 0.45, rect_ring(hw * 0.74, hd * 0.44)),
+  (cz + h * 0.78, rect_ring(hw * 0.62, hd * 0.20)),
+  (cz + h, rect_ring(hw * 0.56, hd * 0.08)),
+], segs=8)
+
+roof_center = hip_roof(0, 9.52, 4.35, 2.05, 1.92)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.36, roughness=0.28)
+ridge_center = box(5.15, 0.32, 0.28, z0=11.34) | bevel(all, 0.04, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+_chiwen = cone(0.24, 0.05, 0.62, segs=8, z0=11.42)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+chiwen_center = inst(
+  _chiwen,
+  at=[(-2.45, 0, 0), (2.45, 0, 0)],
+  name="chiwen_c"
+)
+
+# Left & right wing sweeping glazed roofs
+roof_left = hip_roof(0, 7.66, 2.95, 1.55, 1.38) | move(-4.65, 0, 0)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.36, roughness=0.28)
+ridge_left = box(3.55, 0.26, 0.22, at=(-4.65, 0, 8.98)) | bevel(all, 0.03, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+
+roof_right = hip_roof(0, 7.66, 2.95, 1.55, 1.38) | move(4.65, 0, 0)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.36, roughness=0.28)
+ridge_right = box(3.55, 0.26, 0.22, at=(4.65, 0, 8.98)) | bevel(all, 0.03, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+
+# Corner upturned flying-eave finials on main roof
+_eave_tip = cone(0.14, 0.04, 0.48, segs=6, rot=(-35, 0, 0))
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+eave_tips = inst(
+  _eave_tip,
+  at=[(-4.2, -1.9, 9.58), (4.2, -1.9, 9.58), (-4.2, 1.9, 9.58), (4.2, 1.9, 9.58)],
+  rot=[(0, 0, -45), (0, 0, 45), (0, 0, -135), (0, 0, 135)],
+  name="eave_tip"
+)

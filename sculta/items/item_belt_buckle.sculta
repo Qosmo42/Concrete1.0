@@ -1,0 +1,23 @@
+units("m")
+
+# 鎏金八角玉带扣 (Gilded Octagonal Jade Belt Buckle)
+# Centered at origin, radius ~ 0.048m, front faces +Y (Three.js -Z).
+
+def oct(r, rot_deg=22.5) = [
+  (r * cos((rot_deg + i * 45) * pi / 180), r * sin((rot_deg + i * 45) * pi / 180))
+  for i in range(8)
+]
+
+# Octagonal gilded clasp frame with recessed front gem socket on +Y
+frame = extrude2d(oct(0.048), z0=-0.013, z1=0.013)
+  | cut(cyl(0.024, 0.020, segs=8, z0=0.002))
+  | rot(-90, 0, 0)
+  | mat("gold_trim", color=(0.91, 0.77, 0.41), metallic=0.88, roughness=0.22)
+
+# Faceted emerald-jade cabochon crystal inset on front face (+Y)
+cabochon = loft([
+  (0.002, oct(0.023)),
+  (0.015, oct(0.022)),
+  (0.026, oct(0.008)),
+], segs=8) | rot(-90, 0, 0) | flat()
+  | mat("jade_ornament", color=(0.86, 0.97, 0.93), emissive=(0.31, 0.95, 0.74), emissive_strength=0.68, roughness=0.14, metallic=0.16)

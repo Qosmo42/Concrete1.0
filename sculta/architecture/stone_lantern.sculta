@@ -1,0 +1,88 @@
+units("m")
+
+# Hexagonal Xianxia garden stone lantern (z0=0..3.65m)
+def hex_pts(r, rot_deg=0) = [
+  (r * cos((rot_deg + i * 60) * pi / 180), r * sin((rot_deg + i * 60) * pi / 180))
+  for i in range(6)
+]
+
+# Carved lotus stone pedestal base
+base = revolve([
+  (0.0, 0.0),
+  (0.78, 0.0),
+  (0.74, 0.16),
+  (0.60, 0.28),
+  (0.66, 0.36),
+  (0.46, 0.48),
+  (0.0, 0.48),
+], segs=6)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.74)
+
+# Tapered hex pillar shaft with decorative waist ring
+shaft = loft([
+  (0.42, hex_pts(0.28)),
+  (1.25, hex_pts(0.22)),
+  (1.35, hex_pts(0.27)),
+  (1.45, hex_pts(0.22)),
+  (2.05, hex_pts(0.25)),
+], segs=6)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.74)
+
+# Stepped fire-chamber tray
+tray = loft([
+  (2.00, hex_pts(0.32)),
+  (2.14, hex_pts(0.58)),
+  (2.28, hex_pts(0.56)),
+], segs=6)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.42)
+
+# Real hollow windowed hexagonal fire-chamber
+_chamber_outer = cyl(0.46, 0.64, segs=6, z0=2.24)
+_chamber_bore = cyl(0.31, 0.90, segs=12, z0=2.12)
+_win = box(0.22, 0.95, 0.36, at=(0, 0, 2.56))
+fire_chamber = _chamber_outer
+  | cut(_chamber_bore)
+  | cut(_win | rot(0, 0, 30))
+  | cut(_win | rot(0, 0, 90))
+  | cut(_win | rot(0, 0, 150))
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.42)
+
+# Glowing spirit flame crystal inside the hollow chamber
+flame_core = loft([
+  (2.31, hex_pts(0.08)),
+  (2.50, hex_pts(0.19)),
+  (2.74, hex_pts(0.04)),
+], segs=6)
+  | mat("lantern_glow", color=(1.0, 0.89, 0.56), emissive=(1.0, 0.82, 0.40), emissive_strength=2.2, roughness=0.18)
+
+# Sweeping concave hexagonal pagoda roof cap
+roof = loft([
+  (2.83, hex_pts(0.96)),
+  (2.94, hex_pts(0.74)),
+  (3.12, hex_pts(0.44)),
+  (3.30, hex_pts(0.22)),
+  (3.40, hex_pts(0.10)),
+], segs=6)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.35, roughness=0.30)
+
+# 6 raised corner eave ridges aligned to roof corners
+_ridge = box(0.075, 0.90, 0.075, at=(0, 0.50, 3.10), rot=(-34, 0, 0))
+  | bevel(all, 0.015, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.26)
+ridges = inst(
+  _ridge,
+  at=[(0, 0, 0) for i in range(6)],
+  rot=[(0, 0, 30 + i * 60) for i in range(6)],
+  name="lantern_ridge"
+)
+
+# Gold lotus-bud finial on top (z up to 3.66)
+finial = revolve([
+  (0.0, 3.36),
+  (0.14, 3.40),
+  (0.09, 3.48),
+  (0.12, 3.55),
+  (0.02, 3.66),
+  (0.0, 3.66),
+], segs=12)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.80, roughness=0.24)

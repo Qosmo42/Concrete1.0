@@ -1,0 +1,42 @@
+units("m")
+
+# Double-tier beveled octagonal white-jade & warm-stone terrace
+# Placed in Three.js at (0, py - 0.08, 0) so deck top (z=0.22) sits at py + 0.14
+# below the Bagua shader plane at py + 0.17.
+
+def oct_pts(r, rot_deg=22.5) = [
+  (r * cos((rot_deg + i * 45) * pi / 180), r * sin((rot_deg + i * 45) * pi / 180))
+  for i in range(8)
+]
+
+outer_base = loft([
+  (0.0, oct_pts(17.55)),
+  (0.09, oct_pts(17.35)),
+  (0.13, oct_pts(16.65)),
+], segs=8)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.08, roughness=0.72)
+
+inner_deck = loft([
+  (0.09, oct_pts(13.85)),
+  (0.18, oct_pts(13.62)),
+  (0.22, oct_pts(13.20)),
+], segs=8)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+
+# Raised chamfered octagonal gold inlay ring around the Bagua perimeter
+gold_inlay = extrude2d(oct_pts(13.18), z0=0.20, z1=0.232, holes=[oct_pts(12.55)])
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.26)
+
+# Outer curb gold accent segments
+outer_trim = extrude2d(oct_pts(16.58), z0=0.11, z1=0.138, holes=[oct_pts(16.22)])
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.78, roughness=0.26)
+
+# 8 corner cloud plinth pads framing the terrace perimeter
+_pad = box(1.65, 1.65, 0.16, z0=0.0) | bevel(all, 0.04, segs=1)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.08, roughness=0.72)
+corner_pads = inst(
+  _pad,
+  at=[(15.8 * cos((22.5 + i * 45) * pi / 180), 15.8 * sin((22.5 + i * 45) * pi / 180), 0.0) for i in range(8)],
+  rot=[(0, 0, 22.5 + i * 45) for i in range(8)],
+  name="terrace_pad"
+)

@@ -1,0 +1,116 @@
+units("m")
+
+# Hexagonal double-eave Star-Gazing Pavilion (r ~ 4.8m, z0=0..8.4m)
+# Front stairs face -Y (Three.js +Z). Central floating orb animates at y=2.05.
+
+def hex_pts(r, rot_deg=0) = [
+  (r * cos((rot_deg + i * 60) * pi / 180), r * sin((rot_deg + i * 60) * pi / 180))
+  for i in range(6)
+]
+
+# 2-tier hexagonal white-jade terrace platform
+tier1 = loft([(0.0, hex_pts(4.85)), (0.30, hex_pts(4.70))], segs=6)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.72)
+
+tier2 = loft([(0.28, hex_pts(4.42)), (0.58, hex_pts(4.25))], segs=6)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+
+# Front entry stone steps facing -Y
+step1 = box(2.55, 0.72, 0.22, at=(0, -4.62, 0.11)) | bevel(all, 0.03, segs=1)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+step2 = box(2.30, 0.56, 0.24, at=(0, -4.25, 0.34)) | bevel(all, 0.03, segs=1)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+
+# Central octagonal altar pedestal under the floating star orb (top z = 1.48)
+pedestal = revolve([
+  (0.0, 0.56),
+  (1.05, 0.56),
+  (0.95, 0.76),
+  (0.72, 0.92),
+  (0.76, 1.24),
+  (0.88, 1.38),
+  (0.78, 1.46),
+  (0.0, 1.46),
+], segs=8)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.38)
+pedestal_ring = torus(0.82, 0.045, segs=20, rings=8) | move(0, 0, 1.36)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.80, roughness=0.25)
+
+# 6 perimeter crimson columns + stone drum bases
+_col = cyl(0.24, 4.18, segs=12, z0=0.58)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+columns = inst(
+  _col,
+  at=[(3.55 * cos(i * pi / 3), 3.55 * sin(i * pi / 3), 0) for i in range(6)],
+  name="pav_col"
+)
+
+_pbase = cyl(0.36, 0.28, segs=12, z0=0.55)
+  | mat("warm_stone", color=(0.56, 0.62, 0.60), metallic=0.06, roughness=0.68)
+pbases = inst(
+  _pbase,
+  at=[(3.55 * cos(i * pi / 3), 3.55 * sin(i * pi / 3), 0) for i in range(6)],
+  name="pav_base"
+)
+
+# Perimeter balustrades on 5 sides (leaving -Y front bay open at angle 270 deg)
+_rail = box(3.08, 0.22, 0.14, at=(0, 0, 1.28)) | bevel(all, 0.02, segs=1)
+_rail_low = box(3.08, 0.20, 0.16, at=(0, 0, 0.68))
+_baluster = box(0.14, 0.14, 0.56, z0=0.72)
+_bal_panel = _rail | add(_rail_low)
+  | add(_baluster, at=[(-1.1, 0, 0), (-0.55, 0, 0), (0, 0, 0), (0.55, 0, 0), (1.1, 0, 0)])
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.42)
+railings = inst(
+  _bal_panel,
+  at=[(3.08 * cos((30 + i * 60) * pi / 180), 3.08 * sin((30 + i * 60) * pi / 180), 0) for i in [0, 1, 2, 3, 5]],
+  rot=[(0, 0, 120 + i * 60) for i in [0, 1, 2, 3, 5]],
+  name="pav_rail"
+)
+
+# Upper frieze beam ring connecting columns
+frieze = extrude2d(hex_pts(3.75), z0=4.42, z1=4.82, holes=[hex_pts(3.32)])
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+# Lower sweeping concave hexagonal pagoda roof
+roof1 = loft([
+  (4.65, hex_pts(5.85)),
+  (4.86, hex_pts(4.95)),
+  (5.26, hex_pts(3.85)),
+  (5.78, hex_pts(2.85)),
+  (6.22, hex_pts(2.30)),
+], segs=6)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.36, roughness=0.28)
+
+_rib1 = box(0.14, 3.88, 0.13, at=(0, 4.02, 5.44), rot=(-24, 0, 0)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.80, roughness=0.25)
+ribs1 = inst(_rib1, at=[(0, 0, 0) for i in range(6)], rot=[(0, 0, 30 + i * 60) for i in range(6)], name="pav_rib1")
+
+# Upper clerestory drum & second concave pagoda roof
+upper_drum = cyl(2.32, 0.62, segs=6, z0=6.05)
+  | mat("crimson_pillar", color=(0.49, 0.16, 0.15), metallic=0.14, roughness=0.46)
+
+roof2 = loft([
+  (6.48, hex_pts(3.78)),
+  (6.72, hex_pts(3.02)),
+  (7.15, hex_pts(1.92)),
+  (7.65, hex_pts(0.85)),
+  (7.92, hex_pts(0.28)),
+], segs=6)
+  | mat("glazed_roof", color=(0.12, 0.43, 0.41), metallic=0.36, roughness=0.28)
+
+_rib2 = box(0.11, 3.68, 0.11, at=(0, 2.02, 7.22), rot=(-23, 0, 0)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.80, roughness=0.25)
+ribs2 = inst(_rib2, at=[(0, 0, 0) for i in range(6)], rot=[(0, 0, 30 + i * 60) for i in range(6)], name="pav_rib2")
+
+# Gold lotus spire finial (top z = 8.75)
+spire = revolve([
+  (0.0, 7.82),
+  (0.42, 7.85),
+  (0.28, 8.02),
+  (0.34, 8.15),
+  (0.18, 8.32),
+  (0.14, 8.48),
+  (0.03, 8.76),
+  (0.0, 8.76),
+], segs=12)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.22)

@@ -1,0 +1,96 @@
+units("m")
+
+# 青竹蜂云剑 (Azure Bamboo Cloud-Swarm Sword)
+# Exact local frame matching createBambooFlyingSwordMesh(1.0):
+# Tip along +Z (Three.js +Y) at +1.12m, guard centered at z = -0.04m,
+# hilt z = -0.06..-0.33m, pommel z = -0.35m, jade tassel down to z = -0.52m.
+
+def diamond(w, t) = [(w, 0.0), (0.0, t), (-w, 0.0), (0.0, -t)]
+
+# Tapered diamond double-edged blade with subtle bamboo-node swells
+blade = loft([
+  (-0.02, diamond(0.060, 0.024)),
+  (0.24, diamond(0.065, 0.024)),
+  (0.28, diamond(0.070, 0.027)),
+  (0.32, diamond(0.065, 0.023)),
+  (0.56, diamond(0.068, 0.022)),
+  (0.60, diamond(0.072, 0.025)),
+  (0.64, diamond(0.067, 0.021)),
+  (0.82, diamond(0.068, 0.021)),
+  (1.12, diamond(0.004, 0.003)),
+], segs=8) | flat()
+  | mat("sword_blade", color=(0.30, 0.93, 0.69), emissive=(0.15, 1.0, 0.82), emissive_strength=1.15, metallic=0.78, roughness=0.16)
+
+# Luminous spinal core fuller ridge along both sides of blade
+core_ridge = loft([
+  (0.0, diamond(0.017, 0.028)),
+  (0.55, diamond(0.014, 0.025)),
+  (0.88, diamond(0.007, 0.013)),
+], segs=8) | flat()
+  | mat("sword_core", color=(0.82, 1.0, 0.95), emissive=(0.55, 1.0, 0.86), emissive_strength=2.2, roughness=0.12)
+
+# Sweeping winged cloud-scroll gilded crossguard
+guard_center = loft([
+  (-0.08, [(-0.075, -0.028), (0.075, -0.028), (0.085, 0.0), (0.075, 0.028), (-0.075, 0.028), (-0.085, 0.0)]),
+  (-0.04, [(-0.095, -0.036), (0.095, -0.036), (0.105, 0.0), (0.095, 0.036), (-0.095, 0.036), (-0.105, 0.0)]),
+  (0.0, [(-0.072, -0.028), (0.072, -0.028), (0.080, 0.0), (0.072, 0.028), (-0.072, 0.028), (-0.080, 0.0)]),
+], segs=8) | flat()
+  | mat("sword_guard_gold", color=(0.90, 0.76, 0.43), emissive=(0.66, 0.47, 0.13), emissive_strength=0.55, metallic=0.88, roughness=0.20)
+
+_wing = sweep(
+  [(-0.022, -0.020), (0.022, -0.020), (0.018, 0.020), (-0.018, 0.020)],
+  [(0.06, 0.0, -0.045), (0.145, 0.0, -0.025), (0.215, 0.0, 0.025)],
+  scale_end=0.35
+) | mat("sword_guard_gold", color=(0.90, 0.76, 0.43), emissive=(0.66, 0.47, 0.13), emissive_strength=0.55, metallic=0.88, roughness=0.20)
+wing_r = _wing
+wing_l = _wing | mirror("x", union=false)
+
+# Inset glowing emerald gem bezel front (-Y -> Three.js +Z) and back (+Y -> Three.js -Z)
+gem_f = loft([
+  (-0.072, diamond(0.008, 0.008)),
+  (-0.04, diamond(0.034, 0.024)),
+  (-0.008, diamond(0.008, 0.008)),
+], segs=8) | move(0, -0.032, 0) | flat()
+  | mat("sword_gem", color=(0.31, 1.0, 0.75), emissive=(0.10, 1.0, 0.60), emissive_strength=2.2, roughness=0.12, metallic=0.20)
+gem_b = loft([
+  (-0.072, diamond(0.008, 0.008)),
+  (-0.04, diamond(0.034, 0.024)),
+  (-0.008, diamond(0.008, 0.008)),
+], segs=8) | move(0, 0.032, 0) | flat()
+  | mat("sword_gem", color=(0.31, 1.0, 0.75), emissive=(0.10, 1.0, 0.60), emissive_strength=2.2, roughness=0.12, metallic=0.20)
+
+# Ribbed wrapped hilt (z = -0.33..-0.06)
+grip = revolve([
+  (0.0, -0.33),
+  (0.021, -0.33),
+  (0.026, -0.29),
+  (0.021, -0.26),
+  (0.027, -0.22),
+  (0.021, -0.19),
+  (0.027, -0.15),
+  (0.022, -0.12),
+  (0.028, -0.08),
+  (0.024, -0.06),
+  (0.0, -0.06),
+], segs=12)
+  | mat("sword_grip", color=(0.08, 0.21, 0.21), metallic=0.25, roughness=0.55)
+
+# Lotus-bud golden pommel (z = -0.38..-0.32)
+pommel = revolve([
+  (0.0, -0.395),
+  (0.022, -0.385),
+  (0.045, -0.355),
+  (0.036, -0.328),
+  (0.020, -0.320),
+  (0.0, -0.320),
+], segs=10)
+  | mat("sword_guard_gold", color=(0.90, 0.76, 0.43), emissive=(0.66, 0.47, 0.13), emissive_strength=0.55, metallic=0.88, roughness=0.20)
+
+# Carved jade tassel hanging to z = -0.52
+tassel = revolve([
+  (0.0, -0.52),
+  (0.028, -0.42),
+  (0.015, -0.392),
+  (0.0, -0.390),
+], segs=8)
+  | mat("sword_gem", color=(0.31, 1.0, 0.75), emissive=(0.10, 1.0, 0.60), emissive_strength=2.0, roughness=0.14, metallic=0.20)

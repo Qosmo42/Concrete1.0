@@ -1,0 +1,29 @@
+units("m")
+
+# Ruined sheared hexagonal obsidian monolith (z0=0..8.4m) using bisect for diagonal break
+def hex_pts(r, rot_deg=0) = [
+  (r * cos((rot_deg + i * 60) * pi / 180), r * sin((rot_deg + i * 60) * pi / 180))
+  for i in range(6)
+]
+
+plinth = loft([
+  (0.0, hex_pts(2.30)),
+  (0.55, hex_pts(2.18)),
+  (1.05, hex_pts(1.92)),
+  (1.48, hex_pts(1.74)),
+], segs=6) | flat()
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.66)
+
+shaft = loft([
+  (1.38, hex_pts(1.52)),
+  (5.20, hex_pts(1.40)),
+  (9.60, hex_pts(1.26)),
+], segs=6)
+  | bisect(normal=(0.32, 0.22, 0.92), offset=6.6, clear_inner=false)
+  | flat()
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.64)
+
+# Cracked crimson rune collar band
+rune_band = extrude2d(hex_pts(1.51), z0=3.75, z1=4.08, holes=[hex_pts(1.32)])
+  | cut(box(0.55, 0.70, 0.70, at=(1.38, 0.42, 3.92)))
+  | mat("blood_rune", color=(0.95, 0.16, 0.30), emissive=(1.0, 0.20, 0.34), emissive_strength=1.45, roughness=0.24)

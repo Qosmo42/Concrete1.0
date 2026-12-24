@@ -1,0 +1,36 @@
+units("m")
+
+# Walkable stepped dark-obsidian sacrificial platform (r=19.6m, z0=0..0.18m)
+# TSL blood seal plane mounts above at ay + 0.20m in Three.js.
+
+def ngon(r, n=24) = [(r * cos(i * 2 * pi / n), r * sin(i * 2 * pi / n)) for i in range(n)]
+
+outer_disc = loft([
+  (0.0, ngon(19.65, 24)),
+  (0.11, ngon(19.35, 24)),
+  (0.15, ngon(18.65, 24)),
+], segs=24)
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.66)
+
+inner_disc = loft([
+  (0.12, ngon(17.85, 24)),
+  (0.18, ngon(17.45, 24)),
+], segs=24)
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.62)
+
+# Chamfered crimson rune rim rings
+outer_rune = extrude2d(ngon(18.55, 24), z0=0.135, z1=0.165, holes=[ngon(18.18, 24)])
+  | mat("blood_rune", color=(0.95, 0.16, 0.30), emissive=(1.0, 0.20, 0.34), emissive_strength=1.5, roughness=0.22)
+
+inner_rune = extrude2d(ngon(17.25, 24), z0=0.16, z1=0.186, holes=[ngon(16.92, 24)])
+  | mat("blood_rune", color=(0.95, 0.16, 0.30), emissive=(1.0, 0.20, 0.34), emissive_strength=1.5, roughness=0.22)
+
+# 8 radial stone buttress segments around outer rim
+_buttress = box(2.4, 1.35, 0.22, z0=0.0) | bevel(all, 0.04, segs=1)
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.26, roughness=0.64)
+buttresses = inst(
+  _buttress,
+  at=[(18.3 * cos((22.5 + i * 45) * pi / 180), 18.3 * sin((22.5 + i * 45) * pi / 180), 0.0) for i in range(8)],
+  rot=[(0, 0, 22.5 + i * 45) for i in range(8)],
+  name="altar_buttress"
+)

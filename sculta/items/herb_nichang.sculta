@@ -1,0 +1,38 @@
+units("m")
+
+# 霓裳草 (Nichang Spirit Grass, z0=0..1.45m)
+# Graceful S-curved stem, 4 arching basal leaves, 6 cupped petals, floating spirit-dew jewel.
+
+def hex_pts(r) = [(r * cos(i * pi / 3), r * sin(i * pi / 3)) for i in range(6)]
+
+stem = sweep(
+  [(0.065 * cos(i * pi / 3), 0.065 * sin(i * pi / 3)) for i in range(6)],
+  [(0.0, 0.0, 0.0), (0.04, 0.02, 0.32), (-0.03, -0.02, 0.68), (0.0, 0.0, 0.96)],
+  scale_end=0.65
+) | mat("herb_stem", color=(0.18, 0.55, 0.34), metallic=0.04, roughness=0.52)
+
+def basal_leaf(ang_deg) = sweep(
+  [(-0.085, 0.0), (0.0, 0.022), (0.085, 0.0), (0.0, -0.022)],
+  [(0.0, 0.04, 0.06), (0.0, 0.24, 0.24), (0.0, 0.44, 0.26), (0.0, 0.62, 0.10)],
+  scale_end=0.22
+) | rot(0, 0, ang_deg)
+
+basal_leaves = [basal_leaf(i * 90 + 22) for i in range(4)]
+  | mat("herb_stem", color=(0.18, 0.55, 0.34), metallic=0.04, roughness=0.52)
+
+def orchid_petal(ang_deg) = loft([
+  (0.86, [(-0.06, 0.08), (0.06, 0.08), (0.05, 0.14), (-0.05, 0.14)]),
+  (1.04, [(-0.16, 0.30), (0.16, 0.30), (0.13, 0.36), (-0.13, 0.36)]),
+  (1.22, [(-0.11, 0.52), (0.11, 0.52), (0.08, 0.57), (-0.08, 0.57)]),
+  (1.30, [(-0.02, 0.64), (0.02, 0.64), (0.016, 0.67), (-0.016, 0.67)]),
+], segs=8) | rot(0, 0, ang_deg)
+
+petals = [orchid_petal(i * 60) for i in range(6)]
+  | mat("herb_nichang", color=(0.39, 1.0, 0.82), emissive=(0.24, 0.94, 0.66), emissive_strength=1.10, roughness=0.26, metallic=0.12)
+
+dew_core = loft([
+  (1.08, hex_pts(0.03)),
+  (1.26, hex_pts(0.19)),
+  (1.46, hex_pts(0.03)),
+], segs=8) | flat()
+  | mat("spirit_orb", color=(0.55, 1.0, 0.88), emissive=(0.35, 1.0, 0.78), emissive_strength=1.45, roughness=0.16)

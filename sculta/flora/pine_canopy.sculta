@@ -1,0 +1,33 @@
+units("m")
+
+# Layered Chinese mountain pine (黄山苍松, height ~ 4.8m, r ~ 2.5m, centered vertically)
+# 3 cascading horizontal scalloped star-edged bough tiers.
+# Single material + neutral vertical AO for InstancedMesh tinting.
+
+def star_ring(r_out, r_in, n=7, rot_deg=0) = [
+  ((r_in + (r_out - r_in) * (1 - (i % 2))) * cos((rot_deg + i * 180 / n) * pi / 180),
+   (r_in + (r_out - r_in) * (1 - (i % 2))) * sin((rot_deg + i * 180 / n) * pi / 180))
+  for i in range(n * 2)
+]
+
+_tier1 = loft([
+  (-2.40, star_ring(2.55, 1.82, 7, 0)),
+  (-1.35, star_ring(1.68, 1.25, 7, 8)),
+  (-0.55, star_ring(0.92, 0.72, 7, 15)),
+], segs=14) | flat()
+
+_tier2 = loft([
+  (-1.05, star_ring(2.05, 1.48, 7, 25)),
+  (0.15, star_ring(1.28, 0.96, 7, 33)),
+  (1.00, star_ring(0.68, 0.52, 7, 40)),
+], segs=14) | flat()
+
+_tier3 = loft([
+  (0.55, star_ring(1.45, 1.04, 7, 50)),
+  (1.65, star_ring(0.76, 0.58, 7, 56)),
+  (2.40, star_ring(0.14, 0.10, 7, 62)),
+], segs=14) | flat()
+
+pine = _tier1 | add(_tier2) | add(_tier3)
+  | vcolor(low=(0.76, 0.76, 0.76), high=(1.0, 1.0, 1.0), axis=z)
+  | mat("pine_needle", color=(1.0, 1.0, 1.0), metallic=0.04, roughness=0.78)

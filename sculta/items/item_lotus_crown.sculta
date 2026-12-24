@@ -1,0 +1,49 @@
+units("m")
+
+# 青玉莲花发冠与白玉发簪 (Jade Lotus Hair Crown & Hairpin)
+# z0=0..0.105m, crown r ~ 0.056m, horizontal hairpin spans x in [-0.14, 0.14] at z=0.053m.
+# Forehead jewel sits on +Y (Three.js -Z front!).
+
+crown_cup = revolve([
+  (0.0, 0.0),
+  (0.044, 0.0),
+  (0.052, 0.022),
+  (0.046, 0.050),
+  (0.054, 0.078),
+  (0.044, 0.088),
+  (0.036, 0.082),
+  (0.0, 0.082),
+], segs=16)
+  | mat("jade_ornament", color=(0.86, 0.97, 0.93), emissive=(0.31, 0.95, 0.74), emissive_strength=0.52, roughness=0.18, metallic=0.14)
+
+# 8 sculpted upright lotus petals ringing the crown
+def petal(ang_deg) = loft([
+  (0.018, [(-0.015, 0.042), (0.015, 0.042), (0.012, 0.052), (-0.012, 0.052)]),
+  (0.062, [(-0.022, 0.052), (0.022, 0.052), (0.018, 0.062), (-0.018, 0.062)]),
+  (0.102, [(-0.006, 0.050), (0.006, 0.050), (0.004, 0.058), (-0.004, 0.058)]),
+], segs=8) | rot(0, 0, ang_deg)
+
+petals = [petal(i * 45) for i in range(8)]
+  | mat("jade_ornament", color=(0.86, 0.97, 0.93), emissive=(0.31, 0.95, 0.74), emissive_strength=0.52, roughness=0.18, metallic=0.14)
+
+# Beveled golden base ring & forehead jewel (+Y => Three.js -Z front)
+base_ring = torus(0.052, 0.0072, segs=20, rings=8) | move(0, 0, 0.009)
+  | mat("gold_trim", color=(0.91, 0.77, 0.41), metallic=0.86, roughness=0.22)
+
+forehead_gem = icosphere(0.016, subdiv=1, at=(0, 0.052, 0.048))
+  | mat("gold_trim", color=(0.91, 0.77, 0.41), metallic=0.88, roughness=0.20)
+
+# Horizontal white-jade hairpin spanning x in [-0.14, 0.14] at z = 0.053m
+hairpin = cyl(0.0065, 0.25, segs=10, axis=x, at=(0, 0, 0.053))
+  | mat("jade_ornament", color=(0.86, 0.97, 0.93), emissive=(0.31, 0.95, 0.74), emissive_strength=0.52, roughness=0.18, metallic=0.14)
+
+_finial = revolve([
+  (0.0, -0.018),
+  (0.014, -0.008),
+  (0.018, 0.0),
+  (0.010, 0.014),
+  (0.0, 0.020),
+], segs=8) | mat("gold_trim", color=(0.91, 0.77, 0.41), metallic=0.86, roughness=0.22)
+
+finial_r = _finial | rot(0, 90, 0) | move(0.130, 0, 0.053)
+finial_l = _finial | rot(0, -90, 0) | move(-0.130, 0, 0.053)

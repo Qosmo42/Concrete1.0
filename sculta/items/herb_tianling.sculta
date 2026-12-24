@@ -1,0 +1,57 @@
+units("m")
+
+# 天灵果 (Tianling Spirit Fruit, z0=0..1.48m)
+# Gnarled miniature spirit-fruit sapling, 3 plump golden immortal peaches, 5-leaf jade crown.
+
+def hex_pts(r) = [(r * cos(i * pi / 3), r * sin(i * pi / 3)) for i in range(6)]
+
+trunk = sweep(
+  hex_pts(0.085),
+  [(0.0, 0.0, 0.0), (0.04, -0.02, 0.36), (-0.03, 0.03, 0.78), (0.0, 0.0, 1.24)],
+  scale_end=0.48
+) | mat("herb_stem", color=(0.18, 0.55, 0.34), metallic=0.04, roughness=0.52)
+
+def twig(ang_deg, tz) = sweep(
+  hex_pts(0.035),
+  [(0.0, 0.0, tz), (0.20, 0.0, tz + 0.14), (0.34, 0.0, tz + 0.16)],
+  scale_end=0.55
+) | rot(0, 0, ang_deg)
+
+twigs = [twig(0, 0.82), twig(120, 0.90), twig(240, 0.78)]
+  | mat("herb_stem", color=(0.18, 0.55, 0.34), metallic=0.04, roughness=0.52)
+
+def peach_fruit(cx, cy, cz) = revolve([
+  (0.0, cz - 0.24),
+  (0.14, cz - 0.20),
+  (0.24, cz - 0.08),
+  (0.25, cz + 0.06),
+  (0.18, cz + 0.19),
+  (0.08, cz + 0.27),
+  (0.0, cz + 0.30),
+], segs=12) | move(cx, cy, 0.0)
+
+fruits = peach_fruit(0.36, 0.0, 0.92)
+  | add(peach_fruit(0.36 * cos(2 * pi / 3), 0.36 * sin(2 * pi / 3), 1.00))
+  | add(peach_fruit(0.36 * cos(4 * pi / 3), 0.36 * sin(4 * pi / 3), 0.88))
+  | mat("herb_tianling", color=(1.0, 0.81, 0.33), emissive=(1.0, 0.67, 0.20), emissive_strength=1.10, roughness=0.24, metallic=0.14)
+
+# Tiny golden calyx crowns on top of each fruit
+_calyx = cone(0.09, 0.02, 0.08, segs=6)
+  | mat("gold_trim", color=(0.95, 0.80, 0.36), metallic=0.75, roughness=0.28)
+calyxes = inst(
+  _calyx,
+  at=[(0.36, 0.0, 1.22),
+      (0.36 * cos(2 * pi / 3), 0.36 * sin(2 * pi / 3), 1.30),
+      (0.36 * cos(4 * pi / 3), 0.36 * sin(4 * pi / 3), 1.18)],
+  name="fruit_calyx"
+)
+
+# 5-leaf jade crown rosette at apex
+def crown_leaf(ang_deg) = loft([
+  (1.18, [(-0.04, 0.02), (0.04, 0.02), (0.03, 0.06), (-0.03, 0.06)]),
+  (1.36, [(-0.12, 0.22), (0.12, 0.22), (0.10, 0.26), (-0.10, 0.26)]),
+  (1.46, [(-0.03, 0.44), (0.03, 0.44), (0.02, 0.47), (-0.02, 0.47)]),
+], segs=8) | rot(0, 0, ang_deg)
+
+rosette = [crown_leaf(i * 72) for i in range(5)]
+  | mat("herb_stem", color=(0.18, 0.55, 0.34), metallic=0.04, roughness=0.52)

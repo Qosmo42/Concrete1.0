@@ -1,0 +1,38 @@
+units("m")
+
+# Sculpted gnarled tree trunk (z0=0..4.4m) with flared buttress root base and 3 upper branches
+# Single material + neutral vertical AO for InstancedMesh use.
+
+def poly(r, n=8, seed=0) = [
+  ((r * (0.88 + 0.24 * rand(i, seed))) * cos(i * 2 * pi / n),
+   (r * (0.88 + 0.24 * rand(i + 10, seed))) * sin(i * 2 * pi / n))
+  for i in range(n)
+]
+
+_trunk = loft([
+  (0.0, poly(0.56, 8, 1)),
+  (0.65, poly(0.40, 8, 2)),
+  (1.85, [(x + 0.08, y - 0.04) for (x, y) in poly(0.32, 8, 3)]),
+  (3.25, [(x - 0.06, y + 0.08) for (x, y) in poly(0.27, 8, 4)]),
+  (4.40, poly(0.23, 8, 5)),
+], segs=8)
+
+_b1 = sweep(
+  [(0.12 * cos(i * pi / 3), 0.12 * sin(i * pi / 3)) for i in range(6)],
+  [(0.0, 0.0, 3.15), (0.55, 0.25, 3.65), (1.05, 0.45, 4.05)],
+  scale_end=0.45
+)
+_b2 = sweep(
+  [(0.11 * cos(i * pi / 3), 0.11 * sin(i * pi / 3)) for i in range(6)],
+  [(0.0, 0.0, 3.45), (-0.48, 0.38, 3.92), (-0.88, 0.68, 4.28)],
+  scale_end=0.45
+)
+_b3 = sweep(
+  [(0.10 * cos(i * pi / 3), 0.10 * sin(i * pi / 3)) for i in range(6)],
+  [(0.0, 0.0, 3.05), (-0.22, -0.58, 3.55), (-0.42, -0.96, 3.95)],
+  scale_end=0.45
+)
+
+tree_trunk = _trunk | add(_b1) | add(_b2) | add(_b3)
+  | vcolor(low=(0.76, 0.76, 0.76), high=(1.0, 1.0, 1.0), axis=z)
+  | mat("tree_bark", color=(1.0, 1.0, 1.0), metallic=0.04, roughness=0.88)

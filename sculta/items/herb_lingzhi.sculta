@@ -1,0 +1,54 @@
+units("m")
+
+# 千年灵芝 (Millennium Ganoderma, z0=0..1.45m)
+# Curved lacquered stalk, 3 overlapping scalloped kidney-shaped caps, hovering spirit pearl.
+
+def hex_pts(r) = [(r * cos(i * pi / 3), r * sin(i * pi / 3)) for i in range(6)]
+
+def kidney_pts(sx, sy, n=16) = [
+  (sx * cos(i * 2 * pi / n) * (0.92 + 0.08 * cos(i * 6 * pi / n)),
+   sy * (sin(i * 2 * pi / n) - 0.24 * cos(i * 2 * pi / n) * cos(i * 2 * pi / n)))
+  for i in range(n)
+]
+
+stalk = sweep(
+  hex_pts(0.115),
+  [(0.0, 0.0, 0.0), (0.06, -0.04, 0.28), (-0.04, 0.02, 0.56), (0.02, 0.0, 0.78)],
+  scale_end=0.72
+) | mat("herb_stem", color=(0.24, 0.38, 0.30), metallic=0.08, roughness=0.46)
+
+# 3 overlapping scalloped Ganoderma cap tiers with domed sculpted profile
+cap1 = loft([
+  (0.56, kidney_pts(0.46, 0.36)),
+  (0.64, kidney_pts(0.64, 0.50)),
+  (0.73, kidney_pts(0.54, 0.42)),
+  (0.80, kidney_pts(0.32, 0.25)),
+], segs=16)
+  | mat("herb_lingzhi", color=(0.70, 0.40, 1.0), emissive=(0.56, 0.30, 1.0), emissive_strength=1.05, roughness=0.26, metallic=0.14)
+
+cap2 = loft([
+  (0.82, kidney_pts(0.32, 0.26)),
+  (0.90, kidney_pts(0.46, 0.38)),
+  (0.98, kidney_pts(0.38, 0.30)),
+  (1.04, kidney_pts(0.22, 0.18)),
+], segs=16)
+  | rot(0, 0, 118)
+  | move(0.18, 0.12, 0.0)
+  | mat("herb_lingzhi", color=(0.70, 0.40, 1.0), emissive=(0.56, 0.30, 1.0), emissive_strength=1.05, roughness=0.26, metallic=0.14)
+
+cap3 = loft([
+  (1.04, kidney_pts(0.22, 0.18)),
+  (1.10, kidney_pts(0.32, 0.26)),
+  (1.17, kidney_pts(0.20, 0.16)),
+], segs=16)
+  | rot(0, 0, -68)
+  | move(-0.14, -0.10, 0.0)
+  | mat("herb_lingzhi", color=(0.70, 0.40, 1.0), emissive=(0.56, 0.30, 1.0), emissive_strength=1.05, roughness=0.26, metallic=0.14)
+
+# Hovering radiant spirit pearl above the upper tier
+pearl = loft([
+  (1.22, hex_pts(0.03)),
+  (1.34, hex_pts(0.16)),
+  (1.46, hex_pts(0.03)),
+], segs=8) | flat()
+  | mat("spirit_orb", color=(0.82, 0.65, 1.0), emissive=(0.78, 0.50, 1.0), emissive_strength=1.45, roughness=0.16)

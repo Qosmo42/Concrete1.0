@@ -1,0 +1,48 @@
+units("m")
+
+# Intact hexagonal obsidian monolith pillar (z0=0..14.0m)
+def hex_pts(r, rot_deg=0) = [
+  (r * cos((rot_deg + i * 60) * pi / 180), r * sin((rot_deg + i * 60) * pi / 180))
+  for i in range(6)
+]
+
+plinth = loft([
+  (0.0, hex_pts(2.32)),
+  (0.55, hex_pts(2.22)),
+  (1.05, hex_pts(1.94)),
+  (1.48, hex_pts(1.78)),
+], segs=6) | flat()
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.66)
+
+shaft = loft([
+  (1.38, hex_pts(1.52)),
+  (5.50, hex_pts(1.40)),
+  (9.80, hex_pts(1.28)),
+  (12.85, hex_pts(1.18)),
+], segs=6) | flat()
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.24, roughness=0.64)
+
+# Raised obsidian corner ribs / flutes
+_rib = box(0.24, 0.24, 11.2, z0=1.55) | bevel(vertical, 0.04, segs=1)
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.28, roughness=0.58)
+ribs = inst(
+  _rib,
+  at=[(1.34 * cos(i * pi / 3), 1.34 * sin(i * pi / 3), 0) for i in range(6)],
+  rot=[(0, 0, i * 60) for i in range(6)],
+  name="bp_rib"
+)
+
+# Recessed crimson rune collar trim bands
+rune_low = extrude2d(hex_pts(1.49), z0=4.10, z1=4.42, holes=[hex_pts(1.34)])
+  | mat("blood_rune", color=(0.95, 0.16, 0.30), emissive=(1.0, 0.20, 0.34), emissive_strength=1.5, roughness=0.22)
+rune_mid = extrude2d(hex_pts(1.38), z0=8.60, z1=8.92, holes=[hex_pts(1.22)])
+  | mat("blood_rune", color=(0.95, 0.16, 0.30), emissive=(1.0, 0.20, 0.34), emissive_strength=1.5, roughness=0.22)
+
+# Jagged obsidian crown capital (up to z = 14.0)
+crown = loft([
+  (12.70, hex_pts(1.26)),
+  (13.28, hex_pts(1.66)),
+  (13.68, hex_pts(1.48)),
+  (14.00, hex_pts(0.95)),
+], segs=6) | flat()
+  | mat("obsidian", color=(0.12, 0.10, 0.14), metallic=0.26, roughness=0.60)

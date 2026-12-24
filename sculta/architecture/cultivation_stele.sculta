@@ -1,0 +1,55 @@
+units("m")
+
+# Daoist Qingyuan cultivation stele (z0=0..4.95m)
+# Front faces -Y (Three.js +Z). TSL inscription plane mounts at Three.js (0, 2.52, 0.28)
+# => Sculta (0, -0.28, 2.52). Recessed niche clears y = -0.22 while gold molding borders at y = -0.30.
+
+def oct(r, rot_deg=22.5) = [
+  (r * cos((rot_deg + i * 45) * pi / 180), r * sin((rot_deg + i * 45) * pi / 180))
+  for i in range(8)
+]
+
+# Octagonal lotus-tiered white-jade pedestal
+pedestal = loft([
+  (0.0, oct(2.08)),
+  (0.26, oct(1.98)),
+  (0.42, oct(1.74)),
+  (0.62, oct(1.64)),
+], segs=8)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.08, roughness=0.40)
+
+pedestal_ring = torus(1.62, 0.055, segs=24, rings=8) | move(0, 0, 0.60)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.80, roughness=0.26)
+
+# Beveled dark-jade stele tablet with recessed front niche for TSL inscription plane
+tablet = box(1.96, 0.52, 3.86, z0=0.58)
+  | bevel(all, 0.06, segs=1)
+  | cut(box(1.44, 0.22, 3.04, at=(0, -0.30, 2.52)))
+  | mat("stele_stone", color=(0.16, 0.24, 0.26), metallic=0.24, roughness=0.48)
+
+# Gilded front & rear border molding frames
+frame_left = box(0.11, 0.14, 3.24, at=(-0.78, -0.26, 2.52)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+frame_right = box(0.11, 0.14, 3.24, at=(0.78, -0.26, 2.52)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+frame_top = box(1.68, 0.14, 0.11, at=(0, -0.26, 4.08)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+frame_bot = box(1.68, 0.14, 0.11, at=(0, -0.26, 0.96)) | bevel(all, 0.02, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+
+# Arched dragon-cloud gold crown cap (碑额)
+cap_base = box(2.34, 0.80, 0.28, z0=4.38) | bevel(all, 0.06, segs=1)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+
+crown_arch = loft([
+  (4.62, [(-1.05, -0.34), (1.05, -0.34), (1.05, 0.34), (-1.05, 0.34)]),
+  (4.84, [(-0.78, -0.26), (0.78, -0.26), (0.78, 0.26), (-0.78, 0.26)]),
+  (4.96, [(-0.36, -0.14), (0.36, -0.14), (0.36, 0.14), (-0.36, 0.14)]),
+], segs=8)
+  | mat("gold_trim", color=(0.90, 0.75, 0.39), metallic=0.82, roughness=0.24)
+
+# Side dragon-fin scroll accents snugly attached to crown cap edges
+_fin = box(0.26, 0.34, 0.54) | bevel(all, 0.04, segs=1)
+  | mat("white_jade", color=(0.86, 0.89, 0.88), metallic=0.10, roughness=0.35)
+fin_l = _fin | rot(0, -18, 0) | move(-1.12, 0, 4.55)
+fin_r = _fin | rot(0, 18, 0) | move(1.12, 0, 4.55)
