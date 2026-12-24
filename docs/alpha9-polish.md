@@ -1,0 +1,11 @@
+# Alpha 9 — targeted polish after user acceptance
+
+The user confirmed that Alpha 8's game page and native Cloud Status dock work as requested. Their source files and detail geometry are unchanged; the only addition to the details stylesheet is scoped to the separate native launch overlay.
+
+- Power / context menus: verified Steam's ContextMenuSeparator and actual neutral focused/active classes. Recolor separators and neutral focus across presets; preserve semantic danger/positive states.
+- Home: return to the native Big Art height and native feed overlap, reserving space for the chevron. Compared to Alpha 8, the carousel rests 20 CSS px lower in the four reconstructed browser fixtures. Preserve Hidden's old geometry, native Down/Up, the visible feed tabs and artwork clearance below the translucent footer. Native focus ring gets a preset accent outline and subtle glow only when Home's card is focused. Keep other native focus behavior.
+- Preferences: default spacing is 4 px. Schema 5 migrates Alpha 8's 12 px default and preserves customized spacing; inline migrates to Down to open. Existing Hidden is retained.
+- QAM: target the Decky title structure (a label followed by two icon buttons). The Decky source sets negative SVG top margins; center these glyphs within the existing squares without changing the rail, back button, or other action rows.
+- Native launch: hide only the verified direct controller illustration and two decorative dividers by default, independently of optional frosted launch. Preserve native logo, status, notice, shader skip, and native focus/cancel handler.
+
+Validation: the compiled plugin test exercises native-row React injection and cleanup. Browser fixtures use CSS extracted from Steam changelist 11347972 and compare Alpha 8 versus Alpha 9 layout at 1920x1080, 1280x720, 1280x800 and 960x540. All seven palette presets get color checks for menu dividers and focus, including native warning colors. Check the two Decky header glyph bounds against their button centers and compare their other controls with Alpha 8. Verify the default controller-hide option, frosted launch with controller hidden, and native launch with controller restored; verify launch status, notice and Skip remain rendered. This does not replace live Steam Gaming Mode validation.
