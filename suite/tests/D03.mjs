@@ -1,0 +1,10 @@
+import { test, eq, close, ok, run } from "./dtest.mjs";
+const P = (id, x, y, vx, vy) => ({ id, x, y, vx, vy });
+test("removes all grounded projectiles (no skipping)", m => { const ps = [P("a", 0, 0.01, 0, -10), P("b", 0, 0.01, 0, -10), P("c", 0, 50, 0, 0)]; eq(m.updateProjectiles(ps, 0.01, 0).map(p => p.id), ["c"]); });
+test("physics: semi-implicit Euler", m => { const [p] = m.updateProjectiles([P("a", 1, 100, 2, 3)], 0.02, 0); close(p.vy, 3 - 9.81 * 0.02, 1e-12); close(p.y, 100 + (3 - 9.81 * 0.02) * 0.02, 1e-12); close(p.x, 1.04, 1e-12); });
+test("dt clamped to 0.05", m => { const [p] = m.updateProjectiles([P("a", 0, 1000, 1, 0)], 2.0, 0); close(p.x, 0.05, 1e-12); close(p.vy, -9.81 * 0.05, 1e-12); });
+test("negative dt treated as 0", m => { const [p] = m.updateProjectiles([P("a", 5, 10, 1, 1)], -1, 0); close(p.x, 5, 1e-12); close(p.y, 10, 1e-12); close(p.vy, 1, 1e-12); });
+test("input array and objects not mutated", m => { const ps = [P("a", 0, 10, 1, 1), P("b", 0, 0.001, 0, -5)]; const snap = JSON.stringify(ps); const out = m.updateProjectiles(ps, 0.01, 0); eq(JSON.stringify(ps), snap); ok(out !== ps && out[0] !== ps[0], "must return new array/objects"); });
+test("y exactly at ground is removed", m => eq(m.updateProjectiles([P("a", 0, 0, 0, 0)], 0, 0), []));
+test("order preserved", m => eq(m.updateProjectiles([P("z", 0, 9, 0, 0), P("a", 0, 9, 0, 0), P("m", 0, -1, 0, 0)], 0.01, 0).map(p => p.id), ["z", "a"]));
+await run("./solution.ts");

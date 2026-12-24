@@ -1,0 +1,12 @@
+import { test, eq, throwsType, run } from "./dtest.mjs";
+test("sums exactly, remainder to lowest index on ties", m => { eq(m.allocate(100, [1, 1, 1]), [34, 33, 33]); });
+test("largest remainder wins", m => { eq(m.allocate(101, [2, 1, 1]), [51, 25, 25]); eq(m.allocate(10, [1, 2, 3, 4, 5, 6]), [1, 1, 1, 2, 2, 3]); });
+test("many small parts", m => { eq(m.allocate(5, [1, 1, 1, 1, 1, 1]), [1, 1, 1, 1, 1, 0]); });
+test("negative total mirrors positive", m => { eq(m.allocate(-100, [1, 1, 1]), [-34, -33, -33]); eq(m.allocate(-101, [2, 1, 1]), [-51, -25, -25]); });
+test("zero weights get zero", m => { eq(m.allocate(10, [0, 1, 0]), [0, 10, 0]); });
+test("zero total", m => { const r = m.allocate(0, [1, 2]); eq(r.map(x => x + 0), [0, 0]); });
+test("exact split stays exact", m => { eq(m.allocate(700, [3, 3, 1]), [300, 300, 100]); });
+test("large totals", m => { eq(m.allocate(1000000007, [1, 1]), [500000004, 500000003]); });
+test("RangeError on bad total", m => { throwsType(RangeError, () => m.allocate(1.5, [1])); throwsType(RangeError, () => m.allocate(NaN, [1])); });
+test("RangeError on bad weights", m => { throwsType(RangeError, () => m.allocate(10, [])); throwsType(RangeError, () => m.allocate(10, [0, 0])); throwsType(RangeError, () => m.allocate(10, [-1, 2])); throwsType(RangeError, () => m.allocate(10, [1, Infinity])); });
+await run("./solution.ts");

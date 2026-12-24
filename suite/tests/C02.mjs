@@ -1,0 +1,14 @@
+import { test, eq, throwsType, run } from "./dtest.mjs";
+test("parseHex 6-digit", m => eq(m.parseHex("#1A2b3C"), [26, 43, 60]));
+test("parseHex 3-digit", m => eq(m.parseHex("#f80"), [255, 136, 0]));
+test("parseHex rejects bad", m => { for (const s of ["123456", "#12345", "#ggg000", "#1234567", "", "# 12345"]) throwsType(TypeError, () => m.parseHex(s), s); });
+test("parseHex rejects non-string", m => throwsType(TypeError, () => m.parseHex(123456)));
+test("mixHex endpoints", m => { eq(m.mixHex("#000000", "#FFFFFF", 0), "#000000"); eq(m.mixHex("#000000", "#ffffff", 1), "#ffffff"); });
+test("mixHex half rounds .5 up", m => eq(m.mixHex("#000000", "#ffffff", 0.5), "#808080"));
+test("mixHex channel math", m => eq(m.mixHex("#102030", "#f0e0d0", 0.25), "#485058"));
+test("mixHex shorthand + lowercase output", m => eq(m.mixHex("#F00", "#00F", 0.3), "#b3004d"));
+test("mixHex RangeError t", m => { for (const t of [-0.01, 1.01, NaN, Infinity]) throwsType(RangeError, () => m.mixHex("#000000", "#ffffff", t), String(t)); });
+test("mixHex TypeError color", m => throwsType(TypeError, () => m.mixHex("red", "#ffffff", 0.5)));
+test("toRgba formatting", m => { eq(m.toRgba("#ff8000", 0.5), "rgba(255, 128, 0, 0.5)"); eq(m.toRgba("#ff8000", 1), "rgba(255, 128, 0, 1)"); eq(m.toRgba("#000", 0.333), "rgba(0, 0, 0, 0.33)"); eq(m.toRgba("#000", 0), "rgba(0, 0, 0, 0)"); });
+test("toRgba RangeError", m => { throwsType(RangeError, () => m.toRgba("#000", 1.5)); throwsType(RangeError, () => m.toRgba("#000", NaN)); });
+await run("./solution.ts");

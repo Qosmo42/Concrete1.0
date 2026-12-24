@@ -1,0 +1,16 @@
+import { test, eq, close, throwsType, run } from "./dtest.mjs";
+const V = { a: 2, b: 3, cost: 12.5, qty: 4, x_1: -1.5 };
+const ev = (m, s, v = V) => m.evaluate(s, v);
+test("precedence", m => { close(ev(m, "1 + 2 * 3"), 7); close(ev(m, "(1 + 2) * 3"), 9); close(ev(m, "10 - 4 - 3"), 3); close(ev(m, "100 / 10 / 5"), 2); });
+test("power right-assoc", m => { close(ev(m, "2 ^ 3 ^ 2"), 512); close(ev(m, "(2 ^ 3) ^ 2"), 64); });
+test("unary minus vs power", m => { close(ev(m, "-2 ^ 2"), -4); close(ev(m, "2 ^ -1"), 0.5); close(ev(m, "--3"), 3); close(ev(m, "-(-a)"), 2); close(ev(m, "+a"), 2); });
+test("unary minus vs multiply", m => { close(ev(m, "-a * b"), -6); close(ev(m, "a * -b"), -6); });
+test("decimals and variables", m => { close(ev(m, "cost * qty * 1.075"), 53.75); close(ev(m, ".5 + x_1"), -1); });
+test("functions", m => { close(ev(m, "min(a, b, -1)"), -1); close(ev(m, "max(a)"), 2); close(ev(m, "abs(x_1)"), 1.5); close(ev(m, "clamp(cost, 0, 10)"), 10); close(ev(m, "clamp(-5, 0, 10)"), 0); });
+test("round half away from zero", m => { close(ev(m, "round(2.5)"), 3); close(ev(m, "round(-2.5)"), -3); close(ev(m, "round(1.005 * 1000, 0)"), 1005); close(ev(m, "round(cost / 3, 2)"), 4.17); close(ev(m, "round(-cost / 3, 2)"), -4.17); });
+test("nested calls and whitespace", m => close(ev(m, " max( min(a,b) , round( b ^ 2 / a ) )"), 5));
+test("SyntaxError on malformed", m => { for (const s of ["", "1 +", "(1 + 2", "1 + 2)", "2 3", "a b", "*2", "min(1,)", "1..2", "3 $ 4", ","]) throwsType(SyntaxError, () => ev(m, s), JSON.stringify(s)); });
+test("ReferenceError unknown names", m => { throwsType(ReferenceError, () => ev(m, "z + 1")); throwsType(ReferenceError, () => ev(m, "foo(1)")); throwsType(ReferenceError, () => ev(m, "toString")); throwsType(ReferenceError, () => ev(m, "constructor")); });
+test("TypeError wrong arity", m => { throwsType(TypeError, () => ev(m, "abs(1, 2)")); throwsType(TypeError, () => ev(m, "clamp(1, 2)")); throwsType(TypeError, () => ev(m, "round(1, 2, 3)")); throwsType(TypeError, () => ev(m, "max()")); });
+test("RangeError division by zero / non-finite", m => { throwsType(RangeError, () => ev(m, "1 / (a - 2)")); throwsType(RangeError, () => ev(m, "10 ^ 400")); });
+await run("./solution.ts");

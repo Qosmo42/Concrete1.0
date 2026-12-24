@@ -1,0 +1,18 @@
+import { test, eq, close, ok, throwsType, run } from "./dtest.mjs";
+const canon = (evs) => evs.map(e => { const o = {}; for (const k of Object.keys(e).sort()) o[k] = e[k]; return o; });
+const S = (id, priceCents, inStock) => ({ id, priceCents, inStock });
+test("NEW and REMOVED", m => eq(canon(m.diffSnapshots([S("a", 100, true)], [S("b", 100, true)], 5)), [{ id: "a", type: "REMOVED" }, { id: "b", type: "NEW" }]));
+test("BACK_IN_STOCK", m => eq(canon(m.diffSnapshots([S("a", 100, false)], [S("a", 100, true)], 5)), [{ id: "a", type: "BACK_IN_STOCK" }]));
+test("SOLD_OUT", m => eq(canon(m.diffSnapshots([S("a", 100, true)], [S("a", 100, false)], 5)), [{ id: "a", type: "SOLD_OUT" }]));
+test("PRICE_DROP fields and rounding", m => eq(canon(m.diffSnapshots([S("a", 3000, true)], [S("a", 2111, true)], 5)), [{ dropPct: 29.63, fromCents: 3000, id: "a", toCents: 2111, type: "PRICE_DROP" }]));
+test("PRICE_DROP at exact threshold", m => eq(m.diffSnapshots([S("a", 1000, true)], [S("a", 950, true)], 5).length, 1));
+test("below threshold no event", m => eq(m.diffSnapshots([S("a", 1000, true)], [S("a", 951, true)], 5), []));
+test("drop + back in stock both emitted, type order", m => eq(canon(m.diffSnapshots([S("a", 1000, false)], [S("a", 500, true)], 5)).map(e => e.type), ["BACK_IN_STOCK", "PRICE_DROP"]));
+test("no PRICE_DROP when current out of stock", m => eq(canon(m.diffSnapshots([S("a", 1000, true)], [S("a", 500, false)], 5)).map(e => e.type), ["SOLD_OUT"]));
+test("null prices and zero previous price", m => { eq(m.diffSnapshots([S("a", null, true)], [S("a", 10, true)], 0), []); eq(m.diffSnapshots([S("a", 100, true)], [S("a", null, true)], 0), []); eq(m.diffSnapshots([S("a", 0, true)], [S("a", 0, true)], 0), []); });
+test("unchanged produces nothing", m => eq(m.diffSnapshots([S("a", 100, true), S("b", null, false)], [S("b", null, false), S("a", 100, true)], 1), []));
+test("sorted by id then type", m => eq(canon(m.diffSnapshots([S("b", 100, true), S("a", 100, false)], [S("c", 1, true), S("a", 100, true)], 5)).map(e => e.id + ":" + e.type), ["a:BACK_IN_STOCK", "b:REMOVED", "c:NEW"]));
+test("duplicate id: last occurrence wins", m => eq(canon(m.diffSnapshots([S("a", 100, false), S("a", 100, true)], [S("a", 100, true)], 5)), []));
+test("RangeError bad minDropPct", m => { throwsType(RangeError, () => m.diffSnapshots([], [], -1)); throwsType(RangeError, () => m.diffSnapshots([], [], NaN)); });
+test("inputs not mutated", m => { const p = [S("b", 1, true), S("a", 2, true)]; const c = [S("a", 1, true)]; const ps = JSON.stringify(p), cs = JSON.stringify(c); m.diffSnapshots(p, c, 1); eq(JSON.stringify(p), ps); eq(JSON.stringify(c), cs); });
+await run("./solution.ts");
