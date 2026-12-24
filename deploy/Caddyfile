@@ -1,0 +1,242 @@
+# Liuzhou Online (3D柳州O2O) — Caddy Reverse Proxy Configuration
+# Installed to /etc/caddy/Caddyfile on Ubuntu 24.04
+#
+# Caddy automatically handles TLS certificates (Let's Encrypt / ZeroSSL),
+# HTTP/2 & HTTP/3, HTTP->HTTPS redirects, HTTP/1.1 WebSocket upgrades (/ws),
+# X-Forwarded-{For,Proto,Host}, and skips double-compressing gzipped responses.
+
+(liuzhou_app) {
+	encode zstd gzip
+
+	# WebSocket multiplayer endpoint (/ws) — long-lived connection, immediate flush
+	@websocket {
+		path /ws /ws/*
+	}
+	handle @websocket {
+		reverse_proxy 127.0.0.1:4200 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Block public direct access to build metadata
+	@blocked_build_meta {
+		path /dist/build-meta.json /dist/build-meta.json.*
+	}
+	handle @blocked_build_meta {
+		respond 404
+	}
+
+	# Zero-copy static serving for content-hashed admin bundles (/dist/admin/assets/*) — immutable + noindex
+	@dist_admin_assets {
+		path /dist/admin/assets/*
+	}
+	handle @dist_admin_assets {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Robots-Tag "noindex, nofollow"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Admin static files (/dist/admin/*) — no-cache + noindex
+	@dist_admin_files {
+		path /dist/admin /dist/admin/*
+	}
+	handle @dist_admin_files {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "no-cache"
+		header X-Robots-Tag "noindex, nofollow"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Zero-copy static fallback for content-hashed production bundles (/dist/assets/*)
+	@dist_assets {
+		path /dist/assets/*
+	}
+	handle @dist_assets {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Zero-copy static fallback for /dist/*
+	@dist_files {
+		path /dist/*
+	}
+	handle @dist_files {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "no-cache"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Block hidden/temp dotfiles under /media/uploads/
+	@media_uploads_hidden {
+		path /media/uploads/.*
+	}
+	handle @media_uploads_hidden {
+		respond 403
+	}
+
+	# Zero-copy static serving for uploaded 3D ad / merchant media (/media/uploads/*)
+	@media_uploads {
+		path /media/uploads/*
+	}
+	handle @media_uploads {
+		uri strip_prefix /media/uploads
+		root * /opt/liuzhou-online/server/data/uploads
+		header Cache-Control "public, max-age=86400"
+		file_server {
+			hide .*
+		}
+	}
+
+	# Zero-copy static fallback for immutable media in /public/{audio,video,textures}/*
+	@public_media {
+		path /public/audio/* /public/video/* /public/textures/*
+	}
+	handle @public_media {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "public, max-age=2592000"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Zero-copy static fallback for /public/* (map JSON & other static assets)
+	@public_files {
+		path /public/*
+	}
+	handle @public_files {
+		root * /opt/liuzhou-online/current
+		header Cache-Control "public, max-age=86400"
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+
+	# Block raw source & dependency paths in production
+	@blocked_source {
+		path /src/* /node_modules/* /server/* /scripts/* /deploy/*
+	}
+	respond @blocked_source 404
+
+	# HTTP API & root index.html (Node.js)
+	handle {
+		reverse_proxy 127.0.0.1:4200 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Basic security headers (non-breaking for Three.js / WebGL / WS)
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Error-only logging (avoid noisy per-asset stdout access logs at 200-CCU)
+	log {
+		output stderr
+		level ERROR
+		format console
+	}
+}
+
+# Canonical HTTPS domain (automatic TLS, HTTP/2 & HTTP/3, WSS)
+your-domain.example.com {
+	import liuzhou_app
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+# Cloudflare Free CDN edge-cached read-only static media origin (video/audio/textures/public assets)
+# Only serves whitelisted public static files with long Cache-Control & CORS so Cloudflare caches them
+# at zero egress cost without exposing /api, /ws, /admin, or dotfiles.
+cdn.your-domain.example.com {
+	encode zstd gzip
+
+	@cors_preflight method OPTIONS
+	handle @cors_preflight {
+		header Access-Control-Allow-Origin "*"
+		header Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+		header Access-Control-Allow-Headers "Range, Origin, Accept"
+		header Access-Control-Max-Age "86400"
+		respond 204
+	}
+
+	@cdn_media {
+		path /public/audio/* /public/video/* /public/textures/*
+	}
+	handle @cdn_media {
+		root * /opt/liuzhou-online/current
+		header Access-Control-Allow-Origin "*"
+		header Access-Control-Expose-Headers "Content-Length, Content-Range, ETag"
+		header Cache-Control "public, max-age=2592000, stale-while-revalidate=86400"
+		header X-Robots-Tag "noindex, nofollow"
+		file_server {
+			hide .*
+			precompressed br zstd gzip
+		}
+	}
+
+	@cdn_dist_assets {
+		path /dist/assets/*
+	}
+	handle @cdn_dist_assets {
+		root * /opt/liuzhou-online/current
+		header Access-Control-Allow-Origin "*"
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Robots-Tag "noindex, nofollow"
+		file_server {
+			hide .*
+			precompressed br zstd gzip
+		}
+	}
+
+	@cdn_public_data {
+		path /public/data/*
+	}
+	handle @cdn_public_data {
+		root * /opt/liuzhou-online/current
+		header Access-Control-Allow-Origin "*"
+		header Cache-Control "public, max-age=600, stale-while-revalidate=86400"
+		header X-Robots-Tag "noindex, nofollow"
+		file_server {
+			hide .*
+			precompressed br zstd gzip
+		}
+	}
+
+	handle {
+		respond 404
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	log {
+		output stderr
+		level ERROR
+		format console
+	}
+}
+
+# Redirect www -> apex to keep auth tokens & localStorage on one canonical origin
+www.your-domain.example.com {
+	redir https://your-domain.example.com{uri} permanent
+}
+
+# Redirect raw IP HTTP -> canonical HTTPS domain
+http://YOUR_SERVER_IP {
+	redir https://your-domain.example.com{uri} permanent
+}

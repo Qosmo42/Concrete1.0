@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="lz-building-worker" content="/src/map/layers/BuildingWorker.js?bundle" />
+  <meta name="lz-road-worker" content="/src/map/layers/RoadWorker.js?bundle" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>网上柳州 · LIUZHOU ONLINE</title>
+  <link rel="manifest" href="/public/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/public/icon.svg" />
+  <link rel="apple-touch-icon" href="/public/icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="网上柳州" />
+  <meta name="theme-color" content="#14181f" />
+  <script>window.__LZ_ASSET_BASE__ = window.__LZ_ASSET_BASE__ || "";</script>
+  <script>window.__LZ_BUILD_VERSION__ = window.__LZ_BUILD_VERSION__ || 'dev';</script>
+  <script>window.__LZ_DATA_HASHES__ = window.__LZ_DATA_HASHES__ || null;</script>
+  <script>
+    /* ES2020 旧端兼容兜底（iOS < 15.4 / 旧版安卓 WebView 缺少 Object.hasOwn / Array.prototype.at） */
+    (function () {
+      if (typeof Object.hasOwn !== 'function') {
+        Object.hasOwn = function (obj, prop) {
+          return Object.prototype.hasOwnProperty.call(obj, prop);
+        };
+      }
+      if (typeof Array.prototype.at !== 'function') {
+        Object.defineProperty(Array.prototype, 'at', {
+          value: function (n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this[n];
+          },
+          writable: true,
+          enumerable: false,
+          configurable: true,
+        });
+      }
+      if (typeof String.prototype.at !== 'function') {
+        Object.defineProperty(String.prototype, 'at', {
+          value: function (n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return String(this).charAt(n);
+          },
+          writable: true,
+          enumerable: false,
+          configurable: true,
+        });
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/src/ui/ui-tokens.css" />
+  <link rel="stylesheet" href="/src/ui/touch-controls.css" />
+  <script>
+    /* 早期视口防缩放守卫：单指触控全程 passive 零合成阻塞，仅在双指捏合或桌面 Ctrl/Cmd+滚轮时拦截，避免浏览器放大裁切 UI */
+    (function () {
+      if (window.__LZ_ZOOM_GUARD_INSTALLED__) return;
+      window.__LZ_ZOOM_GUARD_INSTALLED__ = true;
+      var preventZoomWheel = function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.cancelable) {
+          e.preventDefault();
+        }
+      };
+      var preventGesture = function (e) {
+        if (e.cancelable) e.preventDefault();
+      };
+      var preventMultiTouchMove = function (e) {
+        if (e.touches && e.touches.length > 1 && e.cancelable) {
+          e.preventDefault();
+        }
+      };
+      var multiTouchActive = false;
+      var setMultiTouchGuard = function (active) {
+        if (active === multiTouchActive) return;
+        multiTouchActive = active;
+        if (active) {
+          window.addEventListener('touchmove', preventMultiTouchMove, { capture: true, passive: false });
+        } else {
+          window.removeEventListener('touchmove', preventMultiTouchMove, { capture: true });
+        }
+      };
+      var onTouchStartPassive = function (e) {
+        if (e.touches && e.touches.length > 1) setMultiTouchGuard(true);
+      };
+      var onTouchEndPassive = function (e) {
+        if (!e.touches || e.touches.length <= 1) setMultiTouchGuard(false);
+      };
+      var resetRootScroll = function () {
+        if (window.scrollX !== 0 || window.scrollY !== 0) {
+          window.scrollTo(0, 0);
+        }
+      };
+      var isTouchOnly = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+      if (!isTouchOnly) {
+        window.addEventListener('wheel', preventZoomWheel, { capture: true, passive: false });
+      }
+      window.addEventListener('gesturestart', preventGesture, { capture: true, passive: false });
+      window.addEventListener('gesturechange', preventGesture, { capture: true, passive: false });
+      window.addEventListener('gestureend', preventGesture, { capture: true, passive: false });
+      window.addEventListener('touchstart', onTouchStartPassive, { capture: true, passive: true });
+      window.addEventListener('touchend', onTouchEndPassive, { capture: true, passive: true });
+      window.addEventListener('touchcancel', onTouchEndPassive, { capture: true, passive: true });
+      window.addEventListener('scroll', resetRootScroll, { passive: true });
+    })();
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: pan-x pan-y;
+      -webkit-text-size-adjust: 100%;
+      background: var(--lz-bg);
+      color: var(--lz-ink);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+    }
+    #viewport {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      outline: none;
+      touch-action: none;
+    }
+
+    /* 极简轻潮加载屏：居中完整「柳州 ONLINE」主标志 + 底部加载进度 */
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: var(--lz-z-loading);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(ellipse 62% 50% at 50% 44%, rgba(204, 247, 58, 0.16), transparent 64%),
+        var(--lz-bg);
+      color: var(--lz-ink);
+      overflow: hidden;
+      transition: opacity 0.45s var(--lz-ease), visibility 0.45s;
+    }
+    #loading.loaded {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .ld-center {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      padding: max(24px, env(safe-area-inset-top, 0px)) max(6vw, env(safe-area-inset-right, 0px)) 0 max(6vw, env(safe-area-inset-left, 0px));
+    }
+    .ld-logo {
+      display: block;
+      width: clamp(280px, 46vw, 600px);
+      height: auto;
+      user-select: none;
+      filter: drop-shadow(6px 6px 0 rgba(20, 24, 31, 0.12));
+    }
+
+    .ld-bottom {
+      width: min(1040px, 88vw);
+      margin: 0 auto;
+      padding: 0 env(safe-area-inset-right, 0px) max(30px, calc(16px + env(safe-area-inset-bottom, 0px))) env(safe-area-inset-left, 0px);
+    }
+    .loading-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 10px;
+    }
+    #loading-status {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--lz-sub);
+      letter-spacing: 0.04em;
+    }
+    #loading-pct {
+      font: italic 900 clamp(26px, 3.2vw, 38px)/0.92 var(--font-display);
+      font-variant-numeric: tabular-nums;
+      color: var(--lz-ink);
+      letter-spacing: -0.02em;
+    }
+    #loading-track {
+      height: 12px;
+      border: 2.5px solid var(--lz-ink);
+      border-radius: var(--lz-r-pill);
+      overflow: hidden;
+      background: var(--lz-white);
+      box-shadow: 4px 4px 0 rgba(20, 24, 31, 0.14);
+    }
+    #loading-fill {
+      height: 100%;
+      width: 0;
+      background: var(--lz-lime);
+      border-right: 2px solid var(--lz-ink);
+      transition: width 0.22s ease;
+    }
+
+    /* 开发者/航拍调试条（F2 航拍模式时由 main.js 显示） */
+    #dev-bar {
+      position: fixed;
+      top: calc(16px + env(safe-area-inset-top, 0px));
+      right: calc(18px + env(safe-area-inset-right, 0px));
+      padding: 8px 13px;
+      font: 700 11px/1.55 var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      background: var(--lz-ink);
+      color: var(--lz-white);
+      border: var(--lz-stroke) solid var(--lz-ink);
+      border-radius: var(--lz-r-sm);
+      box-shadow: var(--lz-shadow-lime);
+      pointer-events: none;
+      z-index: var(--lz-z-topbar);
+      text-align: right;
+    }
+    #dev-bar[hidden] { display: none !important; }
+    #dev-stats { color: var(--lz-lime); font-weight: 800; }
+    .dev-keys { color: rgba(255, 255, 255, 0.72); font-size: 10.5px; margin-top: 2px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/node_modules/three/build/three.module.js",
+        "three/addons/": "/node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <div id="loading">
+    <div class="ld-center">
+      <svg class="ld-logo" xmlns="http://www.w3.org/2000/svg" viewBox="96 68 1408 504" role="img" aria-label="柳州 ONLINE">
+        <path fill="#ccf73a" stroke="#14181f" stroke-width="14" stroke-linejoin="round" d="M116.000 174.008 L177.457 112.552 L215.602 112.552 L281.297 197.319 L260.105 347.782 L289.774 417.716 L334.277 455.861 L391.496 455.861 L463.548 405.001 L491.098 341.425 L450.833 226.988 L450.833 112.552 L505.932 112.552 L563.151 169.770 L563.151 419.835 L455.072 527.914 L171.099 527.914 L116.000 472.815 Z"/>
+        <path fill="#ffffff" stroke="#14181f" stroke-width="12" stroke-linejoin="round" d="M264.344 112.552 L414.807 112.552 L414.807 218.511 L427.522 254.538 L535.601 254.538 L535.601 275.730 L512.290 299.041 L444.476 299.041 L459.310 339.306 L435.999 383.809 L383.019 419.835 L346.992 419.835 L315.205 394.405 L291.893 343.544 L315.205 195.200 Z"/>
+        <g fill="#14181f">
+          <path d="M772.485 84.606 L801.828 84.606 L801.828 386.184 L783.896 404.116 L765.965 404.116 L765.965 91.127 Z"/>
+          <path d="M717.060 157.963 L845.842 157.963 L845.842 177.525 L831.171 192.196 L700.759 192.196 L700.759 174.264 Z"/>
+          <path d="M767.595 190.566 L792.047 205.237 L767.595 272.074 L723.581 330.759 L695.868 340.540 L695.868 312.827 L736.622 252.512 Z"/>
+          <path d="M798.568 201.977 L844.212 255.772 L844.212 293.266 L827.911 293.266 L785.527 241.101 Z"/>
+          <path d="M927.350 96.017 L945.281 96.017 L945.281 122.100 L894.747 144.922 L894.747 255.772 L920.829 244.361 L920.829 276.964 L860.514 306.307 L860.514 126.990 Z"/>
+          <path d="M920.829 162.853 L946.912 162.853 L946.912 278.594 L928.980 337.280 L893.117 384.554 L852.363 404.116 L832.801 404.116 L832.801 392.705 L868.664 360.102 L899.637 314.457 L912.678 273.704 L912.678 171.004 Z"/>
+          <path d="M976.254 130.250 L1052.871 130.250 L1069.173 146.552 L1069.173 290.005 L1047.981 312.827 L1025.159 312.827 L1025.159 281.854 L1036.570 281.854 L1036.570 164.484 L1000.707 164.484 L1000.707 386.184 L982.775 404.116 L964.843 404.116 L964.843 141.661 Z"/>
+          <path d="M1212.626 96.017 L1224.037 84.606 L1250.120 84.606 L1250.120 219.909 Q1250.120 327.499 1163.722 387.814 L1131.119 404.116 L1113.187 404.116 L1113.187 391.075 Q1212.626 320.978 1212.626 219.909 Z"/>
+          <path d="M1170.242 174.264 L1196.325 185.676 L1168.612 255.772 L1147.420 278.594 L1119.708 278.594 L1119.708 260.662 L1144.160 224.799 Z"/>
+          <path d="M1264.791 174.264 L1282.723 174.264 L1316.956 232.950 L1316.956 263.923 L1294.134 268.813 L1264.791 208.498 Z"/>
+          <path d="M1329.997 104.168 L1365.861 104.168 L1365.861 347.061 L1347.929 364.992 L1329.997 364.992 Z"/>
+          <path d="M1378.902 174.264 L1396.833 174.264 L1431.067 232.950 L1431.067 263.923 L1408.245 268.813 L1378.902 208.498 Z"/>
+          <path d="M1455.519 84.606 L1481.601 84.606 L1481.601 386.184 L1463.670 404.116 L1444.108 404.116 L1444.108 96.017 Z"/>
+        </g>
+        <g fill="#00a383">
+          <path fill-rule="evenodd" d="M723.113 452.555 L803.610 452.555 L828.525 467.086 L828.525 540.862 L803.610 555.394 L723.113 555.394 L698.197 540.862 L698.197 467.086 Z M734.612 467.086 L792.110 467.086 L801.693 472.675 L801.693 535.273 L792.110 540.862 L734.612 540.862 L725.029 535.273 L725.029 472.675 Z"/>
+          <path d="M868.774 452.555 L886.023 452.555 L956.937 521.859 L956.937 460.379 L970.353 452.555 L983.769 452.555 L983.769 547.569 L970.353 555.394 L955.020 555.394 L882.190 484.971 L882.190 547.569 L868.774 555.394 L855.358 555.394 L855.358 460.379 Z"/>
+          <path d="M1024.018 452.555 L1037.434 452.555 L1037.434 540.862 L1119.847 540.862 L1119.847 547.569 L1106.431 555.394 L1010.602 555.394 L1010.602 460.379 Z"/>
+          <path d="M1160.096 452.555 L1173.512 452.555 L1173.512 547.569 L1160.096 555.394 L1146.680 555.394 L1146.680 460.379 Z"/>
+          <path d="M1221.427 452.555 L1238.676 452.555 L1309.590 521.859 L1309.590 460.379 L1323.006 452.555 L1336.422 452.555 L1336.422 547.569 L1323.006 555.394 L1307.673 555.394 L1234.843 484.971 L1234.843 547.569 L1221.427 555.394 L1208.011 555.394 L1208.011 460.379 Z"/>
+          <path d="M1380.504 452.555 L1484.000 452.555 L1484.000 459.262 L1470.584 467.086 L1393.920 467.086 L1393.920 496.150 L1462.917 496.150 L1462.917 502.856 L1449.501 510.681 L1393.920 510.681 L1393.920 540.862 L1484.000 540.862 L1484.000 547.569 L1470.584 555.394 L1367.088 555.394 L1367.088 460.379 Z"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="ld-bottom">
+      <div class="loading-meta">
+        <span id="loading-status" role="status">正在进入柳州…</span>
+        <span id="loading-pct">0%</span>
+      </div>
+      <div id="loading-track"><div id="loading-fill"></div></div>
+    </div>
+  </div>
+
+  <div id="dev-bar" style="display:none">
+    <div id="dev-stats">—</div>
+    <div class="dev-keys">F2 游玩/航拍 · F3 白膜 · T 时段 · F4 切机位</div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

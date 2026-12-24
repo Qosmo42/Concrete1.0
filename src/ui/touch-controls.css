@@ -1,0 +1,2025 @@
+/* ============================================================================
+ * 《网上柳州 / LIUZHOU ONLINE》移动端原生多点触控与 HUD 人体工学适配样式
+ * 视觉体系：现代二次元轻潮 × 硬轮廓漫画感（Anime Neo-Pop，严格引用 ui-tokens.css）
+ * 严禁深色毛玻璃卡片与系统 Emoji；青柠底 (#ccf73a) 严禁配白字。
+ * ============================================================================ */
+
+#lz-touch-controls {
+  --lz-teal: var(--lz-jade, #00b894);
+  --lz-tc-stick-size: 112px;
+  --lz-tc-knob-size: 46px;
+  --lz-tc-safe-l: max(16px, env(safe-area-inset-left, 0px));
+  --lz-tc-safe-r: max(16px, env(safe-area-inset-right, 0px));
+  --lz-tc-safe-t: max(10px, env(safe-area-inset-top, 0px));
+  --lz-tc-safe-b: max(16px, env(safe-area-inset-bottom, 0px));
+  position: fixed;
+  inset: 0;
+  height: 100%;
+  height: 100dvh;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font-family: var(--font-ui, "DM Sans", -apple-system, "PingFang SC", sans-serif);
+  color: var(--lz-ink, #14181f);
+}
+
+#lz-touch-controls[hidden],
+#lz-touch-controls.is-yielded {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+/* ============================================================================
+ * 1. 底层多点触控感应舞台（z-index: 19，严守在 #lz-hud 20 之下，绝不拦截顶栏 HUD 点击）
+ * ============================================================================ */
+#lz-touch-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.lz-tc-left-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48%;
+  height: 100%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.lz-tc-look-zone {
+  position: absolute;
+  left: 48%;
+  top: 0;
+  right: 0;
+  height: 100%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* 左侧浮动虚拟摇杆（高明度轻潮漫画轮廓环 + 青柠冲刺高亮外环） */
+.lz-tc-stick {
+  position: absolute;
+  left: var(--lz-tc-safe-l);
+  bottom: var(--lz-tc-safe-b);
+  width: var(--lz-tc-stick-size);
+  height: var(--lz-tc-stick-size);
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.78);
+  border: 2.5px solid var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 rgba(20, 24, 31, 0.22);
+  will-change: transform;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.lz-tc-stick.is-active {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 4px 4px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-stick.is-sprint {
+  background: rgba(247, 254, 224, 0.94);
+  border-color: var(--lz-ink, #14181f);
+  box-shadow: 0 0 0 4px var(--lz-lime, #ccf73a), 4px 4px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-stick-ring {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(20, 24, 31, 0.26);
+  pointer-events: none;
+  transition: border-color 0.12s ease;
+}
+
+.lz-tc-stick.is-sprint .lz-tc-stick-ring {
+  border-style: solid;
+  border-width: 2px;
+  border-color: var(--lz-ink, #14181f);
+}
+
+.lz-tc-stick-arrows {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: rgba(20, 24, 31, 0.42);
+}
+
+.lz-tc-stick-arrows svg {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.lz-tc-arr-n { top: 8px; left: 50%; transform: translateX(-50%); }
+.lz-tc-arr-s { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.lz-tc-arr-w { left: 8px; top: 50%; transform: translateY(-50%); }
+.lz-tc-arr-e { right: 8px; top: 50%; transform: translateY(-50%); }
+
+/* 载具驾驶模式下仅强调左右转向箭头 */
+#lz-touch-controls[data-tc-mode="drive"] .lz-tc-arr-n,
+#lz-touch-controls[data-tc-mode="drive"] .lz-tc-arr-s,
+#lz-touch-controls[data-tc-mode="ride"] .lz-tc-arr-n,
+#lz-touch-controls[data-tc-mode="ride"] .lz-tc-arr-s,
+#lz-touch-controls[data-tc-mode="watercraft"] .lz-tc-arr-n,
+#lz-touch-controls[data-tc-mode="watercraft"] .lz-tc-arr-s {
+  opacity: 0.16;
+}
+
+#lz-touch-controls[data-tc-mode="drive"] .lz-tc-arr-w,
+#lz-touch-controls[data-tc-mode="drive"] .lz-tc-arr-e,
+#lz-touch-controls[data-tc-mode="ride"] .lz-tc-arr-w,
+#lz-touch-controls[data-tc-mode="ride"] .lz-tc-arr-e,
+#lz-touch-controls[data-tc-mode="watercraft"] .lz-tc-arr-w,
+#lz-touch-controls[data-tc-mode="watercraft"] .lz-tc-arr-e {
+  color: var(--lz-ink, #14181f);
+}
+
+.lz-tc-stick-badge {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: var(--lz-r-xs, 6px);
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  border: 1.5px solid var(--lz-ink, #14181f);
+  font: 900 9.5px/1.1 var(--font-ui);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.lz-tc-stick.is-sprint .lz-tc-stick-badge {
+  opacity: 1;
+}
+
+.lz-tc-knob {
+  width: var(--lz-tc-knob-size);
+  height: var(--lz-tc-knob-size);
+  border-radius: 50%;
+  background: var(--lz-white, #ffffff);
+  border: 2.5px solid var(--lz-ink, #14181f);
+  box-shadow: 2px 2px 0 var(--lz-ink, #14181f);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  will-change: transform;
+  transition: background 0.1s ease;
+}
+
+.lz-tc-knob::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--lz-ink, #14181f);
+  transition: background 0.1s ease;
+}
+
+.lz-tc-stick.is-active .lz-tc-knob {
+  background: var(--lz-lime, #ccf73a);
+}
+
+.lz-tc-stick.is-sprint .lz-tc-knob {
+  background: var(--lz-lime, #ccf73a);
+}
+
+/* ============================================================================
+ * 2. 触控动作按钮层（z-index: --lz-z-hud (20)，严守在所有全屏 Modal 之下）
+ * ============================================================================ */
+#lz-touch-hud {
+  position: fixed;
+  inset: 0;
+  z-index: var(--lz-z-hud, 20);
+  pointer-events: none;
+}
+
+/* 顶部非阻塞可关闭竖屏横玩轻提示条 */
+.lz-tc-portrait-hint {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--lz-z-hud, 20);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 20px);
+  height: 30px;
+  padding: 0 6px 0 9px;
+  border-radius: var(--lz-r-pill, 999px);
+  background: var(--lz-white, #ffffff);
+  color: var(--lz-ink, #14181f);
+  border: 2px solid var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 rgba(20, 24, 31, 0.2);
+  font: 800 11.5px/1 var(--font-ui);
+  white-space: nowrap;
+}
+
+.lz-tc-portrait-hint[hidden] {
+  display: none !important;
+}
+
+.lz-tc-ph-ico {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  border: 1.5px solid var(--lz-ink, #14181f);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.lz-tc-ph-ico svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+.lz-tc-ph-close {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  touch-action: manipulation;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lz-surface-soft, #eef2f7);
+  color: var(--lz-ink, #14181f);
+  border: 1.5px solid var(--lz-ink, #14181f);
+  flex: none;
+  transition: background 0.12s ease;
+}
+
+.lz-tc-ph-close:active {
+  background: var(--lz-lime, #ccf73a);
+  transform: scale(0.92);
+}
+
+.lz-tc-ph-close svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+/* 右上紧凑切换键组：地图 (M) / 视角 (V) / 车库 (U) */
+.lz-tc-toggles {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  top: calc(50px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.lz-tc-pill {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--lz-r-sm, 9px);
+  background: var(--lz-white, #ffffff);
+  color: var(--lz-ink, #14181f);
+  border: 2px solid var(--lz-ink, #14181f);
+  box-shadow: 2.5px 2.5px 0 rgba(20, 24, 31, 0.22);
+  font: 900 11px/1 var(--font-ui);
+  white-space: nowrap;
+  transition: transform 0.1s var(--lz-ease), background 0.12s ease, box-shadow 0.1s ease;
+}
+
+.lz-tc-pill[hidden] {
+  display: none !important;
+}
+
+.lz-tc-pill svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: block;
+}
+
+.lz-tc-pill-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.lz-tc-toast {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--lz-z-toast, 34);
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 7px 14px;
+  border-radius: var(--lz-r-pill, 999px);
+  background: var(--lz-ink, #14181f);
+  color: var(--lz-white, #ffffff);
+  border: 2px solid var(--lz-lime, #ccf73a);
+  box-shadow: 4px 4px 0 rgba(20, 24, 31, 0.24);
+  font: 800 11.5px/1.35 var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+}
+
+.lz-tc-toast[hidden] {
+  display: none !important;
+}
+
+.lz-tc-pill.is-active,
+.lz-tc-pill.is-pressed {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  box-shadow: 2.5px 2.5px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-pill.is-pressed {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 1px 1px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-pill:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+/* 载具实用工具条（氮气 / 车灯跳灯 / 双闪 / 换座 / 漂移赛 / 收回小摩托） */
+.lz-tc-veh-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: min(380px, calc(100vw - 260px));
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px 4px;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.lz-tc-veh-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.lz-tc-veh-bar[hidden] {
+  display: none !important;
+}
+
+.lz-tc-vpill {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  touch-action: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--lz-r-pill, 999px);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--lz-ink, #14181f);
+  border: 2px solid var(--lz-ink, #14181f);
+  box-shadow: 2px 2px 0 rgba(20, 24, 31, 0.22);
+  font: 900 10.5px/1 var(--font-ui);
+  white-space: nowrap;
+  transition: transform 0.09s var(--lz-ease), background 0.1s ease, color 0.1s ease;
+}
+
+.lz-tc-vpill[hidden] {
+  display: none !important;
+}
+
+.lz-tc-vpill svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  display: block;
+}
+
+.lz-tc-vpill.nitro {
+  background: var(--lz-ink, #14181f);
+  color: var(--lz-lime, #ccf73a);
+  box-shadow: 2px 2px 0 var(--lz-lime, #ccf73a);
+}
+
+.lz-tc-vpill.nitro.is-pressed,
+.lz-tc-vpill.is-active,
+.lz-tc-vpill.is-pressed,
+.lz-tc-vpill.drift-cta {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  box-shadow: 2px 2px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-vpill.is-hazard {
+  background: var(--lz-coral, #ff4d5a);
+  color: var(--lz-white, #ffffff);
+  border-color: var(--lz-ink, #14181f);
+}
+
+.lz-tc-vpill.stow-cta {
+  background: var(--lz-teal, #00b894);
+  color: var(--lz-white, #ffffff);
+}
+
+.lz-tc-vpill.is-pressed {
+  transform: translate(1.5px, 1.5px);
+}
+
+/* 右下拇指弧形动作键簇（步行 / 驾车骑行 自动上下文切换） */
+.lz-tc-actions {
+  position: fixed;
+  right: var(--lz-tc-safe-r);
+  bottom: var(--lz-tc-safe-b);
+  width: 212px;
+  height: 162px;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.lz-tc-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--lz-ink, #14181f);
+  border: 2.5px solid var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 rgba(20, 24, 31, 0.24);
+  font: 900 10.5px/1 var(--font-ui);
+  letter-spacing: 0.02em;
+  transition: transform 0.09s var(--lz-ease), background 0.1s ease, color 0.1s ease, box-shadow 0.09s ease;
+}
+
+.lz-tc-btn[hidden] {
+  display: none !important;
+}
+
+.lz-tc-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+  flex: none;
+}
+
+.lz-tc-btn-lbl {
+  display: block;
+  max-width: 58px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 900 10px/1 var(--font-ui);
+}
+
+.lz-tc-btn.is-pressed {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  transform: translate(2px, 2px) scale(0.95);
+  box-shadow: 1px 1px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn.is-active {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 var(--lz-ink, #14181f);
+}
+
+/* 步行模式键位坐标（零互相遮挡，>= 12px 间距） */
+.lz-tc-btn[data-touch-btn="jump"] {
+  right: 0;
+  bottom: 0;
+  width: 64px;
+  height: 64px;
+}
+
+.lz-tc-btn[data-touch-btn="jump"] svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lz-tc-btn[data-touch-btn="sprint"] {
+  right: 76px;
+  bottom: 4px;
+  width: 50px;
+  height: 50px;
+}
+
+.lz-tc-btn[data-touch-btn="crouch"] {
+  right: 138px;
+  bottom: 8px;
+  width: 48px;
+  height: 48px;
+}
+
+.lz-tc-btn[data-touch-btn="crouch"].is-lit {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="interact"] {
+  right: 66px;
+  bottom: 72px;
+  min-width: 58px;
+  height: 48px;
+  padding: 0 11px;
+  border-radius: var(--lz-r-pill, 999px);
+  flex-direction: row;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.lz-tc-btn[data-touch-btn="vehicle"] {
+  right: 174px;
+  bottom: 72px;
+  width: 48px;
+  height: 48px;
+  background: var(--lz-gold, #ffd454);
+  box-shadow: 3px 3px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="interact"].is-lit {
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  border-color: var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="interact"].is-vehicle-exit {
+  background: var(--lz-white, #ffffff);
+  color: var(--lz-ink, #14181f);
+  border-color: var(--lz-ink, #14181f);
+  right: 2px;
+  bottom: 82px;
+  min-width: 62px;
+  height: 44px;
+  padding: 0 10px;
+}
+
+.lz-tc-btn[data-touch-btn="interact"].is-vehicle-exit.is-pressed {
+  background: var(--lz-coral, #ff4d5a);
+  color: var(--lz-white, #ffffff);
+}
+
+.lz-tc-btn[data-touch-btn="emote"] {
+  right: 8px;
+  bottom: 78px;
+  width: 48px;
+  height: 48px;
+}
+
+/* 载具模式键位坐标（油门 / 刹车倒车 / 漂移翘头 / 喇叭 / 下车） */
+.lz-tc-btn[data-touch-btn="gas"] {
+  right: 0;
+  bottom: 0;
+  width: 66px;
+  height: 66px;
+  background: var(--lz-lime, #ccf73a);
+  color: var(--lz-ink, #14181f);
+  box-shadow: 3px 3px 0 var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="gas"].is-pressed {
+  background: var(--lz-lime-hi, #dbff5c);
+}
+
+.lz-tc-btn[data-touch-btn="brake"] {
+  right: 80px;
+  bottom: 4px;
+  width: 54px;
+  height: 54px;
+  background: var(--lz-white, #ffffff);
+  border-color: var(--lz-coral, #ff4d5a);
+  color: var(--lz-coral, #ff4d5a);
+  box-shadow: 3px 3px 0 rgba(20, 24, 31, 0.24);
+}
+
+.lz-tc-btn[data-touch-btn="brake"].is-pressed {
+  background: var(--lz-coral, #ff4d5a);
+  color: var(--lz-white, #ffffff);
+  border-color: var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="drift"] {
+  right: 76px;
+  bottom: 74px;
+  width: 54px;
+  height: 54px;
+  background: var(--lz-white, #ffffff);
+  color: var(--lz-ink, #14181f);
+}
+
+.lz-tc-btn[data-touch-btn="drift"].is-pressed {
+  background: var(--lz-teal, #00b894);
+  color: var(--lz-white, #ffffff);
+}
+
+.lz-tc-btn[data-touch-btn="horn"] {
+  right: 144px;
+  bottom: 66px;
+  width: 46px;
+  height: 46px;
+}
+
+/* ============================================================================
+ * 3. 移动端 HUD 零重叠协调层（仅在 body.lz-touch-active 时生效，桌面 0 改动！）
+ * ============================================================================ */
+body.lz-touch-active {
+  --lz-tc-top-extra: 0px;
+}
+
+body.lz-touch-active.lz-touch-portrait-hint {
+  --lz-tc-top-extra: 38px;
+}
+
+/* 隐藏桌面底部键鼠提示条与桌面键帽角标，把底部空间彻底还给摇杆与动作键 */
+body.lz-touch-active #hud-keys {
+  display: none !important;
+}
+
+body.lz-touch-active .neo-ico-btn kbd {
+  display: none !important;
+}
+
+/* 移动端已于 #lz-touch-toggles 提供专属全屏切换键，顶栏隐藏重复入口保持精炼零换行 */
+body.lz-touch-active .neo-fs-btn {
+  display: none !important;
+}
+
+/* 冲关影院模式下隐藏顶部触控快捷胶囊与横屏提示，绝不压盖赛事顶栏 */
+body.lz-rush-cinema .lz-tc-toggles,
+body.lz-rush-cinema .lz-tc-portrait-hint {
+  display: none !important;
+}
+
+/* 移动端顶部 Toast 避让右上触控切换栏与联机胶囊，绝不遮挡按钮 */
+body.lz-touch-active .lz-toasts,
+body.lz-touch-active #lz-hud .lz-toasts,
+body.lz-touch-active #lz-hud[data-top-pill-row2="1"] .lz-toasts,
+body.lz-touch-active #lz-hud.monorail-active .lz-toasts,
+body.lz-touch-active #lz-hud.monorail-active.monorail-scenic-on .lz-toasts {
+  top: calc(88px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px)) !important;
+  width: min(340px, calc(100vw - 24px));
+}
+
+body.lz-touch-active .lz-toast {
+  max-width: 100%;
+  padding: 7px 14px;
+  border-radius: 16px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* 顶部左右 HUD 对齐 safe-area 与竖屏提示条下缘，零压盖 */
+body.lz-touch-active .neo-tl {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  gap: 8px;
+}
+
+body.lz-touch-active .mm-dial-wrap {
+  width: 68px;
+  height: 68px;
+}
+
+body.lz-touch-active .neo-loc-name {
+  font-size: 16px;
+}
+
+body.lz-touch-active .neo-loc-sub {
+  font-size: 10.5px;
+}
+
+body.lz-touch-active .neo-tr {
+  right: max(12px, env(safe-area-inset-right, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  gap: 6px;
+}
+
+body.lz-touch-active .neo-tr-row {
+  gap: 4px;
+}
+
+body.lz-touch-active .neo-coin-chip {
+  height: 32px;
+  padding: 0 8px 0 6px;
+}
+
+body.lz-touch-active .neo-coin-val {
+  font-size: 14px;
+}
+
+body.lz-touch-active .neo-coin-tier {
+  display: none;
+}
+
+body.lz-touch-active .neo-ico-btn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 6px;
+}
+
+body.lz-touch-active .neo-ico-lbl {
+  display: none;
+}
+
+body.lz-touch-active #lz-guide-reopen-pill {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(86px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  padding: 5px 9px;
+  font-size: 10.5px;
+  z-index: 28;
+}
+
+/* 摆摊车营业徽标与增益条移至左上安全走廊（小地图下、摇杆上），彻底避让右上触控栏与右下动作键 */
+body.lz-touch-active #lz-stall-badge {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(84px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  z-index: 28;
+  align-items: flex-start;
+  padding: 5px 8px;
+  gap: 4px;
+  max-width: min(330px, calc(100vw - 24px));
+  font-size: 10.5px;
+}
+
+body.lz-touch-active #lz-stall-badge .stb-row,
+body.lz-touch-active #lz-stall-badge .stb-sub {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+body.lz-touch-active #lz-stall-badge .stb-btn {
+  padding: 4px 7px;
+  font-size: 10px;
+}
+
+body.lz-touch-active .neo-buff-row {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(150px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  z-index: 22;
+  justify-content: flex-start;
+  max-width: min(260px, calc(100vw - 24px));
+}
+
+/* 烟花盛典顶栏在触屏端贴顶居中避开右上触控切换栏 */
+body.lz-touch-active #lz-fw-hud .lz-fw-top {
+  top: calc(48px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  max-width: min(360px, calc(100vw - 260px));
+}
+
+/* Day1 生活指南卡在触屏端改为紧凑可关闭浮层，点击「生活指南」胶囊必定正常弹出 */
+body.lz-touch-active #lz-day1-card {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(84px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  width: min(236px, calc(100vw - 24px));
+  max-height: calc(100dvh - 104px);
+  z-index: 48;
+}
+
+body.lz-touch-active #lz-day1-card .d1-list,
+body.lz-touch-active #lz-day1-card .d1-tycoon {
+  max-height: min(52dvh, 240px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 横屏时给摇杆预留安全区，展开后的长任务列表可单独滚动。 */
+@media (orientation: landscape) and (max-height: 620px) {
+  body.lz-touch-active #lz-day1-card .d1-panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    max-height: max(102px, calc(100dvh - 226px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  }
+
+  body.lz-touch-active #lz-day1-card :is(.d1-head, .d1-subbar, .d1-item, .d1-prog-bar) {
+    flex-shrink: 0;
+  }
+
+  body.lz-touch-active #lz-day1-card :is(.d1-list, .d1-tycoon) {
+    min-height: 0;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
+}
+
+body.lz-touch-active .d1-kbd {
+  display: none !important;
+}
+
+/* 联机状态栏与聊天抽屉精准避让触控切换栏与左侧摇杆（匹配 MultiplayerHUD 真实选择器） */
+body.lz-touch-active #lz-mp-hud .lz-mp-top-right {
+  right: max(12px, env(safe-area-inset-right, 0px));
+  top: calc(90px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  gap: 5px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-tr-row {
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-pill,
+body.lz-touch-active #lz-mp-hud .lz-mp-friends-btn {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  box-shadow: 2px 2px 0 rgba(20, 24, 31, 0.18);
+  white-space: nowrap;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-friends-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-sponsor-btn {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 10.5px;
+  box-shadow: 2px 2px 0 rgba(20, 24, 31, 0.18);
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-friends-btn kbd,
+body.lz-touch-active #lz-mp-hud .lz-mp-sponsor-btn kbd {
+  display: none !important;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-chat-wrap {
+  left: max(142px, calc(134px + env(safe-area-inset-left, 0px)));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  width: min(260px, calc(100vw - 360px));
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-feed {
+  max-height: min(34dvh, 148px);
+  height: auto;
+  min-height: 76px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-act-kbd {
+  display: none !important;
+}
+
+/* 岛上把夜场操作放在摇杆和动作键之间，空手时只保留音乐、热舞、点酒。
+   让出航程卡片和近处玩家的操作空间，避免酒吧面板拦截返程登船。 */
+body.lz-touch-active .lz-bar-hud-stack {
+  left: calc(122px + max(16px, env(safe-area-inset-left, 0px)));
+  right: calc(230px + max(16px, env(safe-area-inset-right, 0px)));
+  width: auto;
+  max-width: 490px;
+  margin: 0 auto;
+  bottom: max(var(--lz-bar-bottom, 10px), env(safe-area-inset-bottom, 0px));
+  transform: none;
+}
+body.lz-touch-active .lz-bar-hud-stack:is(.is-above-shuttle, .is-above-both) {
+  display: none;
+}
+body.lz-touch-active .lz-bar-pill {
+  width: fit-content;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 22px;
+  box-shadow: 2px 2px 0 var(--lz-ink, #14181f);
+}
+body.lz-touch-active .lz-bar-pill :is(.lz-bar-pill-top, .lz-bar-right-meters, .lz-bar-pill-actions, .lz-bar-action-group) {
+  display: contents;
+}
+body.lz-touch-active .lz-bar-pill:not(.has-drink) .lz-bar-drink-head,
+body.lz-touch-active .lz-bar-pill:not(.is-tipsy) .lz-bar-drunk-box,
+body.lz-touch-active .lz-bar-pill :is(.lz-bar-kbd, .lz-bar-drunk-track, .lz-bar-drink-icon, [data-track-short]) {
+  display: none;
+}
+body.lz-touch-active .lz-bar-pill :is(.lz-bar-chip, .lz-bar-music-btn) {
+  min-height: 36px;
+  min-width: 36px;
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 3px 9px;
+  font-size: 12px;
+  touch-action: manipulation;
+}
+body.lz-touch-active .lz-bar-pill .lz-bar-drink-head {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+body.lz-touch-active .lz-bar-pill .lz-bar-drink-title-row {
+  flex-wrap: nowrap;
+}
+@media (max-width: 685px) {
+  body.lz-touch-active .lz-bar-pill :is(.lz-bar-eq, .lz-bar-tag, .lz-bar-sip-pip, .lz-bar-drunk-stage) {
+    display: none !important;
+  }
+  body.lz-touch-active .lz-bar-pill :is(.lz-bar-chip, .lz-bar-music-btn) {
+    padding-inline: 6px;
+  }
+  body.lz-touch-active .lz-bar-pill .lz-bar-drink-meta {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+  body.lz-touch-active .lz-bar-pill .lz-bar-drink-name {
+    max-width: 82px;
+    font-size: 11px;
+  }
+  body.lz-touch-active .lz-bar-pill .lz-bar-drunk-box {
+    padding: 3px;
+  }
+}
+@media (max-width: 560px) {
+  body.lz-touch-active .lz-bar-hud-stack {
+    left: max(128px, calc(114px + env(safe-area-inset-left, 0px)));
+    right: max(194px, calc(182px + env(safe-area-inset-right, 0px)));
+  }
+  body.lz-touch-active .lz-bar-pill .lz-bar-drink-name {
+    max-width: 55px;
+  }
+  body.lz-touch-active .lz-bar-pill [data-act="menu"] svg {
+    display: none;
+  }
+}
+@media (orientation: portrait) and (max-width: 560px), (max-width: 469px) {
+  body.lz-touch-active .lz-bar-hud-stack {
+    left: 8px;
+    right: 8px;
+    bottom: max(var(--lz-bar-bottom, 10px), calc(148px + env(safe-area-inset-bottom, 0px)));
+  }
+}
+
+/* 码头有独立的候船 / 登船键。极窄横屏不在任务条上重复叠一行船名。 */
+@media (max-height: 500px) and (max-width: 560px) {
+  body.lz-touch-active #lz-prompt-stack.ferry-terminal #lz-interact-prompt {
+    display: none;
+  }
+}
+@media (min-width: 561px) and (max-width: 720px) {
+  body.lz-touch-active #lz-prompt-stack.ferry-terminal {
+    bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  body.lz-touch-active #lz-prompt-stack.ferry-terminal {
+    bottom: calc(268px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 移动端近距玩家互动条：默认折叠为底边极简单行胶囊（不挡屏幕中央视野与主角），点击「互动 ▾」按需展开 */
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  max-width: min(330px, calc(100vw - 300px));
+  padding: 4px 7px 4px 10px;
+  gap: 5px;
+  border-radius: 999px;
+  flex-wrap: nowrap;
+  box-shadow: 2px 2px 0 rgba(20, 24, 31, 0.22);
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby-who {
+  border-right: none;
+  padding-right: 2px;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby-name {
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby-dist {
+  font-size: 10px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby-toggle {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--lz-lime, #ccf73a);
+  color: #14181f;
+  border: 1.5px solid var(--lz-ink, #14181f);
+  font: 900 10.5px/1 var(--font-ui);
+  white-space: nowrap;
+  flex: none;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby-dismiss {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 999px;
+  color: var(--lz-sub, #8c99ad);
+  font: 900 11px/1 var(--font-ui);
+  flex: none;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby:not([data-touch-expanded="1"]) .lz-mp-nearby-more {
+  display: none !important;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby[data-touch-expanded="1"] {
+  border-radius: 14px;
+  flex-wrap: wrap;
+  max-width: min(390px, calc(100vw - 300px));
+  padding: 6px 9px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby[data-touch-expanded="1"] .lz-mp-nearby-more {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.34);
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby .lz-mp-act-btn {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  border-radius: 7px;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-nearby .lz-mp-act-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 驾车或展开聊天抽屉时，底边留给速度表与聊天框，附近玩家胶囊自动退避到左上「生活指南」下方安全区 */
+body.lz-touch-active.lz-touch-in-vehicle #lz-mp-hud .lz-mp-nearby,
+body.lz-touch-active[data-mp-chat-open="1"] #lz-mp-hud .lz-mp-nearby {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  top: calc(118px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  bottom: auto;
+  transform: none;
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+/* 步行且有同行乘车状态条时，避让乘车栏 */
+body.lz-touch-active:not(.lz-touch-in-vehicle)[data-mp-ridebar="1"] #lz-mp-hud .lz-mp-nearby {
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 水上冲冲冲赛事中静默隐藏路人条，防止跳跃被挡 */
+body.lz-touch-active.lz-rush-cinema #lz-mp-hud .lz-mp-nearby {
+  display: none !important;
+}
+
+body.lz-touch-active #lz-mp-hud .lz-mp-ride-bar {
+  bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  max-width: min(420px, calc(100vw - 260px));
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+/* 触控模式下隐藏所有桌面键盘键帽（[F]/[Q]/[J]/[E]/[G]/[L]/[X]/Scenic/Rush），避免误导触屏玩家 */
+body.lz-touch-active #lz-interact-prompt kbd,
+body.lz-touch-active #lz-stall-prompt kbd,
+body.lz-touch-active #lz-pet-prompt kbd,
+body.lz-touch-active #interact-tip kbd,
+body.lz-touch-active #interact-tip .it-key,
+body.lz-touch-active #lz-scenic-bar .sc-btn kbd,
+body.lz-touch-active #lz-rush-spectate-bar kbd,
+body.lz-touch-active #lz-rush-context-hint .rch-key {
+  display: none !important;
+}
+
+body.lz-touch-active #lz-interact-prompt,
+body.lz-touch-active #lz-stall-prompt,
+body.lz-touch-active #lz-pet-prompt {
+  padding-left: 13px;
+}
+
+/* 场景交互胶囊与车旁提示垂直分层，零重叠且可点击 */
+body.lz-touch-active #lz-prompt-stack {
+  left: 50%;
+  top: auto;
+  bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  align-items: center;
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+body.lz-touch-active[data-hud-tip="1"] #lz-prompt-stack {
+  bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+}
+
+body.lz-touch-active #interact-tip {
+  bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+  font-size: 11.5px;
+  padding: 5px 10px;
+  gap: 6px;
+}
+
+body.lz-touch-active #lz-rush-rally-pill {
+  bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 7px 12px;
+  font-size: 11.5px;
+}
+
+body.lz-touch-active #lz-rush-spectate-bar {
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 20px);
+  padding: 6px 10px;
+  gap: 6px;
+}
+
+body.lz-touch-active #lz-rush-context-hint {
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 13px;
+  font-size: 12px;
+}
+
+body.lz-touch-active #lz-rush-commentary {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  max-width: min(360px, calc(100vw - 260px));
+  font-size: 11px;
+  padding: 5px 10px;
+}
+
+/* 驾车 / 骑行速度表移至底部正中紧凑排版，给左右手摇杆与踏板让出完整热区 */
+body.lz-touch-active #speedometer {
+  left: 50%;
+  right: auto;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(10px);
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+body.lz-touch-active #speedometer.show {
+  transform: translateX(-50%);
+}
+
+body.lz-touch-active #speed-value {
+  font-size: 32px;
+}
+
+body.lz-touch-active .spd-brand {
+  font-size: 10.5px;
+}
+
+body.lz-touch-active .spd-bar-track,
+body.lz-touch-active .spd-nos-row {
+  width: 136px;
+}
+
+body.lz-touch-active .spd-chips {
+  display: none;
+}
+
+/* 触屏端的上车动作已有大按钮。保留车旁可单独操作的车灯和双闪。 */
+body.lz-touch-active #interact-tip:has([data-it-act="headlights"]) [data-it-act="mount"],
+body.lz-touch-active #interact-tip:has([data-it-act="headlights"]) [data-it-act="mount"] + .it-sep,
+body.lz-touch-active #interact-tip.riding {
+  display: none !important;
+}
+
+@media (min-width: 704px) and (max-height: 500px) {
+  /* 右侧留给操作按钮，中间留给角色，门店提示与车灯并排。 */
+  body.lz-touch-active #lz-prompt-stack:has(#lz-interact-prompt.merchant:not([hidden])) {
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    max-width: min(200px, calc(100vw - 484px));
+  }
+  body.lz-touch-active #lz-interact-prompt.merchant {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+  body.lz-touch-active #lz-interact-prompt.merchant span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  body.lz-touch-active #interact-tip:has([data-it-act="mount"]):has([data-it-act="headlights"]) {
+    left: max(198px, calc(50% - 180px));
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 紧凑横屏高度（如 844x390 / 750x346 / 874x290）：收起顶中热点条与赞助胶囊，确保画面通透 0 重叠 */
+@media (max-height: 500px) {
+  body.lz-touch-active #lz-hotspot-pill {
+    display: none !important;
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-sponsor-btn {
+    display: none !important;
+  }
+
+  #lz-touch-controls {
+    --lz-tc-stick-size: 104px;
+    --lz-tc-knob-size: 42px;
+    --lz-tc-safe-b: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .lz-tc-veh-bar {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 小屏触控并排放时速和状态条。车名只占剩余空间，
+   加速、车灯与换座按钮继续使用完整的触控高度。 */
+@media (max-width: 560px), (max-height: 620px) and (orientation: landscape) {
+  body.lz-touch-active #speedometer {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-rows: 19px 6px 12px;
+    width: min(258px, var(--lz-drive-space, 258px));
+    bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+    column-gap: 12px;
+    row-gap: 1px;
+  }
+  body.lz-touch-active .spd-main {
+    grid-area: 1 / 1 / 4 / 2;
+    gap: 4px;
+    align-self: center;
+  }
+  body.lz-touch-active .spd-unit {
+    font-size: 11px;
+  }
+  body.lz-touch-active .spd-top {
+    grid-area: 1 / 2;
+    gap: 5px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  body.lz-touch-active .spd-brand {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.lz-touch-active .spd-status-pill {
+    flex: none;
+    padding: 1px 5px;
+    font-size: 10px;
+    line-height: 12px;
+  }
+  body.lz-touch-active .spd-bar-track {
+    grid-area: 2 / 2;
+    width: 100%;
+    height: 5px;
+  }
+  body.lz-touch-active .spd-nos-row {
+    grid-area: 3 / 2;
+    width: 100%;
+    gap: 4px;
+  }
+  body.lz-touch-active .lz-tc-veh-bar {
+    bottom: calc(49px + env(safe-area-inset-bottom, 0px));
+    max-width: min(380px, calc(100vw - 434px - 2 * env(safe-area-inset-right, 0px)));
+    justify-content: safe center;
+    touch-action: pan-x;
+  }
+}
+
+/* 短边横屏在两只拇指之间给字幕、车灯和车速留出同一列。 */
+/* 常用手机横屏把时速与操作排成一行，在摇杆和踏板间给车尾留出视野。 */
+@media (min-width: 704px) and (max-height: 620px) and (orientation: landscape) {
+  body.lz-touch-active {
+    --lz-drive-space: min(258px, calc(50vw - 190px - env(safe-area-inset-left, 0px)));
+  }
+  body.lz-touch-active #speedometer {
+    left: calc(50% - 50px - var(--lz-drive-space) / 2);
+  }
+  body.lz-touch-active .lz-tc-veh-bar {
+    left: calc(50% - 38px);
+    transform: none;
+    bottom: calc(9px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(50vw - 120px - env(safe-area-inset-right, 0px));
+    width: max-content;
+    gap: 3px;
+  }
+  body.lz-touch-active .lz-tc-vpill {
+    flex-shrink: 1;
+    padding-inline: 5px;
+  }
+}
+@media (min-width: 807px) and (max-width: 924px) and (max-height: 620px) {
+  .lz-tc-veh-bar:has(.drift-cta:not([hidden])) .lz-tc-vpill svg {
+    display: none;
+  }
+}
+@media (min-width: 561px) {
+  body.lz-touch-active:not(.lz-touch-in-vehicle) #lz-day1-subtitle {
+    bottom: max(14px, calc(8px + env(safe-area-inset-bottom, 0px)));
+  }
+}
+@media (min-width: 561px) and (max-width: 806px) {
+  /* 五个操作键都可用时，先收起图标，避免换座和漂移赛落在滚动区外。 */
+  body.lz-touch-active .lz-tc-vpill {
+    flex-shrink: 1;
+    padding-inline: 6px;
+  }
+  body.lz-touch-active .lz-tc-vpill svg {
+    display: none;
+  }
+  body.lz-touch-active .neo-loc {
+    min-width: 0;
+    max-width: max(70px, calc(100vw - 454px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  }
+  body.lz-touch-active .neo-loc-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    font-size: 10px;
+    gap: 3px;
+  }
+  body.lz-touch-active .neo-loc-sub [data-region] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.lz-touch-active .neo-loc-sub [data-clock] {
+    flex: none;
+  }
+  body.lz-touch-active .neo-loc-name {
+    font-size: 14px;
+  }
+  /* 完成奖励、欢迎语移至任务卡和联机状态下方，尤其避免按键响应后遮住状态栏。 */
+  body.lz-touch-active #lz-day1-ribbon,
+  body.lz-touch-active #lz-hud .lz-toasts,
+  body.lz-touch-active #lz-hud[data-top-pill-row2="1"] .lz-toasts {
+    top: calc(125px + env(safe-area-inset-top, 0px)) !important;
+    max-width: calc(100vw - 288px);
+    box-sizing: border-box;
+  }
+  body.lz-touch-active #lz-day1-ribbon {
+    padding: 5px 9px;
+  }
+  body.lz-touch-active:has(#lz-day1-card:not([hidden]) .d1-panel:not([hidden])) :is(#lz-day1-ribbon, #lz-hud .lz-toasts) {
+    left: calc(50% + 112px);
+  }
+}
+@media (min-width: 561px) and (max-width: 703px) {
+  body.lz-touch-active {
+    --lz-drive-column: calc(50% - 54px + (env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2);
+    --lz-drive-space: calc(100vw - 384px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+  body.lz-touch-active .lz-tc-veh-bar,
+  body.lz-touch-active #speedometer {
+    left: var(--lz-drive-column);
+  }
+  body.lz-touch-active .lz-tc-veh-bar {
+    left: calc(var(--lz-drive-column) + 10px);
+    max-width: calc(var(--lz-drive-space) + 28px);
+    justify-content: safe center;
+    gap: 3px;
+    touch-action: pan-x;
+  }
+  body.lz-touch-active .lz-tc-vpill {
+    padding-inline: 4px;
+  }
+  body.lz-touch-active #interact-tip:has([data-it-act="headlights"]) {
+    left: var(--lz-drive-column);
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  body.lz-touch-active #lz-prompt-stack:has(#lz-interact-prompt.merchant:not([hidden])),
+  body.lz-touch-active:not(.lz-touch-in-vehicle) #lz-day1-subtitle {
+    left: var(--lz-drive-column);
+    bottom: max(14px, calc(8px + env(safe-area-inset-bottom, 0px)));
+    max-width: var(--lz-drive-space);
+  }
+  body.lz-touch-active #lz-interact-prompt.merchant {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  body.lz-touch-active #lz-interact-prompt.merchant span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.lz-touch-active #lz-day1-subtitle .d1-sub-tag {
+    display: none;
+  }
+  /* 右侧领券按钮独立可用。字幕结束后再补充门店全名。 */
+  body.lz-touch-active:has(#lz-day1-subtitle.show) #lz-interact-prompt.merchant {
+    display: none;
+  }
+}
+
+/* 窄屏竖屏（如 390x844）：顶部左右分栏精确防撞，保证小地图 / 资产键 / 触控键全部 0 重叠 */
+@media (max-width: 560px) {
+  #lz-touch-controls {
+    --lz-tc-stick-size: 106px;
+    --lz-tc-knob-size: 44px;
+    --lz-tc-safe-l: max(14px, env(safe-area-inset-left, 0px));
+    --lz-tc-safe-r: max(12px, env(safe-area-inset-right, 0px));
+    --lz-tc-safe-b: max(22px, env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active .neo-tl {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: 142px;
+  }
+
+  body.lz-touch-active .mm-dial-wrap {
+    width: 58px;
+    height: 58px;
+  }
+
+  body.lz-touch-active .mm-map-key {
+    width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
+
+  body.lz-touch-active .neo-loc-main {
+    gap: 4px;
+  }
+
+  body.lz-touch-active .neo-slash {
+    font-size: 15px;
+  }
+
+  body.lz-touch-active .neo-loc-name {
+    font-size: 13px;
+    max-width: 136px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.lz-touch-active .neo-loc-sub {
+    font-size: 10px;
+    gap: 4px;
+    max-width: 146px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 驾驶时给右侧好友和联机按钮留出空间。长目的地只截断文字，清除键保持可点。 */
+  body.lz-touch-active.lz-touch-in-vehicle .neo-loc {
+    width: clamp(72px, calc(100vw - 250px - env(safe-area-inset-right, 0px)), 142px);
+    min-width: 0;
+    gap: 3px;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle :is(.neo-loc-main, .neo-loc-sub) {
+    max-width: 100%;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle :is(.neo-loc-name, .lz-wp-text) {
+    min-width: 0;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle .lz-wp {
+    box-sizing: border-box;
+    max-width: 100%;
+    gap: 3px;
+    padding: 2px 4px;
+    margin-top: 3px;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle .lz-wp-clear {
+    flex: none;
+    width: 22px;
+    height: 22px;
+  }
+
+  body.lz-touch-active .neo-tr {
+    right: max(10px, env(safe-area-inset-right, 0px));
+    max-width: min(214px, calc(100vw - 166px));
+  }
+
+  body.lz-touch-active .neo-tr-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  body.lz-touch-active .neo-coin-chip {
+    height: 28px;
+    padding: 0 7px 0 5px;
+    gap: 4px;
+  }
+
+  body.lz-touch-active .neo-coin-ico {
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
+  }
+
+  body.lz-touch-active .neo-coin-val {
+    font-size: 13px;
+  }
+
+  body.lz-touch-active .neo-coin-lv {
+    font-size: 9.5px;
+    padding: 2px 4px;
+  }
+
+  body.lz-touch-active .neo-ico-btn {
+    width: 30px;
+    min-width: 30px;
+    height: 28px;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  body.lz-touch-active .neo-ico-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* 竖屏触控快捷栏已提供「车库」按钮，顶栏隐藏重复的车库图标，减少拥挤与换行 */
+  body.lz-touch-active .neo-tr [data-act="garage"] {
+    display: none !important;
+  }
+
+  body.lz-touch-active #lz-hotspot-pill {
+    display: none !important;
+  }
+
+  body.lz-touch-active .lz-toasts,
+  body.lz-touch-active #lz-hud .lz-toasts,
+  body.lz-touch-active #lz-hud[data-top-pill-row2="1"] .lz-toasts,
+  body.lz-touch-active #lz-hud.monorail-active .lz-toasts,
+  body.lz-touch-active #lz-hud.monorail-active.monorail-scenic-on .lz-toasts {
+    top: calc(232px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px)) !important;
+  }
+
+  body.lz-touch-active #lz-fw-hud .lz-fw-top {
+    top: calc(150px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    max-width: calc(100vw - 20px);
+  }
+
+  body.lz-touch-active #lz-day1-card {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    top: calc(150px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    width: min(260px, calc(100vw - 20px));
+  }
+
+  body.lz-touch-active #lz-stall-badge {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    top: calc(150px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    max-width: none;
+  }
+
+  body.lz-touch-active .neo-buff-row {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    top: calc(214px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  }
+
+  body.lz-touch-active #lz-guide-reopen-pill {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    top: calc(150px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+  }
+
+  /* 竖屏紧凑切换键（地图/视角/车库/全屏）落于右上功能栏下方，联机状态栏再下移一层，全部零碰撞 */
+  .lz-tc-toggles {
+    top: calc(80px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    gap: 4px;
+  }
+
+  .lz-tc-pill {
+    height: 28px;
+    padding: 0 5.5px;
+    gap: 3px;
+    font-size: 10px;
+  }
+
+  .lz-tc-pill svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-top-right {
+    top: calc(116px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-sponsor-btn {
+    display: none !important;
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-pill,
+  body.lz-touch-active #lz-mp-hud .lz-mp-friends-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-chat-wrap {
+    left: 10px;
+    bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+  }
+
+  .lz-tc-actions {
+    width: 196px;
+    height: 156px;
+  }
+
+  .lz-tc-btn[data-touch-btn="jump"] {
+    width: 60px;
+    height: 60px;
+  }
+
+  .lz-tc-btn[data-touch-btn="sprint"] {
+    right: 70px;
+    bottom: 4px;
+    width: 46px;
+    height: 46px;
+  }
+
+  .lz-tc-btn[data-touch-btn="crouch"] {
+    right: 126px;
+    bottom: 6px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .lz-tc-btn[data-touch-btn="interact"] {
+    right: 58px;
+    bottom: 66px;
+    min-width: 54px;
+    height: 44px;
+  }
+
+  .lz-tc-btn[data-touch-btn="vehicle"] {
+    right: 156px;
+    bottom: 66px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .lz-tc-btn[data-touch-btn="emote"] {
+    right: 6px;
+    bottom: 72px;
+    width: 44px;
+    height: 44px;
+  }
+
+  body.lz-touch-active .lz-tc-veh-bar {
+    bottom: calc(201px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 20px);
+  }
+
+  .lz-tc-btn[data-touch-btn="gas"] {
+    width: 62px;
+    height: 62px;
+  }
+
+  .lz-tc-btn[data-touch-btn="brake"] {
+    right: 74px;
+    bottom: 4px;
+    width: 50px;
+    height: 50px;
+  }
+
+  .lz-tc-btn[data-touch-btn="drift"] {
+    right: 70px;
+    bottom: 70px;
+    width: 50px;
+    height: 50px;
+  }
+
+  .lz-tc-btn[data-touch-btn="horn"] {
+    right: 132px;
+    bottom: 62px;
+    width: 44px;
+    height: 44px;
+  }
+
+  body.lz-touch-active #speedometer {
+    bottom: calc(157px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active #lz-prompt-stack {
+    bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active[data-hud-tip="1"] #lz-prompt-stack {
+    bottom: calc(254px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active #interact-tip {
+    bottom: calc(194px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-nearby {
+    bottom: calc(162px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-nearby[data-touch-expanded="1"] {
+    max-width: calc(100vw - 20px);
+  }
+
+  body.lz-touch-active.lz-touch-in-vehicle #lz-mp-hud .lz-mp-nearby {
+    left: 50%;
+    top: calc(120px + env(safe-area-inset-top, 0px) + var(--lz-tc-top-extra, 0px));
+    bottom: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+  }
+
+  body.lz-touch-active:not(.lz-touch-in-vehicle)[data-hud-tip="1"] #lz-mp-hud .lz-mp-nearby {
+    bottom: calc(236px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active #lz-mp-hud .lz-mp-ride-bar {
+    bottom: calc(202px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 20px);
+  }
+
+  body.lz-touch-active #lz-rush-rally-pill {
+    bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 20px);
+  }
+
+  body.lz-touch-active #lz-rush-context-hint {
+    bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body.lz-touch-active #lz-rush-commentary {
+    bottom: calc(242px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 20px);
+  }
+}
+
+/* 竖屏常规手机：工具条沿摇杆上缘靠左，仪表放在两手之间。 */
+@media (min-width: 375px) and (max-width: 560px) and (min-height: 660px) {
+  body.lz-touch-active .lz-tc-veh-bar {
+    left: max(9px, env(safe-area-inset-left, 0px));
+    bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  body.lz-touch-active .lz-tc-vpill {
+    padding-inline: 5px;
+  }
+  body.lz-touch-active #speedometer {
+    left: calc(50% - 9px);
+    width: min(160px, calc(100vw - 280px));
+    bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: 100%;
+    grid-template-rows: 16px 28px 6px 12px;
+    row-gap: 2px;
+  }
+  body.lz-touch-active .spd-main {
+    grid-area: 2 / 1;
+    justify-self: center;
+  }
+  body.lz-touch-active .spd-top {
+    grid-area: 1 / 1;
+  }
+  body.lz-touch-active .spd-bar-track {
+    grid-area: 3 / 1;
+  }
+  body.lz-touch-active .spd-nos-row {
+    grid-area: 4 / 1;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle #lz-day1-subtitle {
+    bottom: auto;
+    top: calc(226px + env(safe-area-inset-top, 0px));
+    flex-direction: row;
+  }
+  body.lz-touch-active.lz-touch-in-vehicle .d1-sub-text {
+    flex: 1;
+  }
+}
+
+/* 测速抓拍和六桥连穿占用同一处。 */
+body.lz-touch-active :is(.lz-st-chain-pill, .lz-speedtrap-banner) {
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(166px + env(safe-area-inset-bottom, 0px));
+  width: max-content;
+  max-width: min(216px, 33vw);
+  padding: 5px 8px;
+  border-radius: 12px;
+  gap: 5px;
+  line-height: 1.15;
+  box-shadow: 2px 3px 0 #14181f;
+  font-size: 11px;
+}
+body.lz-touch-active
+  :is(.lz-st-snap-row, .lz-st-title, .lz-st-top > svg, .lz-st-meta > :not(.lz-st-reward), .lz-st-extra) {
+  display: none;
+}
+body.lz-touch-active .lz-st-info {
+  gap: 3px;
+  align-items: center;
+}
+body.lz-touch-active .lz-st-speedbox {
+  padding: 2px;
+  min-width: 43px;
+}
+body.lz-touch-active .lz-st-speednum {
+  font-size: 22px;
+}
+body.lz-touch-active .lz-st-speedunit {
+  font-size: 9px;
+}
+body.lz-touch-active .lz-st-reward {
+  font-size: 10px;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+body.lz-touch-active .lz-st-chain-badge {
+  padding: 2px 4px;
+}
+body.lz-touch-active .lz-st-next {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+/* 横屏借用小地图与右侧资产栏之间的空隙，油门和刹车始终留在原位。 */
+@media (min-width: 561px) and (max-height: 500px) {
+  body.lz-touch-active :is(.lz-st-chain-pill, .lz-speedtrap-banner) {
+    right: auto;
+    bottom: auto;
+    left: calc(214px + max(12px, env(safe-area-inset-left, 0px)));
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    max-width: clamp(
+      120px,
+      calc(100vw - 604px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+      232px
+    );
+  }
+
+  body.lz-touch-active #lz-hud:has(> .lz-st-chain-pill:not([hidden]), > .lz-speedtrap-banner.is-show) .neo-loc {
+    max-width: min(127px, calc(100vw - 454px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    min-width: 0;
+    gap: 2px;
+    align-self: flex-start;
+  }
+  body.lz-touch-active .lz-wp {
+    max-width: 100%;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  body.lz-touch-active .lz-wp-clear {
+    flex: none;
+  }
+}
+@media (min-width: 561px) and (max-width: 767px) and (max-height: 500px) {
+  /* 设置路线时，保留目的地及清除按钮，计时条另起一行。 */
+  body.lz-touch-active
+    #lz-hud:has(> .lz-st-chain-pill:not([hidden]), > .lz-speedtrap-banner.is-show)
+    .neo-loc:has(.lz-wp:not([hidden]))
+    :is(.neo-loc-main, .neo-loc-sub) {
+    display: none;
+  }
+  body.lz-touch-active :is(.lz-st-chain-pill, .lz-speedtrap-banner) {
+    left: calc(78px + max(12px, env(safe-area-inset-left, 0px)));
+    top: calc(49px + env(safe-area-inset-top, 0px));
+    max-width: calc(100vw - 384px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+}
+
+/* 窄屏沿用横屏建议的保留区，提示结束恢复原状态。 */
+@media (max-width: 368px) {
+  body.lz-touch-active.lz-touch-in-vehicle .neo-loc-sub > :is(.neo-loc-dot, [data-region], :nth-child(3)),
+  body.lz-touch-active.lz-touch-in-vehicle .lz-wp-dot {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  body.lz-touch-active:has(#lz-hud > .lz-st-chain-pill:not([hidden]), #lz-hud > .lz-speedtrap-banner.is-show) {
+    --lz-tc-top-extra: 38px;
+  }
+  body.lz-touch-active:has(#lz-hud > .lz-st-chain-pill:not([hidden]), #lz-hud > .lz-speedtrap-banner.is-show)
+    .lz-tc-portrait-hint {
+    visibility: hidden;
+  }
+  body.lz-touch-active :is(.lz-st-chain-pill, .lz-speedtrap-banner) {
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    bottom: auto;
+    top: calc(7px + env(safe-area-inset-top, 0px));
+    max-width: calc(100vw - 16px);
+  }
+}
+@media (max-width: 560px), (max-width: 767px) and (max-height: 500px) {
+  body.lz-touch-active :is(.lz-st-chain-pill, .lz-speedtrap-banner) {
+    flex-wrap: nowrap;
+    padding: 3px 5px;
+    gap: 5px;
+  }
+  body.lz-touch-active .lz-st-speedbox {
+    flex-direction: row;
+    gap: 3px;
+    padding: 0 4px;
+    border-width: 1px;
+  }
+  body.lz-touch-active .lz-st-speednum {
+    font-size: 16px;
+  }
+  body.lz-touch-active .lz-st-info {
+    flex-direction: row;
+    gap: 8px;
+  }
+  body.lz-touch-active .lz-st-next {
+    flex-basis: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 561px) and (max-width: 628px) and (max-height: 500px) {
+  body.lz-touch-active .lz-st-series {
+    display: none;
+  }
+  body.lz-touch-active .lz-st-chain-pill {
+    gap: 4px;
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+}
+
+/* 首次通过测速门时，任务奖励与抓拍同时出现。 */
+body.lz-touch-active:has(#lz-hud > .lz-speedtrap-banner.is-show) #lz-day1-ribbon {
+  padding: 4px 8px;
+  gap: 6px;
+  width: max-content;
+}
+@media (max-width: 806px) {
+  body.lz-touch-active:has(#lz-hud > .lz-speedtrap-banner.is-show) #lz-day1-ribbon :is(.d1-rib-kicker, .d1-rib-ico) {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  body.lz-touch-active:has(#lz-hud > .lz-speedtrap-banner.is-show) #lz-day1-ribbon {
+    top: calc(230px + env(safe-area-inset-top, 0px));
+    max-width: calc(100vw - 24px);
+  }
+}
+@media (min-width: 807px) and (min-height: 501px) {
+  body.lz-touch-active:has(#lz-hud[data-top-pill-row2='1'] > .lz-speedtrap-banner.is-show) #lz-day1-ribbon {
+    top: calc(124px + env(safe-area-inset-top, 0px));
+  }
+}

@@ -1,0 +1,52 @@
+# Liuzhou Online (3D柳州O2O) — Maintenance Mode Caddyfile
+# Serves a friendly maintenance page (HTTP 503, no-store) while liuzhou-online is stopped.
+
+(liuzhou_maintenance) {
+	encode zstd gzip
+
+	@api {
+		path /api /api/*
+	}
+	handle @api {
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `{"ok":false,"maintenance":true,"error":"网上柳州正在维护，请稍后再试。"}` 503
+	}
+
+	@ws {
+		path /ws /ws/*
+	}
+	handle @ws {
+		header Cache-Control "no-store"
+		respond "Maintenance in progress" 503
+	}
+
+	handle {
+		root * /opt/liuzhou-online/current/deploy
+		rewrite * /maintenance.html
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store, no-cache, must-revalidate"
+		file_server {
+			status 503
+		}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+your-domain.example.com {
+	import liuzhou_maintenance
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+www.your-domain.example.com {
+	redir https://your-domain.example.com{uri} permanent
+}
+
+http://YOUR_SERVER_IP {
+	redir https://your-domain.example.com{uri} permanent
+}
