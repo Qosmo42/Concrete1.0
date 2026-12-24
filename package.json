@@ -1,0 +1,942 @@
+{
+  "name": "retex-workshop",
+  "displayName": "ReTeX Workshop",
+  "icon": "assets/logo.png",
+  "description": "Build LaTeX projects with ReTeX or native TeX Live, preview PDFs with SyncTeX, format with latexindent, and export HTML.",
+  "publisher": "lartpang",
+  "version": "0.6.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "latex",
+    "tex",
+    "retex",
+    "latexmk",
+    "synctex",
+    "bibtex",
+    "latexindent",
+    "pdf"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:latex",
+    "onLanguage:bibtex",
+    "onLanguage:tex",
+    "onTaskType:retex"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "files": [
+    "src/**",
+    "assets/logo.png",
+    "media/**",
+    "NOTICE.md",
+    "vendor/pdf.min.mjs",
+    "vendor/pdf.worker.min.mjs",
+    "vendor/pdfjs-LICENSE",
+    "LICENSE",
+    "CHANGELOG.md",
+    "vendor/math-worker.cjs",
+    "vendor/mathjax-LICENSE"
+  ],
+  "scripts": {
+    "assets": "node scripts/assets.js",
+    "test": "node scripts/assets.js && node --test test/core.test.js test/platform.test.js test/reader.test.mjs test/authoring.test.js",
+    "test:vscode": "node scripts/integration.js",
+    "package": "npm run assets && vsce package --no-dependencies --out retex-workshop.vsix",
+    "publish:marketplace": "vsce publish --packagePath retex-workshop.vsix",
+    "test:vsix": "node scripts/integration.js --installed",
+    "format": "prettier --write src/*.js scripts/*.js scripts/*.mjs test/*.js media/* package.json",
+    "test:papers": "node scripts/integration.js --installed --papers",
+    "postinstall": "node utils.js"
+  },
+  "devDependencies": {
+    "@mathjax/mathjax-tex-font": "4.1.3",
+    "@mathjax/src": "4.1.3",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "6.5.438",
+    "prettier": "3.10.3"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "retex.build",
+        "category": "ReTeX",
+        "title": "Build",
+        "icon": "$(play)"
+      },
+      {
+        "command": "retex.cancel",
+        "category": "ReTeX",
+        "title": "Stop Build or Watch",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "retex.preview",
+        "category": "ReTeX",
+        "title": "Preview PDF",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "retex.sync",
+        "category": "ReTeX",
+        "title": "Go to PDF (SyncTeX)",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "retex.outline",
+        "category": "ReTeX",
+        "title": "Go to Section"
+      },
+      {
+        "command": "retex.log",
+        "category": "ReTeX",
+        "title": "Show Build Output"
+      },
+      {
+        "command": "retex.reveal",
+        "category": "ReTeX",
+        "title": "Reveal PDF in File Manager"
+      },
+      {
+        "command": "retex.settings",
+        "category": "ReTeX",
+        "title": "Settings",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "retex.engine",
+        "category": "ReTeX",
+        "title": "Select Engine"
+      },
+      {
+        "command": "retex.inspect",
+        "category": "ReTeX",
+        "title": "Inspect Build"
+      },
+      {
+        "command": "retex.watch",
+        "category": "ReTeX",
+        "title": "Watch",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "retex.export",
+        "category": "ReTeX",
+        "title": "Export\u2026"
+      },
+      {
+        "command": "retex.exportDefault",
+        "category": "ReTeX",
+        "title": "Export Using Default Format"
+      },
+      {
+        "command": "retex.tools",
+        "category": "ReTeX",
+        "title": "Tools and Packages"
+      },
+      {
+        "command": "retex.format",
+        "category": "ReTeX",
+        "title": "Format Document or Selection with latexindent"
+      },
+      {
+        "command": "retex.formatSettings",
+        "category": "ReTeX",
+        "title": "Open latexindent Configuration"
+      },
+      {
+        "command": "retex.check",
+        "category": "ReTeX",
+        "title": "Check Typesetting"
+      },
+      {
+        "command": "retex.profile",
+        "category": "ReTeX",
+        "title": "Profile Build"
+      },
+      {
+        "command": "retex.explain",
+        "category": "ReTeX",
+        "title": "Explain Command at Cursor"
+      },
+      {
+        "command": "retex.terminal",
+        "category": "ReTeX",
+        "title": "Run Custom ReTeX Command\u2026"
+      },
+      {
+        "command": "retex.cycleEngine",
+        "title": "Cycle Engine",
+        "category": "ReTeX"
+      },
+      {
+        "command": "retex.exportHtml",
+        "title": "Export HTML",
+        "category": "ReTeX"
+      },
+      {
+        "command": "retex.htmlTemplate",
+        "title": "HTML Presets",
+        "category": "ReTeX"
+      },
+      {
+        "command": "retex.htmlDocs",
+        "title": "Open HTML Export Guide",
+        "category": "ReTeX"
+      },
+      {
+        "command": "retex.doctor",
+        "category": "ReTeX",
+        "title": "Check Installation"
+      },
+      {
+        "command": "retex.installGuide",
+        "category": "ReTeX",
+        "title": "Installation Guide"
+      },
+      {
+        "command": "retex.selectExecutable",
+        "category": "ReTeX",
+        "title": "Select Executable"
+      },
+      {
+        "command": "retex.revokeTrust",
+        "category": "ReTeX",
+        "title": "Revoke latexmkrc Trust for This Workspace"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "retex.build",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i && !retex.busy && !retex.watching",
+          "group": "navigation@1"
+        },
+        {
+          "command": "retex.cancel",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i && (retex.busy || retex.watching)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "retex.preview",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "navigation@2"
+        },
+        {
+          "command": "retex.sync",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "navigation@3"
+        },
+        {
+          "command": "retex.engine",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@0"
+        },
+        {
+          "command": "retex.watch",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i && config.retex.engine == auto && !retex.busy && !retex.watching",
+          "group": "navigation@1.5"
+        },
+        {
+          "command": "retex.format",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@2"
+        },
+        {
+          "command": "retex.export",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@3"
+        },
+        {
+          "command": "retex.settings",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@4"
+        },
+        {
+          "command": "retex.htmlTemplate",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@5"
+        },
+        {
+          "command": "retex.doctor",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "retex@6"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "retex.build",
+          "when": "resourceExtname =~ /\\.(tex|ltx)$/i",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "retex.build",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "editorLangId == latex"
+      },
+      {
+        "command": "retex.preview",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v",
+        "when": "editorLangId == latex"
+      },
+      {
+        "command": "retex.sync",
+        "key": "ctrl+alt+j",
+        "mac": "cmd+alt+j",
+        "when": "editorLangId == latex"
+      },
+      {
+        "command": "retex.outline",
+        "key": "ctrl+alt+o",
+        "mac": "cmd+alt+o",
+        "when": "editorLangId == latex"
+      }
+    ],
+    "configuration": [
+      {
+        "id": "retex0",
+        "title": "ReTeX \u00b7 Engine and Project",
+        "order": 1,
+        "properties": {
+          "retex.executable": {
+            "type": "string",
+            "scope": "machine",
+            "default": "",
+            "description": "Command name or absolute path to the installed ReTeX executable. Leave empty to search PATH. All tools ignore empty and relative PATH entries."
+          },
+          "retex.engine": {
+            "type": "string",
+            "default": "auto",
+            "scope": "resource",
+            "description": "Select a ReTeX mode or a native engine managed by latexmk. Native modes require a local TeX distribution.",
+            "enum": [
+              "auto",
+              "lualatex",
+              "pdflatex",
+              "native-latexmk",
+              "native-pdflatex",
+              "native-xelatex",
+              "native-lualatex"
+            ],
+            "enumDescriptions": [
+              "Let ReTeX choose the engine. Supports JSON diagnostics and incremental builds.",
+              "Use ReTeX in LuaLaTeX compatibility mode and parse the TeX log.",
+              "Use experimental ReTeX pdfLaTeX compatibility mode. Output may differ from native pdfTeX.",
+              "Use native latexmk with the approved project $pdf_mode. Defaults to pdfLaTeX.",
+              "Build with native pdfLaTeX via latexmk -pdf.",
+              "Build with native XeLaTeX via latexmk -pdfxe.",
+              "Build with native LuaLaTeX via latexmk -pdflua."
+            ]
+          },
+          "retex.rootFile": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "Root document relative to the workspace folder, such as paper/main.tex. Leave empty to follow % !TeX root or find the nearest root document."
+          },
+          "retex.outputDirectory": {
+            "type": "string",
+            "default": "build/retex",
+            "scope": "resource",
+            "description": "Build directory relative to the root document. Each job gets a subdirectory. Absolute paths and parent directory segments (..) are not allowed."
+          },
+          "retex.jobName": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "Output name without a path or extension. Leave empty to use the root document name."
+          },
+          "retex.texLiveYear": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "TeX Live year, such as 2026. Leave empty for the engine default.",
+            "pattern": "^(|20[0-9]{2})$"
+          },
+          "retex.texInputs": {
+            "type": "array",
+            "default": [],
+            "scope": "resource",
+            "description": "Extra TeX search paths in priority order. Supports relative paths, // and ${workspaceFolder}.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retex.native.latexmkPath": {
+            "type": "string",
+            "scope": "machine",
+            "default": "latexmk",
+            "description": "Command name or absolute path to latexmk for native builds. Engines and helper tools are located via PATH."
+          },
+          "retex.engineCycle": {
+            "type": "array",
+            "scope": "resource",
+            "default": [],
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "lualatex",
+                "pdflatex",
+                "native-latexmk",
+                "native-pdflatex",
+                "native-xelatex",
+                "native-lualatex"
+              ]
+            },
+            "description": "Engine order for the status bar switcher. Choose at least two modes, such as auto and native-xelatex. Otherwise all modes are included. Select Engine always lists every mode."
+          }
+        }
+      },
+      {
+        "id": "retex1",
+        "title": "ReTeX \u00b7 Build and Watch",
+        "order": 2,
+        "properties": {
+          "retex.autoBuild": {
+            "type": "boolean",
+            "scope": "resource",
+            "default": true,
+            "description": "Build when a TeX or BibTeX file is saved. Consecutive saves are grouped into one build."
+          },
+          "retex.buildDelay": {
+            "type": "integer",
+            "default": 100,
+            "scope": "resource",
+            "description": "Delay in milliseconds before starting a build after the last save.",
+            "minimum": 0,
+            "maximum": 60000
+          },
+          "retex.watchOnBuild": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Start retex --watch on manual builds to rebuild when dependencies change. Requires Auto mode. Use Stop Build or Watch to stop it."
+          },
+          "retex.checkpointMs": {
+            "type": "integer",
+            "default": 0,
+            "scope": "resource",
+            "description": "Minimum interval between incremental page checkpoints in milliseconds. Set to 0 for the engine default.",
+            "minimum": 0
+          },
+          "retex.passes": {
+            "type": "integer",
+            "default": 0,
+            "scope": "resource",
+            "description": "Maximum typesetting passes. Set to 0 to let the engine decide. One pass may leave unresolved references.",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "retex.maxExpansions": {
+            "type": "integer",
+            "default": 100000000,
+            "scope": "resource",
+            "description": "Maximum macro expansions per pass. Set to 0 for no limit.",
+            "minimum": 0
+          },
+          "retex.haltOnError": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Stop at the first typesetting error."
+          },
+          "retex.draftImages": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Replace images with outlines to speed up builds of image-heavy documents."
+          },
+          "retex.timeoutMs": {
+            "type": "integer",
+            "default": 0,
+            "scope": "resource",
+            "description": "Time limit in milliseconds for each build, export or rebuild in watch mode. Set to 0 for no limit.",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "retex.symbols": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Index citations, labels and sections. Disable to reduce data transfer and parsing for large documents."
+          },
+          "retex.recorder": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Write a .fls dependency file. Compatibility modes enable this automatically when symbol indexing is on."
+          },
+          "retex.externalDocuments": {
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "description": "Build external documents referenced by literal xr or xr-hyper paths in the workspace. Auxiliary files are kept separate. If disabled, supply your own .aux files."
+          },
+          "retex.externalRounds": {
+            "scope": "resource",
+            "type": "integer",
+            "default": 4,
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Maximum rounds for documents that reference each other. Independent of the pass limit for each document."
+          }
+        }
+      },
+      {
+        "id": "retex2",
+        "title": "ReTeX \u00b7 Packages and Environment",
+        "order": 3,
+        "properties": {
+          "retex.offline": {
+            "type": "boolean",
+            "scope": "machine",
+            "default": true,
+            "description": "Prevent ReTeX from downloading packages. Only User Settings can change this option."
+          },
+          "retex.readLatexmkrc": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "description": "Allow ReTeX to read supported project settings. Native latexmk starts with -norc and loads only approved project files. Disable to ignore project latexmkrc files in both modes."
+          },
+          "retex.ctexFontset": {
+            "type": "string",
+            "scope": "resource",
+            "enum": [
+              "auto",
+              "document",
+              "fandol"
+            ],
+            "default": "auto",
+            "description": "Use auto to select Fandol for CTeX documents on macOS with ReTeX, fandol to request it explicitly, or document to keep the document settings. Native builds use the document settings."
+          },
+          "retex.cacheDirectory": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "description": "ReTeX cache directory (RETEX_CACHE). Leave empty for the default location."
+          },
+          "retex.repository": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "description": "TeX Live package mirror for ReTeX (RETEX_REPOSITORY)."
+          },
+          "retex.environment": {
+            "type": "object",
+            "default": {},
+            "scope": "machine",
+            "description": "Additional environment variables for ReTeX. Supports ${workspaceFolder}, ${rootDir} and ${jobName}.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "retex.shellEscape": {
+            "type": "string",
+            "default": "disabled",
+            "scope": "machine",
+            "description": "Control whether TeX documents can run system commands. Native builds explicitly request the selected policy. Enable only for trusted documents.",
+            "enum": [
+              "disabled",
+              "restricted",
+              "enabled"
+            ]
+          },
+          "retex.socket": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "description": "Allow the Lua socket library in ReTeX and native LuaLaTeX. Disabling this does not block network access by external programs. User Settings only."
+          },
+          "retex.safer": {
+            "type": "boolean",
+            "default": false,
+            "scope": "machine",
+            "description": "Request safer mode for ReTeX and native LuaLaTeX to restrict file access and process creation from Lua."
+          },
+          "retex.extraArgs": {
+            "type": "array",
+            "default": [],
+            "scope": "machine",
+            "description": "Extra ReTeX arguments, one per item. Values are masked in the build command display. Avoid secrets in command lines. Omit input, output, protocol and watch options managed by the extension.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retex.terminalArgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "--help"
+            ],
+            "scope": "machine",
+            "description": "Arguments for Run Custom ReTeX Command, one per item. Supports ${rootFile}, ${rootDir}, ${workspaceFolder} and ${jobName}. Review the arguments before running the command."
+          }
+        }
+      },
+      {
+        "id": "retex3",
+        "title": "ReTeX \u00b7 Preview and Diagnostics",
+        "order": 4,
+        "properties": {
+          "retex.previewAfterBuild": {
+            "type": "boolean",
+            "scope": "resource",
+            "default": true,
+            "description": "Open the PDF beside the editor after a successful manual build."
+          },
+          "retex.restorePreview": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Restore the PDF preview on activation if the current project has a successful build."
+          },
+          "retex.bibWarnings": {
+            "type": "boolean",
+            "scope": "resource",
+            "default": false,
+            "description": "Show all BibTeX metadata warnings in the Problems panel. The build log always includes the full messages."
+          },
+          "retex.synctex": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Generate SyncTeX data for navigation between the source and the PDF."
+          },
+          "retex.synctexExecutable": {
+            "type": "string",
+            "default": "synctex",
+            "scope": "machine",
+            "description": "Command name or path to the SyncTeX executable."
+          },
+          "retex.showWarnings": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Show warnings in the Problems panel."
+          },
+          "retex.showHints": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Show ReTeX hints in the Problems panel."
+          },
+          "retex.verbose": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Show build passes, full diagnostics and tool messages in the Output panel."
+          }
+        }
+      },
+      {
+        "id": "retex4",
+        "title": "ReTeX \u00b7 Export and Print",
+        "order": 5,
+        "properties": {
+          "retex.export.format": {
+            "type": "string",
+            "default": "html",
+            "scope": "resource",
+            "description": "Default format for Export Using Default Format. Exporting leaves the PDF preview intact.",
+            "enum": [
+              "html",
+              "md",
+              "docx",
+              "odt",
+              "pptx",
+              "odp",
+              "svg",
+              "dvi",
+              "pdf-ua",
+              "pdf-x4",
+              "pdf-x1a",
+              "pdf,pdf-x4",
+              "pdf,pdf-x1a",
+              "pdf"
+            ]
+          },
+          "retex.accessible": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Use --accessible for tagging and accessibility checks in regular PDF builds."
+          },
+          "retex.export.outputIntent": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "PDF/X output intent such as FOGRA39, or a path to an ICC profile."
+          },
+          "retex.export.bleed": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "PDF/X bleed width, such as 3mm."
+          },
+          "retex.export.cropMarks": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Print crop marks outside the PDF/X bleed area."
+          },
+          "retex.export.blackOverprint": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Allow overprinting for small black text and thin lines in PDF/X."
+          },
+          "retex.export.htmlAssets": {
+            "type": "string",
+            "default": "inline",
+            "scope": "resource",
+            "description": "Embed fonts and images in HTML or store them in a separate asset folder.",
+            "enum": [
+              "inline",
+              "files"
+            ]
+          },
+          "retex.export.htmlSplit": {
+            "type": "string",
+            "default": "none",
+            "scope": "resource",
+            "description": "Export HTML as one page or split it by chapter or section.",
+            "enum": [
+              "none",
+              "chapter",
+              "section"
+            ]
+          },
+          "retex.export.htmlRasterAbove": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "Rasterize SVGs larger than this threshold in HTML. Use a size such as 500k or none."
+          },
+          "retex.export.overlays": {
+            "type": "string",
+            "default": "animations",
+            "scope": "resource",
+            "description": "Export Beamer overlays as animations or separate slides.",
+            "enum": [
+              "animations",
+              "slides"
+            ]
+          },
+          "retex.export.htmlReader": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "For single-page HTML, save a reader copy that fits wide figures and repairs equation, figure and table anchors using unique numbers in the .aux file. Keep the original HTML."
+          },
+          "retex.export.htmlArgs": {
+            "scope": "resource",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "HTML arguments override matching export settings. Supports `--html-assets=files`, `--html-split=section` and `--html-raster-above=500k`. See the [ReTeX manual](https://severin-lemaignan.gitlab.io/retex/retex-manual-8.html#subsection.7.6)."
+          }
+        }
+      },
+      {
+        "id": "retex5",
+        "title": "ReTeX \u00b7 Formatting with latexindent",
+        "order": 6,
+        "properties": {
+          "retex.format.enabled": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Enable document and selection formatting. Use editor.formatOnSave to format on save."
+          },
+          "retex.format.executable": {
+            "type": "string",
+            "default": "latexindent",
+            "scope": "machine",
+            "description": "Command name or absolute path to latexindent."
+          },
+          "retex.format.settings": {
+            "type": "string",
+            "default": "local",
+            "scope": "resource",
+            "description": "Choose which YAML settings to load.",
+            "enum": [
+              "local",
+              "user",
+              "defaults"
+            ],
+            "enumDescriptions": [
+              "Find the nearest latexindent.yaml or localSettings.yaml, including hidden variants, or use the specified files.",
+              "Use user settings and built-in defaults only.",
+              "Use only the built-in latexindent defaults."
+            ]
+          },
+          "retex.format.yamlFiles": {
+            "type": "array",
+            "default": [],
+            "scope": "resource",
+            "description": "YAML files to load in order in local mode. Paths are relative to the workspace folder and support ${fileDirname}.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retex.format.yaml": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "Extra YAML for -y, such as defaultIndent: \"  \". Overrides the indentation options."
+          },
+          "retex.format.indent": {
+            "type": "string",
+            "default": "yaml",
+            "scope": "resource",
+            "description": "Choose the indentation source. By default, use YAML. Select editor to follow the current VS Code editor settings.",
+            "enum": [
+              "yaml",
+              "editor",
+              "spaces",
+              "tab"
+            ]
+          },
+          "retex.format.indentSize": {
+            "type": "integer",
+            "default": 2,
+            "scope": "resource",
+            "description": "Number of spaces per indent in spaces mode.",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "retex.format.modifyLineBreaks": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Pass -m to let YAML rules change line breaks."
+          },
+          "retex.format.replacement": {
+            "type": "string",
+            "default": "off",
+            "scope": "resource",
+            "description": "Choose a replacement mode. The options correspond to no replacements, -rv, -r and -rr.",
+            "enum": [
+              "off",
+              "respectVerbatim",
+              "all",
+              "only"
+            ]
+          },
+          "retex.format.gcString": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Use --GCString for Unicode table widths. Requires the Unicode::GCString Perl module."
+          },
+          "retex.format.extraArgs": {
+            "type": "array",
+            "default": [],
+            "scope": "machine",
+            "description": "Extra latexindent arguments, one per item. File overwrite, output redirection and check mode are not allowed.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retex.format.timeoutMs": {
+            "type": "integer",
+            "default": 15000,
+            "scope": "resource",
+            "description": "Formatting timeout in milliseconds. Set to 0 for no limit.",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "retex.format.maxFileSizeKB": {
+            "type": "integer",
+            "default": 4096,
+            "scope": "resource",
+            "description": "Maximum file size for formatting in KiB. Set to 0 for no limit.",
+            "minimum": 0
+          }
+        }
+      },
+      {
+        "title": "ReTeX \u00b7 Writing",
+        "properties": {
+          "retex.completions": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Suggest LaTeX commands, project macros and package names while typing."
+          },
+          "retex.mathPreview": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Preview math and simple project macros locally on hover and show symbol glyphs in command suggestions."
+          }
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "retex",
+        "required": [
+          "task"
+        ],
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": [
+              "build"
+            ],
+            "description": "Build the current LaTeX document."
+          },
+          "file": {
+            "type": "string",
+            "description": "Optional file path relative to the workspace folder. Defaults to the active editor."
+          }
+        }
+      }
+    ]
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 105
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lartpang/vscode-retex-workshop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lartpang/vscode-retex-workshop/issues"
+  },
+  "homepage": "https://github.com/lartpang/vscode-retex-workshop#readme",
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.20"
+    }
+  }
+}

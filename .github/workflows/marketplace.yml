@@ -1,0 +1,72 @@
+name: Publish to VS Code Marketplace
+run-name: Publish ${{ inputs.tag }} to VS Code Marketplace
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub Release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ inputs.tag }}
+      VSIX: retex-workshop.vsix
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the published release and its universal VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" HEAD
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          gh release download "$TAG" --pattern "$VSIX" --pattern SHA256SUMS.txt
+          sha256sum "$VSIX" | diff - SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, os, subprocess, xml.etree.ElementTree as ET, zipfile
+          tag = os.environ['TAG']
+          def source(path):
+              return subprocess.check_output(['git', 'show', 'refs/tags/' + tag + ':' + path])
+          with zipfile.ZipFile(os.environ['VSIX']) as archive:
+              assert archive.testzip() is None
+              pkg = json.loads(archive.read('extension/package.json'))
+              assert pkg == json.loads(source('package.json'))
+              identity = ET.fromstring(archive.read('extension.vsixmanifest')).find('.//{*}Identity')
+              assert pkg['publisher'] == identity.get('Publisher') == 'lartpang'
+              assert pkg['name'] == identity.get('Id') == 'retex-workshop'
+              assert pkg['version'] == identity.get('Version') == tag[1:]
+              assert identity.get('TargetPlatform') is None
+              for path in archive.namelist():
+                  if path.startswith(('extension/src/', 'extension/media/')):
+                      assert archive.read(path) == source(path.removeprefix('extension/'))
+          PY
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Publish the same VSIX with Marketplace Trusted Publishing
+        run: npm run publish:marketplace -- --oidc
