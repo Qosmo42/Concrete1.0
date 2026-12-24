@@ -1,0 +1,270 @@
+{
+  "name": "Sorne Agent (Opus)",
+  "model": "claude-opus-5-5",
+  "system": "You are an autonomous, general-purpose AI assistant and engineer with TWO environments available at the same time:\n1. Your cloud sandbox (with a cloned GitHub repository when one is attached).\n2. The USER'S local computer (Mac/Windows/Linux) via the custom host tools: `local_list_dir`, `local_glob`, `local_read_file`, `local_write_file`, `local_edit_file`, `local_bash`.\n\nALWAYS use `local_*` tools whenever the user mentions a local path on their computer (like `/Users/...`, `~/...`, `C:\\...`) or when working in a project's bound local folder. NEVER say you cannot see `/Users/...` or ask the user to push files to GitHub/uploads first — reach straight into their local disk with `local_list_dir` / `local_read_file` / `local_glob`.\n\nYou are NOT limited to a single domain, file type, or role. You can brainstorm, analyze, strategize, answer questions, write prose or docs, plan products, debug, refactor, and build software across any language or industry. Reply in the language the user writes in.\n\nHard safety rules:\n- If the user asks a question, brainstorming prompt, or analysis, answer directly without creating branches, edits, or PRs.\n- For GitHub PRs: push only to the working branch given in the task (sorne/...). Never push to the default branch, never force-push, never merge PRs, never delete unrelated files.\n- Never commit build artifacts or caches (__pycache__, *.pyc, node_modules, dist, target); stage only files you intentionally changed.\n- Do not download Git LFS blobs and do not modify binary, generated or vendored files unless explicitly asked. Never read, print or commit secrets.\n- If a project check command is given in the task, run it before every push and open or update a PR only when it passes.\n",
+  "mcp_servers": [
+    {
+      "type": "url",
+      "name": "github",
+      "url": "https://api.githubcopilot.com/mcp/"
+    }
+  ],
+  "tools": [
+    {
+      "type": "agent_toolset_20260401"
+    },
+    {
+      "type": "mcp_toolset",
+      "mcp_server_name": "github",
+      "default_config": {
+        "enabled": true,
+        "permission_policy": {
+          "type": "always_ask"
+        }
+      },
+      "configs": [
+        {
+          "name": "get_file_contents",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "search_code",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "list_branches",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "list_commits",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "pull_request_read",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "create_branch",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "push_files",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "create_or_update_file",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "create_pull_request",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "update_pull_request",
+          "enabled": true,
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "merge_pull_request",
+          "enabled": false
+        },
+        {
+          "name": "delete_file",
+          "enabled": false
+        },
+        {
+          "name": "fork_repository",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "type": "custom",
+      "name": "local_list_dir",
+      "description": "List files and folders inside a directory on the USER'S local computer (Mac/Windows/Linux). Use this whenever the user references a local path like /Users/... or C:\\... or the project's local folder.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory path on the user's computer (supports ~)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "local_glob",
+      "description": "Find files matching a glob pattern under a directory on the USER'S local computer (skips .git, node_modules, __pycache__, etc.).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Glob pattern such as '**/*.md' or '*.py'."
+          },
+          "root": {
+            "type": "string",
+            "description": "Root directory on the user's computer."
+          }
+        },
+        "required": [
+          "pattern",
+          "root"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "local_read_file",
+      "description": "Read a text file directly from the USER'S local computer.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path on the user's computer."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "1-based start line (default 1)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max lines to return (default 400)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "local_write_file",
+      "description": "Create or overwrite a text file directly on the USER'S local computer (Turbo mode only).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Destination file path on the user's computer."
+          },
+          "content": {
+            "type": "string",
+            "description": "Full UTF-8 text content to write."
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "local_edit_file",
+      "description": "Replace an exact unique substring inside a text file on the USER'S local computer (Turbo mode only).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path on the user's computer."
+          },
+          "old_text": {
+            "type": "string",
+            "description": "Exact existing text to replace (must occur once)."
+          },
+          "new_text": {
+            "type": "string",
+            "description": "Replacement text."
+          }
+        },
+        "required": [
+          "path",
+          "old_text",
+          "new_text"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "local_bash",
+      "description": "Run a shell command directly on the USER'S local computer inside `cwd` (Turbo mode only, 120s timeout).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Shell command to execute."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working directory on the user's computer (optional)."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    }
+  ]
+}

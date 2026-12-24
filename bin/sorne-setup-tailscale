@@ -1,0 +1,33 @@
+#!/bin/bash
+# Checks Tailscale; after you sign in, exposes the panel privately with `tailscale serve` (PIN-protected) and creates a QR code.
+set -e
+export PATH=/opt/homebrew/bin:$PATH
+SELF="$(readlink -f "$0")"; HERE="$(cd "$(dirname "$SELF")/.." && pwd)"
+PORT="${SORNE_PORT:-8765}"
+TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+command -v tailscale >/dev/null 2>&1 && TS=$(command -v tailscale)
+if [ ! -x "$TS" ]; then
+  echo "Tailscale is not installed — installing (brew install --cask tailscale)…"
+  brew install --cask tailscale
+  TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+fi
+state() { "$TS" status --json 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin).get('BackendState',''))" 2>/dev/null || true; }
+if [ "$(state)" != "Running" ]; then
+  open -a Tailscale || true
+  echo "Sign in to Tailscale in the window that opened (menu-bar icon). Waiting up to 3 minutes…"
+  for i in $(seq 1 90); do [ "$(state)" = "Running" ] && break; sleep 2; done
+fi
+[ "$(state)" = "Running" ] || { echo "Not signed in. Run this script again after logging in."; exit 1; }
+if ! security find-generic-password -s sorne-remote-pin >/dev/null 2>&1; then
+  read -rs -p "Choose a PIN for remote access (min. 6 characters): " PIN; echo
+  [ ${#PIN} -ge 6 ] || { echo "PIN is too short."; exit 1; }
+  security add-generic-password -U -a "$USER" -s sorne-remote-pin -w "$PIN"
+fi
+"$TS" serve --bg "$PORT"
+DNS=$("$TS" status --json | python3 -c "import sys,json;print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
+URL="https://$DNS/"
+echo "$URL" > "$HERE/tailscale_url.txt"
+command -v qrencode >/dev/null || brew install qrencode
+qrencode -t SVG -o "$HERE/qr.svg" "$URL"
+qrencode -t ANSIUTF8 "$URL"
+echo "Done: $URL (reachable only inside your tailnet; the PIN is required). The QR code is also in the panel (📱 badge)."

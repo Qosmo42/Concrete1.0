@@ -1,0 +1,72 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install anthropic keyring pyinstaller
+      - run: bash packaging/build_macos.sh "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: release/* }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install anthropic keyring pyinstaller
+      - name: Build the self-contained app
+        run: python packaging/build_panel.py --name Sorne --windowed --icon app/sorne.ico
+      - name: Smoke test the built exe
+        shell: bash
+        run: |
+          export SORNE_HOME="$RUNNER_TEMP/smoke" SORNE_DEMO=1 SORNE_PORT=8793
+          dist/Sorne/Sorne.exe --serve > /dev/null 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8793/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8793/ > "$RUNNER_TEMP/ui.html" && grep -q "<title>Sorne</title>" "$RUNNER_TEMP/ui.html"
+          curl -sf http://127.0.0.1:8793/api/setup-status
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.0" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" packaging\sorne.iss
+          if (-not (Test-Path dist-installer\Sorne-Setup-x64.exe)) { throw "installer missing" }
+      - name: Silent-install test
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "SorneInstall"
+          Start-Process dist-installer\Sorne-Setup-x64.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir","/TASKS=desktopicon" -Wait
+          if (-not (Test-Path "$dir\Sorne.exe")) { throw "installed exe missing" }
+          Write-Host "installed OK:" (Get-ChildItem $dir | Measure-Object).Count "entries"
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist-installer\Sorne-Setup-x64.exe release\Sorne-Setup-x64.exe
+          Compress-Archive -Path dist\Sorne -DestinationPath "release\Sorne-${{ github.ref_name }}-windows-x64-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: release/* }
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: assets, merge-multiple: true }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd assets && sha256sum * > SHA256SUMS.txt && ls -la && cd ..
+          sed "s/__VERSION__/${GITHUB_REF_NAME}/g" RELEASE_NOTES.md > notes.md
+          gh release create "${GITHUB_REF_NAME}" assets/* --title "${GITHUB_REF_NAME} — Easy install: Windows installer, macOS app" --notes-file notes.md --latest
