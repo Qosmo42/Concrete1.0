@@ -1,0 +1,67 @@
+name: Database backup
+
+# Encrypted daily backup of a HOSTED Supabase database (the free plan has no backups).
+# Does nothing until you add both repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL      Session pooler connection string from the Supabase dashboard (Connect button)
+#   BACKUP_PASSPHRASE    A long random passphrase. Store it in your password manager too:
+#                        without it the backups cannot be decrypted.
+# Backups are GPG-encrypted BEFORE upload because workflow artifacts can be downloaded by
+# anyone with read access to the repository. Restore steps: docs/how-to/back-up-and-restore.md.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Back up hosted database
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "Backup secrets not set; skipping."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        if: steps.cfg.outputs.enabled == 'true'
+      - name: Dump and encrypt
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="backup-$(date -u +%Y%m%dT%H%M%SZ).sql.gpg"
+          # Data only: the schema lives in supabase/migrations. These excluded tables are created
+          # by migrations or managed by Supabase, and would conflict on restore.
+          supabase db dump --db-url "$DB_URL" --data-only --use-copy \
+            -x storage.buckets -x storage.buckets_vectors -x storage.vector_indexes \
+            -f "$RUNNER_TEMP/data.sql"
+          gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-fd 3 3<<<"$PASSPHRASE" \
+            -o "$file" "$RUNNER_TEMP/data.sql"
+          rm -f "$RUNNER_TEMP/data.sql"
+          echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
+      - name: Upload encrypted backup
+        if: steps.cfg.outputs.enabled == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 14
+          if-no-files-found: error
