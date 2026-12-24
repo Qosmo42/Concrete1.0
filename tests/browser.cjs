@@ -1,0 +1,56 @@
+let playwright;
+try { playwright = require('playwright'); }
+catch (_) { playwright = require('../../aljja-shopping-mvp/node_modules/playwright'); }
+const { chromium } = playwright;
+const assert = require('node:assert/strict');
+const path = require('node:path');
+(async () => {
+  const executablePath = process.env.TEUM_CHROME || (require('node:fs').existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe') ?
+    'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
+  const browser = await chromium.launch({ executablePath, headless:true });
+  const context = await browser.newContext({ viewport:{ width:1365, height:900 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(process.env.TEUM_URL || 'http://127.0.0.1:4173/');
+  await page.getByRole('button', { name:'직접 등록 · 모드 변경' }).click();
+  await page.locator('#modeDialog').getByRole('button', { name:'체험 데이터 열기' }).click();
+  await page.locator('.space-card').first().waitFor();
+  assert.equal(await page.locator('.space-card').count(), 3);
+  await page.screenshot({ path:path.join(__dirname, '../desktop.png'), fullPage:true });
+  await page.locator('[data-reserve]').first().click();
+  await page.getByRole('button', { name:'승인 요청하기' }).click();
+  await page.locator('#bookingList').getByText('승인 대기').waitFor();
+  await page.getByRole('button', { name:'공간 관리' }).click();
+  await page.getByRole('button', { name:'승인', exact:true }).click();
+  await page.locator('#hostList').getByText('승인 완료').waitFor();
+  await page.getByRole('button', { name:'내 예약' }).click();
+  await page.getByRole('button', { name:'요청 취소' }).click();
+  await page.locator('#bookingList').getByText('취소', { exact:true }).waitFor();
+  await page.reload();
+  await page.locator('#bookingList').getByText('취소', { exact:true }).waitFor();
+  await page.getByRole('button', { name:'체험 중 · 모드 변경' }).click();
+  await page.getByRole('button', { name:'직접 등록 공간' }).click();
+  await page.getByRole('button', { name:'공간 관리' }).click();
+  await page.locator('[name=area]').fill('서울 강서구');
+  const label = '건물 ' + Date.now();
+  await page.locator('[name=label]').fill(label);
+  await page.locator('[name=price]').fill('700');
+  await page.locator('[name=consent]').check();
+  await page.getByRole('button', { name:'공간 등록', exact:true }).click();
+  await page.locator('#hostList').getByText(label).waitFor();
+  await page.getByRole('button', { name:'공간 찾기' }).click();
+  await page.locator('#results').getByText(label).waitFor();
+  await page.getByRole('button', { name:'공간 관리' }).click();
+  await page.locator('#hostList article').filter({ hasText:label }).locator('[data-remove]').click();
+  const mobile = await browser.newPage({ viewport:{ width:390, height:844 }, deviceScaleFactor:1 });
+  await mobile.goto(process.env.TEUM_URL || 'http://127.0.0.1:4173/');
+  await mobile.getByRole('button', { name:'직접 등록 · 모드 변경' }).click();
+  await mobile.locator('#modeDialog').getByRole('button', { name:'체험 데이터 열기' }).click();
+  await mobile.locator('.space-card').first().waitFor();
+  await mobile.screenshot({ path:path.join(__dirname, '../mobile.png'), fullPage:true });
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log('Browser flow passed');
+})().catch(e => { console.error(e); process.exitCode = 1; });
