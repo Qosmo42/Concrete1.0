@@ -1,0 +1,2997 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2B5C8A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="活動行事曆">
+<meta property="og:title" content="LINE 活動行事曆平台">
+<meta property="og:description" content="在 LINE 裡用白話文或海報快速建立活動、分享圖卡邀約，一鍵加入 Google 日曆">
+<meta name="description" content="在 LINE 裡用白話文或海報快速建立活動、分享圖卡邀約，一鍵加入 Google 日曆">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://line-calendar.pages.dev/">
+<meta property="og:image" content="https://line-calendar.pages.dev/img/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://line-calendar.pages.dev/img/og-image.png">
+<script>/* 把單一活動加到手機主畫面：換成這個活動自己的名字和起始頁 */(function(){var q=new URLSearchParams(location.search),e=q.get('e');if(!q.has('install')||!e||!/pages\.dev$/.test(location.hostname))return;var n=(q.get('n')||'活動行事曆').slice(0,40);document.querySelector('link[rel=manifest]').href='app-manifest?e='+encodeURIComponent(e)+'&n='+encodeURIComponent(n);document.querySelector('meta[name=apple-mobile-web-app-title]').content=n.slice(0,12);document.title=n})()</script>
+<title>LINE 活動行事曆平台</title>
+<link rel="preconnect" href="https://api.line.me">
+<link rel="preconnect" href="https://static.line-scdn.net" crossorigin>
+<link rel="preload" href="icons/icon-192.png" as="image">
+<style>
+:root { --bg:#FAF6EE; --paper:#FFFDF9; --ink:#2F3343; --sub:#7D7A74; --line:#E8DFD0; --gold:#C49356; --brand:#2B5C8A; --soft:#E6EFF7; --ok:#2F7D4F; --okbg:#EAF4EE; --warn:#9A6B22; --warnbg:#F6EEDD; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; -webkit-font-smoothing:antialiased; line-height:1.5; }
+main { max-width:540px; margin:0 auto; padding:14px 14px 32px; min-height:70vh; }
+a { color:var(--brand); }
+h1 { font-size:24px; line-height:1.3; margin:4px 0 6px; letter-spacing:.4px; }
+h2 { font-size:16.5px; margin:0 0 10px; }
+h3 { font-size:15px; margin:12px 0 6px; }
+.card { background:var(--paper); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:12px; }
+.muted { color:var(--sub); font-size:13.5px; }
+.small { font-size:12.5px; }
+.center { text-align:center; }
+button { font:inherit; border:0; cursor:pointer; color:inherit; }
+button:disabled { opacity:.55; cursor:default; }
+.big { width:100%; padding:14px; border-radius:14px; background:var(--brand); color:#fff; font-size:17px; font-weight:800; margin-top:12px; letter-spacing:.6px; box-shadow:0 4px 12px -6px var(--brand); }
+.big:active { transform:scale(.99); }
+.ghost { width:100%; padding:12px; border-radius:12px; background:var(--soft); color:var(--brand); font-weight:700; margin-top:9px; font-size:15px; text-align:center; display:block; text-decoration:none; }
+.plain { width:100%; padding:11px; border-radius:12px; background:transparent; border:1px solid var(--line); color:var(--ink); font-weight:600; margin-top:9px; text-align:center; display:block; text-decoration:none; }
+.link { background:none; color:var(--sub); font-size:13px; text-decoration:underline; padding:10px 0 0; display:block; margin:0 auto; }
+.danger { color:#B03A2E; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid var(--line); }
+.row:first-of-type { border-top:0; }
+.row .mini, .mini { padding:6px 12px; border-radius:10px; background:var(--soft); color:var(--brand); font-weight:700; font-size:13px; white-space:nowrap; text-decoration:none; display:inline-block; }
+.mini.danger { background:#FBEAE8; color:#B03A2E; }
+input, textarea, select { width:100%; padding:11px 12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); }
+textarea { min-height:92px; resize:vertical; line-height:1.6; }
+select { padding:10px 8px; appearance:auto; }
+label.f { display:block; font-weight:700; font-size:14px; margin:12px 0 6px; }
+label.f .muted { font-weight:400; }
+.hint { color:var(--sub); font-size:12.5px; margin-top:6px; }
+.check-inline { display:flex; align-items:center; gap:8px; font-size:14.5px; font-weight:600; margin-top:10px; cursor:pointer; }
+.check-inline input { width:20px; height:20px; accent-color:var(--brand); flex:none; }
+
+/* 頁首 */
+.top { display:flex; align-items:center; gap:10px; margin:2px 2px 12px; }
+.top .logo { width:34px; height:34px; border-radius:10px; flex:none; }
+.top .t { font-weight:800; font-size:17px; letter-spacing:.4px; }
+.top .s { font-size:12px; color:var(--sub); }
+.top .back { width:36px; height:36px; border-radius:12px; background:var(--paper); border:1px solid var(--line); font-size:20px; line-height:1; flex:none; }
+.top .grow { flex:1; min-width:0; }
+.top .grow .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.top .lang { flex:none; min-width:44px; height:36px; padding:0 9px; border-radius:12px; background:var(--paper); border:1px solid var(--line); font-size:13px; font-weight:800; color:var(--sub); }
+
+/* 分頁 */
+.tabs { display:flex; gap:6px; margin:0 0 12px; overflow-x:auto; scrollbar-width:none; }
+.tabs::-webkit-scrollbar { display:none; }
+.tabs button { flex:1 0 auto; padding:8px 10px; border-radius:999px; background:var(--paper); border:1px solid var(--line); font-size:14px; font-weight:700; color:var(--sub); }
+.tabs button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+
+/* 活動卡片 */
+.ev-card { display:block; width:100%; text-align:left; background:var(--paper); border:1px solid var(--line); border-radius:18px; padding:14px 15px 14px 18px; margin-bottom:10px; position:relative; overflow:hidden; }
+.ev-card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:var(--pc, var(--brand)); }
+.ev-card .ev-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ev-card .ev-when { font-size:13px; font-weight:700; color:var(--pc, var(--brand)); }
+.ev-card .ev-title { font-weight:800; font-size:17px; margin:3px 0 4px; color:var(--ink); }
+.ev-card .ev-meta { font-size:13px; color:var(--sub); display:flex; flex-wrap:wrap; gap:4px 10px; }
+.ev-card .ev-foot { margin-top:8px; display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12.5px; color:var(--sub); }
+.ev-card.past { opacity:.76; }
+
+/* 狀態徽章 */
+.chip { display:inline-block; font-size:12px; font-weight:700; padding:3px 9px; border-radius:999px; background:var(--soft); color:var(--brand); white-space:nowrap; }
+.chip.ok { background:var(--okbg); color:var(--ok); }
+.chip.warn { background:var(--warnbg); color:var(--warn); }
+.chip.gray { background:#EFECE6; color:var(--sub); }
+
+/* 活動詳情頁 */
+.ev-hero { border-radius:18px; overflow:hidden; border:1px solid var(--line); background:var(--paper); margin-bottom:12px; }
+.ev-hero .ev-band { background:var(--brand); color:#fff; padding:16px 18px; }
+.ev-hero .ev-band .tag { font-size:12.5px; opacity:.88; }
+.ev-hero .ev-band h1 { color:#fff; margin:4px 0 6px; font-size:23px; }
+.ev-hero .ev-band .when { font-size:15px; font-weight:700; opacity:.96; }
+.ev-hero .ev-body { padding:14px 16px; }
+.ev-cover { width:100%; aspect-ratio:20/10; object-fit:cover; display:block; background:var(--soft); }
+.info-line { display:flex; align-items:flex-start; gap:10px; padding:7px 0; font-size:14.5px; border-top:1px solid var(--line); }
+.info-line:first-child { border-top:0; padding-top:0; }
+.info-line .ic { flex:none; width:22px; text-align:center; }
+.info-line .val { flex:1; min-width:0; word-break:break-word; }
+.info-acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.note-block { background:var(--bg); border-radius:12px; padding:10px 12px; font-size:14px; white-space:pre-wrap; margin-top:8px; }
+
+/* 回覆區塊 */
+.rsvp-seg { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+.rsvp-seg button { padding:11px 6px; border-radius:12px; border:1.5px solid var(--line); background:var(--paper); font-weight:800; font-size:14.5px; color:var(--ink); }
+.rsvp-seg button.on[data-st="yes"] { background:var(--okbg); border-color:var(--ok); color:var(--ok); }
+.rsvp-seg button.on[data-st="maybe"] { background:var(--warnbg); border-color:var(--warn); color:var(--warn); }
+.rsvp-seg button.on[data-st="no"] { background:#EFECE6; border-color:var(--sub); color:var(--ink); }
+.roster-group { margin-top:10px; }
+.roster-group:first-of-type { margin-top:0; }
+.roster-head { font-weight:800; font-size:14px; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+.roster-item { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:6px 0; border-top:1px solid var(--line); font-size:14.5px; }
+.roster-item:first-of-type { border-top:0; }
+.roster-note { display:block; font-size:12.5px; color:var(--sub); margin-top:2px; }
+
+/* Google 日曆與同步 */
+.gcal-card { border-color:var(--gold); background:linear-gradient(180deg,#FFFBF3,var(--paper)); }
+.gcal-status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-radius:12px; background:var(--bg); font-size:13.5px; margin-bottom:10px; }
+.done-banner { background:var(--okbg); color:var(--ok); border-radius:12px; padding:10px 12px; text-align:center; font-weight:700; margin-top:10px; font-size:14.5px; }
+.info-banner { background:var(--soft); color:var(--brand); border-radius:12px; padding:10px 12px; text-align:center; font-weight:700; margin-top:10px; font-size:14px; }
+.warn-banner { background:var(--warnbg); color:var(--warn); border-radius:12px; padding:10px 12px; font-size:13.5px; margin-top:10px; }
+
+/* 快速建立與多活動預覽清單 */
+.quick { border-color:var(--gold); background:linear-gradient(180deg,#FFF9EE,var(--paper)); }
+.qpick { display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.qimg { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:13px; color:var(--sub); }
+.qimg img { width:56px; height:56px; object-fit:cover; border-radius:10px; border:1px solid var(--line); }
+.qimg button { margin-left:auto; background:none; color:var(--sub); font-size:16px; padding:4px 8px; }
+.draft-card { border:1.5px solid var(--line); border-radius:14px; padding:12px; margin-bottom:10px; background:#fff; }
+.draft-card.checked { border-color:var(--brand); background:var(--paper); }
+.draft-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.draft-head input[type=checkbox] { width:20px; height:20px; accent-color:var(--brand); flex:none; }
+.draft-head b { flex:1; font-size:15px; }
+
+/* 表單元件 */
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chips button { padding:6px 11px; border-radius:999px; background:var(--paper); border:1px solid var(--line); font-size:13px; font-weight:600; }
+.chips button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+.swatch { width:34px; height:34px; border-radius:50%; border:3px solid transparent; padding:0; }
+.swatch.on { border-color:var(--ink); }
+.two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+.two > * { min-width:0; }
+.three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+input[type=date], input[type=time] { min-width:0; padding:10px 8px; font-size:15px; }
+.sticky-go { position:sticky; bottom:0; padding:10px 0 6px; background:linear-gradient(transparent, var(--bg) 32%); }
+.cover-pick { display:flex; gap:12px; align-items:center; }
+.cover-pick img { width:46%; aspect-ratio:20/13; object-fit:cover; border-radius:12px; border:1px solid var(--line); background:var(--soft); }
+.cover-pick > div { flex:1; min-width:0; }
+
+/* 後台管理 */
+.adm-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+.adm-stats div { background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:10px 6px; text-align:center; }
+.adm-stats b { display:block; font-size:21px; color:var(--brand); }
+.adm-stats span { font-size:12px; color:var(--sub); }
+.adm-tools { display:grid; gap:8px; margin-bottom:8px; }
+.adm-all { display:flex; gap:8px; align-items:center; font-size:14px; padding:6px 0; color:var(--sub); }
+.adm-row { display:flex; gap:10px; padding:12px 0 12px 10px; border-top:1px solid var(--line); position:relative; }
+.adm-row::before { content:""; position:absolute; left:0; top:12px; bottom:12px; width:4px; border-radius:2px; background:var(--pc, var(--brand)); }
+.adm-row input[type=checkbox], .adm-all input { width:20px; height:20px; flex:none; margin-top:3px; accent-color:var(--brand); }
+.adm-main { flex:1; min-width:0; }
+.adm-title { background:none; padding:0; font-weight:800; font-size:16px; text-align:left; }
+.adm-meta { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12.5px; color:var(--sub); margin-top:4px; align-items:center; }
+.adm-acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.adm-bar { position:sticky; bottom:10px; z-index:20; display:flex; flex-wrap:wrap; gap:6px; align-items:center; background:var(--ink); color:#fff; border-radius:16px; padding:10px 12px; box-shadow:0 10px 30px -10px rgba(0,0,0,.4); }
+.adm-bar b { margin-right:auto; font-size:14px; }
+.adm-bar button { background:rgba(255,255,255,.14); color:#fff; padding:7px 11px; border-radius:10px; font-size:13px; font-weight:700; }
+.adm-bar button.danger { background:#B03A2E; }
+
+/* 教學、QR、彈窗、提示 */
+.guide-step { display:flex; gap:12px; align-items:flex-start; }
+.guide-num { width:30px; height:30px; border-radius:50%; background:var(--brand); color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; flex:none; margin-top:2px; }
+.qr-box { background:#fff; border-radius:16px; padding:14px; }
+.qr-box .qr svg { width:min(250px,68vw); height:auto; }
+.install-steps { text-align:left; margin:14px auto; max-width:360px; padding-left:22px; line-height:1.8; }
+.empty { text-align:center; padding:26px 12px; }
+.empty .e { font-size:44px; }
+.toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:80; max-width:88vw; text-align:center; }
+.toast.show { opacity:.94; }
+.loading { display:flex; justify-content:center; gap:7px; padding:80px 0; }
+.loading .dot { width:9px; height:9px; border-radius:50%; background:var(--gold); animation:blink 1s infinite ease-in-out; }
+.loading .dot:nth-child(2) { animation-delay:.15s; } .loading .dot:nth-child(3) { animation-delay:.3s; }
+@keyframes blink { 0%,100% { opacity:.25; transform:translateY(0) } 50% { opacity:1; transform:translateY(-4px) } }
+.app-ver { text-align:center; font-size:12px; color:var(--sub); padding:8px 0 26px; }
+.app-ver button { background:none; color:inherit; text-decoration:underline; font-size:12px; padding:0; }
+.modal { position:fixed; inset:0; background:rgba(30,30,40,.45); display:flex; align-items:flex-end; justify-content:center; z-index:60; }
+.modal .panel { background:var(--paper); width:100%; max-width:540px; border-radius:22px 22px 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom)); max-height:86vh; overflow:auto; }
+.modal .panel h2 { font-size:18px; }
+.notice { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:70; display:flex; gap:10px; align-items:center; background:var(--ink); color:#fff; padding:10px 12px 10px 16px; border-radius:16px; box-shadow:0 10px 30px -10px rgba(0,0,0,.45); max-width:92vw; font-size:14px; }
+.notice .mini { background:var(--gold); color:#fff; }
+.nx { background:none; color:inherit; font-size:16px; padding:4px 6px; opacity:.7; }
+.tour { position:fixed; inset:0; z-index:1000; opacity:0; transition:opacity .22s; }
+.tour.on { opacity:1; }
+.tour-catch { position:absolute; inset:0; touch-action:none; }
+.tour-hole { position:absolute; left:0; top:0; border-radius:14px; pointer-events:none; box-shadow:0 0 0 2px #2F3343, 0 0 0 5px #C49356, 0 0 0 200vmax rgba(16,18,28,.72); transition:transform .32s cubic-bezier(.2,.8,.2,1), width .32s cubic-bezier(.2,.8,.2,1), height .32s cubic-bezier(.2,.8,.2,1); }
+.tour-bubble { position:absolute; left:0; top:0; width:min(320px,calc(100vw - 24px)); background:#2F3343; color:#F4EFE6; border:1px solid #C49356; border-radius:16px; padding:14px 16px 12px; box-shadow:0 12px 36px rgba(0,0,0,.35); font-size:15px; line-height:1.6; transition:transform .32s cubic-bezier(.2,.8,.2,1); }
+.tour-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.tour-head h2 { margin:0; font-size:17px; color:#D9A466; }
+.tour-count { flex:none; font-size:12px; font-weight:700; color:#A9A59C; }
+.tour-bubble p { margin:6px 0 12px; }
+.tour-btns { display:flex; align-items:center; gap:6px; }
+.tour-btns button { min-height:40px; padding:0 12px; border-radius:99px; background:transparent; font-size:15px; color:#F4EFE6; }
+.tour-btns .tour-skip { color:#A9A59C; padding-left:4px; margin-right:auto; }
+.tour-btns .tour-next { background:#C49356; color:#2F3343; font-weight:700; padding:0 18px; }
+.tour-btns button:disabled { opacity:.4; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+</style>
+</head>
+<body>
+<main id="app"><div class="loading" role="status"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+/* ============================================================
+   共用：主題色、日期時間、白話文與多活動規則解析、線上會議偵測、
+        Google 地圖／日曆連結、RFC 5545 ICS 產生、LINE Flex 圖卡
+   前端與 Cloudflare Pages Functions（/api、/ics）共用同一份，由 build.sh 合併
+   ============================================================ */
+
+var CAL_LANG = 'zh';
+function calL(zh, en) { return CAL_LANG === 'en' ? en : zh; }
+
+/** 6 色淡雅樸素主題（預設 sky #2B5C8A；配色對齊米白 #FAF6EE、紙白 #FFFDF9、海軍藍 #2F3343、金 #C49356） */
+var CAL_THEMES = {
+  sky:        { zh: '晴空藍',   en: 'Sky blue',   c: '#2B5C8A', soft: '#E6EFF7' },
+  sage:       { zh: '鼠尾草綠', en: 'Sage green', c: '#3A6B5C', soft: '#E7F1ED' },
+  navy:       { zh: '海軍藍',   en: 'Navy',       c: '#2F3343', soft: '#ECEDF1' },
+  ochre:      { zh: '暖砂金',   en: 'Warm ochre', c: '#9A6B22', soft: '#F6EEDD' },
+  terracotta: { zh: '陶土橘',   en: 'Terracotta', c: '#B5563C', soft: '#F6EDE3' },
+  slate:      { zh: '暮光紫',   en: 'Dusk slate', c: '#5E4B7A', soft: '#EFEBF6' },
+};
+var CAL_THEME_KEYS = ['sky', 'sage', 'navy', 'ochre', 'terracotta', 'slate'];
+function calThemeOf(ev) { return CAL_THEMES[ev && ev.theme] || CAL_THEMES.sky; }
+
+var ONLINE_META = {
+  zoom:  { zh: 'Zoom 會議',       en: 'Zoom Meeting',    icon: '📹' },
+  meet:  { zh: 'Google Meet',     en: 'Google Meet',     icon: '🎥' },
+  teams: { zh: 'Microsoft Teams', en: 'Microsoft Teams', icon: '💼' },
+  line:  { zh: 'LINE 會議',       en: 'LINE Meeting',    icon: '💬' },
+  other: { zh: '線上聚會',        en: 'Online Meeting',  icon: '🌐' },
+};
+function onlineLabelOf(type) {
+  var m = ONLINE_META[type];
+  return m ? (CAL_LANG === 'en' ? m.en : m.zh) : '';
+}
+
+/* ---------- 日期與時間（一律以 Asia/Taipei YYYY-MM-DD / HH:MM 處理） ---------- */
+function calPad2(n) { return (n < 10 ? '0' : '') + n; }
+function calD(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return null;
+  var y = +m[1], mo = +m[2], day = +m[3];
+  var d = new Date(Date.UTC(y, mo - 1, day));
+  if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== day) return null;
+  return d;
+}
+function calS(d) { return d.toISOString().slice(0, 10); }
+function calAdd(s, n) { var d = calD(s); if (!d) return ''; d.setUTCDate(d.getUTCDate() + n); return calS(d); }
+function calDiff(a, b) { var da = calD(a), db = calD(b); return da && db ? Math.round((db - da) / 864e5) : 0; }
+function calWd(s) { var d = calD(s); return d ? d.getUTCDay() : 0; }
+function calMd(s) { var d = calD(s); return d ? (d.getUTCMonth() + 1) + '/' + d.getUTCDate() : ''; }
+var CAL_WD = '日一二三四五六', CAL_WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function calWdName(s) { return CAL_LANG === 'en' ? CAL_WD_EN[calWd(s)] : CAL_WD.charAt(calWd(s)); }
+function calDateLabel(s) {
+  if (!calD(s)) return String(s || '');
+  return CAL_LANG === 'en' ? calWdName(s) + ', ' + calMd(s) : calMd(s) + '（' + calWdName(s) + '）';
+}
+function calFullDateLabel(s) {
+  if (!calD(s)) return String(s || '');
+  var y = s.slice(0, 4);
+  return CAL_LANG === 'en' ? calWdName(s) + ', ' + y + '/' + calMd(s) : y + '/' + calMd(s) + '（' + calWdName(s) + '）';
+}
+function calTaipeiToday() { return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); }
+function calValidTime(s) {
+  var m = /^(\d{2}):(\d{2})$/.exec(String(s || ''));
+  return !!(m && +m[1] >= 0 && +m[1] <= 23 && +m[2] >= 0 && +m[2] <= 59);
+}
+function calAddMinutes(dateStr, timeStr, minutes) {
+  var d = calD(dateStr);
+  if (!d || !calValidTime(timeStr)) return { date: dateStr, time: timeStr };
+  var total = (+timeStr.slice(0, 2)) * 60 + (+timeStr.slice(3, 5)) + (minutes || 0);
+  var dayShift = Math.floor(total / 1440);
+  var rem = ((total % 1440) + 1440) % 1440;
+  return { date: calAdd(dateStr, dayShift), time: calPad2(Math.floor(rem / 60)) + ':' + calPad2(rem % 60) };
+}
+function calTimeRangeLabel(ev) {
+  if (!ev) return '';
+  if (ev.allDay || ev.all_day) return calL('全天', 'All day');
+  var st = ev.startTime != null ? ev.startTime : (ev.start_time || '');
+  var et = ev.endTime != null ? ev.endTime : (ev.end_time || '');
+  if (!st) return calL('時間未定', 'Time TBD');
+  return et ? st + '–' + et : st;
+}
+function calWhenLabel(ev) {
+  if (!ev || !ev.date) return '';
+  var ed = ev.endDate != null ? ev.endDate : (ev.end_date || '');
+  var ds = ed && ed > ev.date ? calDateLabel(ev.date) + ' – ' + calDateLabel(ed) : calDateLabel(ev.date);
+  var ts = calTimeRangeLabel(ev);
+  return ts ? ds + ' ' + ts : ds;
+}
+
+/* ---------- 中文數字 ---------- */
+var CAL_CN_NUM = { '零': 0, '〇': 0, '一': 1, '二': 2, '兩': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+function calCnToNum(s) {
+  s = String(s || '').trim();
+  if (/^\d+$/.test(s)) return +s;
+  var n = 0, cur = 0, any = false;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s.charAt(i);
+    if (ch in CAL_CN_NUM) { cur = CAL_CN_NUM[ch]; any = true; }
+    else if (ch === '十') { n += (cur || 1) * 10; cur = 0; any = true; }
+    else if (ch === '百') { n += (cur || 1) * 100; cur = 0; any = true; }
+    else return NaN;
+  }
+  return any ? n + cur : NaN;
+}
+
+/* ---------- 網址：Google 地圖與線上會議判斷 ---------- */
+function buildGoogleMapsUrl(location) {
+  var loc = String(location || '').trim();
+  if (!loc || /^(線上|線上聚會|線上會議|online|zoom|google meet|teams|line\s*會議?)$/i.test(loc)) return '';
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(loc);
+}
+function isMapUrl(url) {
+  var u = String(url || '').toLowerCase();
+  return /^https?:\/\/(?:www\.|maps\.)?(?:google\.com(?:\.[a-z]{2})?\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.apple\.com)/.test(u);
+}
+/** 偵測線上聚會連結與平台種類（Zoom / Google Meet / Microsoft Teams / LINE 會議 / other） */
+function detectOnlineMeeting(text) {
+  var s = String(text || '');
+  var re = /https?:\/\/[^\s<>"'）】」』》,，。；;]+/gi, m, firstOther = '';
+  while ((m = re.exec(s))) {
+    var u = m[0].replace(/[.,;:!?。，；：！？]+$/, '');
+    if (isMapUrl(u)) continue;
+    var low = u.toLowerCase();
+    if (/^https?:\/\/(?:[a-z0-9-]+\.)?zoom\.(?:us|com)\//.test(low)) return { url: u, type: 'zoom', label: onlineLabelOf('zoom') };
+    if (/^https?:\/\/meet\.google\.com\//.test(low)) return { url: u, type: 'meet', label: onlineLabelOf('meet') };
+    if (/^https?:\/\/teams\.(?:microsoft|live)\.com\//.test(low)) return { url: u, type: 'teams', label: onlineLabelOf('teams') };
+    if (/^https?:\/\/(?:line\.me\/r\/(?:meeting|call)|meet\.line\.me|line\.me\/ti\/g2\/)/.test(low)) return { url: u, type: 'line', label: onlineLabelOf('line') };
+    if (/^https?:\/\/(?:[a-z0-9-]+\.)?(?:webex\.com|meet\.jit\.si|voovmeeting\.com|meeting\.tencent\.com|gather\.town|discord\.gg)\//.test(low)) {
+      return { url: u, type: 'other', label: onlineLabelOf('other') };
+    }
+    if (!firstOther && /(?:線上|會議|視訊|直播|meeting|join|call)/i.test(s)) firstOther = u;
+  }
+  if (firstOther) return { url: firstOther, type: 'other', label: onlineLabelOf('other') };
+  return { url: '', type: '', label: '' };
+}
+
+/* ---------- 白話文字規則解析（日期、時間、地點、對象、主辦、線上連結） ---------- */
+var CAL_WD_MAP = { '日': 0, '天': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 };
+var CAL_EN_WD_MAP = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
+
+/** 依週一為一週開始（ISO / 台灣習慣）算「本週X / 下週X / 下下週X / 週X」 */
+function resolveWeekday(today, prefix, wdNum) {
+  var todayWd = calWd(today);
+  var todayIso = (todayWd + 6) % 7; // 週一=0 .. 週日=6
+  var targetIso = (wdNum + 6) % 7;
+  var thisMon = calAdd(today, -todayIso);
+  if (prefix === '下下') return calAdd(thisMon, 14 + targetIso);
+  if (prefix === '下') return calAdd(thisMon, 7 + targetIso);
+  if (prefix === '本' || prefix === '這') return calAdd(thisMon, targetIso);
+  // 單純寫「週六」「主日」：找今天（含）起最近的那一天
+  var diff = (wdNum - todayWd + 7) % 7;
+  return calAdd(today, diff);
+}
+
+/** 從一段文字解析日期（支援相對日期、週幾、下週X、X月X日、X/X、跨日範圍），並回傳移除日期後的文字與附帶時段提示 */
+function extractDateInfo(text, today) {
+  today = calD(today) ? today : calTaipeiToday();
+  var s = String(text || ''), date = '', endDate = '', periodHint = '', matched = '';
+  var y0 = +today.slice(0, 4);
+
+  function normExplicit(yStr, moVal, dVal, prevDate) {
+    var mo = typeof moVal === 'number' ? moVal : calCnToNum(moVal);
+    var day = typeof dVal === 'number' ? dVal : calCnToNum(dVal);
+    if (!(mo >= 1 && mo <= 12 && day >= 1 && day <= 31)) return '';
+    var y = yStr ? +yStr : y0;
+    var candidate = y + '-' + calPad2(mo) + '-' + calPad2(day);
+    if (!calD(candidate)) return '';
+    if (!yStr) {
+      if (prevDate && candidate < prevDate) {
+        var nextY = (y + 1) + candidate.slice(4);
+        if (calD(nextY)) candidate = nextY;
+      } else if (!prevDate && calDiff(today, candidate) < -150) {
+        var nextY2 = (y + 1) + candidate.slice(4);
+        if (calD(nextY2)) candidate = nextY2;
+      }
+    }
+    return candidate;
+  }
+
+  // 1. 明確日期範圍或單日：2026/12/26-12/28、12月26日至28日、12/26、十二月二十六日
+  var numPat = '(\\d{1,2}|[一二三四五六七八九十兩]{1,3})';
+  var reExp = new RegExp(
+    '(?:(\\d{4})\\s*[\\/\\.年-]\\s*)?' + numPat + '\\s*([\\/\\.月])\\s*' + numPat + '\\s*(?:日|號)?' +
+    '(?:\\s*[（(][日一二三四五六天主][）)])?' +
+    '(?:\\s*[-–—~～至到]\\s*(?:(\\d{4})\\s*[\\/\\.年-]\\s*)?(?:' + numPat + '\\s*[\\/\\.月]\\s*)?' + numPat + '\\s*(?:日|號)?(?:\\s*[（(][日一二三四五六天主][）)])?)?',
+    'g'
+  );
+  var m;
+  while ((m = reExp.exec(s))) {
+    // 避免把小數（例如 3.5）或非日期（中文數字接斜線）當成日期
+    if (m[3] === '.' && !m[1] && !/[日號]/.test(m[0])) continue;
+    if ((m[3] === '/' || m[3] === '.') && (!/^\d+$/.test(m[2]) || !/^\d+$/.test(m[4]))) continue;
+    var d1 = normExplicit(m[1], m[2], m[4], '');
+    if (!d1) continue;
+    date = d1;
+    matched = m[0];
+    if (m[7]) {
+      var d2 = normExplicit(m[5] || m[1], m[6] || m[2], m[7], d1);
+      if (d2 && d2 >= d1) endDate = d2;
+    }
+    s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
+    break;
+  }
+
+  // 2. 相對日期：大後天／後天／明天／今天／今晚／明早...
+  if (!date) {
+    var relRe = /(大後天|後天|後日|後晚|明天|明日|明晚|明早|今天|今日|今晚|今早)/;
+    var rm = relRe.exec(s);
+    if (rm) {
+      var w = rm[1];
+      if (w === '大後天') date = calAdd(today, 3);
+      else if (w.indexOf('後') === 0) date = calAdd(today, 2);
+      else if (w.indexOf('明') === 0) date = calAdd(today, 1);
+      else date = today;
+      if (/晚$/.test(w)) periodHint = '晚上';
+      else if (/早$/.test(w)) periodHint = '早上';
+      matched = rm[0];
+      s = s.slice(0, rm.index) + ' ' + s.slice(rm.index + rm[0].length);
+    }
+  }
+
+  // 3. 週幾／下週X／本週X／主日
+  if (!date) {
+    var wdRe = /(下下|下|本|這)?(?:個)?(?:(?:週|周|星期|禮拜)([一二三四五六日天])|(主日))/;
+    var wm = wdRe.exec(s);
+    if (wm) {
+      var pref = wm[1] || '';
+      var wdNum = wm[3] ? 0 : CAL_WD_MAP[wm[2]];
+      date = resolveWeekday(today, pref, wdNum);
+      matched = wm[0];
+      s = s.slice(0, wm.index) + ' ' + s.slice(wm.index + wm[0].length);
+    }
+  }
+
+  // 4. 英文相對日期
+  if (!date) {
+    var enRel = /\b(today|tomorrow|(next|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun))\b/i.exec(s);
+    if (enRel) {
+      var low = enRel[1].toLowerCase();
+      if (low === 'today') date = today;
+      else if (low === 'tomorrow') date = calAdd(today, 1);
+      else {
+        var ep = enRel[2] ? (enRel[2].toLowerCase() === 'next' ? '下' : '本') : '';
+        date = resolveWeekday(today, ep, CAL_EN_WD_MAP[enRel[3].toLowerCase()]);
+      }
+      matched = enRel[0];
+      s = s.slice(0, enRel.index) + ' ' + s.slice(enRel.index + enRel[0].length);
+    }
+  }
+
+  return { date: date, endDate: endDate, periodHint: periodHint, matched: matched, rest: s };
+}
+
+function applyPeriodHour(hour, period, ampm) {
+  if (isNaN(hour) || hour < 0 || hour > 24) return NaN;
+  if (ampm) {
+    var ap = ampm.toLowerCase();
+    if (ap === 'pm' && hour < 12) return hour + 12;
+    if (ap === 'am' && hour === 12) return 0;
+    return hour;
+  }
+  if (!period) return hour === 24 ? 0 : hour;
+  if (/晚上|晚間|傍晚|今晚|明晚|後晚|夜裡/.test(period)) {
+    if (hour >= 1 && hour <= 11) return hour + 12;
+    if (hour === 12) return 0;
+    return hour;
+  }
+  if (/下午|午後/.test(period)) {
+    if (hour >= 1 && hour <= 11) return hour + 12;
+    return hour;
+  }
+  if (/中午/.test(period)) {
+    if (hour >= 1 && hour <= 5) return hour + 12;
+    return hour;
+  }
+  if (/早上|上午|清晨|今早|明早/.test(period)) {
+    if (hour === 12) return 0;
+    return hour;
+  }
+  return hour;
+}
+
+function parseMinuteToken(minToken) {
+  if (!minToken) return 0;
+  var t = String(minToken).replace(/分$/, '').trim();
+  if (!t) return 0;
+  if (t === '半') return 30;
+  if (t === '一刻') return 15;
+  if (t === '三刻') return 45;
+  var n = calCnToNum(t);
+  return n >= 0 && n <= 59 ? n : NaN;
+}
+
+/** 從文字解析時間（全天／19:30／晚上7點半／下午三點／時間區間） */
+function extractTimeInfo(text, periodHint) {
+  var s = String(text || ''), allDay = false, startTime = '', endTime = '';
+
+  // 1. 全天
+  var allRe = /(全天候|全天|整天|\ball[- ]?day\b)/i;
+  var am = allRe.exec(s);
+  if (am) {
+    allDay = true;
+    s = s.slice(0, am.index) + ' ' + s.slice(am.index + am[0].length);
+    return { allDay: true, startTime: '', endTime: '', rest: s };
+  }
+
+  // 2. 單一時間或時間區間
+  var pGrp = '(清晨|早上|上午|中午|下午|午後|傍晚|晚上|晚間|夜裡)';
+  var hGrp = '(\\d{1,2}|[一二三四五六七八九十兩]{1,3})';
+  var mGrp = '(?:[:：]\\s*(\\d{2})|[點時]\\s*(半|一刻|三刻|\\d{1,2}分?|[一二三四五六七八九十兩]{1,3}分?)?)(?:\\s*(am|pm))?';
+  var mGrpOpt = '(?:[:：]\\s*(\\d{2})|[點時]\\s*(半|一刻|三刻|\\d{1,2}分?|[一二三四五六七八九十兩]{1,3}分?)?|\\s*(am|pm))';
+  // 先比對明確有冒號／點／時／am／pm 的起訖時間
+  var timeUnit = '(?:' + pGrp + '\\s*)?' + hGrp + '\\s*' + mGrpOpt + '(?:\\s*(am|pm))?';
+  var rangeRe = new RegExp(timeUnit + '(?:\\s*[-–—~～至到]\\s*' + timeUnit + ')?', 'i');
+
+  var tm = rangeRe.exec(s);
+  if (tm) {
+    var p1 = tm[1] || periodHint || '';
+    var h1Raw = calCnToNum(tm[2]);
+    var m1 = tm[3] != null ? +tm[3] : (tm[4] != null ? parseMinuteToken(tm[4]) : 0);
+    var ap1 = tm[5] || tm[6] || '';
+    var h1 = applyPeriodHour(h1Raw, p1, ap1);
+    if (!isNaN(h1) && h1 >= 0 && h1 <= 23 && !isNaN(m1) && m1 >= 0 && m1 <= 59) {
+      startTime = calPad2(h1) + ':' + calPad2(m1);
+      if (tm[8]) {
+        var p2 = tm[7] || p1;
+        var h2Raw = calCnToNum(tm[8]);
+        var m2 = tm[9] != null ? +tm[9] : (tm[10] != null ? parseMinuteToken(tm[10]) : 0);
+        var ap2 = tm[11] || tm[12] || ap1;
+        // 若開始時間已是下午/晚上（>=12），結束時間寫 9 點（沒寫時段）自動繼承下午/晚上
+        if (!tm[7] && !tm[11] && !tm[12] && h1 >= 12 && h2Raw >= 1 && h2Raw <= 11) p2 = '晚上';
+        var h2 = applyPeriodHour(h2Raw, p2, ap2);
+        if (!isNaN(h2) && h2 >= 0 && h2 <= 23 && !isNaN(m2) && m2 >= 0 && m2 <= 59) {
+          endTime = calPad2(h2) + ':' + calPad2(m2);
+        }
+      }
+      s = s.slice(0, tm.index) + ' ' + s.slice(tm.index + tm[0].length);
+    }
+  }
+  // 清理殘留的孤立時段詞（若已辨識時間或前面是「今晚」）
+  return { allDay: allDay, startTime: startTime, endTime: endTime, rest: s };
+}
+
+/** 拆出「在會所三樓愛筵」→ { location: '會所三樓', tail: '愛筵' } */
+function splitLocationPhrase(phrase) {
+  phrase = String(phrase || '').trim();
+  if (!phrase) return { location: '', tail: '' };
+  // 常見地點結尾詞（越具體放前面）
+  var placeRe = /^(.{1,24}?(?:會所[一二三四五六七八九十\d]*樓?|[一二三四五六七八九十\d]+樓|[0-9]+F|地下室|B[1-9]|弟兄之家|姊妹之家|會議室|活動中心|教會中心|咖啡廳|咖啡館|餐廳|公園|中心|禮堂|會場|園區|球場|廣場|校區|教室|分館|車站|捷運站|大廳|館|廳|室|家))(.{1,24})$/;
+  var pm = placeRe.exec(phrase);
+  if (pm) {
+    var loc = pm[1].trim(), tail = pm[2].trim();
+    // 若後半段只是地址補充（例如「三樓301室」「A區」）就不切開
+    if (tail && !/^(?:[一二三四五六七八九十\d]+[樓室廳號巷弄段]|B\d|[A-Z]\d?區?|[東西南北]側|前|旁|門口)$/.test(tail)) {
+      return { location: loc, tail: tail };
+    }
+  }
+  return { location: phrase, tail: '' };
+}
+
+/** 清理 LINE 聊天紀錄的匯出前綴（不誤傷一般活動時間） */
+function stripChatMeta(text) {
+  var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  var out = [];
+  for (var i = 0; i < lines.length; i++) {
+    var ln = lines[i];
+    // LINE 匯出日期分隔列：2026/12/20（日） 或 2026.12.20 Sunday
+    if (/^\s*\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}\s*[（(]?(?:[日一二三四五六天]|Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*[）)]?\s*$/i.test(ln)) continue;
+    // LINE 匯出 Tab 格式：下午2:30\t王弟兄\t內容 或 14:30\t王弟兄\t內容
+    ln = ln.replace(/^\s*(?:上午|下午)?\d{1,2}:\d{2}\t[^\t]{1,30}\t/, '');
+    // 方括號聊天格式：[14:30] 王小明: 內容
+    ln = ln.replace(/^\s*\[\d{1,2}:\d{2}\]\s*[^:：\n]{1,24}[：:]\s*/, '');
+    out.push(ln);
+  }
+  return out.join('\n').trim();
+}
+
+/**
+ * 解析單一活動的白話文／結構化文字，回傳活動草稿物件
+ * 時區基準：Asia/Taipei
+ */
+function parseEventText(rawText, today) {
+  today = calD(today) ? today : calTaipeiToday();
+  var text = stripChatMeta(rawText);
+  var ev = {
+    title: '', date: '', endDate: '', startTime: '', endTime: '', allDay: false,
+    location: '', mapUrl: '', onlineUrl: '', onlineType: '',
+    audience: '', organizer: '', note: '', tag: ''
+  };
+  if (!text) return ev;
+
+  // 1. 抽出網址（地圖與線上會議）
+  var urls = text.match(/https?:\/\/[^\s<>"'）】」』》,，。；;]+/gi) || [];
+  var online = detectOnlineMeeting(text);
+  if (online.url) { ev.onlineUrl = online.url; ev.onlineType = online.type; }
+  for (var ui = 0; ui < urls.length; ui++) {
+    var u = urls[ui].replace(/[.,;:!?。，；：！？]+$/, '');
+    if (isMapUrl(u) && !ev.mapUrl) ev.mapUrl = u;
+  }
+  var work = text.replace(/https?:\/\/[^\s<>"'）】」』》,，。；;]+/gi, ' ');
+
+  // 2. 抽出明確標記欄位（多行「地點：...」「對象：...」「主辦：...」「備註：...」）
+  var lines = work.split('\n'), freeLines = [];
+  var labelRe = /^\s*(?:[-•●▪*]\s*)?(標題|活動名稱|活動|主題|日期|時間|地點|場地|地址|邀請對象|參加對象|對象|主辦人|主辦單位|主辦|聯絡人|負責人|備註|說明|注意事項|群組|分類|標籤)\s*[：:]\s*(.+)$/;
+  for (var li = 0; li < lines.length; li++) {
+    var ln = lines[li].trim();
+    if (!ln) continue;
+    var lm = labelRe.exec(ln);
+    if (lm) {
+      var k = lm[1], val = lm[2].trim();
+      if (/^(標題|活動名稱|活動|主題)$/.test(k) && !ev.title) ev.title = val;
+      else if (/^(日期|時間)$/.test(k)) freeLines.push(val);
+      else if (/^(地點|場地|地址)$/.test(k) && !ev.location) ev.location = val;
+      else if (/^(邀請對象|參加對象|對象)$/.test(k) && !ev.audience) ev.audience = val;
+      else if (/^(主辦人|主辦單位|主辦|聯絡人|負責人)$/.test(k) && !ev.organizer) ev.organizer = val;
+      else if (/^(備註|說明|注意事項)$/.test(k)) ev.note = ev.note ? ev.note + '\n' + val : val;
+      else if (/^(群組|分類|標籤)$/.test(k) && !ev.tag) ev.tag = val;
+    } else {
+      freeLines.push(ln);
+    }
+  }
+  var body = freeLines.join(' ').replace(/\s+/g, ' ').trim();
+
+  // 3. 日期與時間
+  var di = extractDateInfo(body, today);
+  if (di.date) ev.date = di.date;
+  if (di.endDate) ev.endDate = di.endDate;
+  var ti = extractTimeInfo(di.rest, di.periodHint);
+  ev.allDay = ti.allDay;
+  if (ti.startTime) ev.startTime = ti.startTime;
+  if (ti.endTime) ev.endTime = ti.endTime;
+  var rem = ti.rest;
+
+  // 4. 行內「邀／邀請...」→ 對象
+  if (!ev.audience) {
+    var audRe = /(?:^|[，,。；;\s])邀(?:請)?([^，,。；;！!\n]{2,30})/;
+    var am = audRe.exec(rem);
+    if (am) {
+      ev.audience = am[1].replace(/(?:參加|一起|一同|來|出席)$/, '').trim();
+      rem = (rem.slice(0, am.index) + ' ' + rem.slice(am.index + am[0].length)).trim();
+    }
+  }
+
+  // 5. 行內「主辦：...」「聯絡：...」
+  if (!ev.organizer) {
+    var orgRe = /(?:^|[，,。；;\s])(?:主辦(?:人|單位)?|聯絡人|負責(?:人)?)[：:\s]([^，,。；;！!\n]{1,20})/;
+    var om = orgRe.exec(rem);
+    if (om) {
+      ev.organizer = om[1].trim();
+      rem = (rem.slice(0, om.index) + ' ' + rem.slice(om.index + om[0].length)).trim();
+    }
+  }
+
+  // 6. 行內「在／於 <地點>」
+  if (!ev.location) {
+    var locRe = /(?:^|[，,。；;\s])[在於]([^，,。；;！!\n]{2,40})/;
+    var locm = locRe.exec(rem);
+    if (locm) {
+      var sp = splitLocationPhrase(locm[1]);
+      ev.location = sp.location;
+      rem = (rem.slice(0, locm.index) + ' ' + (sp.tail || '') + ' ' + rem.slice(locm.index + locm[0].length)).trim();
+    }
+  }
+
+  // 7. 剩餘文字組合成標題
+  var cleaned = rem
+    .replace(/(?:^|\s)(?:清晨|早上|上午|中午|下午|午後|傍晚|晚上|晚間|舉行|舉辦|開始)(?=\s|$)/g, ' ')
+    .replace(/^[\s，,。；;：:！!、\-–—]+|[\s，,。；;：:！!、\-–—]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!ev.title && cleaned) {
+    var segs = cleaned.split(/[，,。；;！!]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    ev.title = (segs[0] || cleaned).slice(0, 60);
+    if (segs.length > 1) {
+      var extraNote = segs.slice(1).join('，');
+      if (extraNote) ev.note = ev.note ? ev.note + '\n' + extraNote : extraNote;
+    }
+  } else if (ev.title && cleaned && cleaned !== ev.title && !ev.note) {
+    // 已有明確標題時，殘留有意義的補充文字放到備註
+    if (cleaned.length >= 4 && ev.title.indexOf(cleaned) < 0) ev.note = cleaned.slice(0, 300);
+  }
+
+  // 8. 沒地圖連結但有實體地點 → 自動產生 Google 地圖連結
+  if (!ev.mapUrl && ev.location) ev.mapUrl = buildGoogleMapsUrl(ev.location);
+
+  // 長度保護
+  ev.title = ev.title.slice(0, 80);
+  ev.location = ev.location.slice(0, 120);
+  ev.audience = ev.audience.slice(0, 80);
+  ev.organizer = ev.organizer.slice(0, 60);
+  ev.note = ev.note.slice(0, 500);
+  ev.tag = ev.tag.slice(0, 40);
+  return ev;
+}
+
+function hasDateSignal(line, today) {
+  return !!extractDateInfo(line, today).date;
+}
+
+var FIELD_LINE_RE = /^\s*(?:[-•●▪*]\s*)?(?:標題|活動名稱|活動|主題|日期|時間|地點|場地|地址|邀請對象|參加對象|對象|主辦人|主辦單位|主辦|聯絡人|負責人|備註|說明|注意事項|群組|分類|標籤|線上連結|會議連結|連結)\s*[：:]/;
+
+/**
+ * 支援一段文字拆成多個活動，回傳活動陣列
+ */
+function parseMultipleEvents(rawText, today) {
+  today = calD(today) ? today : calTaipeiToday();
+  var text = stripChatMeta(rawText);
+  if (!text) return [];
+
+  // 1. 空白行分段：若 >= 2 段各有日期或明確活動訊號，視為多個活動
+  var blocks = text.split(/\n\s*\n+/).map(function (b) { return b.trim(); }).filter(Boolean);
+  if (blocks.length >= 2) {
+    var datedBlocks = blocks.filter(function (b) {
+      return hasDateSignal(b, today) || /(?:標題|活動名稱|活動|主題)\s*[：:]/.test(b);
+    });
+    if (datedBlocks.length >= 2) {
+      return blocks.map(function (b) { return parseEventText(b, today); }).filter(function (e) { return e.title || e.date || e.location || e.onlineUrl; });
+    }
+  }
+
+  // 2. 編號或項目符號清單（1. / 1、 / (1) / ① / - / •），且不把「- 地點：...」當新活動
+  var lines = text.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  var itemStartRe = /^(?:(?:\d{1,2}\s*[.、)）])|(?:[（(]\d{1,2}[）)])|[①②③④⑤⑥⑦⑧⑨⑩]|(?:[-•●▪*]\s+))/;
+  var groups = [], cur = [];
+  for (var i = 0; i < lines.length; i++) {
+    var ln = lines[i];
+    if (itemStartRe.test(ln) && !FIELD_LINE_RE.test(ln)) {
+      if (cur.length) groups.push(cur.join('\n'));
+      cur = [ln.replace(itemStartRe, '').trim()];
+    } else {
+      cur.push(ln);
+    }
+  }
+  if (cur.length) groups.push(cur.join('\n'));
+  if (groups.length >= 2) {
+    var withSignal = groups.filter(function (g) { return hasDateSignal(g, today) || extractTimeInfo(g, '').startTime; });
+    if (withSignal.length >= 2) {
+      return groups.map(function (g) { return parseEventText(g, today); }).filter(function (e) { return e.title || e.date || e.location || e.onlineUrl; });
+    }
+  }
+
+  // 3. 逐行：若多行各自帶有日期（非欄位標籤行），依日期行切分
+  var dateGroups = [], curD = [];
+  for (var j = 0; j < lines.length; j++) {
+    var l2 = lines[j];
+    if (!FIELD_LINE_RE.test(l2) && hasDateSignal(l2, today)) {
+      if (curD.length) dateGroups.push(curD.join('\n'));
+      curD = [l2];
+    } else {
+      curD.push(l2);
+    }
+  }
+  if (curD.length) dateGroups.push(curD.join('\n'));
+  if (dateGroups.length >= 2) {
+    return dateGroups.map(function (g) { return parseEventText(g, today); }).filter(function (e) { return e.title || e.date || e.location || e.onlineUrl; });
+  }
+
+  // 4. 單一活動
+  var one = parseEventText(text, today);
+  return (one.title || one.date || one.location || one.onlineUrl) ? [one] : [];
+}
+
+/* ---------- 活動起訖計算（供 Google 日曆與 ICS 共用） ---------- */
+function eventBounds(ev) {
+  var date = calD(ev && ev.date) ? ev.date : calTaipeiToday();
+  var endDate = ev && (ev.endDate || ev.end_date) || '';
+  if (!calD(endDate) || endDate < date) endDate = date;
+  var allDay = !!(ev && (ev.allDay || ev.all_day));
+  var st = (ev && (ev.startTime != null ? ev.startTime : ev.start_time)) || '';
+  var et = (ev && (ev.endTime != null ? ev.endTime : ev.end_time)) || '';
+  if (allDay || !calValidTime(st)) {
+    return { allDay: true, startDate: date, endDateExclusive: calAdd(endDate, 1), startTime: '', endTime: '' };
+  }
+  var eDate = endDate, eTime = et;
+  if (!calValidTime(eTime)) {
+    var plus = calAddMinutes(date, st, 120);
+    eDate = plus.date;
+    eTime = plus.time;
+  } else if (eDate === date && eTime <= st) {
+    eDate = calAdd(date, 1);
+  }
+  return { allDay: false, startDate: date, endDate: eDate, startTime: st, endTime: eTime };
+}
+
+function eventDetailsText(ev, linkUrl) {
+  var lines = [];
+  if (ev.audience) lines.push(calL('對象：', 'For: ') + ev.audience);
+  if (ev.organizer) lines.push(calL('主辦：', 'Host: ') + ev.organizer);
+  var onlineUrl = ev.onlineUrl || ev.online_url || '';
+  var onlineType = ev.onlineType || ev.online_type || '';
+  if (onlineUrl) lines.push((onlineLabelOf(onlineType) || calL('線上連結', 'Online')) + '：' + onlineUrl);
+  var mapUrl = ev.mapUrl || ev.map_url || '';
+  if (mapUrl) lines.push(calL('地圖：', 'Map: ') + mapUrl);
+  if (ev.note) lines.push(ev.note);
+  if (linkUrl) lines.push(calL('活動詳情：', 'Details: ') + linkUrl);
+  return lines.join('\n');
+}
+
+/* ---------- 免授權備案 1：Google 日曆快速新增連結 ---------- */
+function buildGoogleCalendarTemplateUrl(ev, linkUrl) {
+  var b = eventBounds(ev);
+  var dates;
+  if (b.allDay) {
+    dates = b.startDate.replace(/-/g, '') + '/' + b.endDateExclusive.replace(/-/g, '');
+  } else {
+    dates = b.startDate.replace(/-/g, '') + 'T' + b.startTime.replace(':', '') + '00/' +
+      b.endDate.replace(/-/g, '') + 'T' + b.endTime.replace(':', '') + '00';
+  }
+  var params = [
+    'action=TEMPLATE',
+    'text=' + encodeURIComponent((ev && ev.title) || calL('活動', 'Event')),
+    'dates=' + encodeURIComponent(dates),
+    'ctz=Asia/Taipei'
+  ];
+  var details = eventDetailsText(ev || {}, linkUrl);
+  if (details) params.push('details=' + encodeURIComponent(details));
+  var loc = (ev && ev.location) || (ev && (ev.onlineUrl || ev.online_url)) || '';
+  if (loc) params.push('location=' + encodeURIComponent(loc));
+  return 'https://calendar.google.com/calendar/render?' + params.join('&');
+}
+
+/* ---------- Google Calendar API 事件物件（GSI 寫入用） ---------- */
+function buildGoogleCalendarEventBody(ev, linkUrl) {
+  var b = eventBounds(ev);
+  var body = {
+    summary: (ev && ev.title) || calL('活動', 'Event'),
+    description: eventDetailsText(ev || {}, linkUrl),
+    location: (ev && ev.location) || (ev && (ev.onlineUrl || ev.online_url)) || ''
+  };
+  if (b.allDay) {
+    body.start = { date: b.startDate };
+    body.end = { date: b.endDateExclusive };
+  } else {
+    body.start = { dateTime: b.startDate + 'T' + b.startTime + ':00+08:00', timeZone: 'Asia/Taipei' };
+    body.end = { dateTime: b.endDate + 'T' + b.endTime + ':00+08:00', timeZone: 'Asia/Taipei' };
+  }
+  return body;
+}
+
+/* ---------- 免授權備案 2：標準 RFC 5545 VCALENDAR (.ics) ---------- */
+function escapeIcsText(s) {
+  return String(s == null ? '' : s)
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function utf8CharBytes(cp) {
+  return cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+}
+
+/** RFC 5545 §3.1 折行：每行不超過 75 UTF-8 octets，不切斷多位元組字元 */
+function foldIcsLine(line) {
+  var s = String(line || ''), out = [], cur = '', bytes = 0, limit = 75;
+  for (var i = 0; i < s.length; i++) {
+    var cp = s.codePointAt(i);
+    var ch = cp > 0xffff ? s.slice(i, i + 2) : s.charAt(i);
+    if (cp > 0xffff) i++;
+    var b = utf8CharBytes(cp);
+    if (bytes + b > limit && cur) {
+      out.push(cur);
+      cur = ' ' + ch;
+      bytes = 1 + b;
+    } else {
+      cur += ch;
+      bytes += b;
+    }
+  }
+  if (cur || !out.length) out.push(cur);
+  return out.join('\r\n');
+}
+
+function buildIcs(ev, opts) {
+  opts = opts || {};
+  var b = eventBounds(ev);
+  var nowUtc = (opts.now instanceof Date ? opts.now : new Date()).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  var uid = ((ev && ev.id) || 'event') + '@line-calendar.pages.dev';
+  var linkUrl = opts.url || '';
+  var desc = eventDetailsText(ev || {}, linkUrl);
+  var loc = (ev && ev.location) || (ev && (ev.onlineUrl || ev.online_url)) || '';
+
+  var lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//LINE Calendar Platform//ZH-TW//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-TIMEZONE:Asia/Taipei',
+    'BEGIN:VTIMEZONE',
+    'TZID:Asia/Taipei',
+    'X-LIC-LOCATION:Asia/Taipei',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0800',
+    'TZOFFSETTO:+0800',
+    'TZNAME:CST',
+    'DTSTART:19700101T000000',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    'UID:' + escapeIcsText(uid),
+    'DTSTAMP:' + nowUtc
+  ];
+
+  if (b.allDay) {
+    lines.push('DTSTART;VALUE=DATE:' + b.startDate.replace(/-/g, ''));
+    lines.push('DTEND;VALUE=DATE:' + b.endDateExclusive.replace(/-/g, ''));
+  } else {
+    lines.push('DTSTART;TZID=Asia/Taipei:' + b.startDate.replace(/-/g, '') + 'T' + b.startTime.replace(':', '') + '00');
+    lines.push('DTEND;TZID=Asia/Taipei:' + b.endDate.replace(/-/g, '') + 'T' + b.endTime.replace(':', '') + '00');
+  }
+
+  lines.push('SUMMARY:' + escapeIcsText((ev && ev.title) || '活動'));
+  if (loc) lines.push('LOCATION:' + escapeIcsText(loc));
+  if (desc) lines.push('DESCRIPTION:' + escapeIcsText(desc));
+  if (linkUrl) lines.push('URL:' + linkUrl);
+  lines.push('END:VEVENT', 'END:VCALENDAR');
+
+  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+}
+
+/* ---------- 回覆名單統計 ---------- */
+function summarizeRsvps(rsvps) {
+  var list = Array.isArray(rsvps) ? rsvps : [];
+  var yes = [], maybe = [], no = [], yesHeads = 0, maybeHeads = 0;
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i], g = Math.max(0, parseInt(r.guests, 10) || 0);
+    if (r.status === 'yes') { yes.push(r); yesHeads += 1 + g; }
+    else if (r.status === 'maybe') { maybe.push(r); maybeHeads += 1 + g; }
+    else if (r.status === 'no') { no.push(r); }
+  }
+  return { yes: yes, maybe: maybe, no: no, yesCount: yes.length, yesHeads: yesHeads, maybeCount: maybe.length, maybeHeads: maybeHeads, noCount: no.length, total: list.length };
+}
+
+/* ---------- LINE Flex Message 圖卡（邀請卡、名單卡、提醒卡） ---------- */
+function flexTx(text, o) {
+  var x = { type: 'text', text: String(text == null ? '' : text), wrap: true };
+  for (var k in o || {}) x[k] = o[k];
+  return x;
+}
+function flexLiffUri(evId, opts, extra) {
+  var lid = (opts && opts.liffId) || (typeof LIFF_ID !== 'undefined' ? LIFF_ID : 'LIFF_ID');
+  return 'https://liff.line.me/' + lid + '?e=' + encodeURIComponent(evId) + (extra || '');
+}
+function flexForwardButton(ev, opts, kind, color) {
+  return { type: 'button', style: 'link', height: 'sm', color: color, action: { type: 'uri', label: calL('↗ 轉傳給其他群組或朋友', '↗ Forward to Others'), uri: flexLiffUri(ev.id, opts, '&share=' + kind) } };
+}
+function flexCoverUrl(ev, opts) {
+  var origin = (opts && opts.origin) || (typeof location !== 'undefined' && location.origin ? location.origin : 'https://line-calendar.pages.dev');
+  var thKey = ev && CAL_THEMES[ev.theme] ? ev.theme : 'sky';
+  if (ev && ev.coverV) return origin + '/cover?e=' + encodeURIComponent(ev.id) + '&v=' + ev.coverV;
+  return origin + '/img/cover-' + thKey + '.jpg';
+}
+function formatRsvpEntry(r) {
+  var g = Math.max(0, parseInt(r.guests, 10) || 0);
+  return (r.name || '—') + (g > 0 ? ' +' + g : '');
+}
+function clipStr(s, n) {
+  s = String(s || '');
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+/** 活動邀請卡 Flex Message */
+function buildInviteFlex(ev, rsvps, opts) {
+  opts = opts || {};
+  var prevLang = CAL_LANG;
+  if (opts.lang) CAL_LANG = opts.lang;
+  try {
+    var th = calThemeOf(ev), sm = summarizeRsvps(rsvps);
+    var openUri = flexLiffUri(ev.id, opts, '');
+    var calUri = flexLiffUri(ev.id, opts, '&addcal=1');
+    var head = [
+      flexTx(ev.tag ? ev.tag + ' · ' + calL('活動邀請', 'Event Invitation') : calL('活動邀請', 'Event Invitation'), { size: 'xs', color: '#FFFFFFCC' }),
+      flexTx(clipStr(ev.title, 60), { weight: 'bold', size: 'xl', color: '#FFFFFF', margin: 'sm' }),
+      flexTx('📅 ' + calWhenLabel(ev), { size: 'sm', color: '#FFFFFFE6', margin: 'sm' })
+    ];
+    var rows = [];
+    if (ev.location) rows.push({ type: 'box', layout: 'baseline', contents: [flexTx('📍', { size: 'sm', flex: 0 }), flexTx(clipStr(ev.location, 80), { size: 'sm', color: '#2F3343', margin: 'md' })] });
+    var onlineUrl = ev.onlineUrl || ev.online_url || '';
+    var onlineType = ev.onlineType || ev.online_type || '';
+    if (onlineUrl) rows.push({ type: 'box', layout: 'baseline', margin: rows.length ? 'sm' : 'none', contents: [flexTx((ONLINE_META[onlineType] || ONLINE_META.other).icon, { size: 'sm', flex: 0 }), flexTx(onlineLabelOf(onlineType) || calL('線上聚會', 'Online Meeting'), { size: 'sm', color: th.c, weight: 'bold', margin: 'md' })] });
+    if (ev.audience) rows.push({ type: 'box', layout: 'baseline', margin: rows.length ? 'sm' : 'none', contents: [flexTx('👥', { size: 'sm', flex: 0 }), flexTx(calL('對象：', 'For: ') + clipStr(ev.audience, 60), { size: 'sm', color: '#2F3343', margin: 'md' })] });
+    if (ev.organizer) rows.push({ type: 'box', layout: 'baseline', margin: rows.length ? 'sm' : 'none', contents: [flexTx('🙋', { size: 'sm', flex: 0 }), flexTx(calL('主辦：', 'Host: ') + clipStr(ev.organizer, 40), { size: 'sm', color: '#7D7A74', margin: 'md' })] });
+    if (ev.note) rows.push(flexTx(clipStr(ev.note, 140), { size: 'sm', color: '#5A5854', margin: 'md' }));
+    if (sm.yesHeads > 0) {
+      var names = sm.yes.slice(0, 8).map(formatRsvpEntry).join(calL('、', ', ')) + (sm.yes.length > 8 ? '…' : '');
+      rows.push(flexTx(calL('✅ 目前 ' + sm.yesHeads + ' 人參加：', '✅ ' + sm.yesHeads + ' going: ') + names, { size: 'xs', color: '#7D7A74', margin: 'md' }));
+    }
+    if (!rows.length) rows.push(flexTx(calL('點擊下方按鈕回覆並加入日曆', 'Tap below to RSVP and add to calendar'), { size: 'sm', color: '#7D7A74' }));
+
+    var buttons = [
+      { type: 'button', style: 'primary', color: th.c, height: 'md', action: { type: 'uri', label: calL('回覆參加／看詳情', 'RSVP / Details'), uri: openUri } },
+      { type: 'button', style: 'secondary', color: th.soft, height: 'sm', action: { type: 'uri', label: calL('📅 加入日曆', '📅 Add to Calendar'), uri: calUri } },
+      flexForwardButton(ev, opts, 'invite', th.c)
+    ];
+    return {
+      type: 'flex',
+      altText: clipStr(calL('活動邀請：', 'Invitation: ') + ev.title + '（' + calWhenLabel(ev) + '）', 390),
+      contents: {
+        type: 'bubble', size: 'mega',
+        hero: { type: 'image', url: flexCoverUrl(ev, opts), size: 'full', aspectRatio: '20:13', aspectMode: 'cover', action: { type: 'uri', label: 'open', uri: openUri } },
+        header: { type: 'box', layout: 'vertical', paddingAll: '18px', backgroundColor: th.c, contents: head },
+        body: { type: 'box', layout: 'vertical', paddingAll: '18px', backgroundColor: '#FFFDF9', contents: rows },
+        footer: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '14px', backgroundColor: '#FFFDF9', contents: buttons }
+      }
+    };
+  } finally {
+    CAL_LANG = prevLang;
+  }
+}
+
+/** 名單卡 Flex Message */
+function buildRosterFlex(ev, rsvps, opts) {
+  opts = opts || {};
+  var prevLang = CAL_LANG;
+  if (opts.lang) CAL_LANG = opts.lang;
+  try {
+    var th = calThemeOf(ev), sm = summarizeRsvps(rsvps);
+    var openUri = flexLiffUri(ev.id, opts, '');
+    var body = [
+      flexTx(calL('活動名單', 'Attendee Roster'), { size: 'xs', color: th.c, weight: 'bold' }),
+      flexTx(clipStr(ev.title, 60), { weight: 'bold', size: 'xl', color: '#2F3343', margin: 'xs' }),
+      flexTx('📅 ' + calWhenLabel(ev), { size: 'sm', color: '#7D7A74', margin: 'xs' }),
+      { type: 'separator', margin: 'md', color: '#E8DFD0' }
+    ];
+    var yesHead = calL('✅ 參加 ' + sm.yesHeads + ' 人', '✅ Going (' + sm.yesHeads + ')');
+    body.push(flexTx(yesHead, { size: 'sm', weight: 'bold', color: '#2F7D4F', margin: 'md' }));
+    body.push(flexTx(sm.yes.length ? clipStr(sm.yes.map(formatRsvpEntry).join(calL('、', ', ')), 240) : calL('尚無人回覆', 'No one yet'), { size: 'sm', color: '#2F3343', margin: 'xs' }));
+    if (sm.maybe.length) {
+      body.push(flexTx(calL('🤔 待定 ' + sm.maybeHeads + ' 人', '🤔 Maybe (' + sm.maybeHeads + ')'), { size: 'sm', weight: 'bold', color: '#9A6B22', margin: 'md' }));
+      body.push(flexTx(clipStr(sm.maybe.map(formatRsvpEntry).join(calL('、', ', ')), 160), { size: 'sm', color: '#7D7A74', margin: 'xs' }));
+    }
+    if (sm.no.length) {
+      body.push(flexTx(calL('❌ 不參加 ' + sm.noCount + ' 人', '❌ Declined (' + sm.noCount + ')'), { size: 'sm', weight: 'bold', color: '#7D7A74', margin: 'md' }));
+      body.push(flexTx(clipStr(sm.no.map(function (r) { return r.name || '—'; }).join(calL('、', ', ')), 120), { size: 'xs', color: '#7D7A74', margin: 'xs' }));
+    }
+    return {
+      type: 'flex',
+      altText: clipStr(ev.title + ' ' + calL('名單：參加 ' + sm.yesHeads + ' 人、待定 ' + sm.maybeHeads + ' 人', 'Roster: ' + sm.yesHeads + ' going, ' + sm.maybeHeads + ' maybe'), 390),
+      contents: {
+        type: 'bubble', size: 'mega',
+        body: { type: 'box', layout: 'vertical', paddingAll: '20px', backgroundColor: '#FFFDF9', contents: body },
+        footer: {
+          type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '14px', backgroundColor: '#FFFDF9',
+          contents: [
+            { type: 'button', style: 'primary', color: th.c, action: { type: 'uri', label: calL('回覆／更新狀態', 'Update My RSVP'), uri: openUri } },
+            flexForwardButton(ev, opts, 'roster', th.c)
+          ]
+        }
+      }
+    };
+  } finally {
+    CAL_LANG = prevLang;
+  }
+}
+
+/** 提醒卡 Flex Message */
+function buildReminderFlex(ev, rsvps, opts) {
+  opts = opts || {};
+  var prevLang = CAL_LANG;
+  if (opts.lang) CAL_LANG = opts.lang;
+  try {
+    var th = calThemeOf(ev), sm = summarizeRsvps(rsvps);
+    var openUri = flexLiffUri(ev.id, opts, '');
+    var onlineUrl = ev.onlineUrl || ev.online_url || '';
+    var onlineType = ev.onlineType || ev.online_type || '';
+    var mapUrl = ev.mapUrl || ev.map_url || '';
+    var body = [
+      flexTx(calL('⏰ 活動提醒', '⏰ Event Reminder'), { size: 'sm', color: th.c, weight: 'bold' }),
+      flexTx(clipStr(ev.title, 60), { weight: 'bold', size: 'xl', color: '#2F3343', margin: 'sm' }),
+      flexTx('📅 ' + calWhenLabel(ev), { size: 'md', color: '#2F3343', weight: 'bold', margin: 'md' })
+    ];
+    if (ev.location) body.push(flexTx('📍 ' + clipStr(ev.location, 80), { size: 'sm', color: '#5A5854', margin: 'sm' }));
+    if (onlineUrl) body.push(flexTx((ONLINE_META[onlineType] || ONLINE_META.other).icon + ' ' + (onlineLabelOf(onlineType) || calL('線上聚會', 'Online')), { size: 'sm', color: th.c, margin: 'sm' }));
+    if (sm.yesHeads > 0) body.push(flexTx(calL('✅ 已有 ' + sm.yesHeads + ' 人確認參加', '✅ ' + sm.yesHeads + ' confirmed'), { size: 'sm', color: '#2F7D4F', margin: 'md' }));
+
+    var foot = [
+      { type: 'button', style: 'primary', color: th.c, action: { type: 'uri', label: calL('查看詳情／回覆', 'Details / RSVP'), uri: openUri } }
+    ];
+    if (onlineUrl && /^https:\/\//.test(onlineUrl)) {
+      foot.push({ type: 'button', style: 'link', height: 'sm', color: th.c, action: { type: 'uri', label: calL('加入線上聚會', 'Join Online'), uri: onlineUrl } });
+    } else if (mapUrl && /^https:\/\//.test(mapUrl)) {
+      foot.push({ type: 'button', style: 'link', height: 'sm', color: th.c, action: { type: 'uri', label: calL('📍 開啟地圖', '📍 Open Map'), uri: mapUrl } });
+    }
+    foot.push(flexForwardButton(ev, opts, 'remind', th.c));
+    return {
+      type: 'flex',
+      altText: clipStr(calL('⏰ 提醒：', '⏰ Reminder: ') + ev.title + '（' + calWhenLabel(ev) + '）', 390),
+      contents: {
+        type: 'bubble', size: 'mega',
+        body: { type: 'box', layout: 'vertical', paddingAll: '20px', backgroundColor: '#FFFDF9', contents: body },
+        footer: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '14px', backgroundColor: '#FFFDF9', contents: foot }
+      }
+    };
+  } finally {
+    CAL_LANG = prevLang;
+  }
+}
+/* ======== 公開識別碼設定（LIFF 建好後填入 LIFF_ID；Google OAuth Web Client ID 選填） ======== */
+var LIFF_ID = '2012412693-gxXVcDPK';
+var GOOGLE_CLIENT_ID = '621805463743-3sfeujr6gs6rghdpt8l6c91qo4jk5ikh.apps.googleusercontent.com';
+var API_URL = '/api';
+/* ============================================================================================ */
+
+/** 更新紀錄：新的放最上面；版本號顯示在每頁最下面。[版本, 日期, 中文, English] */
+var CHANGELOG = [
+  ['1.1.0', '2026/12/22', '三張 LINE 圖卡（邀請卡、名單卡、提醒卡）底部新增「↗ 轉傳給其他群組或朋友」按鈕，點擊後直接開啟 LINE 轉傳挑選器', 'Added a "↗ Forward to Others" button at the bottom of all three LINE Flex cards (invitation, roster, reminder), which opens the LINE share target picker directly'],
+  ['1.0.1', '2026/12/21', '填入 Google OAuth Client ID，啟用選擇連動 Google 日曆', 'Added the Google OAuth Client ID to enable Google Calendar sync'],
+  ['1.0.0', '2026/12/20', '第一版：白話文／聊天紀錄／網址／海報辨識建立活動（支援多活動批次匯入）、選擇連動 Google 日曆（含 LINE 內建瀏覽器一次性交接與免授權備案／.ics 下載）、LINE 圖卡分享與回覆名單、後台管理、中英文介面、PWA、使用教學', 'Initial release: natural-language and poster recognition (with batch import), Google Calendar sync with LINE external-browser handoff plus link/.ics fallbacks, LINE Flex cards and RSVPs, admin dashboard, bilingual UI, PWA, and user guide'],
+];
+var APP_VERSION = CHANGELOG[0][0];
+
+var PARAMS = readParams();
+var DEMO = LIFF_ID.indexOf('請填') === 0 || PARAMS.has('demo');
+var DEMO_MODE = PARAMS.get('demo') || '';
+
+/* ================= 語言 ================= */
+var LANG = (function () {
+  var q = PARAMS.get('lang'); if (q === 'en' || q === 'zh') return q;
+  try { var s = localStorage.getItem('lc.lang'); if (s === 'en' || s === 'zh') return s; } catch (e) { }
+  var ls = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'zh'];
+  return ls.some(function (l) { return /^zh(?:-|$)/i.test(l); }) ? 'zh' : 'en';
+})();
+CAL_LANG = LANG;
+function T(zh, a) {
+  var s = LANG === 'en' && EN[zh] != null ? EN[zh] : zh;
+  return a ? s.replace(/\{(\w+)\}/g, function (_, k) { return a[k] == null ? '' : a[k]; }) : s;
+}
+function appName() { return T('LINE 活動行事曆平台'); }
+function setLang(l) {
+  LANG = CAL_LANG = l;
+  try { localStorage.setItem('lc.lang', l); } catch (e) { }
+  document.documentElement.lang = l === 'en' ? 'en' : 'zh-Hant';
+  document.title = appName();
+  route();
+}
+document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-Hant';
+
+var TOUR_VERSION = 1;
+var $app = document.getElementById('app');
+function $(id) { return document.getElementById(id); }
+function $$(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var toastTimer;
+function toast(msg) { var t = $('toast'); if (!t) return; t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800); }
+function loading() { return '<div class="loading" role="status" aria-label="' + T('載入中') + '"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>'; }
+function setBrand(ev) {
+  var th = calThemeOf(ev);
+  document.documentElement.style.setProperty('--brand', ev ? th.c : '#2B5C8A');
+  document.documentElement.style.setProperty('--soft', ev ? th.soft : '#E6EFF7');
+}
+function footer() {
+  return '<div class="app-ver">' + esc(appName()) + ' <button type="button" id="ver">v' + APP_VERSION + '（' + CHANGELOG[0][1] + '）</button></div>';
+}
+function bindFooter() {
+  var b = $('ver'); if (!b) return;
+  b.onclick = function () {
+    modal('<h2>' + T('更新紀錄') + '</h2>' + CHANGELOG.map(function (c) {
+      return '<p><b>v' + c[0] + '</b>（' + c[1] + '）<br><span class="muted">' + esc(LANG === 'en' ? c[3] : c[2]) + '</span></p>';
+    }).join('') + '<button class="ghost" data-close>' + T('關閉') + '</button>');
+  };
+}
+function view(html, keepScroll) {
+  var y = window.scrollY;
+  $app.oninput = null;
+  $app.innerHTML = html + footer();
+  if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  bindFooter();
+}
+function modal(html) {
+  var m = document.createElement('div');
+  m.className = 'modal';
+  m.innerHTML = '<div class="panel" role="dialog" aria-modal="true">' + html + '</div>';
+  document.body.appendChild(m);
+  m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) m.remove(); });
+  return m;
+}
+function confirmBox(title, text, ok) {
+  return new Promise(function (res) {
+    var m = modal('<h2>' + esc(title) + '</h2>' + (text ? '<p class="muted">' + esc(text) + '</p>' : '') +
+      '<div class="two"><button class="plain" data-r="0">' + T('取消') + '</button><button class="big" style="margin-top:9px;font-size:16px;padding:11px" data-r="1">' + esc(ok || T('確定')) + '</button></div>');
+    m.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-r]');
+      if (b) { m.remove(); res(b.dataset.r === '1'); } else if (e.target === m) res(false);
+    });
+  });
+}
+function liffUrl(q) {
+  if (DEMO || LIFF_ID.indexOf('請填') === 0) return location.origin + location.pathname + (q ? '?' + q : '');
+  return 'https://liff.line.me/' + LIFF_ID + (q ? '?' + q : '');
+}
+function readParams() {
+  var q = new URLSearchParams(location.search), st = q.get('liff.state');
+  if (st) {
+    try {
+      var s2 = decodeURIComponent(st), i = s2.indexOf('?');
+      new URLSearchParams(i >= 0 ? s2.slice(i + 1) : s2).forEach(function (v, k) { q.set(k, v); });
+    } catch (e) { }
+    q.delete('liff.state');
+  }
+  return q;
+}
+function go(q) {
+  var keepDemo = DEMO && !/(^|&)demo(=|&|$)/.test(q || '') && PARAMS.has('demo');
+  var full = q ? (keepDemo ? 'demo&' + q : q) : (keepDemo ? 'demo' : '');
+  try { history.pushState(null, '', full ? '?' + full : location.pathname); PARAMS = readParams(); }
+  catch (e) { PARAMS = new URLSearchParams(full); }
+  route();
+}
+window.onpopstate = function () { PARAMS = readParams(); route(); };
+function copyText(text) {
+  var done = function () { toast(T('已複製，可以貼到 LINE')); };
+  var fb = function () {
+    var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast(T('複製失敗')); }
+    ta.remove();
+  };
+  try { navigator.clipboard.writeText(text).then(done, fb); } catch (e) { fb(); }
+}
+
+/* ================= 快取 ================= */
+function cacheGet(k) { try { var v = JSON.parse(localStorage.getItem('lc.c.' + k) || 'null'); return v && v.t > Date.now() - 14 * 864e5 ? v.d : null; } catch (e) { return null; } }
+function cachePut(k, d) { try { localStorage.setItem('lc.c.' + k, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { } }
+function cacheDrop(k) { try { localStorage.removeItem('lc.c.' + k); } catch (e) { } }
+
+/* ================= LIFF 與 60 天通行證 ================= */
+var liffReady = null;
+function loadLiff() {
+  if (DEMO) return Promise.resolve(false);
+  if (liffReady) return liffReady;
+  liffReady = new Promise(function (res, rej) {
+    if (window.liff) return res();
+    var s = document.createElement('script');
+    s.src = 'https://static.line-scdn.net/liff/edge/2/sdk.js';
+    s.charset = 'utf-8';
+    s.onload = res;
+    s.onerror = function () { rej(new Error(T('LINE 元件載入失敗，請檢查網路'))); };
+    document.head.appendChild(s);
+  }).then(function () { return liff.init({ liffId: LIFF_ID }); }).then(function () {
+    var s = getSession(), dec = liff.isLoggedIn() && liff.getDecodedIDToken ? liff.getDecodedIDToken() : null;
+    if (s && dec && s.uid && s.uid !== dec.sub) { setSession(null); location.reload(); }
+    return true;
+  });
+  return liffReady;
+}
+var SESSION_KEY = 'lc.session';
+function getSession() { try { var s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); return s && s.token && s.expires > Date.now() + 60000 ? s : null; } catch (e) { return null; } }
+function setSession(s) { try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch (e) { } }
+function post(body) {
+  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+function login(ho) {
+  return loadLiff().then(function () {
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return new Promise(function () { }); }
+    var idToken = liff.getIDToken();
+    if (!idToken) { liff.login({ redirectUri: location.href }); return new Promise(function () { }); }
+    return post({ action: 'session', idToken: idToken, ho: ho || '' });
+  }).then(function (j) {
+    if (!j.ok) {
+      if (j.error === 'TOKEN_EXPIRED') { liff.logout(); liff.login({ redirectUri: location.href }); return new Promise(function () { }); }
+      throw new Error(j.error);
+    }
+    var p = liff.getDecodedIDToken ? liff.getDecodedIDToken() : null;
+    setSession({ token: j.session, expires: j.expires, uid: p && p.sub });
+    return j;
+  });
+}
+function api(action, extra) {
+  if (DEMO) return demoApi(action, extra || {});
+  var s = getSession();
+  var run = function (tok) {
+    var body = { action: action, session: tok };
+    for (var k in extra || {}) body[k] = extra[k];
+    return post(body);
+  };
+  var p = s ? run(s.token) : login().then(function (j) { return run(j.session); });
+  return p.then(function (j) {
+    if (!j.ok && j.error === 'SESSION_EXPIRED') { setSession(null); return login().then(function (k) { return run(k.session); }); }
+    return j;
+  }).then(function (j) { if (!j.ok) throw new Error(T(j.error || '發生錯誤')); return j; });
+}
+
+/* ================= 路由 ================= */
+var S = null; // 目前活動狀態
+var HOME_TAB = 'upcoming';
+function route() {
+  if (TOUR) endTour();
+  if (PARAMS.has('install')) return renderInstall();
+  if (PARAMS.get('page') === 'admin') return renderAdmin();
+  if (PARAMS.get('page') === 'mydata') return renderMyData();
+  if (PARAMS.get('page') === 'guide') return renderGuide();
+  if (PARAMS.get('page') === 'gcal' || (PARAMS.has('gcal') && !PARAMS.get('e'))) return renderGcalSettings();
+  if (PARAMS.has('new')) return renderCreate();
+  var eid = PARAMS.get('e');
+  if (eid) return loadEvent(eid);
+  return renderHome();
+}
+function fail(e) {
+  view('<div class="card center"><h2>' + T('出了點狀況') + '</h2><p class="muted">' + esc((e && e.message) || e) + '</p>' +
+    '<button class="ghost" onclick="location.reload()">' + T('重新整理') + '</button><button class="plain" id="toHome">' + T('回首頁') + '</button></div>');
+  if ($('toHome')) $('toHome').onclick = function () { go(''); };
+}
+function langBtn() { return '<button class="lang" id="lang" aria-label="' + T('切換語言') + '">' + (LANG === 'en' ? '中文' : 'EN') + '</button>'; }
+function topBar(opts) {
+  opts = opts || {};
+  if (opts.back) return '<div class="top"><button class="back" id="back" aria-label="' + T('返回') + '">‹</button><div class="grow"><div class="t">' + esc(opts.title) + '</div>' + (opts.sub ? '<div class="s">' + esc(opts.sub) + '</div>' : '') + '</div>' + (opts.right || '') + langBtn() + '</div>';
+  return '<div class="top"><img class="logo" src="icons/icon-192.png" alt=""><div class="grow"><div class="t">' + esc(appName()) + '</div><div class="s">' + T('白話文／海報建活動・LINE 圖卡邀約・Google 日曆連動') + '</div></div>' + langBtn() + '</div>';
+}
+function bindTop(to) {
+  if ($('back')) $('back').onclick = function () { if (history.length > 1 && !to) history.back(); else go(to || ''); };
+  if ($('lang')) $('lang').onclick = function () { setLang(LANG === 'en' ? 'zh' : 'en'); };
+}
+
+/* ================= 首頁（即將到來／我建立的／我回覆的） ================= */
+function renderHome() {
+  setBrand(null);
+  var cached = cacheGet('home');
+  if (cached) homeView(cached); else { view(topBar() + loading()); bindTop(''); }
+  api('home').then(function (j) {
+    cachePut('home', j);
+    if (PARAMS.get('e') || PARAMS.has('new') || PARAMS.get('page')) return;
+    if (!cached || JSON.stringify(cached) !== JSON.stringify(j)) homeView(j, !!cached);
+  }).catch(function (e) { if (!cached) fail(e); else toast(e.message); });
+}
+
+function statusChip(st) {
+  if (st === 'yes') return '<span class="chip ok">' + T('✅ 參加') + '</span>';
+  if (st === 'maybe') return '<span class="chip warn">' + T('🤔 待定') + '</span>';
+  if (st === 'no') return '<span class="chip gray">' + T('❌ 不參加') + '</span>';
+  return '';
+}
+
+function eventCardHtml(c, today) {
+  var th = calThemeOf(c), isPast = (c.endDate || c.date) < today;
+  var meta = [];
+  if (c.location) meta.push('📍 ' + esc(c.location));
+  if (c.onlineUrl) meta.push((ONLINE_META[c.onlineType] || ONLINE_META.other).icon + ' ' + esc(onlineLabelOf(c.onlineType) || T('線上聚會')));
+  if (c.audience) meta.push('👥 ' + esc(c.audience));
+  return '<button class="ev-card ' + (isPast ? 'past' : '') + '" style="--pc:' + th.c + '" data-ev="' + esc(c.id) + '">' +
+    '<div class="ev-top"><span class="ev-when">📅 ' + esc(calWhenLabel(c)) + '</span>' + statusChip(c.myStatus) + '</div>' +
+    '<div class="ev-title">' + esc(c.title) + '</div>' +
+    (meta.length ? '<div class="ev-meta"><span>' + meta.join('</span><span>') + '</span></div>' : '') +
+    '<div class="ev-foot">' +
+    '<span>' + T('✅ {n} 人參加', { n: c.yesHeads }) + '</span>' +
+    (c.maybeCount ? '<span>· ' + T('待定 {n}', { n: c.maybeCount }) + '</span>' : '') +
+    (c.mine ? '<span class="chip">' + T('我建立') + '</span>' : '') +
+    (c.synced ? '<span class="chip ok">' + T('已同步日曆') + '</span>' : '') +
+    (!c.open ? '<span class="chip gray">' + T('已關閉回覆') + '</span>' : '') +
+    '</div></button>';
+}
+
+function homeView(j, keepScroll) {
+  var today = j.today || calTaipeiToday();
+  var upcoming = (j.events || []).filter(function (e) { return (e.endDate || e.date) >= today; });
+  var list = HOME_TAB === 'created' ? (j.created || []) : HOME_TAB === 'responded' ? (j.responded || []) : upcoming;
+  var html = topBar();
+  html += '<button class="big" id="newEv" style="margin-top:0;margin-bottom:12px">' + T('＋ 建立活動（白話文／海報辨識）') + '</button>';
+  html += '<div class="tabs" role="tablist">' +
+    [['upcoming', T('即將到來 {n}', { n: upcoming.length })],
+     ['created', T('我建立的 {n}', { n: (j.created || []).length })],
+     ['responded', T('我回覆的 {n}', { n: (j.responded || []).length })]].map(function (t) {
+      return '<button role="tab" data-ht="' + t[0] + '" class="' + (HOME_TAB === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+
+  if (!list.length) {
+    html += '<div class="card empty"><div class="e">📅</div><h2>' + (HOME_TAB === 'upcoming' ? T('還沒有即將到來的活動') : T('這裡還沒有活動')) + '</h2>' +
+      '<p class="muted">' + T('貼一段白話文、群組聊天紀錄或海報圖片，快速建立活動並發 LINE 圖卡邀約大家。') + '</p></div>';
+  } else {
+    html += list.map(function (c) { return eventCardHtml(c, today); }).join('');
+  }
+
+  var calTxt = j.prefs && j.prefs.calendarName ? T('預設日曆：{n}', { n: j.prefs.calendarName }) : (GOOGLE_CLIENT_ID || DEMO ? T('選擇要同步的 Google 日曆') : T('Google 日曆連動（尚未設定）'));
+  html += '<div class="card" style="padding:12px 14px"><div class="row" style="padding:2px 0"><div><b>📅 ' + T('Google 日曆設定') + '</b><div class="muted small">' + esc(calTxt) + '</div></div><button class="mini" id="gcalCfg">' + T('設定') + '</button></div></div>';
+
+  if (j.all && j.all.length) {
+    html += '<details class="card"><summary><b>' + T('平台上所有活動（{n}）', { n: j.all.length }) + '</b><span class="muted">' + T('・平台管理員') + '</span></summary>' +
+      j.all.map(function (e) {
+        return '<div class="row"><div><b>' + esc(e.title) + '</b><div class="muted small">' + esc([calWhenLabel(e), e.location, e.creator, T('{n} 人參加', { n: e.yesHeads })].filter(Boolean).join(' · ')) + '</div></div><button class="mini" data-ev="' + esc(e.id) + '">' + T('開啟') + '</button></div>';
+      }).join('') + '</details>';
+  }
+
+  var canAdmin = (j.me && j.me.isAdmin) || (j.created && j.created.length > 0);
+  html += '<div class="two">' + (canAdmin ? '<button class="plain" id="adminBtn">' + T('🛠 後台管理') + '</button>' : '<button class="plain" id="guideBtn">' + T('📖 使用教學') + '</button>') +
+    (isStandalone() ? '<button class="plain" id="guideBtn2">' + T('📖 使用教學') + '</button>' : '<button class="plain" id="installApp">' + T('📲 安裝到主畫面') + '</button>') + '</div>';
+  html += '<button class="link" id="mydata">' + T('我的個人資料') + '</button>' +
+    (canAdmin && !isStandalone() ? '<button class="link" id="guideLink">' + T('使用教學與導覽') + '</button>' : '<button class="link" id="tourBtn">' + T('畫面導覽') + '</button>');
+
+  view(html, keepScroll);
+  bindTop('');
+  $('newEv').onclick = function () { C_DRAFTS = null; go('new=1'); };
+  $('gcalCfg').onclick = function () { go('page=gcal'); };
+  $('mydata').onclick = function () { go('page=mydata'); };
+  if ($('adminBtn')) $('adminBtn').onclick = function () { go('page=admin'); };
+  if ($('guideBtn')) $('guideBtn').onclick = function () { go('page=guide'); };
+  if ($('guideBtn2')) $('guideBtn2').onclick = function () { go('page=guide'); };
+  if ($('guideLink')) $('guideLink').onclick = function () { go('page=guide'); };
+  if ($('tourBtn')) $('tourBtn').onclick = tourHere;
+  if ($('installApp')) $('installApp').onclick = function () { startInstall(null); };
+  $$('[data-ht]').forEach(function (b) { b.onclick = function () { HOME_TAB = b.dataset.ht; homeView(j, true); }; });
+  $$('[data-ev]').forEach(function (b) { b.onclick = function () { go('e=' + b.dataset.ev); }; });
+  autoTour('home');
+}
+
+/* ================= 活動詳情、回覆、日曆同步、分享 ================= */
+var SHARE_OPENING = false;
+function loadEvent(eid) {
+  var cached = cacheGet('ev.' + eid), shown = false;
+  if (S && S.event.id === eid) { renderEventRoute(); shown = true; }
+  else if (cached) { S = cached; renderEventRoute(); shown = true; }
+  else view(loading());
+  api('event', { eventId: eid }).then(function (j) {
+    cachePut('ev.' + eid, j);
+    if (PARAMS.get('e') !== eid) return;
+    var changed = !S || S.event.id !== eid || JSON.stringify(S) !== JSON.stringify(j);
+    S = j;
+    if (!shown || (changed && !editingNow())) renderEventRoute(shown);
+    // 若由外部瀏覽器交接回來且帶 ?gcal=1，自動觸發 Google 日曆同步
+    if (PARAMS.has('gcal')) {
+      PARAMS.delete('gcal');
+      try { history.replaceState(null, '', '?e=' + encodeURIComponent(eid) + (DEMO ? '&demo' : '')); } catch (e) { }
+      setTimeout(function () { handleGoogleSync(); }, 350);
+    }
+    // 由圖卡「轉傳」按鈕開啟（?share=invite|roster|remind）：直接開 LINE 轉傳挑選器，每次開啟只觸發一次
+    if (PARAMS.has('share')) {
+      var kind = PARAMS.get('share');
+      PARAMS.delete('share');
+      try { history.replaceState(null, '', PARAMS.toString() ? '?' + PARAMS.toString() : location.pathname); } catch (e) { }
+      if (!SHARE_OPENING) {
+        SHARE_OPENING = true;
+        var build = kind === 'roster' ? buildRosterFlex : kind === 'remind' ? buildReminderFlex : buildInviteFlex;
+        var msg = build(S.event, S.rsvps, flexOpts());
+        setTimeout(function () {
+          pickFlex(msg).then(function () { SHARE_OPENING = false; }, function () { SHARE_OPENING = false; });
+        }, 350);
+      }
+    }
+  }).catch(function (e) { if (!S || S.event.id !== eid) fail(e); else toast(e.message); });
+}
+function editingNow() { var a = document.activeElement; return (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || PARAMS.get('page') === 'edit'; }
+function renderEventRoute(keepScroll) {
+  setBrand(S.event);
+  if (PARAMS.get('page') === 'edit') return S.me.canManage ? renderEditEvent(S.event) : renderEvent(keepScroll);
+  renderEvent(keepScroll);
+}
+
+var RSVP_FORM = null;
+function defaultCover(theme) { return location.origin + '/img/cover-' + (CAL_THEMES[theme] ? theme : 'sky') + '.jpg'; }
+function coverUrl(ev) {
+  if (DEMO && ev._coverData) return ev._coverData;
+  return ev && ev.coverV ? location.origin + '/cover?e=' + encodeURIComponent(ev.id) + '&v=' + ev.coverV : defaultCover(ev && ev.theme);
+}
+
+function renderEvent(keepScroll) {
+  var ev = S.event, sm = S.summary || summarizeRsvps(S.rsvps), me = S.me, my = S.myRsvp;
+  if (!RSVP_FORM || RSVP_FORM._for !== ev.id) {
+    RSVP_FORM = { _for: ev.id, status: my ? my.status : 'yes', guests: my ? my.guests : 0, note: my ? my.note : '', name: (my && my.name) || me.name || me.lineName || '' };
+  }
+  var right = me.canManage ? '<button class="mini" id="toEdit">' + T('編輯') + '</button>' : '';
+  var html = topBar({ back: true, title: ev.title, sub: calWhenLabel(ev), right: right });
+
+  // 活動資訊主卡
+  html += '<div class="ev-hero">';
+  if (ev.coverV || ev._coverData) html += '<img class="ev-cover" src="' + esc(coverUrl(ev)) + '" alt="">';
+  html += '<div class="ev-band">' +
+    (ev.tag ? '<div class="tag">' + esc(ev.tag) + '</div>' : '') +
+    '<h1>' + esc(ev.title) + '</h1>' +
+    '<div class="when">📅 ' + esc(calFullDateLabel(ev.date)) + (ev.endDate && ev.endDate > ev.date ? ' – ' + esc(calFullDateLabel(ev.endDate)) : '') + ' · ' + esc(calTimeRangeLabel(ev)) + '</div>' +
+    '</div><div class="ev-body">';
+  if (ev.location) {
+    html += '<div class="info-line"><span class="ic">📍</span><div class="val"><b>' + esc(ev.location) + '</b>' +
+      (ev.mapUrl ? '<div class="info-acts"><a class="mini" href="' + esc(ev.mapUrl) + '" target="_blank" rel="noopener">🗺️ ' + T('開啟 Google 地圖') + '</a></div>' : '') + '</div></div>';
+  }
+  if (ev.onlineUrl) {
+    var om = ONLINE_META[ev.onlineType] || ONLINE_META.other;
+    html += '<div class="info-line"><span class="ic">' + om.icon + '</span><div class="val"><b>' + esc(onlineLabelOf(ev.onlineType) || T('線上聚會')) + '</b>' +
+      '<div class="info-acts"><a class="mini" href="' + esc(ev.onlineUrl) + '" target="_blank" rel="noopener">' + T('進入線上會議') + '</a><button class="mini" id="copyOnline">' + T('複製連結') + '</button></div></div></div>';
+  }
+  if (ev.audience) html += '<div class="info-line"><span class="ic">👥</span><div class="val"><span class="muted">' + T('對象：') + '</span>' + esc(ev.audience) + '</div></div>';
+  if (ev.organizer) html += '<div class="info-line"><span class="ic">🙋</span><div class="val"><span class="muted">' + T('主辦：') + '</span>' + esc(ev.organizer) + '</div></div>';
+  if (ev.note) html += '<div class="note-block">' + esc(ev.note) + '</div>';
+  html += '</div></div>';
+
+  // 一鍵加入日曆卡（GSI 連動 + 免授權備案 + .ics）
+  var prefName = S.prefs && S.prefs.calendarName;
+  var activeLink = (S.gcalLinks || []).filter(function (x) { return !S.prefs.calendarId || x.calendarId === S.prefs.calendarId; })[0] || (S.gcalLinks || [])[0];
+  var needsUpdate = activeLink && ev.updated && activeLink.updated && ev.updated > activeLink.updated;
+  var gcalConfigured = !!GOOGLE_CLIENT_ID || DEMO;
+  var gcalBtnLabel = !gcalConfigured ? T('📅 Google 日曆連動（尚未設定）') :
+    needsUpdate ? T('🔄 活動已修改，更新 Google 日曆') :
+    activeLink ? T('✅ 已加入 Google 日曆（再次同步更新）') :
+    T('📅 一鍵加入我的 Google 日曆');
+  var tplUrl = buildGoogleCalendarTemplateUrl(ev, liffUrl('e=' + ev.id));
+
+  html += '<div class="card gcal-card"><h2>📅 ' + T('加入日曆') + '</h2>' +
+    '<div class="gcal-status"><span>' + (prefName ? T('預設日曆：{n}', { n: esc(prefName) }) : (gcalConfigured ? T('尚未選擇預設日曆') : T('尚未設定 Google Client ID（可使用下方免授權方式）'))) + '</span>' +
+    (gcalConfigured ? '<button class="mini" id="pickCal">' + T('選擇日曆') + '</button>' : '') + '</div>' +
+    '<button class="big" id="gcalSync" style="margin-top:0"' + (gcalConfigured ? '' : ' disabled') + '>' + gcalBtnLabel + '</button>' +
+    '<div class="two" style="margin-top:4px">' +
+    '<a class="plain" href="' + esc(tplUrl) + '" target="_blank" rel="noopener">🗓️ ' + T('Google 日曆連結') + '</a>' +
+    '<button class="plain" id="dlIcs">📥 ' + T('下載 .ics 檔') + '</button>' +
+    '</div>' +
+    '<div class="hint">' + T('免授權連結與 .ics 檔案適用於 Google、Apple 日曆與 Outlook。') + '</div></div>';
+
+  // 回覆（RSVP）卡
+  html += '<div class="card" id="rsvpCard"><h2>🙋 ' + T('回覆參加狀態') + (my ? ' ' + statusChip(my.status) : '') + '</h2>';
+  if (!ev.open && !me.canManage) {
+    html += '<div class="info-banner">' + T('這個活動已關閉回覆') + '</div>';
+  } else {
+    html += '<div class="rsvp-seg">' +
+      [['yes', T('✅ 參加')], ['maybe', T('🤔 待定')], ['no', T('❌ 不參加')]].map(function (x) {
+        return '<button type="button" data-st="' + x[0] + '" class="' + (RSVP_FORM.status === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
+      }).join('') + '</div>';
+    html += '<div class="two"><div><label class="f" style="margin-top:4px" for="rName">' + T('顯示名稱') + '</label><input id="rName" maxlength="20" value="' + esc(RSVP_FORM.name) + '"></div>';
+    if (RSVP_FORM.status !== 'no') {
+      html += '<div><label class="f" style="margin-top:4px" for="rGuests">' + T('同行人數（不含本人）') + '</label><input id="rGuests" type="number" inputmode="numeric" min="0" max="20" value="' + RSVP_FORM.guests + '"></div>';
+    } else {
+      html += '<div></div>';
+    }
+    html += '</div><label class="f" for="rNote">' + T('留言（選填）') + '</label><input id="rNote" maxlength="120" placeholder="' + T('例：會晚十分鐘到、帶一道點心') + '" value="' + esc(RSVP_FORM.note) + '">' +
+      '<button class="big" id="rSubmit">' + (my ? T('更新我的回覆') : T('送出回覆')) + '</button>' +
+      (my ? '<button class="link" id="rCancel">' + T('取消我的回覆') + '</button>' : '');
+  }
+  html += '</div>';
+
+  // 名單卡
+  html += '<div class="card" id="rosterCard"><h2>📋 ' + T('回覆名單') + ' <span class="muted">' + T('參加 {y} 人・待定 {m} 人・不參加 {n} 人', { y: sm.yesHeads, m: sm.maybeHeads, n: sm.noCount }) + '</span></h2>';
+  if (!S.rsvps.length) {
+    html += '<p class="muted">' + T('還沒有人回覆，歡迎搶先回覆或發邀請卡到群組！') + '</p>';
+  } else {
+    var renderGroup = function (label, cls, list) {
+      if (!list.length) return '';
+      return '<div class="roster-group"><div class="roster-head"><span class="chip ' + cls + '">' + label + '</span></div>' +
+        list.map(function (r) {
+          return '<div class="roster-item"><div><b>' + esc(r.name || '—') + (r.userId === me.userId ? T('（我）') : '') + '</b>' +
+            (r.guests > 0 ? ' <span class="chip">+' + r.guests + '</span>' : '') +
+            (r.note ? '<span class="roster-note">💬 ' + esc(r.note) + '</span>' : '') + '</div>' +
+            '<span class="muted small">' + esc((r.updated || '').slice(5, 16)) + '</span></div>';
+        }).join('') + '</div>';
+    };
+    html += renderGroup(T('✅ 參加（{n} 人）', { n: sm.yesHeads }), 'ok', sm.yes);
+    html += renderGroup(T('🤔 待定（{n} 人）', { n: sm.maybeHeads }), 'warn', sm.maybe);
+    html += renderGroup(T('❌ 不參加（{n} 人）', { n: sm.noCount }), 'gray', sm.no);
+  }
+  html += '</div>';
+
+  // 分享與工具
+  html += '<div class="card"><h2>💌 ' + T('分享到 LINE 與邀請') + '</h2>' +
+    '<button class="ghost" style="margin-top:0" id="shareInvite">' + T('💌 發送活動邀請卡') + '</button>' +
+    '<div class="two"><button class="plain" id="shareRoster">' + T('📋 分享名單卡') + '</button><button class="plain" id="shareRemind">' + T('⏰ 發送提醒卡') + '</button></div>' +
+    '<div class="three"><button class="plain" id="webShare">' + T('📤 分享文字') + '</button><button class="plain" id="copyEv">' + T('📋 複製連結') + '</button><button class="plain" id="qrEv">' + T('📱 QR 碼') + '</button></div>' +
+    '<button class="plain" id="installEv">' + T('📲 把這個活動加到手機主畫面') + '</button></div>';
+
+  view(html, keepScroll);
+  bindTop('');
+  if ($('toEdit')) $('toEdit').onclick = function () { EF = null; go('e=' + ev.id + '&page=edit'); };
+  if ($('copyOnline')) $('copyOnline').onclick = function () { copyText(ev.onlineUrl); };
+  if ($('gcalSync')) $('gcalSync').onclick = handleGoogleSync;
+  if ($('pickCal')) $('pickCal').onclick = function () { openCalendarPickerFlow(ev.id); };
+  $('dlIcs').onclick = function () { downloadEventIcs(ev); };
+
+  $$('[data-st]').forEach(function (b) {
+    b.onclick = function () {
+      if ($('rName')) RSVP_FORM.name = $('rName').value;
+      if ($('rGuests')) RSVP_FORM.guests = Math.max(0, Math.min(20, parseInt($('rGuests').value, 10) || 0));
+      if ($('rNote')) RSVP_FORM.note = $('rNote').value;
+      RSVP_FORM.status = b.dataset.st;
+      renderEvent(true);
+    };
+  });
+  if ($('rSubmit')) $('rSubmit').onclick = function () {
+    var btn = this;
+    var name = ($('rName') ? $('rName').value : '').trim();
+    var guests = RSVP_FORM.status === 'no' ? 0 : Math.max(0, Math.min(20, parseInt($('rGuests') ? $('rGuests').value : 0, 10) || 0));
+    var note = ($('rNote') ? $('rNote').value : '').trim();
+    if (!name) { toast(T('請輸入顯示名稱')); return; }
+    RSVP_FORM.name = name; RSVP_FORM.guests = guests; RSVP_FORM.note = note;
+    btn.disabled = true;
+    api('rsvp', { eventId: ev.id, status: RSVP_FORM.status, guests: guests, note: note, name: name }).then(function (j) {
+      S = j; cachePut('ev.' + ev.id, j); cacheDrop('home');
+      renderEvent(true);
+      toast(T('已送出回覆 🙌'));
+    }).catch(function (e) { btn.disabled = false; toast(e.message); });
+  };
+  if ($('rCancel')) $('rCancel').onclick = function () {
+    confirmBox(T('取消這個活動的回覆？'), '', T('取消回覆')).then(function (ok) {
+      if (!ok) return;
+      api('cancelRsvp', { eventId: ev.id }).then(function (j) {
+        S = j; RSVP_FORM = null; cachePut('ev.' + ev.id, j); cacheDrop('home');
+        renderEvent(true); toast(T('已取消回覆'));
+      }).catch(function (e) { toast(e.message); });
+    });
+  };
+
+  $('shareInvite').onclick = function () { shareFlex(buildInviteFlex(ev, S.rsvps, flexOpts())); };
+  $('shareRoster').onclick = function () { shareFlex(buildRosterFlex(ev, S.rsvps, flexOpts())); };
+  $('shareRemind').onclick = function () { shareFlex(buildReminderFlex(ev, S.rsvps, flexOpts())); };
+  $('webShare').onclick = function () { shareEventText(ev, S.rsvps); };
+  $('copyEv').onclick = function () { copyText(eventShareSummary(ev, S.rsvps)); };
+  $('qrEv').onclick = function () { showQr(ev); };
+  $('installEv').onclick = function () { startInstall(ev); };
+
+  if (PARAMS.get('justCreated')) {
+    PARAMS.delete('justCreated');
+    try { history.replaceState(null, '', '?e=' + encodeURIComponent(ev.id) + (DEMO ? '&demo' : '')); } catch (e) { }
+    var m = modal('<div class="center" style="font-size:48px">🎉</div><h2 class="center">' + T('活動建立好了！') + '</h2><p class="muted center">' + T('立刻發送邀請圖卡到 LINE 群組，讓大家回覆參加並一鍵加入日曆。') + '</p>' +
+      '<button class="big" id="nInv">' + T('💌 發送活動邀請卡') + '</button><button class="plain" id="nCal">' + T('📅 加入我的日曆') + '</button><button class="link" data-close>' + T('稍後再說') + '</button>');
+    m.querySelector('#nInv').onclick = function () { m.remove(); shareFlex(buildInviteFlex(ev, S.rsvps, flexOpts())); };
+    m.querySelector('#nCal').onclick = function () { m.remove(); handleGoogleSync(); };
+  } else {
+    autoTour('event');
+  }
+}
+
+function downloadEventIcs(ev) {
+  if (DEMO) {
+    var ics = buildIcs(ev, { url: liffUrl('e=' + ev.id) });
+    var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'event-' + ev.id + '.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    toast(T('已下載 .ics 行事曆檔'));
+    return;
+  }
+  location.href = '/ics?e=' + encodeURIComponent(ev.id);
+}
+
+/* ================= 建立活動（白話文／聊天紀錄／網址／海報辨識＋多活動批次匯入） ================= */
+var C_TEXT = '', C_IMG = '', C_NOTE = '', C_DRAFTS = null, C_THEME = 'sky';
+function blankEventDraft() {
+  var t = DEMO ? DEMO_TODAY : calTaipeiToday();
+  return {
+    checked: true, title: '', date: t, endDate: '', startTime: '19:30', endTime: '', allDay: false,
+    location: '', mapUrl: '', onlineUrl: '', onlineType: '', audience: '', organizer: '', note: '', tag: '', theme: C_THEME
+  };
+}
+
+function renderCreate() {
+  setBrand({ theme: C_THEME });
+  if (!C_DRAFTS) C_DRAFTS = [blankEventDraft()];
+  var html = topBar({ back: true, title: T('建立活動'), sub: T('貼文字、聊天紀錄、網址或海報') });
+
+  html += '<div class="card quick"><h2>' + T('✨ 白話文／海報快速辨識') + '</h2>' +
+    '<p class="muted small" style="margin:-4px 0 8px">' + T('輸入白話文、貼上群組聊天紀錄或活動網址，或上傳海報／截圖；可一次辨識多個活動，確認修改後批次建立。') + '</p>' +
+    '<textarea id="qText" rows="4" aria-label="' + T('活動內容') + '" placeholder="' + esc(T('例：下週六晚上7點半在會所三樓愛筵，邀大專弟兄姊妹 https://meet.google.com/xxx\n\n也可以一次貼多個活動或群組聊天紀錄')) + '">' + esc(C_TEXT) + '</textarea>' +
+    '<div id="qImg" class="qimg"' + (C_IMG ? '' : ' hidden') + '>' + (C_IMG ? '<img src="' + C_IMG + '" alt=""><span>' + T('已選海報／截圖') + '</span><button type="button" id="qImgX" aria-label="' + T('移除圖片') + '">✕</button>' : '') + '</div>' +
+    '<div class="two" style="margin-top:8px"><label class="plain qpick" style="margin-top:0">' + T('📷 上傳海報／截圖') + '<input id="qFile" type="file" accept="image/*" hidden></label>' +
+    '<button type="button" class="big" id="qGo" style="margin-top:0;padding:11px;font-size:15.5px">' + T('✨ 自動辨識') + '</button></div>' +
+    (C_NOTE ? '<div class="hint">' + esc(C_NOTE) + '</div>' : '') + '</div>';
+
+  // 多活動預覽與編輯清單
+  var checkedCount = C_DRAFTS.filter(function (d) { return d.checked !== false; }).length;
+  html += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2 style="margin:0">' +
+    (C_DRAFTS.length > 1 ? T('辨識結果（共 {n} 個，已勾選 {c} 個）', { n: C_DRAFTS.length, c: checkedCount }) : T('活動內容')) + '</h2>' +
+    '<button type="button" class="mini" id="addDraft">' + T('＋ 新增一筆') + '</button></div>';
+
+  html += C_DRAFTS.map(function (d, idx) {
+    var on = d.checked !== false;
+    return '<div class="draft-card ' + (on ? 'checked' : '') + '" data-di="' + idx + '">' +
+      '<div class="draft-head">' +
+      (C_DRAFTS.length > 1 ? '<input type="checkbox" data-chk="' + idx + '"' + (on ? ' checked' : '') + ' aria-label="' + T('勾選匯入') + '">' : '') +
+      '<b>' + (C_DRAFTS.length > 1 ? T('活動 #{n}', { n: idx + 1 }) : T('填寫或微調活動細節')) + '</b>' +
+      (C_DRAFTS.length > 1 ? '<button type="button" class="mini danger" data-rmd="' + idx + '">' + T('移除') + '</button>' : '') +
+      '</div>' +
+      '<label class="f" style="margin-top:2px">' + T('活動標題') + ' *</label><input data-f="title" maxlength="80" placeholder="' + T('例：會所三樓愛筵') + '" value="' + esc(d.title) + '">' +
+      '<div class="two"><div><label class="f">' + T('開始日期') + ' *</label><input type="date" data-f="date" value="' + esc(d.date) + '"></div>' +
+      '<div><label class="f">' + T('結束日期') + ' <span class="muted">' + T('選填') + '</span></label><input type="date" data-f="endDate" value="' + esc(d.endDate) + '"></div></div>' +
+      '<label class="check-inline"><input type="checkbox" data-f="allDay"' + (d.allDay ? ' checked' : '') + '> ' + T('全天活動') + '</label>' +
+      (d.allDay ? '' : '<div class="two"><div><label class="f">' + T('開始時間') + '</label><input type="time" data-f="startTime" value="' + esc(d.startTime) + '"></div>' +
+        '<div><label class="f">' + T('結束時間') + ' <span class="muted">' + T('選填') + '</span></label><input type="time" data-f="endTime" value="' + esc(d.endTime) + '"></div></div>') +
+      '<label class="f">' + T('地點') + '</label><input data-f="location" maxlength="120" placeholder="' + T('例：會所三樓（留空自動不附地圖）') + '" value="' + esc(d.location) + '">' +
+      '<label class="f">' + T('Google 地圖連結') + ' <span class="muted">' + T('留空將依地點自動產生') + '</span></label><input data-f="mapUrl" inputmode="url" placeholder="https://www.google.com/maps/..." value="' + esc(d.mapUrl) + '">' +
+      '<label class="f">' + T('線上聚會連結') + ' <span class="muted">' + T('自動判斷 Zoom / Meet / Teams / LINE') + '</span></label><input data-f="onlineUrl" inputmode="url" placeholder="https://meet.google.com/..." value="' + esc(d.onlineUrl) + '">' +
+      '<div class="two"><div><label class="f">' + T('對象') + '</label><input data-f="audience" maxlength="80" placeholder="' + T('例：大專弟兄姊妹') + '" value="' + esc(d.audience) + '"></div>' +
+      '<div><label class="f">' + T('主辦人') + '</label><input data-f="organizer" maxlength="60" placeholder="' + T('例：陳弟兄') + '" value="' + esc(d.organizer) + '"></div></div>' +
+      '<label class="f">' + T('群組／標籤') + ' <span class="muted">' + T('選填') + '</span></label><input data-f="tag" maxlength="40" placeholder="' + T('例：大專區') + '" value="' + esc(d.tag) + '">' +
+      '<label class="f">' + T('備註') + '</label><textarea data-f="note" rows="2" placeholder="' + T('例：請自備環保餐具') + '">' + esc(d.note) + '</textarea>' +
+      '<label class="f">' + T('主題色') + '</label><div class="chips">' + CAL_THEME_KEYS.map(function (k) {
+        return '<button type="button" class="swatch ' + ((d.theme || C_THEME) === k ? 'on' : '') + '" data-dth="' + idx + '" data-t="' + k + '" title="' + CAL_THEMES[k][LANG] + '" aria-label="' + CAL_THEMES[k][LANG] + '" style="background:' + CAL_THEMES[k].c + '"></button>';
+      }).join('') + '</div></div>';
+  }).join('') + '</div>';
+
+  html += '<div class="sticky-go"><button class="big" id="saveAll" style="margin-top:0">' +
+    (C_DRAFTS.length > 1 ? T('批次建立已勾選的 {n} 個活動', { n: checkedCount }) : T('建立活動並分享圖卡')) + '</button></div>';
+
+  view(html);
+  bindTop('');
+
+  function collectDrafts() {
+    if ($('qText')) C_TEXT = $('qText').value;
+    $$('.draft-card').forEach(function (card) {
+      var i = +card.dataset.di, d = C_DRAFTS[i];
+      if (!d) return;
+      card.querySelectorAll('[data-f]').forEach(function (el) {
+        var f = el.dataset.f;
+        if (f === 'allDay') d.allDay = el.checked;
+        else d[f] = el.value;
+      });
+      if (!d.mapUrl && d.location) d.mapUrl = buildGoogleMapsUrl(d.location);
+      if (d.onlineUrl) d.onlineType = detectOnlineMeeting(d.onlineUrl).type || 'other';
+      else d.onlineType = '';
+    });
+  }
+
+  $$('[data-chk]').forEach(function (c) { c.onchange = function () { collectDrafts(); C_DRAFTS[+c.dataset.chk].checked = c.checked; renderCreate(); }; });
+  $$('[data-f="allDay"]').forEach(function (c) { c.onchange = function () { collectDrafts(); renderCreate(); }; });
+  $$('[data-rmd]').forEach(function (b) { b.onclick = function () { collectDrafts(); C_DRAFTS.splice(+b.dataset.rmd, 1); if (!C_DRAFTS.length) C_DRAFTS = [blankEventDraft()]; renderCreate(); }; });
+  $$('[data-dth]').forEach(function (b) { b.onclick = function () { collectDrafts(); var i = +b.dataset.dth; C_DRAFTS[i].theme = b.dataset.t; C_THEME = b.dataset.t; renderCreate(); }; });
+  $('addDraft').onclick = function () { collectDrafts(); C_DRAFTS.push(blankEventDraft()); renderCreate(); };
+
+  if ($('qFile')) $('qFile').onchange = function () {
+    var file = this.files && this.files[0]; if (!file) return;
+    shrinkImage(file, 1280).then(function (url) { collectDrafts(); C_IMG = url; renderCreate(); }).catch(function () { toast(T('讀不到這張圖片')); });
+  };
+  if ($('qImgX')) $('qImgX').onclick = function () { collectDrafts(); C_IMG = ''; renderCreate(); };
+  $('qGo').onclick = function () {
+    collectDrafts();
+    var text = C_TEXT.trim(), btn = this;
+    if (!text && !C_IMG) { toast(T('請貼上活動文字、聊天紀錄、網址，或上傳海報圖片')); return; }
+    btn.disabled = true; btn.textContent = T('辨識中…');
+    api('aiParse', { text: text, image: C_IMG || '' }).then(function (j) {
+      var evs = j.events || [];
+      if (!evs.length) {
+        C_NOTE = T('沒有辨識到明確活動，請直接填寫下方欄位') + (j.note ? '（' + j.note + '）' : '');
+        renderCreate(); toast(T('沒有辨識到活動')); return;
+      }
+      C_DRAFTS = evs.map(function (e) { return Object.assign(blankEventDraft(), e, { checked: true, theme: C_THEME }); });
+      C_NOTE = T('辨識到 {n} 個活動，請逐筆確認與修改', { n: C_DRAFTS.length }) + (j.note ? '（' + j.note + '）' : '');
+      renderCreate();
+      toast(T('辨識完成，請確認內容'));
+    }).catch(function (e) { btn.disabled = false; btn.textContent = T('✨ 自動辨識'); toast(e.message); });
+  };
+
+  $('saveAll').onclick = function () {
+    collectDrafts();
+    var picked = C_DRAFTS.filter(function (d) { return d.checked !== false; });
+    if (!picked.length) { toast(T('請至少勾選一個活動')); return; }
+    for (var i = 0; i < picked.length; i++) {
+      if (!picked[i].title.trim()) { toast(T('請填寫活動標題')); return; }
+      if (!calD(picked[i].date)) { toast(T('請選擇正確的活動日期')); return; }
+    }
+    var btn = this; btn.disabled = true; btn.textContent = T('建立中…');
+    var req = picked.length === 1 ? api('createEvent', { event: picked[0] }) : api('createEvents', { events: picked });
+    req.then(function (j) {
+      C_TEXT = ''; C_IMG = ''; C_NOTE = ''; C_DRAFTS = null;
+      cacheDrop('home');
+      if (picked.length === 1) {
+        S = null; go('e=' + j.eventId + '&justCreated=1');
+      } else {
+        toast(T('已成功建立 {n} 個活動 🎉', { n: j.count || picked.length }));
+        go('');
+      }
+    }).catch(function (e) { btn.disabled = false; btn.textContent = T('建立活動並分享圖卡'); toast(e.message); });
+  };
+  autoTour('create');
+}
+
+/* ================= 編輯活動（建立者／管理員） ================= */
+var EF = null;
+function renderEditEvent(ev) {
+  setBrand(ev);
+  if (!EF || EF._for !== ev.id) {
+    EF = Object.assign({ _for: ev.id, _cover: undefined }, JSON.parse(JSON.stringify(ev)));
+  }
+  var f = EF;
+  var html = topBar({ back: true, title: T('編輯活動'), sub: ev.title });
+  html += '<div class="card">' +
+    '<label class="f" style="margin-top:0">' + T('活動標題') + ' *</label><input id="eTitle" maxlength="80" value="' + esc(f.title) + '">' +
+    '<div class="two"><div><label class="f">' + T('開始日期') + ' *</label><input id="eDate" type="date" value="' + esc(f.date) + '"></div>' +
+    '<div><label class="f">' + T('結束日期') + '</label><input id="eEndDate" type="date" value="' + esc(f.endDate) + '"></div></div>' +
+    '<label class="check-inline"><input id="eAllDay" type="checkbox"' + (f.allDay ? ' checked' : '') + '> ' + T('全天活動') + '</label>' +
+    (f.allDay ? '' : '<div class="two"><div><label class="f">' + T('開始時間') + '</label><input id="eStart" type="time" value="' + esc(f.startTime) + '"></div>' +
+      '<div><label class="f">' + T('結束時間') + '</label><input id="eEnd" type="time" value="' + esc(f.endTime) + '"></div></div>') +
+    '<label class="f">' + T('地點') + '</label><input id="eLoc" maxlength="120" value="' + esc(f.location) + '">' +
+    '<label class="f">' + T('Google 地圖連結') + '</label><input id="eMap" inputmode="url" value="' + esc(f.mapUrl) + '">' +
+    '<label class="f">' + T('線上聚會連結') + '</label><input id="eOnline" inputmode="url" value="' + esc(f.onlineUrl) + '">' +
+    '<div class="two"><div><label class="f">' + T('對象') + '</label><input id="eAud" maxlength="80" value="' + esc(f.audience) + '"></div>' +
+    '<div><label class="f">' + T('主辦人') + '</label><input id="eOrg" maxlength="60" value="' + esc(f.organizer) + '"></div></div>' +
+    '<label class="f">' + T('群組／標籤') + '</label><input id="eTag" maxlength="40" value="' + esc(f.tag) + '">' +
+    '<label class="f">' + T('備註') + '</label><textarea id="eNote" rows="3">' + esc(f.note) + '</textarea>' +
+    '<label class="f">' + T('主題色') + '</label><div class="chips" id="eTheme">' + CAL_THEME_KEYS.map(function (k) {
+      return '<button type="button" class="swatch ' + (f.theme === k ? 'on' : '') + '" data-t="' + k + '" title="' + CAL_THEMES[k][LANG] + '" aria-label="' + CAL_THEMES[k][LANG] + '" style="background:' + CAL_THEMES[k].c + '"></button>';
+    }).join('') + '</div>' +
+    '<label class="f">' + T('活動封面圖') + ' <span class="muted">' + T('顯示於邀請圖卡與活動頁上方') + '</span></label>' +
+    '<div class="cover-pick"><img id="coverImg" src="' + esc(f._cover !== undefined ? (f._cover || defaultCover(f.theme)) : coverUrl(ev)) + '" alt=""><div><label class="plain qpick" style="margin-top:0">' + T('🖼️ 上傳封面圖') + '<input id="coverFile" type="file" accept="image/*" hidden></label><button type="button" class="link" id="coverReset">' + T('用預設圖') + '</button></div></div>' +
+    '</div>';
+  html += '<div class="sticky-go"><button class="big" id="eSave" style="margin-top:0">' + T('儲存修改') + '</button></div>' +
+    '<button class="plain" id="eToggle">' + (ev.open ? T('關閉回覆（不再接受新回覆）') : T('重新開放回覆')) + '</button>' +
+    '<button class="link danger" id="eDel">' + T('刪除這個活動') + '</button>';
+
+  view(html);
+  bindTop('e=' + ev.id);
+
+  function collectEdit() {
+    f.title = $('eTitle').value; f.date = $('eDate').value; f.endDate = $('eEndDate').value;
+    f.allDay = $('eAllDay').checked;
+    if (!f.allDay) { f.startTime = $('eStart').value; f.endTime = $('eEnd').value; }
+    f.location = $('eLoc').value; f.mapUrl = $('eMap').value.trim(); f.onlineUrl = $('eOnline').value.trim();
+    f.audience = $('eAud').value; f.organizer = $('eOrg').value; f.tag = $('eTag').value; f.note = $('eNote').value;
+  }
+  $('eAllDay').onchange = function () { collectEdit(); renderEditEvent(ev); };
+  $$('#eTheme [data-t]').forEach(function (b) {
+    b.onclick = function () {
+      f.theme = b.dataset.t;
+      $$('#eTheme .swatch').forEach(function (x) { x.classList.toggle('on', x === b); });
+      setBrand({ theme: f.theme });
+      var ci = $('coverImg');
+      if (ci && (f._cover === '' || (f._cover === undefined && !ev.coverV))) ci.src = defaultCover(f.theme);
+    };
+  });
+  $('coverFile').onchange = function () {
+    var file = this.files && this.files[0]; if (!file) return;
+    shrinkImage(file, 1040).then(function (url) { f._cover = url; $('coverImg').src = url; }).catch(function () { toast(T('讀不到這張圖片')); });
+  };
+  $('coverReset').onclick = function () { f._cover = ''; $('coverImg').src = defaultCover(f.theme); };
+  $('eSave').onclick = function () {
+    collectEdit();
+    if (!f.title.trim()) { toast(T('請填寫活動標題')); return; }
+    var btn = this; btn.disabled = true; btn.textContent = T('儲存中…');
+    api('updateEvent', { eventId: ev.id, event: f }).then(function (j) {
+      if (f._cover === undefined) return j;
+      return api('setCover', { eventId: ev.id, image: f._cover }).catch(function (e) { toast(e.message); return j; });
+    }).then(function (j) {
+      EF = null; S = j; cachePut('ev.' + ev.id, j); cacheDrop('home');
+      go('e=' + ev.id); toast(T('已儲存'));
+    }).catch(function (e) { btn.disabled = false; btn.textContent = T('儲存修改'); toast(e.message); });
+  };
+  $('eToggle').onclick = function () {
+    api('setOpen', { eventId: ev.id, open: !ev.open }).then(function (j) {
+      S = j; EF = null; cachePut('ev.' + ev.id, j); cacheDrop('home');
+      renderEditEvent(S.event); toast(S.event.open ? T('已開放回覆') : T('已關閉回覆'));
+    }).catch(function (e) { toast(e.message); });
+  };
+  $('eDel').onclick = function () {
+    confirmBox(T('刪除「{n}」？', { n: ev.title }), T('所有回覆名單也會一起刪除，不能復原。'), T('刪除')).then(function (ok) {
+      if (!ok) return;
+      api('deleteEvent', { eventId: ev.id }).then(function () {
+        cacheDrop('ev.' + ev.id); cacheDrop('home'); S = null; EF = null;
+        go(''); toast(T('已刪除'));
+      }).catch(function (e) { toast(e.message); });
+    });
+  };
+}
+
+function shrinkImage(file, max) {
+  return new Promise(function (res, rej) {
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var k = Math.min(1, max / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+    img.src = url;
+  });
+}
+
+/* ================= LINE 分享與備案（Web Share / 複製 / QR） ================= */
+function flexOpts() { return { liffId: LIFF_ID, origin: location.origin, lang: LANG }; }
+function inChat() {
+  if (DEMO || !window.liff || !liff.isInClient || !liff.isInClient()) return false;
+  var ctx = liff.getContext ? liff.getContext() : null;
+  return !!(ctx && /^(group|room|utou|square_chat)$/.test(ctx.type));
+}
+function eventShareSummary(ev, rsvps) {
+  var sm = summarizeRsvps(rsvps);
+  var lines = ['📅 ' + ev.title, calWhenLabel(ev)];
+  if (ev.location) lines.push('📍 ' + ev.location);
+  if (ev.onlineUrl) lines.push((onlineLabelOf(ev.onlineType) || T('線上聚會')) + '：' + ev.onlineUrl);
+  if (ev.audience) lines.push(T('對象：') + ev.audience);
+  if (sm.yesHeads > 0) lines.push(T('✅ 目前 {n} 人參加', { n: sm.yesHeads }));
+  lines.push(liffUrl('e=' + ev.id));
+  return lines.join('\n');
+}
+function shareEventText(ev, rsvps) {
+  var txt = eventShareSummary(ev, rsvps), url = liffUrl('e=' + ev.id);
+  if (navigator.share) {
+    navigator.share({ title: ev.title, text: txt, url: url }).catch(function () { });
+  } else {
+    copyText(txt);
+  }
+}
+function shareFlex(msg) {
+  if (DEMO) { console.log(JSON.stringify(msg)); toast(T('（預覽模式）LINE 圖卡已產生')); return Promise.resolve(); }
+  if (inChat()) {
+    return loadLiff().then(function () { return liff.sendMessages([msg]); }).then(function () { toast(T('已經發到聊天室了 🙌')); })
+      .catch(function () { toast(T('發送失敗，改用選擇群組')); return pickFlex(msg); });
+  }
+  return pickFlex(msg);
+}
+function pickFlex(msg) {
+  return loadLiff().then(function () {
+    if (!liff.isLoggedIn() || !liff.isApiAvailable('shareTargetPicker')) {
+      if (S && S.event) shareEventText(S.event, S.rsvps);
+      else toast(T('非 LINE 環境，已改用文字分享'));
+      return;
+    }
+    return liff.shareTargetPicker([msg], { isMultiple: true }).then(function (res) {
+      if (res) toast(T('分享出去了 🙌'));
+    });
+  }).catch(function () {
+    if (S && S.event) shareEventText(S.event, S.rsvps);
+  });
+}
+
+/* ================= 我的個人資料 ================= */
+function renderMyData() {
+  setBrand(null);
+  view(topBar({ back: true, title: T('我的個人資料') }) + loading());
+  bindTop('');
+  api('myData').then(function (j) {
+    var html = topBar({ back: true, title: T('我的個人資料') }) + '<div class="card">' +
+      '<p>' + T('LINE 名稱：') + esc(j.lineName) + '<br>' +
+      T('平台顯示名稱：') + esc(j.name || T('（未設定）')) + '<br>' +
+      T('預設 Google 日曆：') + esc((j.prefs && j.prefs.calendarName) || T('（未設定）')) + '<br>' +
+      T('已同步 Google 日曆活動：{n} 筆', { n: j.gcalCount || 0 }) + '</p>' +
+      '<h2>' + T('我回覆的活動（{n}）', { n: (j.rsvps || []).length }) + '</h2>' +
+      ((j.rsvps || []).length ? j.rsvps.map(function (x) {
+        return '<div class="row"><span>' + esc(x.title || x.id) + ' <span class="muted small">' + esc(x.date || '') + '</span></span>' + statusChip(x.status) + '</div>';
+      }).join('') : '<p class="muted">' + T('沒有') + '</p>') +
+      '<h2 style="margin-top:14px">' + T('我建立的活動（{n}）', { n: (j.created || []).length }) + '</h2>' +
+      ((j.created || []).length ? j.created.map(function (x) {
+        return '<div class="row"><span>' + esc(x.title) + '</span><span class="muted small">' + esc(x.date || '') + '</span></div>';
+      }).join('') : '<p class="muted">' + T('沒有') + '</p>') +
+      '<p class="muted small" style="margin-top:14px">' + T('刪除後，你的回覆紀錄、日曆設定、同步紀錄、個人資料與登入通行證都會刪除；你建立的活動請到活動編輯頁或後台刪除。') + '</p>' +
+      '<button class="plain danger" id="delAll">' + T('刪除我的資料') + '</button></div>';
+    view(html);
+    bindTop('');
+    $('delAll').onclick = function () {
+      confirmBox(T('刪除我的資料？'), T('回覆紀錄、日曆設定與登入通行證都會刪除，不能復原。'), T('刪除')).then(function (ok) {
+        if (!ok) return;
+        api('deleteMyData').then(function () {
+          setSession(null);
+          try { Object.keys(localStorage).filter(function (x) { return x.indexOf('lc.c.') === 0; }).forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
+          toast(T('已刪除')); go('');
+        }).catch(function (e) { toast(e.message); });
+      });
+    };
+  }).catch(fail);
+}
+
+/* ================= 啟動（支援 ?ho= 一次性交接換回登入狀態） ================= */
+function boot() {
+  document.title = appName();
+  if (DEMO) { demoInit(); route(); return; }
+  setTimeout(checkUpdate, 4000);
+  var ho = PARAMS.get('ho');
+  if (ho) {
+    view('<div class="card center" style="padding:36px 16px">' + loading() + '<p class="muted">' + T('正在恢復登入狀態…') + '</p></div>');
+    post({ action: 'handoff', id: ho }).then(function (j) {
+      if (j && j.ok && j.session && j.session.token) {
+        setSession({ token: j.session.token, expires: j.session.expires, uid: j.session.userId });
+        PARAMS.delete('ho');
+        try { history.replaceState(null, '', PARAMS.toString() ? '?' + PARAMS.toString() : location.pathname); } catch (e) { }
+        toast(T('已成功從 LINE 接續登入'));
+        route();
+      } else {
+        throw new Error(T('交接碼已失效或已使用過，請回到 LINE 重新操作'));
+      }
+    }).catch(fail);
+    return;
+  }
+  if (PARAMS.has('install') || PARAMS.get('page') === 'guide') { route(); return; }
+  if (getSession()) { route(); loadLiff().catch(function () { }); return; }
+  loadLiff().then(function () {
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    PARAMS = readParams();
+    route();
+  }).catch(fail);
+}
+if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(function () { });
+/* ============================================================
+   進階功能：Google 日曆 GSI 連動（含 LINE 內建瀏覽器交接）、後台管理、
+             安裝到手機主畫面、QR Code、使用教學頁、聚焦式導覽、新版提醒
+   ============================================================ */
+
+/* ================= Google 日曆連動（GSI Token Client，前端短期 token 不存伺服器） ================= */
+var GCAL_SCOPES = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events';
+var GOOGLE_TOKEN = null; // { accessToken, expiresAt } 僅存記憶體，離開頁面即消失
+var GSI_READY = null;
+
+function isLineBrowser() {
+  if (DEMO) return false;
+  if (window.liff && liff.isInClient && liff.isInClient()) return true;
+  return /\bLine\//i.test(navigator.userAgent || '');
+}
+
+function loadGsi() {
+  if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve();
+  return GSI_READY || (GSI_READY = new Promise(function (res, rej) {
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = function () { res(); };
+    s.onerror = function () { GSI_READY = null; rej(new Error(T('Google 登入元件載入失敗，請檢查網路'))); };
+    document.head.appendChild(s);
+  }));
+}
+
+function requestGoogleToken(promptMode) {
+  if (DEMO) return Promise.resolve('demo-google-token');
+  if (!GOOGLE_CLIENT_ID) return Promise.reject(new Error(T('尚未設定 Google Client ID')));
+  if (GOOGLE_TOKEN && GOOGLE_TOKEN.expiresAt > Date.now() + 60000) return Promise.resolve(GOOGLE_TOKEN.accessToken);
+  return loadGsi().then(function () {
+    return new Promise(function (res, rej) {
+      var client = google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: GCAL_SCOPES,
+        callback: function (resp) {
+          if (resp.error) return rej(new Error(resp.error_description || resp.error));
+          GOOGLE_TOKEN = { accessToken: resp.access_token, expiresAt: Date.now() + (Number(resp.expires_in) || 3500) * 1000 };
+          res(resp.access_token);
+        },
+        error_callback: function (err) { rej(new Error((err && err.message) || T('已取消 Google 授權'))); }
+      });
+      client.requestAccessToken({ prompt: promptMode || '' });
+    });
+  });
+}
+
+function fetchWritableCalendars(token) {
+  if (DEMO) {
+    return Promise.resolve([
+      { id: 'primary', summary: T('我的主要日曆'), primary: true, accessRole: 'owner', backgroundColor: '#2B5C8A' },
+      { id: 'group-demo@group.calendar.google.com', summary: T('共同活動日曆'), primary: false, accessRole: 'writer', backgroundColor: '#3A6B5C' },
+      { id: 'family-demo@group.calendar.google.com', summary: T('家庭行事曆'), primary: false, accessRole: 'owner', backgroundColor: '#9A6B22' },
+    ]);
+  }
+  return fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=writer', {
+    headers: { Authorization: 'Bearer ' + token }
+  }).then(function (r) {
+    if (!r.ok) throw new Error(T('讀取 Google 日曆清單失敗（{s}）', { s: r.status }));
+    return r.json();
+  }).then(function (j) {
+    return (j.items || []).filter(function (c) { return c.accessRole === 'owner' || c.accessRole === 'writer'; });
+  });
+}
+
+/** LINE 內建瀏覽器不允許 Google OAuth：用一次性交接碼跳到外部瀏覽器 */
+function openLineExternalGcalHandoff(eventId) {
+  toast(T('產生外部瀏覽器交接連結中…'));
+  api('createHandoff').then(function (j) {
+    var qs = 'gcal=1&ho=' + encodeURIComponent(j.ho) + (eventId ? '&e=' + encodeURIComponent(eventId) : '');
+    var url = location.origin + location.pathname + '?' + qs;
+    var m = modal('<h2>🌐 ' + T('請用外部瀏覽器完成 Google 授權') + '</h2>' +
+      '<p class="muted">' + T('Google 安全政策會阻擋 LINE 內建瀏覽器登入。點下方按鈕用 Safari / Chrome 開啟，系統會自動帶入你的登入狀態（一次性交接碼 15 分鐘內有效）。') + '</p>' +
+      '<button class="big" id="hoOpen">' + T('用外部瀏覽器開啟') + '</button>' +
+      '<button class="plain" id="hoCopy">' + T('複製連結自行貼到瀏覽器') + '</button>' +
+      '<button class="link" data-close>' + T('取消') + '</button>');
+    m.querySelector('#hoOpen').onclick = function () {
+      m.remove();
+      if (window.liff && liff.isInClient && liff.isInClient()) liff.openWindow({ url: url, external: true });
+      else window.open(url, '_blank');
+    };
+    m.querySelector('#hoCopy').onclick = function () { copyText(url); };
+  }).catch(function (e) { toast(e.message); });
+}
+
+function openCalendarPickerFlow(eventId, onPicked) {
+  if (!GOOGLE_CLIENT_ID && !DEMO) { toast(T('尚未設定 Google Client ID，可使用免授權連結或 .ics 檔')); return; }
+  if (isLineBrowser()) { openLineExternalGcalHandoff(eventId); return; }
+  toast(T('正在連接 Google 日曆…'));
+  requestGoogleToken('select_account').then(fetchWritableCalendars).then(function (list) {
+    if (!list.length) { toast(T('找不到可寫入的 Google 日曆')); return; }
+    var html = '<h2>📅 ' + T('選擇要寫入的 Google 日曆') + '</h2><p class="muted small">' + T('只列出你有編輯權限（owner / writer）的日曆；選擇後會記住為預設，之後一鍵同步。') + '</p>';
+    html += list.map(function (c, i) {
+      return '<button class="plain" style="text-align:left;display:flex;align-items:center;gap:10px" data-ci="' + i + '">' +
+        '<span style="width:14px;height:14px;border-radius:50%;flex:none;background:' + esc(c.backgroundColor || '#2B5C8A') + '"></span>' +
+        '<span style="flex:1"><b>' + esc(c.summary) + '</b>' + (c.primary ? ' <span class="chip">' + T('主要') + '</span>' : '') + '</span></button>';
+    }).join('') + '<button class="link" data-close>' + T('取消') + '</button>';
+    var m = modal(html);
+    m.querySelectorAll('[data-ci]').forEach(function (b) {
+      b.onclick = function () {
+        var cal = list[+b.dataset.ci];
+        m.remove();
+        api('savePrefs', { calendarId: cal.id, calendarName: cal.summary }).then(function (res) {
+          cacheDrop('home');
+          if (S) { S.prefs = res.prefs; cachePut('ev.' + S.event.id, S); }
+          toast(T('已設定預設日曆：{n}', { n: cal.summary }));
+          if (onPicked) onPicked(res.prefs);
+          else if (S && PARAMS.get('e')) renderEvent(true);
+          else if (PARAMS.get('page') === 'gcal') renderGcalSettings();
+        }).catch(function (e) { toast(e.message); });
+      };
+    });
+  }).catch(function (e) { toast(e.message); });
+}
+
+function writeGoogleEvent(token, calendarId, existingGoogleId, body) {
+  if (DEMO) return Promise.resolve({ id: existingGoogleId || ('gcal_demo_' + Date.now()), updated: true });
+  var base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events';
+  var sendPost = function () {
+    return fetch(base, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) { if (!r.ok) throw new Error(T('寫入 Google 日曆失敗（{s}）', { s: r.status })); return r.json(); });
+  };
+  if (!existingGoogleId) return sendPost();
+  return fetch(base + '/' + encodeURIComponent(existingGoogleId), {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(function (r) {
+    if (r.status === 404 || r.status === 410) return sendPost();
+    if (!r.ok) throw new Error(T('更新 Google 日曆失敗（{s}）', { s: r.status }));
+    return r.json();
+  });
+}
+
+function handleGoogleSync() {
+  if (!S || !S.event) return;
+  var ev = S.event;
+  if (!GOOGLE_CLIENT_ID && !DEMO) { toast(T('尚未設定 Google Client ID，請使用下方免授權連結或 .ics 檔')); return; }
+  if (isLineBrowser()) { openLineExternalGcalHandoff(ev.id); return; }
+  var doSync = function (prefs) {
+    toast(T('同步到「{n}」中…', { n: prefs.calendarName || prefs.calendarId }));
+    requestGoogleToken('').then(function (token) {
+      var existing = (S.gcalLinks || []).filter(function (x) { return x.calendarId === prefs.calendarId; })[0];
+      var body = buildGoogleCalendarEventBody(ev, liffUrl('e=' + ev.id));
+      return writeGoogleEvent(token, prefs.calendarId, existing ? existing.googleEventId : '', body).then(function (gEv) {
+        return api('saveGcalLink', { eventId: ev.id, calendarId: prefs.calendarId, googleEventId: gEv.id }).then(function (r) {
+          S.gcalLinks = r.gcalLinks;
+          cachePut('ev.' + ev.id, S); cacheDrop('home');
+          renderEvent(true);
+          toast(existing ? T('✅ 已更新 Google 日曆中的活動') : T('✅ 已加入「{n}」', { n: prefs.calendarName || prefs.calendarId }));
+        });
+      });
+    }).catch(function (e) { toast(e.message); });
+  };
+  if (S.prefs && S.prefs.calendarId) doSync(S.prefs);
+  else openCalendarPickerFlow(ev.id, doSync);
+}
+
+function renderGcalSettings() {
+  setBrand(null);
+  view(topBar({ back: true, title: T('Google 日曆設定') }) + loading());
+  bindTop('');
+  api('getPrefs').then(function (j) {
+    var pr = j.prefs || {}, configured = !!GOOGLE_CLIENT_ID || DEMO;
+    var html = topBar({ back: true, title: T('Google 日曆設定') }) + '<div class="card gcal-card">' +
+      '<h2>📅 ' + T('連動你的 Google 日曆') + '</h2>' +
+      '<p class="muted">' + T('授權後可列出你有寫入權限的日曆並記住預設，之後在任何活動頁一鍵加入或更新，不會重複建立。伺服器不保存任何 Google 權杖。') + '</p>' +
+      '<div class="gcal-status"><span>' + T('目前預設日曆：') + '<b>' + esc(pr.calendarName || T('尚未選擇')) + '</b></span></div>' +
+      (configured
+        ? '<button class="big" id="pickGcal">' + (pr.calendarId ? T('更換預設 Google 日曆') : T('連接並選擇 Google 日曆')) + '</button>' +
+          (pr.calendarId ? '<button class="plain" id="clearGcal">' + T('清除預設日曆設定') + '</button>' : '')
+        : '<div class="warn-banner">' + T('尚未設定 Google Client ID（GOOGLE_CLIENT_ID）。請管理員於前端填入公開 Web Client ID；設定前仍可使用免授權 Google 日曆連結與 .ics 下載。') + '</div>') +
+      '</div>';
+    view(html);
+    bindTop('');
+    if ($('pickGcal')) $('pickGcal').onclick = function () { openCalendarPickerFlow(''); };
+    if ($('clearGcal')) $('clearGcal').onclick = function () {
+      api('savePrefs', { calendarId: '', calendarName: '' }).then(function () {
+        cacheDrop('home'); toast(T('已清除預設日曆')); renderGcalSettings();
+      }).catch(function (e) { toast(e.message); });
+    };
+  }).catch(fail);
+}
+
+/* ================= 後台管理 ================= */
+var ADM = { tab: 'events', q: '', filter: 'all', sel: {}, data: null, users: null, uq: '' };
+function renderAdmin() {
+  setBrand(null);
+  view(topBar({ back: true, title: T('後台管理') }) + loading());
+  bindTop('');
+  api('adminEvents').then(function (j) { ADM.data = j; ADM.sel = {}; adminView(); }).catch(fail);
+}
+function normQ(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+function adminView(keepScroll) {
+  var j = ADM.data;
+  var html = topBar({ back: true, title: T('後台管理'), sub: j.admin ? T('平台管理員：可管理所有活動與使用者') : T('管理你建立的活動') });
+  if (j.stats) {
+    var st = j.stats;
+    html += '<div class="adm-stats">' + [[st.events, T('活動')], [st.upcoming, T('即將到來')], [st.users, T('使用者')], [st.rsvps, T('回覆筆數')], [st.gcalSyncs, T('日曆同步')]]
+      .map(function (x) { return '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>'; }).join('') + '</div>';
+  }
+  if (j.admin) {
+    html += '<div class="tabs" role="tablist"><button data-at="events" class="' + (ADM.tab === 'events' ? 'on' : '') + '">' + T('活動') + '</button>' +
+      '<button data-at="users" class="' + (ADM.tab === 'users' ? 'on' : '') + '">' + T('使用者與管理員') + '</button></div>';
+  }
+  html += ADM.tab === 'users' && j.admin ? adminUsersHtml() : adminEventsHtml();
+  view(html, keepScroll);
+  bindTop('');
+  $$('[data-at]').forEach(function (b) {
+    b.onclick = function () {
+      ADM.tab = b.dataset.at;
+      if (ADM.tab === 'users' && !ADM.users) { api('adminUsers').then(function (u) { ADM.users = u; adminView(); }).catch(function (e) { toast(e.message); }); }
+      adminView();
+    };
+  });
+  if (ADM.tab === 'users' && j.admin) bindAdminUsers(); else bindAdminEvents();
+}
+function admStatusMap() { return { upcoming: T('即將到來'), past: T('已結束'), closed: T('已關閉回覆') }; }
+function adminFiltered() {
+  var q = normQ(ADM.q);
+  return ADM.data.events.filter(function (e) {
+    if (ADM.filter !== 'all' && e.status !== ADM.filter) return false;
+    return !q || normQ([e.title, e.tag, e.location, e.creator].join(' ')).indexOf(q) >= 0;
+  });
+}
+function adminEventsHtml() {
+  var list = adminFiltered(), st = admStatusMap(), selN = Object.keys(ADM.sel).length;
+  var html = '<div class="card"><div class="adm-tools"><input id="admQ" type="search" placeholder="' + T('搜尋活動名稱、地點、建立者') + '" value="' + esc(ADM.q) + '">' +
+    '<div class="chips" id="admF">' + [['all', T('全部')], ['upcoming', st.upcoming], ['past', st.past], ['closed', st.closed]].map(function (f) {
+      var n = f[0] === 'all' ? ADM.data.events.length : ADM.data.events.filter(function (e) { return e.status === f[0]; }).length;
+      return '<button type="button" data-f="' + f[0] + '" class="' + (ADM.filter === f[0] ? 'on' : '') + '">' + f[1] + ' ' + n + '</button>';
+    }).join('') + '</div></div>';
+  if (!list.length) html += '<p class="muted center">' + T('沒有符合的活動') + '</p>';
+  else html += '<label class="adm-all"><input type="checkbox" id="admAll"' + (list.every(function (e) { return ADM.sel[e.id]; }) ? ' checked' : '') + '> ' + T('全選（{n}）', { n: list.length }) + '</label>';
+  html += list.map(function (e) {
+    var th = calThemeOf(e);
+    return '<div class="adm-row" style="--pc:' + th.c + '"><input type="checkbox" data-sel="' + esc(e.id) + '"' + (ADM.sel[e.id] ? ' checked' : '') + ' aria-label="' + esc(e.title) + '">' +
+      '<div class="adm-main"><button class="adm-title" data-go="' + esc(e.id) + '">' + esc(e.title) + '</button>' +
+      '<div class="muted small">' + esc([calWhenLabel(e), e.location, e.creator].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="adm-meta"><span class="chip ' + (e.status === 'upcoming' ? 'ok' : 'gray') + '">' + st[e.status] + '</span><span>' + T('參加 {n} 人', { n: e.yesHeads }) + '</span><span>' + T('回覆 {n} 筆', { n: e.rsvps }) + '</span><span>' + T('同步 {n}', { n: e.gcalSyncs }) + '</span></div>' +
+      '<div class="adm-acts"><button class="mini" data-go="' + esc(e.id) + '">' + T('開啟') + '</button><button class="mini" data-edit="' + esc(e.id) + '">' + T('編輯') + '</button>' +
+      '<button class="mini" data-one="' + (e.open ? 'close' : 'open') + '" data-id="' + esc(e.id) + '">' + (e.open ? T('關閉回覆') : T('開放回覆')) + '</button>' +
+      '<button class="mini danger" data-one="delete" data-id="' + esc(e.id) + '" data-n="' + esc(e.title) + '">' + T('刪除') + '</button></div></div></div>';
+  }).join('');
+  html += '<button class="plain" id="admCopy">' + T('📋 複製活動清單（可貼到試算表）') + '</button></div>';
+  if (selN) html += '<div class="adm-bar"><b>' + T('已選 {n} 個', { n: selN }) + '</b><button data-b="open">' + T('開放回覆') + '</button><button data-b="close">' + T('關閉回覆') + '</button><button data-b="delete" class="danger">' + T('刪除') + '</button><button data-b="clear">' + T('取消選取') + '</button></div>';
+  return html;
+}
+function bindAdminEvents() {
+  var q = $('admQ');
+  if (q) q.oninput = function () { ADM.q = q.value; var pos = q.selectionStart; adminView(true); var q2 = $('admQ'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { } };
+  $$('#admF [data-f]').forEach(function (b) { b.onclick = function () { ADM.filter = b.dataset.f; adminView(true); }; });
+  if ($('admAll')) $('admAll').onchange = function () { var on = this.checked; adminFiltered().forEach(function (e) { if (on) ADM.sel[e.id] = 1; else delete ADM.sel[e.id]; }); adminView(true); };
+  $$('[data-sel]').forEach(function (c) { c.onchange = function () { if (c.checked) ADM.sel[c.dataset.sel] = 1; else delete ADM.sel[c.dataset.sel]; adminView(true); }; });
+  $$('[data-go]').forEach(function (b) { b.onclick = function () { S = null; go('e=' + b.dataset.go); }; });
+  $$('[data-edit]').forEach(function (b) { b.onclick = function () { S = null; EF = null; go('e=' + b.dataset.edit + '&page=edit'); }; });
+  $$('[data-one]').forEach(function (b) { b.onclick = function () { adminDo([b.dataset.id], b.dataset.one, b.dataset.n); }; });
+  $$('[data-b]').forEach(function (b) { b.onclick = function () { if (b.dataset.b === 'clear') { ADM.sel = {}; adminView(true); } else adminDo(Object.keys(ADM.sel), b.dataset.b); }; });
+  if ($('admCopy')) $('admCopy').onclick = function () {
+    var st = admStatusMap(), rows = [[T('活動標題'), T('日期時間'), T('地點'), T('建立者'), T('狀態'), T('參加人數'), T('網址')].join('\t')];
+    adminFiltered().forEach(function (e) { rows.push([e.title, calWhenLabel(e), e.location, e.creator, st[e.status], e.yesHeads, liffUrl('e=' + e.id)].join('\t')); });
+    copyText(rows.join('\n'));
+  };
+}
+function adminDo(ids, op, name) {
+  if (!ids.length) return;
+  var title = op === 'delete' ? (ids.length === 1 && name ? T('刪除「{n}」？', { n: name }) : T('刪除選取的 {n} 個活動？', { n: ids.length }))
+    : op === 'close' ? T('關閉 {n} 個活動的回覆？', { n: ids.length }) : T('開放 {n} 個活動的回覆？', { n: ids.length });
+  confirmBox(title, op === 'delete' ? T('所有回覆名單也會一起刪除，不能復原。') : '', op === 'delete' ? T('刪除') : T('確定')).then(function (ok) {
+    if (!ok) return;
+    api('adminBatch', { ids: ids, op: op }).then(function (r) {
+      toast(T('完成 {n} 個', { n: r.done })); cacheDrop('home');
+      ids.forEach(function (id) { cacheDrop('ev.' + id); });
+      return api('adminEvents');
+    }).then(function (j) { ADM.data = j; ADM.sel = {}; adminView(true); }).catch(function (e) { toast(e.message); });
+  });
+}
+function adminUsersHtml() {
+  if (!ADM.users) return loading();
+  var q = normQ(ADM.uq), list = ADM.users.users.filter(function (u) { return !q || normQ(u.name + ' ' + u.lineName).indexOf(q) >= 0; });
+  return '<div class="card"><input id="admUQ" type="search" placeholder="' + T('搜尋名字') + '" value="' + esc(ADM.uq) + '">' +
+    '<p class="muted small">' + T('共 {n} 位使用者；管理員可以看到、編輯、刪除所有活動。', { n: ADM.users.users.length }) + '</p>' +
+    list.map(function (u) {
+      return '<div class="row"><div><b>' + esc(u.name || u.lineName || '—') + '</b>' + (u.admin ? ' <span class="chip">' + T('管理員') + '</span>' : '') +
+        '<div class="muted small">' + esc([u.name && u.lineName && u.name !== u.lineName ? 'LINE：' + u.lineName : '', T('建立 {n}', { n: u.created }), T('回覆 {n}', { n: u.rsvps }), T('同步 {n}', { n: u.gcal })].filter(Boolean).join(' · ')) + '</div></div>' +
+        (u.fixedAdmin ? '<span class="muted small">' + T('網站設定') + '</span>' : u.userId === ADM.users.me ? '' :
+          '<button class="mini" data-adm="' + esc(u.userId) + '" data-on="' + (u.admin ? 0 : 1) + '" data-n="' + esc(u.name || u.lineName) + '">' + (u.admin ? T('取消管理員') : T('設為管理員')) + '</button>') + '</div>';
+    }).join('') + '</div>';
+}
+function bindAdminUsers() {
+  var q = $('admUQ');
+  if (q) q.oninput = function () { ADM.uq = q.value; var pos = q.selectionStart; adminView(true); var q2 = $('admUQ'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { } };
+  $$('[data-adm]').forEach(function (b) {
+    b.onclick = function () {
+      var on = b.dataset.on === '1';
+      confirmBox(on ? T('把「{n}」設為平台管理員？', { n: b.dataset.n }) : T('取消「{n}」的管理員？', { n: b.dataset.n }), '', T('確定')).then(function (ok) {
+        if (ok) api('setAdmin', { userId: b.dataset.adm, on: on }).then(function (u) { ADM.users = u; adminView(true); toast(T('已更新')); }).catch(function (e) { toast(e.message); });
+      });
+    };
+  });
+}
+
+/* ================= 安裝到手機主畫面（PWA） ================= */
+var installPrompt = null;
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; });
+function isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function installUrl(ev) { return location.origin + location.pathname + '?install=1' + (ev ? '&e=' + encodeURIComponent(ev.id) + '&n=' + encodeURIComponent(String(ev.title || '').slice(0, 40)) : ''); }
+function startInstall(ev) {
+  var url = installUrl(ev);
+  if (DEMO) { go(url.split('?')[1]); return; }
+  loadLiff().then(function () { if (liff.isInClient()) liff.openWindow({ url: url, external: true }); else location.href = url; }).catch(function () { location.href = url; });
+}
+function renderInstall() {
+  var eid = PARAMS.get('e'), name = (PARAMS.get('n') || '').slice(0, 40);
+  if (eid && isStandalone()) { location.replace(location.pathname + '?e=' + encodeURIComponent(eid) + '&pwa=1'); return; }
+  setBrand(null);
+  document.title = eid ? name || appName() : appName();
+  var steps = isIOS() ? [T('用 Safari 打開這一頁'), T('按下方的「分享」按鈕'), T('選「加入主畫面」，再按「新增」')] : [T('按下面的「安裝」'), T('沒有出現「安裝」時：按右上角「⋮」→「加到主畫面」或「安裝應用程式」')];
+  view(topBar({ back: true, title: T('安裝到主畫面') }) + '<section class="card center"><img src="icons/icon-192.png" alt="" width="84" height="84" style="border-radius:20px"><h1>' + esc(eid ? name || appName() : appName()) + '</h1>' +
+    '<p class="muted">' + (eid ? T('把「{t}」加到手機主畫面，點圖示就直接開啟活動詳情。', { t: esc(name) }) : T('把平台加到手機主畫面，像 App 一樣快速開啟。')) + '</p>' +
+    (isStandalone() ? '<div class="done-banner">' + T('已經安裝好了 👍') + '</div>' : (isIOS() ? '' : '<button class="big" id="doInstall">' + T('📲 安裝') + '</button>') + '<ol class="install-steps">' + steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>') +
+    '<button class="plain" id="goIn">' + (eid ? T('進入這個活動') : T('進入平台')) + '</button></section>');
+  bindTop('');
+  if ($('doInstall')) $('doInstall').onclick = function () {
+    if (!installPrompt) { toast(T('請按右上角「⋮」→「加到主畫面」')); return; }
+    installPrompt.prompt();
+    installPrompt.userChoice.then(function (r) { installPrompt = null; toast(r && r.outcome === 'accepted' ? T('安裝好了，可以從主畫面打開') : T('已取消')); }).catch(function () { });
+  };
+  $('goIn').onclick = function () { go(eid ? 'e=' + encodeURIComponent(eid) : ''); };
+}
+
+/* ================= QR Code ================= */
+var QR_LIB = null;
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  return QR_LIB || (QR_LIB = new Promise(function (res, rej) {
+    var s = document.createElement('script'); s.src = 'lib/qrcode-generator.js';
+    s.onload = function () { window.qrcode ? res(window.qrcode) : rej(new Error('QR')); };
+    s.onerror = function () { QR_LIB = null; rej(new Error(T('QR 碼工具載入失敗'))); };
+    document.head.appendChild(s);
+  }));
+}
+function showQr(ev) {
+  var url = liffUrl('e=' + ev.id);
+  loadQrLib().then(function (qrcode) {
+    var q = qrcode(0, 'M'); q.addData(url); q.make();
+    var m = modal('<div class="qr-box center"><div class="muted small">' + esc(calWhenLabel(ev)) + '</div><h2>' + esc(ev.title) + '</h2>' +
+      '<div class="qr">' + q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }) + '</div>' +
+      '<p class="muted small">' + T('用手機相機或 LINE 掃描，開啟活動回覆並加入日曆') + '</p></div>' +
+      '<button class="plain" id="qrCopy">' + T('複製活動連結') + '</button><button class="link" data-close>' + T('關閉') + '</button>');
+    m.querySelector('#qrCopy').onclick = function () { copyText(url); };
+  }).catch(function (e) { toast(e.message); });
+}
+
+/* ================= 使用教學頁 ================= */
+function renderGuide() {
+  setBrand(null);
+  var items = [
+    [T('1. 白話文或海報快速建立活動'), T('按首頁「建立活動」，直接輸入一句白話文（例：「下週六晚上7點半在會所三樓愛筵，邀大專弟兄姊妹」）、貼上群組聊天紀錄、活動網址，或上傳活動海報截圖。系統會先以中文日期規則解析，並用 AI 補全地點地圖、線上會議平台（Zoom / Google Meet / Teams / LINE）與對象；一次包含多個活動也能勾選批次建立。')],
+    [T('2. 發送 LINE 圖卡邀約與回覆名單'), T('活動建立後點「發送活動邀請卡」，在聊天室裡會直接發到該群組，外部則可選擇好友或群組；非 LINE 環境也能分享文字、複製連結或出示 QR Code。大家點卡片即可回覆「參加／待定／不參加」、填同行人數與留言，並隨時分享最新名單卡或提醒卡。')],
+    [T('3. 選擇連動 Google 日曆（含免授權備案）'), T('在活動頁或首頁「Google 日曆設定」中，選擇你有編輯權限的 Google 日曆並記住為預設，一鍵寫入並記錄活動編號；之後若活動修改，再次點擊會自動更新而不重複建立。若在 LINE 內建瀏覽器點選，系統會產生 15 分鐘一次性交接碼帶你用外部瀏覽器完成授權。不授權也可直接點「Google 日曆連結」或下載 `.ics` 檔（支援 Apple 日曆／Outlook）。')],
+    [T('4. 隱私、個人資料與後台管理'), T('本平台僅在瀏覽器使用短期 Google access token，不在伺服器保存任何 Google 權杖。你可以在「我的個人資料」檢視並一鍵刪除自己的資料；建立者與平台管理員可在「後台管理」集中管理活動。')],
+  ];
+  var html = topBar({ back: true, title: T('使用教學') });
+  html += items.map(function (it, i) {
+    return '<div class="card"><div class="guide-step"><div class="guide-num">' + (i + 1) + '</div><div><h2 style="margin-bottom:4px">' + it[0].replace(/^\d+\.\s*/, '') + '</h2><p class="muted" style="margin:0">' + it[1] + '</p></div></div></div>';
+  }).join('');
+  html += '<button class="big" id="gTry">' + T('立即建立第一個活動') + '</button><button class="plain" id="gHome">' + T('回首頁') + '</button>';
+  view(html);
+  bindTop('');
+  $('gTry').onclick = function () { C_DRAFTS = null; go('new=1'); };
+  $('gHome').onclick = function () { go(''); };
+}
+
+/* ================= 新版提醒與聚焦式導覽 ================= */
+function checkUpdate() {
+  if (DEMO) return;
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.v && j.v.replace(/^v/, '') !== APP_VERSION) {
+      notice(T('有新版本 v{v}', { v: j.v.replace(/^v/, '') }), T('更新'), function () { location.reload(); });
+    }
+  }).catch(function () { });
+}
+function notice(text, action, fn) {
+  var old = document.querySelector('.notice'); if (old) old.remove();
+  var n = document.createElement('div'); n.className = 'notice'; n.setAttribute('role', 'status');
+  n.innerHTML = '<span>' + esc(text) + '</span><button class="mini" id="nGo">' + esc(action) + '</button><button class="nx" aria-label="' + T('關閉') + '">✕</button>';
+  document.body.appendChild(n);
+  n.querySelector('#nGo').onclick = function () { n.remove(); fn(); };
+  n.querySelector('.nx').onclick = function () { n.remove(); };
+  setTimeout(function () { if (n.parentNode) n.remove(); }, 15000);
+}
+
+var TOUR = null;
+var TOUR_KEY = 'lc.tour.';
+function tourDefs() {
+  return [
+    { where: 'home', sel: '#newEv', t: T('快速建立活動'), d: T('貼白話文、聊天紀錄、網址或上傳海報，自動解析日期、時間、地點與線上連結。') },
+    { where: 'home', sel: '.tabs', t: T('活動分類'), d: T('快速切換即將到來、我建立的、我回覆的活動。') },
+    { where: 'home', sel: '#gcalCfg', t: T('Google 日曆設定'), d: T('選擇要同步的 Google 日曆並記住為預設，支援更新不重複。') },
+    { where: 'event', sel: '.gcal-card', t: T('一鍵加入日曆'), d: T('同步到你選擇的 Google 日曆，或用免授權連結與 .ics 檔加入 Apple / Outlook。') },
+    { where: 'event', sel: '#rsvpCard', t: T('回覆參加與同行人數'), d: T('選擇參加、待定或不參加，可填同行人數與留言。') },
+    { where: 'event', sel: '#shareInvite', t: T('發送 LINE 邀請卡'), d: T('直接發圖卡到 LINE 群組或朋友，也能用 QR Code 當面分享。') },
+    { where: 'create', sel: '.quick', t: T('白話文／海報辨識'), d: T('支援一次貼上多個活動，辨識後逐筆確認勾選批次建立。') },
+  ];
+}
+function tourSeen(w) { try { return +localStorage.getItem(TOUR_KEY + w) || 0; } catch (e) { return TOUR_VERSION; } }
+function markTour(w) { try { localStorage.setItem(TOUR_KEY + w, String(TOUR_VERSION)); } catch (e) { } }
+function autoTour(w) {
+  if (PARAMS.has('notour') || TOUR || tourSeen(w) >= TOUR_VERSION) return;
+  var steps = tourDefs().filter(function (s) { return s.where === w && document.querySelector(s.sel); });
+  if (steps.length) setTimeout(function () { startTour(steps, w); }, 450);
+}
+function tourHere() {
+  var w = PARAMS.has('new') ? 'create' : PARAMS.get('e') ? 'event' : 'home';
+  var steps = tourDefs().filter(function (s) { return s.where === w && document.querySelector(s.sel); });
+  if (steps.length) startTour(steps, w);
+}
+function startTour(steps, w) {
+  if (TOUR || !steps.length) return;
+  markTour(w);
+  var el = document.createElement('div'); el.className = 'tour';
+  el.innerHTML = '<div class="tour-catch"></div><div class="tour-hole" aria-hidden="true"></div><div class="tour-bubble" role="dialog" aria-modal="true" aria-labelledby="tourT">' +
+    '<div class="tour-head"><h2 id="tourT"></h2><span class="tour-count"></span></div><p id="tourD"></p>' +
+    '<div class="tour-btns"><button type="button" class="tour-skip">' + T('略過') + '</button><button type="button" class="tour-prev">' + T('上一步') + '</button><button type="button" class="tour-next"></button></div></div>';
+  document.body.appendChild(el);
+  TOUR = { el: el, steps: steps, i: -1 };
+  el.querySelector('.tour-catch').addEventListener('click', function (e) { e.stopPropagation(); });
+  el.querySelector('.tour-skip').onclick = endTour;
+  el.querySelector('.tour-prev').onclick = function () { tourGo(TOUR.i - 1); };
+  el.querySelector('.tour-next').onclick = function () { tourGo(TOUR.i + 1); };
+  addEventListener('keydown', tourKey, true); addEventListener('resize', placeTour); addEventListener('scroll', placeTour, true);
+  requestAnimationFrame(function () { el.classList.add('on'); });
+  tourGo(0);
+}
+function tourKey(e) { if (TOUR && e.key === 'Escape') { e.preventDefault(); endTour(); } }
+function tourGo(i) {
+  var t = TOUR; if (!t || i < 0) return;
+  if (i >= t.steps.length) return endTour();
+  var s = t.steps[i], target = document.querySelector(s.sel);
+  if (!target) return tourGo(i + 1);
+  t.i = i; t.target = target;
+  target.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  t.el.querySelector('#tourT').textContent = s.t;
+  t.el.querySelector('#tourD').textContent = s.d;
+  t.el.querySelector('.tour-count').textContent = (i + 1) + ' / ' + t.steps.length;
+  t.el.querySelector('.tour-prev').disabled = i === 0;
+  t.el.querySelector('.tour-next').textContent = i === t.steps.length - 1 ? T('開始使用') : T('下一步');
+  placeTour(); setTimeout(placeTour, 360);
+}
+function placeTour() {
+  var t = TOUR; if (!t || !t.target) return;
+  var PAD = 6, GAP = 14, EDGE = 12, r = t.target.getBoundingClientRect();
+  var x = Math.max(r.left - PAD, 4), y = Math.max(r.top - PAD, 4), w = Math.min(r.right + PAD, innerWidth - 4) - x;
+  var h = Math.min(Math.min(r.bottom + PAD, innerHeight - 4) - y, Math.round(innerHeight * 0.45));
+  var hole = t.el.querySelector('.tour-hole');
+  hole.style.width = Math.max(0, w) + 'px'; hole.style.height = Math.max(0, h) + 'px'; hole.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  var b = t.el.querySelector('.tour-bubble'), bw = b.offsetWidth, bh = b.offsetHeight, by;
+  if (innerHeight - (y + h) - GAP - EDGE >= bh) by = y + h + GAP;
+  else if (y - GAP - EDGE >= bh) by = y - GAP - bh;
+  else by = innerHeight - EDGE - bh;
+  var bx = Math.min(Math.max(x + w / 2 - bw / 2, EDGE), innerWidth - EDGE - bw);
+  b.style.transform = 'translate(' + bx + 'px,' + Math.max(EDGE, by) + 'px)';
+}
+function endTour() {
+  var t = TOUR; if (!t) return;
+  TOUR = null;
+  removeEventListener('keydown', tourKey, true); removeEventListener('resize', placeTour); removeEventListener('scroll', placeTour, true);
+  t.el.classList.remove('on'); setTimeout(function () { t.el.remove(); }, 220);
+}
+/* ================= 預覽模式（?demo）：用假資料展示所有畫面，不需登入 =================
+   ?demo（首頁）、?demo=event（活動頁）、?demo=new（建立與辨識）、?demo=edit（編輯）、
+   ?demo=gcal（Google 日曆設定）、?demo=admin（後台管理）、?demo=mydata（個人資料）、
+   ?demo=guide（使用教學）、?demo=install（安裝到主畫面）；加 &notour 跳過導覽 */
+var DEMO_TODAY = '2026-12-20';
+var DEMO_DB = null;
+
+function demoInit() {
+  var ev1 = {
+    id: 'edemo1', title: '會所三樓愛筵', date: '2026-12-26', endDate: '', startTime: '19:30', endTime: '21:30', allDay: false,
+    location: '會所三樓', mapUrl: buildGoogleMapsUrl('會所三樓'),
+    onlineUrl: 'https://meet.google.com/abc-defg-hij', onlineType: 'meet',
+    audience: '大專弟兄姊妹', organizer: '陳品旭', note: '歡迎帶一道點心或飲料一起分享，線上同步開啟！',
+    tag: '大專區', theme: 'sky', coverV: 0, open: true, creator: '簡晨光', creatorId: 'Ume',
+    created: '2026/12/20 09:00:00', updated: '2026/12/20 09:00:00'
+  };
+  var ev2 = {
+    id: 'edemo2', title: '線上讀書與年度計畫交流', date: '2026-12-29', endDate: '', startTime: '20:00', endTime: '21:30', allDay: false,
+    location: '', mapUrl: '',
+    onlineUrl: 'https://us02web.zoom.us/j/81234567890', onlineType: 'zoom',
+    audience: '社青小組', organizer: '林詩婷', note: '請先準備三個明年的小目標。',
+    tag: '社青小組', theme: 'sage', coverV: 0, open: true, creator: '林詩婷', creatorId: 'U2',
+    created: '2026/12/19 18:20:00', updated: '2026/12/19 18:20:00'
+  };
+  var ev3 = {
+    id: 'edemo3', title: '陽明山冬日健行', date: '2027-01-02', endDate: '', startTime: '', endTime: '', allDay: true,
+    location: '陽明山冷水坑遊客服務站', mapUrl: buildGoogleMapsUrl('陽明山冷水坑遊客服務站'),
+    onlineUrl: '', onlineType: '',
+    audience: '全員及親友', organizer: '簡晨光', note: '全天活動，建議攜帶保暖外套與水壺。',
+    tag: '戶外聯誼', theme: 'ochre', coverV: 0, open: true, creator: '簡晨光', creatorId: 'Ume',
+    created: '2026/12/18 14:10:00', updated: '2026/12/18 14:10:00'
+  };
+  DEMO_DB = {
+    prefs: { calendarId: 'primary', calendarName: '我的主要日曆' },
+    gcalLinks: { edemo1: [{ calendarId: 'primary', googleEventId: 'gcal_demo_1', updated: '2026/12/20 09:05:00' }] },
+    events: {
+      edemo1: {
+        ev: ev1,
+        rsvps: [
+          { eventId: 'edemo1', userId: 'Ume', name: '簡晨光', status: 'yes', guests: 1, note: '會帶水果茶！', updated: '2026/12/20 09:10:00' },
+          { eventId: 'edemo1', userId: 'U1', name: '王志豪', status: 'yes', guests: 2, note: '帶兩位新朋友一起來', updated: '2026/12/20 09:30:00' },
+          { eventId: 'edemo1', userId: 'U2', name: '林詩婷', status: 'maybe', guests: 0, note: '下班後趕過去', updated: '2026/12/20 10:00:00' },
+          { eventId: 'edemo1', userId: 'U3', name: '張家瑋', status: 'no', guests: 0, note: '當天剛好出差，下次再聚', updated: '2026/12/20 10:15:00' },
+        ]
+      },
+      edemo2: {
+        ev: ev2,
+        rsvps: [
+          { eventId: 'edemo2', userId: 'U2', name: '林詩婷', status: 'yes', guests: 0, note: '', updated: '2026/12/19 18:20:00' },
+          { eventId: 'edemo2', userId: 'Ume', name: '簡晨光', status: 'yes', guests: 0, note: '準時上線', updated: '2026/12/19 20:00:00' },
+        ]
+      },
+      edemo3: {
+        ev: ev3,
+        rsvps: [
+          { eventId: 'edemo3', userId: 'Ume', name: '簡晨光', status: 'yes', guests: 0, note: '', updated: '2026/12/18 14:10:00' },
+        ]
+      }
+    }
+  };
+  var q = {
+    event: 'e=edemo1', 'new': 'new=1', ai: 'new=1', edit: 'e=edemo1&page=edit',
+    admin: 'page=admin', mydata: 'page=mydata', gcal: 'page=gcal',
+    guide: 'page=guide', install: 'install=1&e=edemo1&n=會所三樓愛筵'
+  }[DEMO_MODE];
+  if (q) {
+    var keep = PARAMS.has('notour') ? '&notour' : '';
+    try { history.replaceState(null, '', '?demo=' + DEMO_MODE + keep + '&' + q); PARAMS = new URLSearchParams(location.search); }
+    catch (e) { PARAMS = new URLSearchParams(q + keep); }
+  }
+}
+
+function demoEventState(eid) {
+  var box = DEMO_DB.events[eid];
+  if (!box) throw new Error(T('找不到這個活動，可能已經被刪除'));
+  var myRsvp = box.rsvps.filter(function (r) { return r.userId === 'Ume'; })[0] || null;
+  return JSON.parse(JSON.stringify({
+    ok: true, today: DEMO_TODAY, event: box.ev, rsvps: box.rsvps,
+    summary: summarizeRsvps(box.rsvps), myRsvp: myRsvp,
+    gcalLinks: DEMO_DB.gcalLinks[eid] || [], prefs: DEMO_DB.prefs,
+    me: { userId: 'Ume', lineName: '簡晨光', name: (myRsvp && myRsvp.name) || '簡晨光', canManage: true, isAdmin: true }
+  }));
+}
+
+function demoCard(box) {
+  var ev = box.ev, sm = summarizeRsvps(box.rsvps);
+  var my = box.rsvps.filter(function (r) { return r.userId === 'Ume'; })[0] || null;
+  return {
+    id: ev.id, title: ev.title, date: ev.date, endDate: ev.endDate, startTime: ev.startTime, endTime: ev.endTime, allDay: ev.allDay,
+    location: ev.location, mapUrl: ev.mapUrl, onlineUrl: ev.onlineUrl, onlineType: ev.onlineType,
+    audience: ev.audience, organizer: ev.organizer, tag: ev.tag, theme: ev.theme, open: ev.open,
+    creator: ev.creator, creatorId: ev.creatorId, updated: ev.updated, mine: ev.creatorId === 'Ume',
+    yesHeads: sm.yesHeads, yesCount: sm.yesCount, maybeCount: sm.maybeCount, noCount: sm.noCount,
+    myStatus: my ? my.status : '', myGuests: my ? my.guests : 0, synced: (DEMO_DB.gcalLinks[ev.id] || []).length > 0
+  };
+}
+
+function demoApi(action, x) {
+  return new Promise(function (res, rej) {
+    setTimeout(function () {
+      try {
+        var keys = Object.keys(DEMO_DB.events);
+        switch (action) {
+          case 'home': {
+            var cards = keys.map(function (k) { return demoCard(DEMO_DB.events[k]); });
+            return res({
+              ok: true, today: DEMO_TODAY, me: { userId: 'Ume', displayName: '簡晨光', name: '簡晨光', isAdmin: true },
+              prefs: DEMO_DB.prefs, events: cards,
+              created: cards.filter(function (c) { return c.mine; }),
+              responded: cards.filter(function (c) { return !!c.myStatus; }),
+              all: cards
+            });
+          }
+          case 'event': return res(demoEventState(x.eventId));
+          case 'createEvent': {
+            var id = 'edemo' + Date.now();
+            var e = Object.assign({ id: id, open: true, coverV: 0, creator: '簡晨光', creatorId: 'Ume', created: '2026/12/20 12:00:00', updated: '2026/12/20 12:00:00' }, x.event);
+            if (!e.mapUrl && e.location) e.mapUrl = buildGoogleMapsUrl(e.location);
+            DEMO_DB.events[id] = { ev: e, rsvps: [{ eventId: id, userId: 'Ume', name: '簡晨光', status: 'yes', guests: 0, note: '', updated: '2026/12/20 12:00:00' }] };
+            return res({ ok: true, eventId: id, event: e });
+          }
+          case 'createEvents': {
+            var ids = [];
+            (x.events || []).forEach(function (item, idx) {
+              var id = 'edemo' + Date.now() + '_' + idx;
+              var e = Object.assign({ id: id, open: true, coverV: 0, creator: '簡晨光', creatorId: 'Ume', created: '2026/12/20 12:00:00', updated: '2026/12/20 12:00:00' }, item);
+              if (!e.mapUrl && e.location) e.mapUrl = buildGoogleMapsUrl(e.location);
+              DEMO_DB.events[id] = { ev: e, rsvps: [{ eventId: id, userId: 'Ume', name: '簡晨光', status: 'yes', guests: 0, note: '', updated: '2026/12/20 12:00:00' }] };
+              ids.push(id);
+            });
+            return res({ ok: true, eventIds: ids, count: ids.length });
+          }
+          case 'updateEvent': {
+            var b = DEMO_DB.events[x.eventId];
+            Object.assign(b.ev, x.event, { updated: '2026/12/20 15:00:00' });
+            return res(demoEventState(x.eventId));
+          }
+          case 'setOpen': DEMO_DB.events[x.eventId].ev.open = !!x.open; return res(demoEventState(x.eventId));
+          case 'setCover': DEMO_DB.events[x.eventId].ev._coverData = x.image || ''; DEMO_DB.events[x.eventId].ev.coverV = x.image ? Date.now() : 0; return res(demoEventState(x.eventId));
+          case 'deleteEvent': delete DEMO_DB.events[x.eventId]; return res({ ok: true });
+          case 'rsvp': {
+            var box = DEMO_DB.events[x.eventId];
+            box.rsvps = box.rsvps.filter(function (r) { return r.userId !== 'Ume'; });
+            box.rsvps.unshift({ eventId: x.eventId, userId: 'Ume', name: x.name || '簡晨光', status: x.status, guests: x.guests || 0, note: x.note || '', updated: '2026/12/20 12:30:00' });
+            return res(demoEventState(x.eventId));
+          }
+          case 'cancelRsvp': {
+            var box2 = DEMO_DB.events[x.eventId];
+            box2.rsvps = box2.rsvps.filter(function (r) { return r.userId !== 'Ume'; });
+            return res(demoEventState(x.eventId));
+          }
+          case 'getPrefs': return res({ ok: true, prefs: DEMO_DB.prefs });
+          case 'savePrefs': DEMO_DB.prefs = { calendarId: x.calendarId || '', calendarName: x.calendarName || '' }; return res({ ok: true, prefs: DEMO_DB.prefs });
+          case 'saveGcalLink': {
+            var arr = (DEMO_DB.gcalLinks[x.eventId] = (DEMO_DB.gcalLinks[x.eventId] || []).filter(function (g) { return g.calendarId !== x.calendarId; }));
+            arr.push({ calendarId: x.calendarId, googleEventId: x.googleEventId, updated: '2026/12/20 16:00:00' });
+            return res({ ok: true, gcalLinks: arr });
+          }
+          case 'createHandoff': return res({ ok: true, ho: 'DEMO_HANDOFF_CODE_123456', expiresIn: 900 });
+          case 'aiParse': {
+            var evs = parseMultipleEvents(x.text || '', DEMO_TODAY);
+            return res({ ok: true, events: evs, ai: false, note: x.image ? T('預覽模式使用文字規則，正式環境由 Workers AI 辨識海報圖片') : T('預覽模式使用文字規則辨識') });
+          }
+          case 'adminEvents': {
+            var list = keys.map(function (k) {
+              var box3 = DEMO_DB.events[k], ev = box3.ev, sm = summarizeRsvps(box3.rsvps);
+              return { id: ev.id, title: ev.title, tag: ev.tag, date: ev.date, endDate: ev.endDate, startTime: ev.startTime, endTime: ev.endTime, allDay: ev.allDay, location: ev.location, creator: ev.creator, creatorId: ev.creatorId, open: ev.open, theme: ev.theme, rsvps: box3.rsvps.length, yesHeads: sm.yesHeads, gcalSyncs: (DEMO_DB.gcalLinks[ev.id] || []).length, status: !ev.open ? 'closed' : ev.date < DEMO_TODAY ? 'past' : 'upcoming', created: ev.created };
+            });
+            return res({ ok: true, admin: true, today: DEMO_TODAY, stats: { events: list.length, upcoming: list.filter(function (e) { return e.status === 'upcoming'; }).length, users: 4, rsvps: 7, gcalSyncs: 1 }, events: list });
+          }
+          case 'adminBatch': {
+            (x.ids || []).forEach(function (id) {
+              if (!DEMO_DB.events[id]) return;
+              if (x.op === 'delete') delete DEMO_DB.events[id];
+              else DEMO_DB.events[id].ev.open = x.op === 'open';
+            });
+            return res({ ok: true, done: (x.ids || []).length });
+          }
+          case 'adminUsers': case 'setAdmin':
+            return res({ ok: true, me: 'Ume', users: [
+              { userId: 'Ume', name: '簡晨光', lineName: '簡晨光', created: 2, rsvps: 3, gcal: 1, admin: true, fixedAdmin: true },
+              { userId: 'U2', name: '林詩婷', lineName: '林詩婷', created: 1, rsvps: 2, gcal: 0, admin: !!(x.on && x.userId === 'U2'), fixedAdmin: false },
+              { userId: 'U1', name: '王志豪', lineName: '王志豪', created: 0, rsvps: 1, gcal: 0, admin: !!(x.on && x.userId === 'U1'), fixedAdmin: false },
+            ] });
+          case 'myData': {
+            var myR = [], myC = [];
+            keys.forEach(function (k) {
+              var ev = DEMO_DB.events[k].ev;
+              if (ev.creatorId === 'Ume') myC.push({ id: ev.id, title: ev.title, date: ev.date });
+              DEMO_DB.events[k].rsvps.forEach(function (r) { if (r.userId === 'Ume') myR.push({ id: ev.id, title: ev.title, date: ev.date, status: r.status, guests: r.guests }); });
+            });
+            return res({ ok: true, userId: 'Ume', lineName: '簡晨光', name: '簡晨光', prefs: DEMO_DB.prefs, rsvps: myR, created: myC, gcalCount: Object.keys(DEMO_DB.gcalLinks).length });
+          }
+          case 'deleteMyData': return res({ ok: true });
+        }
+        rej(new Error(T('未知的動作')));
+      } catch (e) { rej(e); }
+    }, 100);
+  });
+}
+/* 英文介面：鍵是中文原文（含 {x} 參數），未列出的項目直接顯示中文。使用者輸入的活動資料不翻譯。 */
+var EN = {
+  'LINE 活動行事曆平台': 'LINE Event Calendar',
+  '白話文／海報建活動・LINE 圖卡邀約・Google 日曆連動': 'Create from text or posters · LINE cards · Google Calendar sync',
+  '載入中': 'Loading',
+  '更新紀錄': 'Changelog',
+  '關閉': 'Close',
+  '取消': 'Cancel',
+  '確定': 'OK',
+  '已複製，可以貼到 LINE': 'Copied! You can paste it in LINE.',
+  '複製失敗': 'Copy failed',
+  'LINE 元件載入失敗，請檢查網路': 'Failed to load LINE SDK. Please check your network.',
+  '出了點狀況': 'Something went wrong',
+  '重新整理': 'Reload',
+  '回首頁': 'Back to Home',
+  '切換語言': 'Switch language',
+  '返回': 'Back',
+  '＋ 建立活動（白話文／海報辨識）': '+ Create Event (Text / Poster AI)',
+  '即將到來 {n}': 'Upcoming ({n})',
+  '我建立的 {n}': 'Created ({n})',
+  '我回覆的 {n}': 'Responded ({n})',
+  '還沒有即將到來的活動': 'No upcoming events yet',
+  '這裡還沒有活動': 'No events here yet',
+  '貼一段白話文、群組聊天紀錄或海報圖片，快速建立活動並發 LINE 圖卡邀約大家。': 'Paste natural text, chat logs, or a poster image to create events and invite friends via LINE cards.',
+  '✅ 參加': '✅ Going',
+  '🤔 待定': '🤔 Maybe',
+  '❌ 不參加': '❌ Declined',
+  '✅ {n} 人參加': '✅ {n} going',
+  '待定 {n}': 'Maybe {n}',
+  '我建立': 'Host',
+  '已同步日曆': 'Synced',
+  '已關閉回覆': 'Closed',
+  'Google 日曆設定': 'Google Calendar Settings',
+  '預設日曆：{n}': 'Default calendar: {n}',
+  '選擇要同步的 Google 日曆': 'Choose your Google Calendar',
+  'Google 日曆連動（尚未設定）': 'Google Calendar sync (Not configured)',
+  '設定': 'Settings',
+  '平台上所有活動（{n}）': 'All events on platform ({n})',
+  '・平台管理員': ' · Platform Admin',
+  '{n} 人參加': '{n} going',
+  '開啟': 'Open',
+  '🛠 後台管理': '🛠 Admin',
+  '📖 使用教學': '📖 User Guide',
+  '📲 安裝到主畫面': '📲 Install App',
+  '我的個人資料': 'My Profile',
+  '使用教學與導覽': 'User Guide & Tour',
+  '畫面導覽': 'Screen Tour',
+  '編輯': 'Edit',
+  '開啟 Google 地圖': 'Open Google Maps',
+  '線上聚會': 'Online Meeting',
+  '進入線上會議': 'Join Online Meeting',
+  '複製連結': 'Copy Link',
+  '對象：': 'For: ',
+  '主辦：': 'Host: ',
+  '加入日曆': 'Add to Calendar',
+  '尚未選擇預設日曆': 'No default calendar selected',
+  '尚未設定 Google Client ID（可使用下方免授權方式）': 'Google Client ID not set (use no-auth links below)',
+  '選擇日曆': 'Choose',
+  '📅 Google 日曆連動（尚未設定）': '📅 Google Calendar Sync (Not Configured)',
+  '🔄 活動已修改，更新 Google 日曆': '🔄 Event Updated — Sync to Google Calendar',
+  '✅ 已加入 Google 日曆（再次同步更新）': '✅ Added to Google Calendar (Sync Update)',
+  '📅 一鍵加入我的 Google 日曆': '📅 Add to My Google Calendar',
+  'Google 日曆連結': 'Google Calendar Link',
+  '下載 .ics 檔': 'Download .ics',
+  '免授權連結與 .ics 檔案適用於 Google、Apple 日曆與 Outlook。': 'No-auth link and .ics file work with Google, Apple Calendar, and Outlook.',
+  '回覆參加狀態': 'Your RSVP',
+  '這個活動已關閉回覆': 'RSVPs are closed for this event',
+  '顯示名稱': 'Display Name',
+  '同行人數（不含本人）': 'Additional Guests',
+  '留言（選填）': 'Note (optional)',
+  '例：會晚十分鐘到、帶一道點心': 'e.g. Arriving 10 min late, bringing snacks',
+  '更新我的回覆': 'Update RSVP',
+  '送出回覆': 'Submit RSVP',
+  '取消我的回覆': 'Cancel My RSVP',
+  '回覆名單': 'Attendee Roster',
+  '參加 {y} 人・待定 {m} 人・不參加 {n} 人': '{y} going · {m} maybe · {n} declined',
+  '還沒有人回覆，歡迎搶先回覆或發邀請卡到群組！': 'No RSVPs yet. Be the first or share the invite card!',
+  '（我）': ' (me)',
+  '✅ 參加（{n} 人）': '✅ Going ({n})',
+  '🤔 待定（{n} 人）': '🤔 Maybe ({n})',
+  '❌ 不參加（{n} 人）': '❌ Declined ({n})',
+  '分享到 LINE 與邀請': 'Share & Invite',
+  '💌 發送活動邀請卡': '💌 Send Invite Card',
+  '📋 分享名單卡': '📋 Share Roster Card',
+  '⏰ 發送提醒卡': '⏰ Send Reminder Card',
+  '📤 分享文字': '📤 Share Text',
+  '📋 複製連結': '📋 Copy Link',
+  '📱 QR 碼': '📱 QR Code',
+  '📲 把這個活動加到手機主畫面': '📲 Add Event to Home Screen',
+  '請輸入顯示名稱': 'Please enter your display name',
+  '已送出回覆 🙌': 'RSVP saved 🙌',
+  '取消這個活動的回覆？': 'Cancel your RSVP for this event?',
+  '取消回覆': 'Cancel RSVP',
+  '已取消回覆': 'RSVP cancelled',
+  '活動建立好了！': 'Event Created!',
+  '立刻發送邀請圖卡到 LINE 群組，讓大家回覆參加並一鍵加入日曆。': 'Send an invite card to your LINE group so everyone can RSVP and add to their calendar.',
+  '📅 加入我的日曆': '📅 Add to My Calendar',
+  '稍後再說': 'Later',
+  '已下載 .ics 行事曆檔': 'Downloaded .ics calendar file',
+  '建立活動': 'Create Event',
+  '貼文字、聊天紀錄、網址或海報': 'Paste text, chat logs, URL, or poster',
+  '✨ 白話文／海報快速辨識': '✨ Quick Text / Poster Recognition',
+  '輸入白話文、貼上群組聊天紀錄或活動網址，或上傳海報／截圖；可一次辨識多個活動，確認修改後批次建立。': 'Paste natural language, group chat logs, a URL, or upload a poster/screenshot. Supports multiple events with review before batch import.',
+  '活動內容': 'Event details',
+  '例：下週六晚上7點半在會所三樓愛筵，邀大專弟兄姊妹 https://meet.google.com/xxx\n\n也可以一次貼多個活動或群組聊天紀錄': 'e.g. Next Saturday 7:30 PM dinner at Hall 3F, inviting college friends https://meet.google.com/xxx',
+  '已選海報／截圖': 'Poster / screenshot selected',
+  '移除圖片': 'Remove image',
+  '📷 上傳海報／截圖': '📷 Upload Poster',
+  '✨ 自動辨識': '✨ Recognize',
+  '辨識結果（共 {n} 個，已勾選 {c} 個）': 'Parsed Events ({c} of {n} selected)',
+  '＋ 新增一筆': '+ Add Event',
+  '勾選匯入': 'Select to import',
+  '活動 #{n}': 'Event #{n}',
+  '移除': 'Remove',
+  '填寫或微調活動細節': 'Review or fill in event details',
+  '活動標題': 'Title',
+  '例：會所三樓愛筵': 'e.g. Potluck Dinner',
+  '開始日期': 'Start Date',
+  '結束日期': 'End Date',
+  '選填': 'optional',
+  '全天活動': 'All-day event',
+  '開始時間': 'Start Time',
+  '結束時間': 'End Time',
+  '地點': 'Location',
+  '例：會所三樓（留空自動不附地圖）': 'e.g. Hall 3F',
+  'Google 地圖連結': 'Google Maps URL',
+  '留空將依地點自動產生': 'auto-generated from location if empty',
+  '線上聚會連結': 'Online Meeting URL',
+  '自動判斷 Zoom / Meet / Teams / LINE': 'auto-detects Zoom / Meet / Teams / LINE',
+  '對象': 'Audience',
+  '例：大專弟兄姊妹': 'e.g. College students',
+  '主辦人': 'Organizer',
+  '例：陳弟兄': 'e.g. David Chen',
+  '群組／標籤': 'Group / Tag',
+  '例：大專區': 'e.g. College Group',
+  '備註': 'Notes',
+  '例：請自備環保餐具': 'e.g. Bring reusable utensils',
+  '主題色': 'Theme Color',
+  '批次建立已勾選的 {n} 個活動': 'Batch Import {n} Selected Events',
+  '建立活動並分享圖卡': 'Create Event & Share Card',
+  '讀不到這張圖片': 'Could not read image',
+  '請貼上活動文字、聊天紀錄、網址，或上傳海報圖片': 'Please enter text, URL, or upload an image',
+  '辨識中…': 'Recognizing…',
+  '沒有辨識到明確活動，請直接填寫下方欄位': 'No clear event detected; please fill in below',
+  '沒有辨識到活動': 'No events recognized',
+  '辨識到 {n} 個活動，請逐筆確認與修改': 'Recognized {n} event(s). Review and edit below.',
+  '辨識完成，請確認內容': 'Recognition complete',
+  '請至少勾選一個活動': 'Please select at least one event',
+  '請填寫活動標題': 'Please enter an event title',
+  '請選擇正確的活動日期': 'Please select a valid date',
+  '建立中…': 'Creating…',
+  '已成功建立 {n} 個活動 🎉': 'Created {n} events 🎉',
+  '編輯活動': 'Edit Event',
+  '活動封面圖': 'Cover Image',
+  '顯示於邀請圖卡與活動頁上方': 'shown at the top of invite cards and event page',
+  '🖼️ 上傳封面圖': '🖼️ Upload Cover',
+  '用預設圖': 'Use Default',
+  '儲存修改': 'Save Changes',
+  '關閉回覆（不再接受新回覆）': 'Close RSVPs',
+  '重新開放回覆': 'Reopen RSVPs',
+  '刪除這個活動': 'Delete Event',
+  '儲存中…': 'Saving…',
+  '已儲存': 'Saved',
+  '已開放回覆': 'RSVPs opened',
+  '已關閉回覆': 'RSVPs closed',
+  '刪除「{n}」？': 'Delete “{n}”?',
+  '所有回覆名單也會一起刪除，不能復原。': 'All RSVPs will also be deleted. This cannot be undone.',
+  '刪除': 'Delete',
+  '已刪除': 'Deleted',
+  '✅ 目前 {n} 人參加': '✅ {n} going so far',
+  '（預覽模式）LINE 圖卡已產生': '(Preview) LINE Flex card generated',
+  '已經發到聊天室了 🙌': 'Sent to chat 🙌',
+  '發送失敗，改用選擇群組': 'Send failed; opening share picker',
+  '非 LINE 環境，已改用文字分享': 'Outside LINE; shared as text',
+  '分享出去了 🙌': 'Shared 🙌',
+  'LINE 名稱：': 'LINE Name: ',
+  '平台顯示名稱：': 'Display Name: ',
+  '（未設定）': '(not set)',
+  '預設 Google 日曆：': 'Default Google Calendar: ',
+  '已同步 Google 日曆活動：{n} 筆': 'Synced Google Calendar events: {n}',
+  '我回覆的活動（{n}）': 'My RSVPs ({n})',
+  '我建立的活動（{n}）': 'Events I Created ({n})',
+  '沒有': 'None',
+  '刪除後，你的回覆紀錄、日曆設定、同步紀錄、個人資料與登入通行證都會刪除；你建立的活動請到活動編輯頁或後台刪除。': 'This deletes your RSVPs, calendar prefs, sync links, profile, and session pass. Delete created events from their edit page or Admin.',
+  '刪除我的資料': 'Delete My Data',
+  '刪除我的資料？': 'Delete all your personal data?',
+  '回覆紀錄、日曆設定與登入通行證都會刪除，不能復原。': 'RSVPs, calendar prefs, and sessions will be permanently deleted.',
+  '正在恢復登入狀態…': 'Restoring your session…',
+  '已成功從 LINE 接續登入': 'Signed in via LINE handoff',
+  '交接碼已失效或已使用過，請回到 LINE 重新操作': 'Handoff code expired or already used. Please retry from LINE.',
+  'Google 登入元件載入失敗，請檢查網路': 'Failed to load Google Identity Services.',
+  '尚未設定 Google Client ID': 'Google Client ID is not configured yet.',
+  '已取消 Google 授權': 'Google authorization cancelled',
+  '我的主要日曆': 'My Primary Calendar',
+  '共同活動日曆': 'Shared Events Calendar',
+  '家庭行事曆': 'Family Calendar',
+  '讀取 Google 日曆清單失敗（{s}）': 'Failed to load Google calendars ({s})',
+  '產生外部瀏覽器交接連結中…': 'Preparing external browser handoff…',
+  '請用外部瀏覽器完成 Google 授權': 'Open in External Browser for Google Sign-In',
+  'Google 安全政策會阻擋 LINE 內建瀏覽器登入。點下方按鈕用 Safari / Chrome 開啟，系統會自動帶入你的登入狀態（一次性交接碼 15 分鐘內有效）。': 'Google blocks sign-in inside LINE’s in-app browser. Open in Safari or Chrome using this one-time handoff link (valid for 15 minutes).',
+  '用外部瀏覽器開啟': 'Open in External Browser',
+  '複製連結自行貼到瀏覽器': 'Copy Link for Browser',
+  '尚未設定 Google Client ID，可使用免授權連結或 .ics 檔': 'Google Client ID not set; use the no-auth link or .ics file.',
+  '正在連接 Google 日曆…': 'Connecting to Google Calendar…',
+  '找不到可寫入的 Google 日曆': 'No writable Google calendars found',
+  '選擇要寫入的 Google 日曆': 'Choose Google Calendar',
+  '只列出你有編輯權限（owner / writer）的日曆；選擇後會記住為預設，之後一鍵同步。': 'Showing calendars you can edit (owner/writer). Your choice is saved as default.',
+  '主要': 'Primary',
+  '已設定預設日曆：{n}': 'Default calendar set: {n}',
+  '寫入 Google 日曆失敗（{s}）': 'Failed to create Google Calendar event ({s})',
+  '更新 Google 日曆失敗（{s}）': 'Failed to update Google Calendar event ({s})',
+  '同步到「{n}」中…': 'Syncing to “{n}”…',
+  '✅ 已更新 Google 日曆中的活動': '✅ Updated event in Google Calendar',
+  '✅ 已加入「{n}」': '✅ Added to “{n}”',
+  '連動你的 Google 日曆': 'Connect Google Calendar',
+  '授權後可列出你有寫入權限的日曆並記住預設，之後在任何活動頁一鍵加入或更新，不會重複建立。伺服器不保存任何 Google 權杖。': 'Pick any writable Google Calendar as your default for one-tap sync and updates without duplicates. No Google tokens are stored on the server.',
+  '目前預設日曆：': 'Current default: ',
+  '尚未選擇': 'Not selected',
+  '更換預設 Google 日曆': 'Change Default Calendar',
+  '連接並選擇 Google 日曆': 'Connect & Choose Calendar',
+  '清除預設日曆設定': 'Clear Default Calendar',
+  '已清除預設日曆': 'Cleared default calendar',
+  '尚未設定 Google Client ID（GOOGLE_CLIENT_ID）。請管理員於前端填入公開 Web Client ID；設定前仍可使用免授權 Google 日曆連結與 .ics 下載。': 'GOOGLE_CLIENT_ID is empty. You can still use the no-auth Google Calendar link and .ics downloads.',
+  '後台管理': 'Admin Dashboard',
+  '平台管理員：可管理所有活動與使用者': 'Platform Admin: manage all events and users',
+  '管理你建立的活動': 'Manage events you created',
+  '活動': 'Events',
+  '即將到來': 'Upcoming',
+  '使用者': 'Users',
+  '回覆筆數': 'RSVPs',
+  '日曆同步': 'Calendar Syncs',
+  '使用者與管理員': 'Users & Admins',
+  '已結束': 'Past',
+  '搜尋活動名稱、地點、建立者': 'Search title, location, or host',
+  '全部': 'All',
+  '沒有符合的活動': 'No matching events',
+  '全選（{n}）': 'Select all ({n})',
+  '參加 {n} 人': '{n} going',
+  '回覆 {n} 筆': '{n} RSVPs',
+  '同步 {n}': '{n} synced',
+  '關閉回覆': 'Close RSVPs',
+  '開放回覆': 'Open RSVPs',
+  '📋 複製活動清單（可貼到試算表）': '📋 Copy Event List (TSV)',
+  '已選 {n} 個': '{n} selected',
+  '取消選取': 'Clear',
+  '日期時間': 'Date & Time',
+  '建立者': 'Creator',
+  '狀態': 'Status',
+  '參加人數': 'Going',
+  '網址': 'Link',
+  '刪除選取的 {n} 個活動？': 'Delete {n} selected events?',
+  '關閉 {n} 個活動的回覆？': 'Close RSVPs for {n} events?',
+  '開放 {n} 個活動的回覆？': 'Open RSVPs for {n} events?',
+  '完成 {n} 個': 'Done ({n})',
+  '搜尋名字': 'Search users',
+  '共 {n} 位使用者；管理員可以看到、編輯、刪除所有活動。': '{n} users total. Admins can view, edit, and delete all events.',
+  '管理員': 'Admin',
+  '建立 {n}': 'Created {n}',
+  '回覆 {n}': 'RSVPs {n}',
+  '網站設定': 'Env config',
+  '取消管理員': 'Remove Admin',
+  '設為管理員': 'Make Admin',
+  '把「{n}」設為平台管理員？': 'Make “{n}” a platform admin?',
+  '取消「{n}」的管理員？': 'Remove “{n}” from platform admins?',
+  '已更新': 'Updated',
+  '安裝到主畫面': 'Install to Home Screen',
+  '用 Safari 打開這一頁': 'Open this page in Safari',
+  '按下方的「分享」按鈕': 'Tap the Share button at the bottom',
+  '選「加入主畫面」，再按「新增」': 'Select “Add to Home Screen”, then Add',
+  '按下面的「安裝」': 'Tap Install below',
+  '沒有出現「安裝」時：按右上角「⋮」→「加到主畫面」或「安裝應用程式」': 'If Install doesn’t appear, open ⋮ → Add to Home screen / Install app',
+  '把「{t}」加到手機主畫面，點圖示就直接開啟活動詳情。': 'Add “{t}” to your home screen for one-tap access.',
+  '把平台加到手機主畫面，像 App 一樣快速開啟。': 'Add this platform to your home screen like a native app.',
+  '已經安裝好了 👍': 'Already installed 👍',
+  '📲 安裝': '📲 Install',
+  '進入這個活動': 'Open Event',
+  '進入平台': 'Open Platform',
+  '請按右上角「⋮」→「加到主畫面」': 'Tap ⋮ → Add to Home screen',
+  '安裝好了，可以從主畫面打開': 'Installed! Open from your home screen.',
+  'QR 碼工具載入失敗': 'Failed to load QR code tool',
+  '用手機相機或 LINE 掃描，開啟活動回覆並加入日曆': 'Scan with camera or LINE to RSVP and add to calendar',
+  '複製活動連結': 'Copy Event Link',
+  '使用教學': 'User Guide',
+  '立即建立第一個活動': 'Create Your First Event',
+  '有新版本 v{v}': 'New version v{v} available',
+  '更新': 'Reload',
+  '快速建立活動': 'Quick Event Creation',
+  '貼白話文、聊天紀錄、網址或上傳海報，自動解析日期、時間、地點與線上連結。': 'Paste text, chat logs, URL, or poster to parse dates, times, location, and online links.',
+  '活動分類': 'Event Tabs',
+  '快速切換即將到來、我建立的、我回覆的活動。': 'Switch between upcoming, created, and responded events.',
+  '選擇要同步的 Google 日曆並記住為預設，支援更新不重複。': 'Pick a default Google Calendar to sync and update without duplicates.',
+  '一鍵加入日曆': 'One-Tap Calendar Sync',
+  '同步到你選擇的 Google 日曆，或用免授權連結與 .ics 檔加入 Apple / Outlook。': 'Sync directly to your Google Calendar, or use no-auth links and .ics files.',
+  '回覆參加與同行人數': 'RSVP & Guests',
+  '選擇參加、待定或不參加，可填同行人數與留言。': 'Respond Going, Maybe, or Declined with guest count and note.',
+  '發送 LINE 邀請卡': 'Send LINE Invite Card',
+  '直接發圖卡到 LINE 群組或朋友，也能用 QR Code 當面分享。': 'Send Flex cards to LINE chats or share via QR code.',
+  '白話文／海報辨識': 'Text & Poster Recognition',
+  '支援一次貼上多個活動，辨識後逐筆確認勾選批次建立。': 'Parse multiple events at once and batch import after review.',
+  '略過': 'Skip',
+  '上一步': 'Back',
+  '下一步': 'Next',
+  '開始使用': 'Got it',
+  '預覽模式使用文字規則辨識': 'Preview mode uses rule-based parsing',
+  '預覽模式使用文字規則，正式環境由 Workers AI 辨識海報圖片': 'Preview uses text rules; production uses Workers AI vision',
+  /* 後端訊息 */
+  '缺少登入資訊，請在 LINE 中重新開啟': 'Missing sign-in token. Please reopen in LINE.',
+  '只有建立這個活動的人或管理員可以修改': 'Only the event creator or an admin can edit this event.',
+  '請輸入活動名稱': 'Please enter an event title.',
+  '結束日期不能早於開始日期': 'End date cannot be earlier than start date.',
+  '缺少活動代碼': 'Missing event ID.',
+  '找不到這個活動，可能已經被刪除': 'Event not found or already deleted.',
+  '圖片格式不對': 'Unsupported image format.',
+  '圖片太大，請換小一點的圖': 'Image is too large.',
+  '回覆狀態不正確': 'Invalid RSVP status.',
+  '缺少日曆同步資訊': 'Missing Google Calendar sync info.',
+  '目前用文字規則辨識（AI 還沒開啟）': 'Parsed with text rules (Workers AI not bound)',
+  'AI 暫時無法使用，改用文字規則辨識': 'AI temporarily unavailable; parsed with text rules',
+  '後端資料庫還沒設定（D1 綁定 DB）': 'Database not configured (D1 binding DB)',
+  '未知的動作': 'Unknown action',
+  '發生錯誤': 'An error occurred',
+};
+
+boot();
+</script>
+</body>
+</html>
