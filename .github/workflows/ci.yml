@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Open-Core (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run Owned Intelligence 3-second demo
+        run: node packages/owned-intelligence/examples/demo.mjs
+
+      - name: Run CLI receipt & Wasm verifier
+        run: node packages/owned-intelligence/bin/skimpcode-verify.mjs --example --call 17
+
+      - name: Validate Community Extensions (Themes, Skills, Banzai Playbooks)
+        run: node extensions/validate.mjs
+
+      - name: Audit Benchmark Results & Zero-Token Invariants
+        run: node benchmarks/verify-results.mjs
+
+      - name: Run Open-Core Unit Tests
+        run: node --test tests/*.test.mjs
+
+      - name: Typecheck TypeScript Specifications & Schemas
+        if: matrix.node == 22
+        run: npx --yes --package=typescript@5 tsc --noEmit -p tsconfig.json
