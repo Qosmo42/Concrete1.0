@@ -1,0 +1,76 @@
+import type { PresetId, RoutineItem } from '../types'
+
+function items(keys: string[]): RoutineItem[] {
+  return keys.map((key, index) => ({ id: `${key}-${index + 1}`, key }))
+}
+
+export const DEFAULT_ROUTINES: Record<PresetId, RoutineItem[]> = {
+  school: items([
+    'wake',
+    'water',
+    'eat',
+    'teeth',
+    'poop',
+    'wiwi',
+    'bath',
+    'washhands',
+    'panty',
+    'shorts',
+    'tshirt',
+    'socks',
+    'uniform',
+    'shoes',
+    'school',
+    'takeoffshoes',
+    'changeclothes',
+    'snack',
+    'homework',
+    'play',
+    'dinner',
+    'family',
+    'pajamas',
+    'teeth',
+    'story',
+    'hug',
+    'sleep',
+  ]),
+  noschool: items([
+    'wake',
+    'walk',
+    'water',
+    'eat',
+    'teeth',
+    'bath',
+    'play',
+    'outside',
+    'tablet',
+    'snack',
+    'nap',
+    'dinner',
+    'family',
+    'pajamas',
+    'teeth',
+    'story',
+    'hug',
+    'sleep',
+  ]),
+  custom: items([
+    'wake',
+    'walk',
+    'water',
+    'eat',
+    'teeth',
+    'bath',
+    'play',
+    'tablet',
+    'dinner',
+    'story',
+    'sleep',
+  ]),
+}
+
+export const PRESET_LABELS: Record<PresetId, string> = {
+  school: 'School Day',
+  noschool: 'No School Day',
+  custom: 'Custom',
+}
