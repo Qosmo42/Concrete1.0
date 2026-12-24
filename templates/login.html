@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 乡村特色农产品产销信息管理系统</title>
+<link rel="stylesheet" href="/static/libs/element-plus.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="login-body">
+<div id="app">
+  <div class="login-card">
+    <div class="login-head">
+      <div class="logo">🌾</div>
+      <h2>乡村特色农产品产销信息管理系统</h2>
+      <p>RURAL AGRI-PRODUCT PRODUCTION &amp; MARKETING INFORMATION SYSTEM</p>
+    </div>
+    <div class="login-tabs">
+      <span :class="{ on: mode === 'login' }" @click="mode = 'login'">登 录</span>
+      <span :class="{ on: mode === 'register' }" @click="mode = 'register'">注册账号</span>
+    </div>
+    <el-form @keyup.enter="mode === 'login' ? doLogin() : doRegister()">
+      <template v-if="mode === 'login'">
+        <el-form-item>
+          <el-input v-model="form.username" size="large" placeholder="登录名" clearable>
+            <template #prefix>👤</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="form.password" size="large" type="password" placeholder="密码" show-password>
+            <template #prefix>🔒</template>
+          </el-input>
+        </el-form-item>
+      </template>
+      <template v-else>
+        <el-form-item>
+          <div class="reg-roles">
+            <div class="reg-role" :class="{ on: reg.role === 'farmer' }" @click="reg.role = 'farmer'">
+              <span class="ri">👨‍🌾</span><b>农户入驻</b><i>登记货源 · 对接采购商</i>
+            </div>
+            <div class="reg-role" :class="{ on: reg.role === 'buyer' }" @click="reg.role = 'buyer'">
+              <span class="ri">🛒</span><b>采购商入驻</b><i>发布求购 · 寻找好货源</i>
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="reg.username" size="large" placeholder="登录名（3-20 位字母/数字/下划线/中文）" clearable>
+            <template #prefix>👤</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="reg.real_name" size="large" placeholder="姓名 / 联系人" maxlength="50" clearable>
+            <template #prefix>📝</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="reg.phone" size="large" placeholder="联系电话（选填）" maxlength="20" clearable>
+            <template #prefix>📞</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="reg.password" size="large" type="password" placeholder="密码（至少 6 位）" show-password>
+            <template #prefix>🔒</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="reg.confirm" size="large" type="password" placeholder="确认密码" show-password>
+            <template #prefix>🔁</template>
+          </el-input>
+        </el-form-item>
+      </template>
+      <el-form-item>
+        <div class="login-cap">
+          <el-input v-model="form.captcha" size="large" placeholder="验证码（不区分大小写）" style="flex:1">
+            <template #prefix>🛡️</template>
+          </el-input>
+          <canvas id="cap" width="118" height="40" title="点击更换验证码" @click="drawCap"></canvas>
+        </div>
+      </el-form-item>
+      <template v-if="mode === 'login'">
+        <div style="display:flex;align-items:center;margin-bottom:14px">
+          <el-checkbox v-model="remember" size="small">记住登录名</el-checkbox>
+        </div>
+        <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">登 录</el-button>
+        <div class="login-tips">
+          演示账号 —— 管理员：admin / admin123<br>
+          农户：farmer1、farmer2　采购商：buyer1、buyer2（密码均为 123456）<br>
+          管理员账号由系统内置，不开放注册
+        </div>
+      </template>
+      <template v-else>
+        <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doRegister">注 册</el-button>
+        <div class="login-tips">
+          注册仅开放「农户 / 采购商」账号，注册后由对应身份登录<br>
+          农户上架货源需管理员审核后生效
+        </div>
+      </template>
+    </el-form>
+  </div>
+</div>
+<script src="/static/libs/vue.global.prod.js"></script>
+<script src="/static/libs/element-plus.full.min.js"></script>
+<script src="/static/libs/axios.min.js"></script>
+<script src="/static/libs/zh-cn.js"></script>
+<script>
+const { createApp, reactive, ref, onMounted } = Vue;
+const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+let capCode = '';
+function drawCap() {
+  const cv = document.getElementById('cap');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  capCode = Array.from({ length: 4 }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join('');
+  const bg = ctx.createLinearGradient(0, 0, cv.width, cv.height);
+  bg.addColorStop(0, '#e8f5ec');
+  bg.addColorStop(1, '#d3ecdc');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.font = (19 + Math.random() * 5) + 'px Arial';
+    ctx.fillStyle = ['#3f9d63', '#4a90c9', '#e0913d', '#8a6fd1'][i % 4];
+    ctx.translate(17 + i * 26, 26 + (Math.random() * 6 - 3));
+    ctx.rotate((Math.random() - 0.5) * 0.5);
+    ctx.fillText(capCode[i], -6, 0);
+    ctx.restore();
+  }
+  for (let i = 0; i < 4; i++) {
+    ctx.strokeStyle = 'rgba(63,157,99,.22)';
+    ctx.beginPath();
+    ctx.moveTo(Math.random() * cv.width, Math.random() * cv.height);
+    ctx.lineTo(Math.random() * cv.width, Math.random() * cv.height);
+    ctx.stroke();
+  }
+}
+const app = createApp({
+  setup() {
+    const saved = localStorage.getItem('agri_username') || '';
+    const mode = ref('login');
+    const form = reactive({ username: saved, password: '', captcha: '' });
+    const reg = reactive({ role: '', username: '', real_name: '', phone: '', password: '', confirm: '' });
+    const remember = ref(!!saved);
+    const loading = ref(false);
+    const checkCap = () => {
+      if ((form.captcha || '').trim().toUpperCase() !== capCode) {
+        ElementPlus.ElMessage.error('验证码不正确，请重新输入');
+        form.captcha = '';
+        drawCap();
+        return false;
+      }
+      return true;
+    };
+    const doLogin = async () => {
+      if (!form.username || !form.password) {
+        ElementPlus.ElMessage.warning('请输入登录名和密码');
+        return;
+      }
+      if (!checkCap()) return;
+      if (remember.value) localStorage.setItem('agri_username', form.username);
+      else localStorage.removeItem('agri_username');
+      loading.value = true;
+      try {
+        const { data } = await axios.post('/api/login', { username: form.username, password: form.password });
+        if (data.code === 0) { location.href = '/'; }
+        else { ElementPlus.ElMessage.error(data.msg); drawCap(); }
+      } catch (e) {
+        ElementPlus.ElMessage.error('登录请求失败，请确认系统已启动');
+        drawCap();
+      }
+      loading.value = false;
+    };
+    const doRegister = async () => {
+      const r = reg;
+      if (!r.role) { ElementPlus.ElMessage.warning('请选择注册身份（农户 / 采购商）'); return; }
+      if (!r.username.trim()) { ElementPlus.ElMessage.warning('请输入登录名'); return; }
+      if (!r.password || r.password.length < 6) { ElementPlus.ElMessage.warning('密码长度至少 6 位'); return; }
+      if (r.password !== r.confirm) { ElementPlus.ElMessage.error('两次输入的密码不一致'); return; }
+      if (!checkCap()) return;
+      loading.value = true;
+      try {
+        const { data } = await axios.post('/api/register', {
+          username: r.username.trim(), password: r.password, role: r.role,
+          real_name: r.real_name, phone: r.phone });
+        if (data.code === 0) {
+          ElementPlus.ElMessage.success(data.msg || '注册成功，请登录');
+          mode.value = 'login';
+          form.username = r.username.trim();
+          form.password = '';
+          r.password = r.confirm = '';
+        } else { ElementPlus.ElMessage.error(data.msg); drawCap(); }
+      } catch (e) {
+        ElementPlus.ElMessage.error('注册请求失败，请确认系统已启动');
+        drawCap();
+      }
+      loading.value = false;
+    };
+    onMounted(drawCap);
+    return { mode, form, reg, remember, loading, doLogin, doRegister, drawCap };
+  }
+});
+app.use(ElementPlus, { locale: ElementPlusLocaleZhCn });
+app.mount('#app');
+</script>
+</body>
+</html>
