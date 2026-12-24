@@ -1,0 +1,111 @@
+# OpenMail stack: every service and volume below lives in the "openmail" Compose project.
+name: openmail
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://openmail:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/openmail
+  REDIS_URL: redis://redis:6379
+  API_INTERNAL_URL: http://api:3000
+  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+  DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+  DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+  DISCORD_TICKET_CATEGORY_ID: ${DISCORD_TICKET_CATEGORY_ID:-}
+  DISCORD_ROLE_MAP: ${DISCORD_ROLE_MAP:-}
+  REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+  SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-14}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
+  ALLOW_PRIVATE_WEBHOOKS: ${ALLOW_PRIVATE_WEBHOOKS:-false}
+  AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+  TRUST_PROXY: ${TRUST_PROXY:-1}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  SMTP_URL: ${SMTP_URL:-}
+  SMTP_FROM: ${SMTP_FROM:-OpenModmail <no-reply@localhost>}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: openmail-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openmail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: openmail
+    volumes:
+      - openmail_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openmail -d openmail"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: openmail-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - openmail_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: { context: ., dockerfile: infrastructure/docker/Dockerfile, target: api }
+    container_name: openmail-migrate
+    restart: "no"
+    command: ["pnpm", "--filter", "@openmodmail/database", "exec", "prisma", "migrate", "deploy"]
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ., dockerfile: infrastructure/docker/Dockerfile, target: api }
+    container_name: openmail-api
+    restart: unless-stopped
+    environment: *app-env
+    volumes:
+      - openmail_uploads:/app/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  bot:
+    build: { context: ., dockerfile: infrastructure/docker/Dockerfile, target: bot }
+    container_name: openmail-bot
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  dashboard:
+    build: { context: ., dockerfile: infrastructure/docker/Dockerfile, target: dashboard }
+    container_name: openmail-dashboard
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  openmail_postgres_data:
+    name: openmail_postgres_data
+  openmail_redis_data:
+    name: openmail_redis_data
+  openmail_uploads:
+    name: openmail_uploads

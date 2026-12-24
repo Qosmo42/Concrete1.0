@@ -1,0 +1,387 @@
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TicketStatus {
+  OPEN
+  PENDING
+  WAITING_FOR_USER
+  RESOLVED
+  CLOSED
+}
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+enum MessageSource {
+  DISCORD
+  DASHBOARD
+  API
+  INTEGRATION
+  SYSTEM
+}
+enum AuthorType {
+  CUSTOMER
+  STAFF
+  SYSTEM
+  API_CLIENT
+}
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  NOT_APPLICABLE
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String?   @unique
+  passwordHash   String?
+  displayName    String
+  avatarUrl      String?
+  discordId      String?   @unique
+  discordUsername String?
+  alias          String?
+  isActive       Boolean   @default(true)
+  failedLogins   Int       @default(0)
+  lockedUntil    DateTime?
+  preferences    Json      @default("{}")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  lastSeenAt     DateTime?
+
+  sessions       Session[]
+  resetTokens    PasswordResetToken[]
+  memberships    Membership[]
+  assignedTickets Ticket[] @relation("TicketAssignee")
+  notifications  Notification[]
+  readStates     TicketReadState[]
+  messages       Message[]
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  csrfToken  String
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model Workspace {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  ticketCounter Int      @default(0)
+  settings      Json     @default("{}")
+  branding      Json     @default("{}")
+  createdAt     DateTime @default(now())
+
+  roles        Role[]
+  memberships  Membership[]
+  teams        Team[]
+  customers    Customer[]
+  categories   Category[]
+  tickets      Ticket[]
+  apiKeys      ApiKey[]
+  webhooks     Webhook[]
+  integrations Integration[]
+  guildLinks   GuildLink[]
+  auditLogs    AuditLog[]
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  /// OWNER | ADMIN | STAFF | VIEWER for system roles, null for custom roles
+  systemKey   String?
+  permissions String[]
+  createdAt   DateTime @default(now())
+
+  memberships Membership[]
+
+  @@unique([workspaceId, name])
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  memberships Membership[]
+  tickets     Ticket[]
+
+  @@unique([workspaceId, name])
+}
+
+model Membership {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  roleId      String
+  role        Role     @relation(fields: [roleId], references: [id])
+  teamId      String?
+  team        Team?    @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, workspaceId])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  discordId   String
+  username    String
+  avatarUrl   String?
+  notes       String   @default("")
+  blocked     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  tickets  Ticket[]
+  messages Message[]
+
+  @@unique([workspaceId, discordId])
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  /// Ticket form: [{ key, label, required }]
+  formFields  Json     @default("[]")
+  tickets     Ticket[]
+
+  @@unique([workspaceId, name])
+}
+
+model Ticket {
+  id            String         @id @default(cuid())
+  number        Int
+  workspaceId   String
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer       @relation(fields: [customerId], references: [id])
+  categoryId    String?
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  subject       String
+  status        TicketStatus   @default(OPEN)
+  priority      TicketPriority @default(NORMAL)
+  assigneeId    String?
+  assignee      User?          @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  teamId        String?
+  team          Team?          @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  tags          String[]
+  formData      Json           @default("{}")
+  guildId       String?
+  discordChannelId String?
+  firstResponseAt DateTime?
+  closedAt      DateTime?
+  lastMessageAt DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  messages   Message[]
+  events     TicketEvent[]
+  readStates TicketReadState[]
+
+  @@unique([workspaceId, number])
+  @@index([workspaceId, status])
+  @@index([workspaceId, lastMessageAt])
+  @@index([workspaceId, createdAt])
+  @@index([customerId])
+  @@index([assigneeId])
+  @@index([discordChannelId])
+}
+
+model Message {
+  id               String         @id @default(cuid())
+  ticketId         String
+  ticket           Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorType       AuthorType
+  authorUserId     String?
+  authorUser       User?          @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+  authorCustomerId String?
+  authorCustomer   Customer?      @relation(fields: [authorCustomerId], references: [id], onDelete: SetNull)
+  authorApiKeyId   String?
+  authorName       String?
+  publicName       String?
+  content          String
+  source           MessageSource
+  isInternal       Boolean        @default(false)
+  deliveryStatus   DeliveryStatus @default(NOT_APPLICABLE)
+  deliveryAttempts Int            @default(0)
+  nextAttemptAt    DateTime?
+  lastError        String?
+  /// Unique per event source, e.g. "discord:<messageId>" or a client supplied key. Prevents duplicates.
+  idempotencyKey   String?        @unique
+  createdAt        DateTime       @default(now())
+
+  attachments Attachment[]
+
+  @@index([ticketId, createdAt])
+  @@index([createdAt])
+  @@index([deliveryStatus, nextAttemptAt])
+}
+
+model Attachment {
+  id          String  @id @default(cuid())
+  messageId   String
+  message     Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  filename    String
+  url         String
+  contentType String?
+  size        Int?
+}
+
+model TicketEvent {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorType String
+  actorId   String?
+  type      String
+  data      Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model TicketReadState {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticketId   String
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  lastReadAt DateTime @default(now())
+
+  @@id([userId, ticketId])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  prefix      String
+  keyHash     String    @unique
+  scopes      String[]
+  createdById String?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model Webhook {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  url         String
+  secret      String
+  events      String[]
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id            String    @id @default(cuid())
+  webhookId     String
+  webhook       Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  event         String
+  payload       Json
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  responseCode  Int?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, nextAttemptAt])
+}
+
+model Integration {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  type        String
+  config      Json      @default("{}")
+  status      String    @default("DISCONNECTED")
+  lastError   String?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([workspaceId, type])
+}
+
+model GuildLink {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  guildId            String    @unique
+  guildName          String?
+  ticketCategoryId   String?
+  /// { "<discordRoleId>": "<Role.id>" }
+  roleMappings       Json      @default("{}")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String    @default("")
+  data      Json      @default("{}")
+  dedupeKey String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actorType   String
+  actorId     String?
+  action      String
+  target      String?
+  data        Json      @default("{}")
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+}

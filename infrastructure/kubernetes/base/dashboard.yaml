@@ -1,0 +1,65 @@
+# nginx serving the built dashboard and proxying /api and /socket.io to the Service named "api".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  labels: { app.kubernetes.io/name: dashboard, app.kubernetes.io/part-of: openmodmail }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: dashboard }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: dashboard, app.kubernetes.io/part-of: openmodmail }
+    spec:
+      containers:
+        - name: dashboard
+          image: openmodmail-dashboard
+          ports: [{ name: http, containerPort: 80 }]
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+          securityContext: { allowPrivilegeEscalation: false }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+  labels: { app.kubernetes.io/name: dashboard, app.kubernetes.io/part-of: openmodmail }
+spec:
+  selector: { app.kubernetes.io/name: dashboard }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: dashboard
+  labels: { app.kubernetes.io/part-of: openmodmail }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dashboard }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+  behavior:
+    scaleDown: { stabilizationWindowSeconds: 300 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dashboard
+  labels: { app.kubernetes.io/part-of: openmodmail }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: dashboard }

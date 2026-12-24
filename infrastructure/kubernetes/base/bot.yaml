@@ -1,0 +1,33 @@
+# The Discord bot keeps ONE gateway connection, so it is deliberately not autoscaled. Running two
+# copies would answer every message twice. Recreate makes sure the old pod is gone first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bot
+  labels: { app.kubernetes.io/name: bot, app.kubernetes.io/part-of: openmodmail }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: bot }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: bot, app.kubernetes.io/part-of: openmodmail }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      initContainers:
+        - name: migrate
+          image: openmodmail-api
+          command: [pnpm, --filter, "@openmodmail/database", exec, prisma, migrate, deploy]
+          envFrom: &env
+            - configMapRef: { name: openmodmail-config }
+            - secretRef: { name: openmodmail-secrets }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      containers:
+        - name: bot
+          image: openmodmail-bot
+          envFrom: *env
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

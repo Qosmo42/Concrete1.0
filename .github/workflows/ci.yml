@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: openmail
+          POSTGRES_PASSWORD: openmail
+          POSTGRES_DB: openmail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openmail -d openmail_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://openmail:openmail@localhost:5432/openmail_test
+      TEST_DATABASE_URL: postgresql://openmail:openmail@localhost:5432/openmail_test
+      SESSION_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
+      REDIS_URL: redis://localhost:6379
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @openmodmail/database exec prisma generate
+
+      - name: Apply database migrations
+        run: pnpm --filter @openmodmail/database exec prisma migrate deploy
+
+      - name: Schema and migrations are in sync
+        # The database was just migrated; any difference to schema.prisma means a missing migration.
+        run: >-
+          pnpm --filter @openmodmail/database exec prisma migrate diff
+          --from-url "$DATABASE_URL"
+          --to-schema-datamodel prisma/schema.prisma --exit-code
+
+      - name: No internal files or secrets
+        run: node scripts/check-internal.mjs
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

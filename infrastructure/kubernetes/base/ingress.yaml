@@ -1,0 +1,75 @@
+# Three Ingress objects for one host, written for ingress-nginx. Change the host, the class and
+# the TLS secret for your cluster.
+#
+# /api and /socket.io go straight to the API Service (not through the dashboard's nginx), so the
+# API sees exactly one proxy hop and TRUST_PROXY=1 gives it the real client address. Rate limits
+# and the auth lockouts depend on that address.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openmodmail-dashboard
+  labels: { app.kubernetes.io/part-of: openmodmail }
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [modmail.example.com]
+      secretName: openmodmail-tls
+  rules:
+    - host: modmail.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: dashboard, port: { name: http } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openmodmail-api
+  labels: { app.kubernetes.io/part-of: openmodmail }
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [modmail.example.com]
+      secretName: openmodmail-tls
+  rules:
+    - host: modmail.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { name: http } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openmodmail-realtime
+  labels: { app.kubernetes.io/part-of: openmodmail }
+  annotations:
+    # Keep WebSocket (Socket.IO) connections open, and pin a browser to one API pod so a
+    # long-polling fallback keeps hitting the same pod. Cookie affinity is applied by the
+    # ingress controller per client, unlike Service-level ClientIP affinity, which would see
+    # only the ingress pod's address and send everything to one API pod.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/affinity: cookie
+    nginx.ingress.kubernetes.io/session-cookie-name: omm-realtime
+    nginx.ingress.kubernetes.io/session-cookie-samesite: Lax
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "10800"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [modmail.example.com]
+      secretName: openmodmail-tls
+  rules:
+    - host: modmail.example.com
+      http:
+        paths:
+          - path: /socket.io
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { name: http } }
