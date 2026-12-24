@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data: https://cdn.modrinth.com https://mc-heads.net">
+<title>GaksMC</title>
+<style>
+:root{--bg:#0a0507;--panel:#14080c;--panel2:#1c0b10;--line:#3a1219;--red:#ff2d3d;--red2:#c4121f;--txt:#f4e9ea;--dim:#a08a8d}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;font-family:Segoe UI,system-ui,sans-serif;color:var(--txt);background:
+ radial-gradient(900px 500px at 85% -10%,rgba(255,45,61,.18),transparent 60%),
+ radial-gradient(700px 500px at -10% 110%,rgba(196,18,31,.22),transparent 60%),var(--bg);overflow:hidden}
+#fx{position:fixed;inset:0;z-index:0;pointer-events:none}
+.nav,.main{position:relative;z-index:1}
+.nav{width:210px;background:linear-gradient(180deg,var(--panel),#0d0508);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:8px}
+.logo{font-size:27px;font-weight:800;letter-spacing:2px;margin-bottom:18px;text-shadow:0 0 18px rgba(255,45,61,.7);animation:glow 3s ease-in-out infinite}
+.logo span{color:var(--red)}
+@keyframes glow{50%{text-shadow:0 0 30px rgba(255,45,61,1),0 0 4px rgba(255,120,120,.6)}}
+.nb{background:transparent;color:var(--dim);text-align:left;padding:12px 14px;border:1px solid transparent;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;transition:.2s}
+.nb:hover{color:var(--txt);background:var(--panel2);transform:translateX(4px)}
+.nb.on{color:#fff;background:linear-gradient(90deg,rgba(255,45,61,.28),rgba(255,45,61,.05));border-color:var(--line);box-shadow:inset 3px 0 0 var(--red)}
+.acc{margin-top:auto;font-size:12px;color:var(--dim)}
+.main{flex:1;padding:26px;min-width:0;display:flex;flex-direction:column}
+.page{display:none;flex:1;min-height:0;flex-direction:column;gap:14px;animation:in .35s ease}
+.page.on{display:flex}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 0 0 1px rgba(255,45,61,.04),0 10px 30px rgba(0,0,0,.4);transition:.25s}
+.card:hover{border-color:rgba(255,45,61,.45);box-shadow:0 0 24px rgba(255,45,61,.12)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+label{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:1px}
+input,select{width:100%;margin-top:6px;padding:10px 12px;background:#0b0407;border:1px solid var(--line);border-radius:9px;color:var(--txt);font-size:14px;outline:none;transition:.2s}
+input:focus,select:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,45,61,.18)}
+input[type=range]{padding:0;accent-color:var(--red)}
+button{font-family:inherit}
+.btn{padding:10px 16px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--txt);font-weight:600;cursor:pointer;transition:.2s;position:relative;overflow:hidden}
+.btn:hover{border-color:var(--red);box-shadow:0 0 14px rgba(255,45,61,.35);transform:translateY(-1px)}
+.btn:disabled{opacity:.55;cursor:default;transform:none}
+.red{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent;color:#fff}
+#play{font-size:19px;letter-spacing:3px;font-weight:800;padding:16px;animation:pulse 2.4s ease-in-out infinite}
+#play::after,.red::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);transition:.6s}
+#play:hover::after,.red:hover::after{left:130%}
+@keyframes pulse{50%{box-shadow:0 0 28px rgba(255,45,61,.65)}}
+.bar{height:8px;background:#1a0a0e;border-radius:6px;overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,var(--red2),var(--red),#ff7a85);transition:width .15s;box-shadow:0 0 12px var(--red)}
+#status{font-size:13px;color:var(--dim)}
+#log{flex:1;min-height:80px;background:#070305;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px Consolas,monospace;overflow:auto;white-space:pre-wrap;color:#b99da1}
+.row{display:flex;gap:10px;align-items:center}
+.tabs{display:flex;gap:8px}
+.tab{padding:8px 16px;border-radius:20px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer;font-weight:600;transition:.2s}
+.tab.on{background:var(--red);color:#fff;border-color:var(--red);box-shadow:0 0 14px rgba(255,45,61,.45)}
+#modlist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.mod{display:flex;gap:14px;align-items:center;padding:12px 14px;animation:in .3s ease both}
+.mod img,.ph{width:48px;height:48px;border-radius:10px;background:#0b0407;border:1px solid var(--line);flex:none;object-fit:cover}
+.ph{display:flex;align-items:center;justify-content:center;color:var(--red);font-weight:800}
+.mi{flex:1;min-width:0}
+.mt{font-weight:700}
+.mt small{color:var(--dim);font-weight:400;margin-left:6px}
+.md{font-size:12.5px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{color:var(--dim);text-align:center;padding:40px 10px}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}::-webkit-scrollbar-thumb:hover{background:var(--red2)}
+.acc{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--txt)}
+.av{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);flex:none;image-rendering:pixelated}
+.ph2{display:flex;align-items:center;justify-content:center;background:#0b0407;color:var(--red);font-weight:800}
+#acclist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.mod .av{width:44px;height:44px}
+.cosgrid{display:grid;grid-template-columns:230px 1fr;gap:14px;flex:1;min-height:0;overflow:auto}
+#bodyimg{height:260px;filter:drop-shadow(0 0 18px rgba(255,45,61,.45));animation:float 4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#cosmsg{font-size:13px;color:var(--dim);min-height:18px;margin-top:10px}
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div class="nav">
+  <div class="logo">GAKS<span>MC</span></div>
+  <button class="nb on" data-p="play">▶&nbsp; Oyna</button>
+  <button class="nb" data-p="mods">🧩&nbsp; Mod Kur</button>
+  <button class="nb" data-p="acc">👥&nbsp; Hesaplar</button>
+  <button class="nb" data-p="cos">🎨&nbsp; Kozmetik</button>
+  <div class="acc" id="acc"></div>
+</div>
+<div class="main">
+  <div class="page on" id="p-play">
+    <div class="card grid">
+      <div><label>Aktif hesap</label><select id="accsel"></select></div>
+      <div><label>&nbsp;</label><button class="btn" id="manage" style="width:100%;margin-top:6px">Hesapları yönet</button></div>
+      <div><label>Sürüm</label><select id="ver"></select></div>
+      <div><label>Yükleyici</label><select id="loader"><option value="vanilla">Vanilla</option><option value="fabric">Fabric (mod destekli)</option></select></div>
+      <div><label>RAM: <b id="ramv">4</b> GB</label><input id="ram" type="range" min="1" max="16" value="4"></div>
+      <div><label>Java yolu (boşsa sistem Java)</label><input id="java" placeholder="C:\...\bin\javaw.exe"></div>
+      <div style="grid-column:1/3"><label>Direkt girilecek sunucu (boş = ana menü)</label><input id="srv" list="srvlist" placeholder="örn: play.sunucu.com veya 1.2.3.4:25565"><datalist id="srvlist"></datalist></div>
+      <div style="grid-column:1/3"><label style="display:flex;gap:10px;align-items:center;text-transform:none;font-size:14px;color:var(--txt);letter-spacing:0"><input type="checkbox" id="dc" style="width:auto;margin:0;accent-color:var(--red)">Discord'da "GaksMC Launcher oynuyor" göster</label></div>
+    </div>
+    <button class="btn red" id="play">OYNA</button>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="row" style="justify-content:space-between"><div id="status">Hazır.</div><button class="btn" id="copylog" style="padding:6px 12px;font-size:12px">Logu kopyala</button></div>
+    <div id="log"></div>
+  </div>
+
+  <div class="page" id="p-mods">
+    <div class="card">
+      <div class="row">
+        <input id="q" placeholder="Modrinth'te mod ara... (boş bırak: popülerler)" style="margin:0">
+        <select id="mver" style="margin:0;width:120px"></select>
+        <button class="btn red" id="sbtn">Ara</button>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:space-between">
+        <div class="tabs"><button class="tab on" data-t="find">Keşfet</button><button class="tab" data-t="inst">Kurulu modlar</button></div>
+        <button class="btn" id="fold">Klasörü aç</button>
+      </div>
+    </div>
+    <div id="modlist"></div>
+  </div>
+
+  <div class="page" id="p-acc">
+    <div class="card">
+      <div class="row">
+        <input id="offname" maxlength="16" placeholder="Offline kullanıcı adı" style="margin:0">
+        <button class="btn" id="addoff">Offline ekle</button>
+        <button class="btn red" id="addms">Microsoft ile ekle</button>
+      </div>
+      <div id="accmsg" style="font-size:13px;color:var(--dim);margin-top:10px;min-height:18px"></div>
+    </div>
+    <div id="acclist"></div>
+  </div>
+
+  <div class="page" id="p-cos">
+    <div id="cosnote" class="empty" style="display:none"></div>
+    <div class="cosgrid" id="cosbody">
+      <div class="card" style="text-align:center">
+        <img id="bodyimg" alt="">
+        <div id="cosname" style="font-weight:700;margin-top:10px"></div>
+      </div>
+      <div>
+        <div class="card">
+          <label>Skin</label>
+          <div class="row" style="margin-top:8px">
+            <select id="variant" style="margin:0;width:150px"><option value="classic">Classic</option><option value="slim">Slim</option></select>
+            <button class="btn red" id="skinpick">PNG yükle</button>
+            <input type="file" id="skinfile" accept="image/png" hidden>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <input id="cname" placeholder="Başka oyuncunun skinini kopyala (kullanıcı adı)" style="margin:0">
+            <button class="btn" id="skincopy">Kopyala</button>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <label>Pelerin</label>
+          <div class="chips" id="capes"></div>
+        </div>
+        <div id="cosmsg"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const log=t=>{const l=$('log');l.textContent+=t+'\n';l.scrollTop=l.scrollHeight};
+let tab='find';
+
+// ---- sayfalar ----
+document.querySelectorAll('.nb').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.nb').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.p));
+  if(b.dataset.p==='mods')refreshMods();if(b.dataset.p==='acc')renderAcc();if(b.dataset.p==='cos')refreshCos();
+});
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  tab=b.dataset.t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));refreshMods();
+});
+
+// ---- ayarlar ----
+(async()=>{
+  const s=await gaks.getSettings();
+  $('ram').value=s.ram;$('ramv').textContent=s.ram;$('java').value=s.javaPath;$('loader').value=s.loader;$('srv').value=s.server||'';fillSrv(s);$('dc').checked=s.discord!==false;
+  try{
+    const v=await gaks.versions();
+    $('ver').innerHTML=v.list.map(x=>`<option>${x}</option>`).join('');
+    $('ver').value=s.version&&v.list.includes(s.version)?s.version:v.latest;
+  }catch(e){$('status').textContent='Sürüm listesi alınamadı (internet?)'}
+})();
+const fillSrv=s=>$('srvlist').replaceChildren(...(s.servers||[]).map(x=>{const o=document.createElement('option');o.value=x;return o}));
+$('ram').oninput=()=>$('ramv').textContent=$('ram').value;
+$('dc').onchange=async()=>{const ok=await gaks.setDiscord($('dc').checked);if(!ok&&$('dc').checked)$('status').textContent='Discord Application ID girilmemiş (main.js > DISCORD_CLIENT_ID)'};
+$('loader').onchange=()=>gaks.setSettings({loader:$('loader').value});
+$('ver').onchange=()=>gaks.setSettings({version:$('ver').value});
+
+$('play').onclick=async()=>{
+  $('play').disabled=true;$('fill').style.width='0';$('status').textContent='Başlatılıyor...';
+  const r=await gaks.launch({version:$('ver').value,ram:+$('ram').value,javaPath:$('java').value.trim(),loader:$('loader').value,server:$('srv').value.trim()});
+  gaks.getSettings().then(fillSrv);
+  if(!r.ok){$('status').textContent='Hata: '+r.error;log('HATA: '+r.error);$('play').disabled=false}
+};
+gaks.onProgress(e=>{if(e.total)$('fill').style.width=Math.min(100,e.task/e.total*100)+'%';$('status').textContent=`İndiriliyor (${e.type}) ${e.task}/${e.total}`});
+gaks.onLog(log);
+gaks.onStarted(()=>{$('status').textContent='Oyun çalışıyor...';$('fill').style.width='100%'});
+gaks.onClosed(r=>{
+  $('status').textContent=r.code?('Oyun kapandı (kod '+r.code+'). '+r.hint):'Oyun kapandı.';
+  if(r.code)log('>>> '+r.hint);
+  $('play').disabled=false;
+});
+gaks.onStatus(t=>$('status').textContent=t);
+$('copylog').onclick=()=>{navigator.clipboard.writeText($('log').textContent);$('copylog').textContent='Kopyalandı ✓';setTimeout(()=>$('copylog').textContent='Logu kopyala',1500)};
+
+// ---- modlar ----
+function icon(src,name){
+  if(src){const i=new Image();i.src=src;return i}
+  return el('div','ph',(name||'?')[0].toUpperCase());
+}
+function syncVer(){$('mver').innerHTML=$('ver').innerHTML;$('mver').value=$('ver').value}
+$('mver').onchange=()=>{$('ver').value=$('mver').value;gaks.setSettings({version:$('ver').value});refreshMods()};
+async function refreshMods(){
+  const box=$('modlist');syncVer();
+  if(tab==='inst'){
+    const list=await gaks.modList($('ver').value);
+    if(!list.length){box.replaceChildren(el('div','empty','Kurulu mod yok.'));return}
+    box.replaceChildren(...list.map((m,i)=>{
+      const c=el('div','card mod');c.style.animationDelay=i*30+'ms';
+      const mi=el('div','mi');const t=el('div','mt',m.title);t.append(el('small',null,(m.size/1024/1024).toFixed(2)+' MB'));
+      mi.append(t,el('div','md',m.file));
+      const b=el('button','btn','Kaldır');
+      b.onclick=async()=>{b.disabled=true;await gaks.modRemove(m.file,$('ver').value);refreshMods()};
+      c.append(icon(m.icon,m.title),mi,b);return c;
+    }));
+    return;
+  }
+  if($('loader').value!=='fabric'){
+    box.replaceChildren(el('div','empty','Mod kurmak için "Oyna" sekmesinde yükleyici olarak Fabric seç.'));return;
+  }
+  box.replaceChildren(el('div','empty','Aranıyor...'));
+  try{
+    const ver=$('ver').value;
+    const hits=await gaks.modSearch($('q').value.trim(),ver);
+    if(!hits.length){box.replaceChildren(el('div','empty',ver+' için sonuç yok.'));return}
+    const cards=hits.map((h,i)=>{
+      const c=el('div','card mod');c.style.animationDelay=i*30+'ms';
+      const mi=el('div','mi');const t=el('div','mt',h.title);t.append(el('small',null,h.author+' · '+h.downloads.toLocaleString('tr-TR')+' indirme'+(h.ok?'':' · son destek: '+h.last)));
+      mi.append(t,el('div','md',h.desc));
+      const b=el('button','btn red','Kur');if(!h.ok){b.disabled=true;b.textContent='Bu sürümde yok'}
+      b.onclick=async()=>{
+        b.disabled=true;b.textContent='Kuruluyor...';
+        const r=await gaks.modInstall(h.id,ver);
+        if(r.ok){b.textContent='Kuruldu ✓';log('Kuruldu: '+r.installed.join(', '))}
+        else{b.textContent='Hata';b.title=r.error;b.disabled=false;log('Mod hatası: '+r.error)}
+      };
+      c.append(icon(h.icon,h.title),mi,b);return c;
+    });
+    if(!hits[0].ok)cards.unshift(el('div','empty',ver+' için Fabric modu bulunamadı (çoğu mod bu yeni sürüme henüz geçmedi). Aşağıdakiler tüm sürümlerden; sağ üstteki listeden daha eski bir sürüm seç.'));
+    box.replaceChildren(...cards);
+  }catch(e){box.replaceChildren(el('div','empty','Hata: '+e.message))}
+}
+$('sbtn').onclick=()=>{tab='find';document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t==='find'));refreshMods()};
+$('q').onkeydown=e=>{if(e.key==='Enter')$('sbtn').click()};
+$('fold').onclick=()=>gaks.modFolder($('ver').value);
+
+// ---- hesaplar ----
+let ACC={list:[],active:null};
+const avatar=a=>{if(a.type==='ms'){const i=new Image();i.className='av';i.src='https://mc-heads.net/avatar/'+a.uuid+'/48';return i}return el('div','av ph2',a.name[0].toUpperCase())};
+async function loadAcc(){
+  ACC=await gaks.accList();
+  const sel=$('accsel');
+  sel.replaceChildren(...ACC.list.map(a=>{const o=el('option',null,(a.type==='ms'?'● ':'○ ')+a.name);o.value=a.id;return o}));
+  sel.value=ACC.active;
+  const cur=ACC.list.find(a=>a.id===ACC.active);
+  $('acc').replaceChildren(...(cur?[avatar(cur),el('span',null,cur.name)]:[]));
+  renderAcc();
+}
+function renderAcc(){
+  $('acclist').replaceChildren(...ACC.list.map((a,i)=>{
+    const c=el('div','card mod');c.style.animationDelay=i*30+'ms';
+    const mi=el('div','mi');const t=el('div','mt',a.name);t.append(el('small',null,a.type==='ms'?'Microsoft':'Offline'));
+    mi.append(t,el('div','md',a.id===ACC.active?'Aktif hesap':'Kayıtlı hesap'));
+    const act=a.id===ACC.active;
+    const s=el('button',act?'btn red':'btn',act?'Aktif':'Seç');s.disabled=act;
+    s.onclick=async()=>{await gaks.accSelect(a.id);loadAcc()};
+    const d=el('button','btn','Sil');
+    d.onclick=async()=>{if(confirm(a.name+' hesabı silinsin mi?')){await gaks.accRemove(a.id);loadAcc()}};
+    c.append(avatar(a),mi,s,d);return c;
+  }));
+}
+$('accsel').onchange=async()=>{await gaks.accSelect($('accsel').value);loadAcc()};
+$('manage').onclick=()=>document.querySelector('.nb[data-p="acc"]').click();
+const accmsg=t=>$('accmsg').textContent=t;
+$('addoff').onclick=async()=>{const r=await gaks.accAddOffline($('offname').value);if(r.ok){$('offname').value='';accmsg('Eklendi ✓');loadAcc()}else accmsg(r.error)};
+$('offname').onkeydown=e=>{if(e.key==='Enter')$('addoff').click()};
+$('addms').onclick=async()=>{accmsg('Microsoft penceresi açılıyor...');const r=await gaks.accAddMS();if(r.ok){accmsg('Hesap eklendi ✓');loadAcc()}else accmsg('Giriş başarısız: '+r.error)};
+loadAcc();
+
+// ---- kozmetik ----
+const cmsg=t=>$('cosmsg').textContent=t;
+const cdone=r=>{if(r.ok){cmsg('Tamam ✓ (önizleme birkaç saniye gecikebilir)');refreshCos()}else cmsg('Hata: '+r.error)};
+async function refreshCos(){
+  const cur=ACC.list.find(a=>a.id===ACC.active);
+  const note=$('cosnote'),body=$('cosbody');
+  if(!cur||cur.type!=='ms'){
+    note.textContent='Skin ve pelerin sadece Microsoft hesaplarında değiştirilebilir. Hesaplar sekmesinden Microsoft hesabı ekle.';
+    note.style.display='block';body.style.display='none';return;
+  }
+  note.style.display='none';body.style.display='grid';
+  $('bodyimg').src='https://mc-heads.net/body/'+cur.uuid+'/200?t='+Date.now();
+  $('cosname').textContent=cur.name;
+  const r=await gaks.cosGet();
+  if(!r.ok){cmsg('Profil alınamadı: '+r.error);return}
+  const capes=r.data.capes||[];
+  const chips=[];
+  const none=el('button','tab'+(capes.some(c=>c.state==='ACTIVE')?'':' on'),'Pelerinsiz');
+  none.onclick=async()=>cdone(await gaks.cosCape(null));chips.push(none);
+  capes.forEach(c=>{
+    const b=el('button','tab'+(c.state==='ACTIVE'?' on':''),c.alias||'Pelerin');
+    b.onclick=async()=>cdone(await gaks.cosCape(c.id));chips.push(b);
+  });
+  if(!capes.length)chips.push(el('span','md','Hesabında pelerin yok.'));
+  $('capes').replaceChildren(...chips);
+}
+$('skinpick').onclick=()=>$('skinfile').click();
+$('skinfile').onchange=async()=>{
+  const f=$('skinfile').files[0];if(!f)return;
+  const b=new Uint8Array(await f.arrayBuffer());let s='';b.forEach(x=>s+=String.fromCharCode(x));
+  cmsg('Yükleniyor...');cdone(await gaks.cosSkinFile($('variant').value,btoa(s)));$('skinfile').value='';
+};
+$('skincopy').onclick=async()=>{const n=$('cname').value.trim();if(!n)return;cmsg('Kopyalanıyor...');cdone(await gaks.cosSkinCopy($('variant').value,n))};
+
+// ---- kıvılcım efekti ----
+const cv=$('fx'),cx=cv.getContext('2d');let W,H;const P=[];
+function rs(){W=cv.width=innerWidth;H=cv.height=innerHeight}rs();onresize=rs;
+const mk=r=>({x:Math.random()*W,y:r?Math.random()*H:H+10,s:Math.random()*2+.6,v:Math.random()*.6+.25,a:Math.random()*.6+.2,d:Math.random()*6.28});
+for(let i=0;i<50;i++)P.push(mk(true));
+(function loop(){
+  cx.clearRect(0,0,W,H);cx.shadowBlur=10;cx.shadowColor='#ff2d3d';
+  for(const p of P){
+    p.y-=p.v;p.x+=Math.sin(p.d+=.01)*.4;if(p.y<-10)Object.assign(p,mk(false));
+    cx.beginPath();cx.fillStyle=`rgba(255,${70+Math.random()*50|0},70,${p.a})`;cx.arc(p.x,p.y,p.s,0,7);cx.fill();
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
