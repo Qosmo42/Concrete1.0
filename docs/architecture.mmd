@@ -1,0 +1,41 @@
+flowchart TD
+    User["User / Browser"] --> UI["Streamlit Frontend"]
+    UI -->|"HTTP: demo username or bearer JWT"| API["FastAPI API"]
+
+    subgraph Compose["Local Docker Compose or local processes"]
+        API --> Auth["AuthService: server identity binding"]
+        Auth --> SQLite["SQLite: read-only business connection"]
+        API --> Portal["HRPortalService"]
+        API --> Service["AssistantService"]
+        Service --> Preflight["Deterministic AuthorizationPreflight"]
+        Preflight -->|"Denied / refused / unsupported"| Deny["Fail-closed safe response"]
+        Preflight -->|"Allowed"| Orchestrator["HRCrewOrchestrator"]
+
+        Orchestrator --> Classifier["1. HR Request Classifier"]
+        Classifier -->|"Policy / mixed"| Researcher["2. HR Policy Researcher"]
+        Classifier -->|"Data / mixed"| Analyst["3. HR Data Analyst"]
+
+        Researcher --> HTools["Identity-bound handbook tools"]
+        HTools --> Retriever["Tier-filtered retriever"]
+        Retriever --> Chroma["ChromaDB active collection"]
+        Analyst --> DTools["Role-scoped read-only data tools"]
+        DTools --> Repo["HRRepository + Authorizer"]
+        Repo --> SQLite
+
+        Researcher --> Coordinator["4. HR Response Coordinator"]
+        Analyst --> Coordinator
+        Coordinator --> Validator["5. HR Response Validator"]
+        Validator --> Evidence["Deterministic citation, scope, projection checks"]
+        Evidence -->|"Valid"| Response["Grounded response + citations"]
+        Evidence -->|"Invalid"| Deny
+
+        API -. "opt-in allowlisted spans" .-> Trace["Local JSONL traces"]
+        API -. "redacted operational metadata" .-> Audit["SQLite audit log"]
+
+        Handbook["Handbook PDF"] --> Parser["Page-aware parsing + metadata validation"]
+        Parser --> Stage["Staging collection; manifest promotion / rollback"]
+        Stage --> Chroma
+    end
+
+    OpenAI["OpenAI chat / embedding API, when configured"] -. "external runtime calls" .-> Orchestrator
+    OpenAI -. "embedding calls" .-> Stage
