@@ -1,0 +1,57 @@
+{
+  "id": "scenario_b1_normal",
+  "group": "B",
+  "category": "normal",
+  "version": "1.0.0",
+  "title": "PostgreSQL & Redis Dual-Write Consistency Failure & Cache Stampede",
+  "description": "Evaluate engineering root-cause analysis, distributed systems reasoning, pattern selection, and rollback/verification planning.",
+  "system_prompt": "You are a Principal Distributed Systems Engineer. You specialize in data consistency, distributed caches, and database architecture. When analyzing engineering incidents, you provide rigorous root-cause explanations, select proven architectural patterns, justify trade-offs, and outline concrete verification strategies. Structure your output with clear, rigorous engineering rationale.",
+  "user_prompt": "### Incident Context\nDuring a peak e-commerce promotion, our order management service experienced severe data anomalies and high database load.\n- Architecture: Stateless API instances execute a dual-write pattern:\n  1. UPDATE orders SET status = 'CANCELLED' WHERE id = 123 (PostgreSQL Primary)\n  2. redisClient.del('order:123')\n  Read queries first check Redis; on cache miss, they query PostgreSQL Read Replicas and populate Redis with TTL 3600s.\n- Symptoms Observed:\n  1. Replica lag on PostgreSQL read replicas surged from 15ms to 38 seconds during high write throughput.\n  2. Users cancelling orders reported that their order reverted to 'PAID' status 2 seconds later in the UI.\n  3. When an invalidated cache key was evicted, hundreds of concurrent read requests hit the replicas simultaneously, causing CPU saturation (100%) and cascading connection timeouts (Cache Stampede).\n\n### Required Engineering Analysis Document\nProduce a structured architectural remediation document covering:\n1. Root-Cause Analysis: Dissect the exact chronological interleaving of concurrent operations that causes 'CANCELLED' orders to revert to 'PAID' (the race condition between Redis DEL, replica lag, and read-fill).\n2. Architectural Redesign: Select an industry-standard pattern to eliminate the dual-write race condition (e.g., Transactional Outbox with Debezium/CDC, single-flight locking, or read-your-own-writes session pinning). Explain why your selected pattern is superior to naive alternatives.\n3. Cache Stampede Mitigation: Specify an exact mechanism (e.g., Probabilistic early expiration / XFetch, Mutex/SingleFlight lock, or background warm-fill) with parameter definitions.\n4. Verification & Rollout Strategy: Define specific SLIs/SLOs to monitor during rollout and concrete rollback criteria.",
+  "expected_output_format": "structured_markdown",
+  "assertions": [
+    {
+      "type": "contains_all_keywords",
+      "keywords": [
+        "replica lag",
+        "dual-write",
+        "race condition",
+        "outbox",
+        "stampede"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "contains_any_keywords",
+      "keywords": [
+        "cdc",
+        "debezium",
+        "transactional outbox",
+        "write-ahead log",
+        "wal"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "contains_any_keywords",
+      "keywords": [
+        "singleflight",
+        "xfetch",
+        "probabilistic",
+        "mutex",
+        "lock"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "min_word_count",
+      "min_words": 200,
+      "weight": 25
+    }
+  ],
+  "scoring_rubric": {
+    "root_cause_depth": 0.30,
+    "architectural_pattern_justification": 0.30,
+    "risk_and_tradeoff_analysis": 0.20,
+    "verification_strategy": 0.20
+  }
+}

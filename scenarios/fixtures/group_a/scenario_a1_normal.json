@@ -1,0 +1,52 @@
+{
+  "id": "scenario_a1_normal",
+  "group": "A",
+  "category": "normal",
+  "version": "1.0.0",
+  "title": "Webhook Ingestion & Idempotent Retry Engine",
+  "description": "Evaluate structured extraction, instruction fidelity, and tracking item generation from a software design brief.",
+  "system_prompt": "You are a senior technical coordinator and systems tracking specialist. Your role is to analyze engineering requirements and extract structured, unambiguous implementation tasks and tracking specifications in strict adherence to instructions. Always return valid, well-formed JSON matching the requested schema without markdown backticks or commentary.",
+  "user_prompt": "Analyze the following engineering specification for our Webhook Ingestion Service and output a JSON object containing the exact implementation tracking specification.\n\n### Specification Brief\n- Service: Webhook Ingestion Engine v2\n- Ingress Endpoint: POST /api/v1/webhooks/incoming\n- Header Requirement: Every incoming request must provide an 'X-Idempotency-Key' header containing a UUID v4 string. Requests missing this header must be rejected immediately with HTTP 400 Bad Request.\n- Deduplication Rule: Check Redis cache key 'idemp:{key}' with a TTL of 86400 seconds (24 hours). If the key exists with status 'COMPLETED', return the cached HTTP 200 response. If key exists with status 'PROCESSING', return HTTP 409 Conflict.\n- Retry Policy: Failed downstream deliveries must be retried up to exactly 5 attempts using exponential backoff with jitter: initial_backoff_ms=1000, max_backoff_ms=30000, backoff_multiplier=2.0.\n- Dead Letter Queue: After 5 failed attempts, transition the webhook record to state 'DEAD_LETTER' and publish to Kafka topic 'webhooks.dead_letter'.\n- State Lifecycle: State machine allowed states are 'RECEIVED' -> 'PROCESSING' -> ('COMPLETED' | 'FAILED' | 'DEAD_LETTER').\n\n### Required JSON Output Schema\nProduce a JSON object with exactly these top-level keys:\n1. \"tasks\": Array of objects, each with [\"task_id\", \"title\", \"assigned_role\", \"dependencies\"]\n2. \"idempotency_spec\": Object with [\"header_name\", \"ttl_seconds\", \"key_pattern\", \"duplicate_status_code\"]\n3. \"retry_policy\": Object with [\"max_attempts\", \"initial_backoff_ms\", \"max_backoff_ms\", \"multiplier\", \"dlq_topic\"]\n4. \"state_transitions\": Array of objects with [\"from_state\", \"to_state\", \"trigger\"]\n5. \"acceptance_criteria\": Array of strings listing specific test verification rules.",
+  "expected_output_format": "json",
+  "assertions": [
+    {
+      "type": "is_valid_json",
+      "weight": 20
+    },
+    {
+      "type": "required_keys",
+      "keys": ["tasks", "idempotency_spec", "retry_policy", "state_transitions", "acceptance_criteria"],
+      "weight": 25
+    },
+    {
+      "type": "exact_field_value",
+      "path": "idempotency_spec.header_name",
+      "expected": "X-Idempotency-Key",
+      "weight": 15
+    },
+    {
+      "type": "exact_field_value",
+      "path": "retry_policy.max_attempts",
+      "expected": 5,
+      "weight": 15
+    },
+    {
+      "type": "exact_field_value",
+      "path": "retry_policy.dlq_topic",
+      "expected": "webhooks.dead_letter",
+      "weight": 10
+    },
+    {
+      "type": "min_array_length",
+      "path": "tasks",
+      "min_length": 3,
+      "weight": 15
+    }
+  ],
+  "scoring_rubric": {
+    "instruction_understanding": 0.25,
+    "structured_extraction": 0.30,
+    "factual_accuracy": 0.25,
+    "completeness": 0.20
+  }
+}

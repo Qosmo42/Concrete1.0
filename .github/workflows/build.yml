@@ -1,0 +1,294 @@
+# Native checks and packages for Windows and macOS, plus the Linux release archive. Called by ci.yml (every change)
+# and by release.yml (tags), so a release ships exactly what CI built and tested.
+#
+# Evidence level of a green run: "ci" (GitHub-hosted machine), never "real-device". Hosted Windows runners run with
+# administrator rights, so their security-gate results do not replace a real non-administrator desktop check.
+# Free GitHub-hosted runners only. No secrets, no API key, no model request, no paid inference.
+name: Build
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  LUNA_SOL_DISABLE_DESKTOP_NOTIFICATIONS: "1"
+  LUNA_SOL_SUPPRESS_DESKTOP_DIALOG: "1"
+  # Inno Setup, pinned: the GitHub release asset of jrsoftware/issrc tag is-6_7_4 and its published SHA-256.
+  INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+  INNO_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+
+jobs:
+  windows-security:
+    name: Windows security mechanisms (Python ${{ matrix.python }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Python packages
+        run: python -m pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the interface (the app stage's diagnostics require it, as an installed copy has it)
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Platform layer tests
+        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2 tests.test_desktop_window
+      - name: Mechanism checks (access lists, local pipe, credentials, processes, sandbox refusal) and app stages
+        if: ${{ !cancelled() }}  # the native gate evidence is collected even when a unit test above failed
+        working-directory: tools/windows_device_test
+        run: python -I device_test.py --full
+      - name: Every security gate must pass
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import glob, json, sys
+          path = sorted(glob.glob("tools/windows_device_test/device_test_report_*.json"))[-1]
+          gates = json.load(open(path, encoding="utf-8"))["security_gates"]
+          print(json.dumps(gates, indent=2))
+          sys.exit(0 if gates["passed"] else "security gates not passed: " + ", ".join(gates["not_passed"]))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-security-report-py${{ matrix.python }}
+          path: |
+            tools/windows_device_test/device_test_report_*.json
+            tools/windows_device_test/device_test_suite_*.txt
+          retention-days: 30
+
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Bundle Deciplain with its own Python (python.org embeddable package, pinned SHA-256)
+        run: python -B packaging/windows/build_bundle.py . build/win
+      - name: Smoke test with the bundled Python only
+        run: python -B packaging/common/smoke_test.py --python build/win/Deciplain/runtime/python.exe --app build/win/Deciplain/app --report bundle_smoke.json
+      - uses: actions/upload-artifact@v4  # for the window checks below; not a release package
+        with:
+          name: windows-bundle-for-window-checks
+          path: build/win/Deciplain
+          compression-level: 1
+          retention-days: 1
+      - name: Inno Setup 6.7.4 (pinned, checksum verified)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          Invoke-WebRequest -Uri $env:INNO_URL -OutFile innosetup.exe
+          $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch: $hash" }
+          # Inno Setup's own installer opens its IDE (Compil32) when it has finished and waits for that window to
+          # close, which never happens on a runner (this once held the job for 45 minutes), and it may install
+          # elsewhere than /DIR. Once the IDE is open next to ISCC.exe, the installation is complete: remember where
+          # the compiler is, close the IDE, then the installer must exit.
+          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -PassThru
+          $deadline = (Get-Date).AddMinutes(6); $iscc = $null
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            $ide = Get-Process -Name Compil32 -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($ide -and $ide.Path -and (Test-Path (Join-Path (Split-Path $ide.Path) 'ISCC.exe'))) {
+              $iscc = Join-Path (Split-Path $ide.Path) 'ISCC.exe'
+              $ide | Stop-Process -Force
+              [void]$p.WaitForExit(60000)
+              break
+            }
+            Start-Sleep -Seconds 3
+          }
+          Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
+          if (-not $p.HasExited) { throw "Inno Setup installer did not finish" }
+          if (-not $iscc) {
+            $iscc = @("$env:RUNNER_TEMP\inno\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+                      "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+                     Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe missing" }
+          Write-Host "Inno Setup compiler: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Compile the installer
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$') { throw "unexpected version $version" }
+          $num = "$($Matches[1]).$($Matches[2]).$($Matches[3])." + $(if ($Matches[4]) { $Matches[4] } else { "1000" })
+          $repo = "${{ github.repository }}"
+          & "$env:ISCC" "/DAppVersion=$version" "/DAppNumVersion=$num" "/DBundleDir=$PWD\build\win\Deciplain" "/DOutputDir=$PWD\dist" "/DReleasesURL=https://github.com/$repo/releases" packaging\windows\deciplain.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem dist
+      - name: Install silently, start, stop, uninstall (data must be kept)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $setup = (Get-ChildItem dist\*-setup.exe | Select-Object -First 1).FullName
+          pwsh packaging/windows/install_test.ps1 -Setup $setup -Report installed_smoke.json
+          if ($LASTEXITCODE -ne 0) { throw "installer round trip failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: dist/*-setup.exe
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-installer-reports
+          path: |
+            *_smoke.json
+            install.log
+            uninstall.log
+            update.log
+          retention-days: 30
+
+  windows-window:
+    name: Windows app window (${{ matrix.part }})
+    needs: windows-installer
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [window, browser, lockdown, fallback]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-bundle-for-window-checks
+          path: build/win/Deciplain
+      - name: Open, sign in, resize, close, restrict, fall back; time and memory
+        run: python -u -B tools/window_test/window_test.py --bundle build/win/Deciplain --part ${{ matrix.part }} --remove-runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-window-report-${{ matrix.part }}
+          path: |
+            window_test_report.json
+            window_shots/
+          retention-days: 30
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Python packages
+        run: python -m pip install -r requirements.txt
+      - name: Platform layer tests
+        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2
+      - name: macOS mechanism checks (peer credentials, locks, links, Keychain round trip)
+        run: python -I tools/platform_smoke/macos_smoke.py --evidence ci
+      - name: Build the interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build Deciplain.app and the disk image (python-build-standalone, pinned SHA-256)
+        run: sh packaging/macos/build_app.sh . dist ${{ matrix.arch }} "$(tr -d ' \n' < VERSION)"
+      - name: Smoke test the app from the disk image
+        run: |
+          DMG=$(ls dist/*.dmg | head -1)
+          MNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT/Deciplain.app" "$RUNNER_TEMP/"
+          hdiutil detach "$MNT"
+          APP="$RUNNER_TEMP/Deciplain.app"
+          codesign --verify --deep --strict "$APP"
+          python -B packaging/common/smoke_test.py --python "$APP/Contents/Resources/python/bin/python3" \
+            --app "$APP/Contents/Resources/app" --launcher "$APP/Contents/MacOS/Deciplain" --report macos_smoke_${{ matrix.arch }}.json
+      - name: Update test (a newer copy replaces the app while it runs)
+        run: |
+          OLD="$RUNNER_TEMP/Deciplain.app"; NEW="$RUNNER_TEMP/new/Deciplain.app"
+          mkdir -p "$RUNNER_TEMP/new" && cp -R "$OLD" "$NEW"
+          echo "# update test" >> "$NEW/Contents/Resources/app/backend/platform_support/capabilities.py"
+          python -B packaging/common/update_test.py \
+            --old-python "$OLD/Contents/Resources/python/bin/python3" --old-app "$OLD/Contents/Resources/app" \
+            --new-python "$NEW/Contents/Resources/python/bin/python3" --new-app "$NEW/Contents/Resources/app" \
+            --report macos_update_${{ matrix.arch }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-reports-${{ matrix.arch }}
+          path: |
+            macos_smoke_*.json
+            macos_update_*.json
+            tools/platform_smoke/macos_smoke_report_*.json
+          retention-days: 30
+
+  linux-archive:
+    name: Linux release archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build
+        run: sh tools/build_release.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: dist/*.tar.gz
+          retention-days: 30
+
+  full-suite-report:
+    name: Full suite (report only)
+    # About an hour on Windows: on main, tags and manual runs only. Development branches run targeted modules through
+    # suite-report.yml's own manual trigger instead.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/suite-report.yml

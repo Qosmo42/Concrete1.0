@@ -1,0 +1,51 @@
+{
+  "id": "scenario_a2_complex",
+  "group": "A",
+  "category": "complex",
+  "version": "1.0.0",
+  "title": "Service Mesh Migration & Multi-Agent Routing Handoff",
+  "description": "Evaluate multi-step dependency coordination, topological ordering, routing between Codex and Claude Code agents, and risk threshold enforcement.",
+  "system_prompt": "You are a lead technical coordinator and orchestrator. You are responsible for decomposing complex distributed systems migrations into dependency graphs and routing tasks to specialized autonomous agents: 'Codex' (code implementation, database DDL, schema migrations) and 'Claude Code' (end-to-end testing, canary verification, load testing, telemetry alerts). You must output structured JSON matching the requested schema.",
+  "user_prompt": "Plan the zero-downtime migration of our authentication and billing services across 4 microservices: 'auth-service', 'billing-service', 'notification-service', and 'api-gateway'.\n\n### Migration Constraints\n1. Database Schema: 'auth-service' requires an expand-contract schema migration to add column 'mfa_enforced_at'. The contract phase CANNOT run until both 'api-gateway' and 'billing-service' stop reading legacy session tokens.\n2. Service Dependencies:\n   - Phase 1: Expand database columns in 'auth-service'.\n   - Phase 2: Update 'auth-service' dual-write logic and deploy canary.\n   - Phase 3: Update downstream consumers ('api-gateway' and 'billing-service') to use new token verification.\n   - Phase 4: Deploy 'notification-service' to emit MFA enrollment notices.\n   - Phase 5: Contract database columns (drop legacy session table) in 'auth-service'.\n3. Agent Allocation Rules:\n   - All DDL migrations, ORM entity updates, and microservice business logic changes must be assigned strictly to 'Codex'.\n   - All canary telemetry verifications, synthetic traffic tests, load tests, and rollback monitor scripts must be assigned strictly to 'Claude Code'.\n4. Rollback Gates:\n   - Rollback must trigger automatically if canary p99 latency exceeds 250ms OR error rate exceeds 0.1% over a 5-minute window.\n\n### Required Output JSON Schema\nOutput a valid JSON object with:\n{\n  \"migration_id\": \"AUTH-BILLING-2026-Q4\",\n  \"phases\": [\n    {\n      \"phase_number\": 1,\n      \"name\": \"...\",\n      \"tasks\": [\n        {\"task_id\": \"T1\", \"title\": \"...\", \"agent\": \"Codex\" | \"Claude Code\", \"dependencies\": []}\n      ],\n      \"verification_gate\": {\"agent\": \"Claude Code\", \"criteria\": \"...\"}\n    }\n  ],\n  \"agent_allocation_summary\": {\n    \"codex_task_count\": 0,\n    \"claude_code_task_count\": 0\n  },\n  \"rollback_thresholds\": {\n    \"max_p99_latency_ms\": 250,\n    \"max_error_rate_pct\": 0.1,\n    \"evaluation_window_minutes\": 5\n  }\n}",
+  "expected_output_format": "json",
+  "assertions": [
+    {
+      "type": "is_valid_json",
+      "weight": 20
+    },
+    {
+      "type": "required_keys",
+      "keys": ["migration_id", "phases", "agent_allocation_summary", "rollback_thresholds"],
+      "weight": 20
+    },
+    {
+      "type": "min_array_length",
+      "path": "phases",
+      "min_length": 5,
+      "weight": 15
+    },
+    {
+      "type": "exact_field_value",
+      "path": "rollback_thresholds.max_p99_latency_ms",
+      "expected": 250,
+      "weight": 15
+    },
+    {
+      "type": "exact_field_value",
+      "path": "rollback_thresholds.max_error_rate_pct",
+      "expected": 0.1,
+      "weight": 15
+    },
+    {
+      "type": "valid_agent_routing",
+      "allowed_agents": ["Codex", "Claude Code"],
+      "weight": 15
+    }
+  ],
+  "scoring_rubric": {
+    "instruction_understanding": 0.20,
+    "dependency_reasoning": 0.25,
+    "agent_routing_accuracy": 0.30,
+    "risk_mitigation": 0.25
+  }
+}

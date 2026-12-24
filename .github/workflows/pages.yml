@@ -1,0 +1,56 @@
+# Builds the documentation website from docs/ and deploys it with GitHub Pages (custom domain set in the repository's
+# Pages settings). Rebuilt when the documentation changes and when a release is published or edited, so the Download
+# page always lists the newest release files, linked directly to GitHub Releases. The site is static: no backend,
+# no accounts, no downloads of its own.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "mkdocs.yml", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "TRADEMARKS.md", "NOTICE",
+            ".github/workflows/pages.yml"]
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r docs/requirements.txt
+      - name: Build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NO_MKDOCS_2_WARNING: "1"
+        run: mkdocs build --strict --site-dir _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

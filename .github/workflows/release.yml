@@ -1,0 +1,166 @@
+# Publishes a release on GitHub Releases, the only official download source, when a version tag (v*) is pushed.
+# Runs the full CI first (which builds and tests every package), then attaches exactly those packages, a SHA256SUMS.txt
+# and release notes from CHANGELOG.md. A version with a hyphen (0.1.0-rc.2) is published as a prerelease.
+# Free GitHub-hosted runners only; no signing certificate, no secrets beyond the workflow's own token.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag matches VERSION and CHANGELOG
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VERSION=$(tr -d ' \n' < VERSION)
+          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match VERSION $VERSION"; exit 1; }
+          python3 -B packaging/release_notes.py "$VERSION" "$GITHUB_REPOSITORY" > /dev/null
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: [check]
+    uses: ./.github/workflows/ci.yml
+
+  sign-windows:
+    # Windows code signing through SignPath Foundation's open-source program. Runs only when the repository has the
+    # SignPath settings (variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and secret SIGNPATH_API_TOKEN).
+    # Without them this job is skipped and the installer is published unsigned, and the release notes say so.
+    # A person must approve every signing request in SignPath (release signing policy); the job waits for it.
+    name: Sign the Windows installer (SignPath)
+    needs: [check, ci]
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-windows
+          path: unsigned
+      - id: num
+        shell: pwsh
+        run: |
+          $v = "${{ needs.check.outputs.version }}"
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$') { throw "unexpected version $v" }
+          $n = "$($Matches[1]).$($Matches[2]).$($Matches[3])." + $(if ($Matches[4]) { $Matches[4] } else { "1000" })
+          "value=$n" >> $env:GITHUB_OUTPUT
+      - id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-unsigned
+          path: unsigned/*-setup.exe
+          retention-days: 7
+      - name: Submit the signing request and wait for approval
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb  # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ steps.num.outputs.value }}"
+      - name: Verify the signature, timestamp and metadata
+        shell: pwsh
+        run: |
+          $f = (Get-ChildItem signed\*-setup.exe | Select-Object -First 1).FullName
+          pwsh packaging/windows/verify_signature.ps1 -File $f -Version "${{ needs.check.outputs.version }}" -NumVersion "${{ steps.num.outputs.value }}" -Report signature_report.json
+          if ($LASTEXITCODE -ne 0) { throw "signature verification failed" }
+          $u = (Get-ChildItem unsigned\*-setup.exe | Select-Object -First 1).Name
+          if ((Split-Path $f -Leaf) -ne $u) { throw "the signed file name differs from the built one" }
+      - name: Install, start, stop and uninstall the signed installer
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $f = (Get-ChildItem signed\*-setup.exe | Select-Object -First 1).FullName
+          pwsh packaging/windows/install_test.ps1 -Setup $f -Report signed_installed_smoke.json
+          if ($LASTEXITCODE -ne 0) { throw "signed installer round trip failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows
+          path: |
+            signed/*-setup.exe
+            signature_report.json
+          retention-days: 30
+
+  publish:
+    name: Publish the release
+    needs: [check, ci, sign-windows]
+    # Publishes when CI passed and signing either passed or is not configured. A failed or rejected signing stops it.
+    if: ${{ !cancelled() && needs.ci.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write  # to start the website rebuild (a release made with this token triggers no other workflow)
+      id-token: write  # build provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Use the signed Windows installer when signing ran
+        if: ${{ needs.sign-windows.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-windows
+          path: signed
+      - name: Replace the unsigned installer by the verified signed one
+        if: ${{ needs.sign-windows.result == 'success' }}
+        run: |
+          python3 -c "import json,sys; r=json.load(open('signed/signature_report.json', encoding='utf-8-sig')); sys.exit(0 if r['passed'] else 'signature report did not pass')"
+          cp signed/*-setup.exe dist/
+          echo "WINDOWS_SIGNING=signed" >> "$GITHUB_ENV"
+      - name: Every package is present
+        run: |
+          V=${{ needs.check.outputs.version }}
+          for f in "Deciplain-$V-windows-x64-experimental-setup.exe" "Deciplain-$V-macos-arm64-experimental.dmg" \
+                   "Deciplain-$V-macos-x86_64-experimental.dmg" "deciplain-$V.tar.gz"; do
+            [ -f "dist/$f" ] || { echo "missing: $f"; ls -l dist; exit 1; }
+          done
+      - name: Checksums (after signing) and notes
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 -B packaging/release_notes.py "${{ needs.check.outputs.version }}" "$GITHUB_REPOSITORY" "${WINDOWS_SIGNING:-unsigned}" > notes.md
+      - name: Build provenance attestation (supplements, never replaces, Windows code signing)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.tar.gz
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ needs.check.outputs.version }}
+          PRE=""; case "$V" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Deciplain $V" --notes-file notes.md $PRE
+      - name: Rebuild the website so its Download page lists this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

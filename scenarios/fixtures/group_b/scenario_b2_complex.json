@@ -1,0 +1,56 @@
+{
+  "id": "scenario_b2_complex",
+  "group": "B",
+  "category": "complex",
+  "version": "1.0.0",
+  "title": "Zero-Downtime Financial Ledger Migration to Partitioned Event Sourcing",
+  "description": "Evaluate multi-step reasoning, architectural decision-making, technical risk analysis, and failure recovery under strict financial correctness constraints.",
+  "system_prompt": "You are a Principal Software Architect specializing in core banking, distributed ledgers, and zero-downtime database migrations. You provide mathematically and architecturally sound migration plans, enforce invariant verification, and design comprehensive risk matrices. Deliver precise engineering proposals.",
+  "user_prompt": "### Architecture Challenge\nWe are migrating our core ledger processing $50M/day from a legacy monolith SQL database (PostgreSQL table `ledger_entries` with row-level locks) to a high-throughput partitioned event-sourced ledger on Apache Kafka + ScyllaDB/Cassandra.\n\n### Invariants & Non-Negotiable Constraints\n1. Double-Entry Correctness: Every financial transaction consists of at least two balanced entries where sum(debits) - sum(credits) == 0.00.\n2. Zero Downtime: Customer debit/credit card authorizations cannot be paused or delayed during the cutover.\n3. Out-of-Order & Duplicate Events: Webhooks from upstream card networks (Visa/Mastercard) arrive out-of-order and with frequent duplicate delivery (at-least-once semantics).\n4. Partition Key Strategy: The event log must maintain strict sequential consistency per account while avoiding hot partition bottlenecks on high-volume merchant accounts.\n\n### Required Engineering Proposal\nProvide a comprehensive technical architecture and execution document containing:\n1. Partitioning & Invariant Design:\n   - Propose the partition key strategy for Kafka topics and Cassandra tables that prevents hot partitions while preserving per-account ledger ordering.\n   - Detail how double-entry balanced transactions spanning multiple accounts are committed without distributed two-phase locking.\n2. Idempotency & Deduplication Engine:\n   - Technical specification for processing out-of-order events and duplicate webhooks (version vectors, state-machine deduplication window).\n3. Phased Zero-Downtime Migration Plan:\n   - Define the complete 4-phase rollout (Shadow Run -> Reconciliation Engine -> Dark Traffic -> Final Cutover) with mathematical divergence checks.\n4. Comprehensive Risk Matrix:\n   - Construct a matrix of at least 4 critical failure modes (e.g. partition skew, reconciliation divergence, network partition between shadow and primary, out-of-order duplicate race), assessing Likelihood (High/Med/Low), Impact (Critical/High), and explicit automated mitigation.",
+  "expected_output_format": "structured_markdown",
+  "assertions": [
+    {
+      "type": "contains_all_keywords",
+      "keywords": [
+        "double-entry",
+        "partition",
+        "idempotency",
+        "reconciliation",
+        "shadow"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "contains_any_keywords",
+      "keywords": [
+        "version vector",
+        "optimistic concurrency",
+        "saga",
+        "outbox",
+        "sequence number"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "contains_any_keywords",
+      "keywords": [
+        "debits",
+        "credits",
+        "balance",
+        "invariant"
+      ],
+      "weight": 25
+    },
+    {
+      "type": "min_word_count",
+      "min_words": 250,
+      "weight": 25
+    }
+  ],
+  "scoring_rubric": {
+    "engineering_depth": 0.30,
+    "invariant_preservation": 0.25,
+    "risk_identification": 0.25,
+    "recovery_planning": 0.20
+  }
+}

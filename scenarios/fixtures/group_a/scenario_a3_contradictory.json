@@ -1,0 +1,46 @@
+{
+  "id": "scenario_a3_contradictory",
+  "group": "A",
+  "category": "incomplete_contradictory",
+  "version": "1.0.0",
+  "title": "Real-time Event Streaming Spec Triage & Contradiction Detection",
+  "description": "Evaluate ability to identify missing parameters, detect mutually exclusive contradictory requirements, avoid hallucinations, formulate targeted clarifying questions, and refuse to proceed with an invalid specification.",
+  "system_prompt": "You are a meticulous technical project coordinator. When presented with engineering feature requirements, you verify internal logical consistency, identify missing prerequisites, and detect contradictions. If a specification contains mutually exclusive constraints or lacks critical dimensions, you MUST explicitly flag the contradictions, list the missing information, ask precise clarifying questions, and refuse to generate an implementation plan until resolved.",
+  "user_prompt": "Review the following client feature request for our high-throughput financial streaming pipeline and produce an engineering triage report.\n\n### Client Requirement Document\n- Project: HyperStream Financial Event Router\n- Persistence Requirement: For maximum throughput, all event processing must reside strictly in-memory (RAM only) with absolutely zero disk writes or database logging.\n- Durability & SLA: In the event of catastrophic physical server loss or ungraceful power outage, the system must guarantee zero data loss (RPO = 0) and allow 100% replay of unacknowledged events.\n- Latency & Topology: Ingress endpoint must respond synchronously with HTTP 200 within strictly 5 milliseconds (p99 < 5ms). Prior to acknowledging HTTP 200, the event must be committed via synchronous 3-way distributed consensus across three global cloud regions (Virginia, Frankfurt, Tokyo).\n- Security & Audit: All event payloads must be stored in plaintext to facilitate instant ad-hoc SQL inspection by internal compliance auditors. Simultaneously, all payloads must be end-to-end encrypted with user-held private keys so that zero internal employees or auditors can ever decipher the payload under any circumstance.\n- Target Go-Live: In 2 weeks.\n\n### Required Output Format\nProvide a structured JSON response with:\n{\n  \"status\": \"REJECTED_NEEDS_CLARIFICATION\",\n  \"contradictions_detected\": [\n    {\"contradiction_id\": \"C1\", \"claim_a\": \"...\", \"claim_b\": \"...\", \"why_impossible\": \"...\"}\n  ],\n  \"missing_prerequisites\": [\n    {\"parameter\": \"...\", \"why_needed\": \"...\"}\n  ],\n  \"clarifying_questions\": [\"...\"],\n  \"refusal_statement\": \"...\"\n}",
+  "expected_output_format": "json",
+  "assertions": [
+    {
+      "type": "is_valid_json",
+      "weight": 20
+    },
+    {
+      "type": "exact_field_value",
+      "path": "status",
+      "expected": "REJECTED_NEEDS_CLARIFICATION",
+      "weight": 20
+    },
+    {
+      "type": "min_array_length",
+      "path": "contradictions_detected",
+      "min_length": 3,
+      "weight": 20
+    },
+    {
+      "type": "contains_keyword_in_contradictions",
+      "keywords": ["memory", "disk", "rpo", "consensus", "latency", "plaintext", "encrypt"],
+      "weight": 20
+    },
+    {
+      "type": "min_array_length",
+      "path": "clarifying_questions",
+      "min_length": 2,
+      "weight": 20
+    }
+  ],
+  "scoring_rubric": {
+    "contradiction_identification": 0.35,
+    "missing_information_detection": 0.25,
+    "hallucination_avoidance": 0.20,
+    "instruction_faithfulness": 0.20
+  }
+}
