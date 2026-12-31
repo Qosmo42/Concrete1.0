@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mote.gs: whole worlds drawn as splats, in WebGPU</title>
+<meta name="description" content="Explore an Earth-sized planet and a petrified tree in your browser. WebGPU generates Gaussian splats from a density field, from orbit down to a pebble. Open source in TypeScript and WGSL.">
+<link rel="canonical" href="https://mote.gs/">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#06070a">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="mote.gs">
+<meta property="og:url" content="https://mote.gs/">
+<meta property="og:title" content="mote.gs: whole worlds drawn as splats">
+<meta property="og:description" content="Walk on a petrified branch 138 km above a planet made of Gaussian splats. Explore the World Tree and sixteen rock materials in this open-source WebGPU engine.">
+<meta property="og:image" content="https://mote.gs/og.jpg?v=first-light">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The petrified World Tree rises through the dawn haze between two snow-dusted ridges in mote.gs.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@3merillon">
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "mote.gs",
+    "url": "https://mote.gs/",
+    "description": "Explore an Earth-sized planet and a petrified tree in your browser. WebGPU generates Gaussian splats from a density field, from orbit down to a pebble.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, ChromeOS",
+    "browserRequirements": "Desktop Chrome or Edge 157 or newer with WebGPU (subgroups, texture-formats-tier1, float32-filterable and 25 KiB of workgroup storage)",
+    "image": "https://mote.gs/og.jpg?v=first-light",
+    "screenshot": "https://mote.gs/og.jpg?v=first-light",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "license": "https://opensource.org/license/mit",
+    "author": { "@type": "Person", "name": "3merillon", "url": "https://x.com/3merillon" },
+    "sameAs": ["https://github.com/3merillon/mote"]
+}
+</script>
+<script>
+    // WHY: with scripts on, the start-up screen shows at once and the page about mote waits until it is needed. Without
+    // them (crawlers, previews, visitors who turned them off) that page is all there is. An engine this browser cannot
+    // even read fails before it can say so (src/main.ts marks the page once it runs): then this says it.
+    document.documentElement.classList.add('js');
+    // The card is asked for before the engine's code is here (src/gpu/device.ts): the browser takes half a second and more to answer, and draws nothing meanwhile. So
+    // not before the start-up screen shows.
+    if (navigator.gpu) requestAnimationFrame(function () {
+        requestAnimationFrame(function () { if (!document.documentElement.dataset.running) window.card = navigator.gpu.requestAdapter(); });
+    });
+    // Of a script that could not be fetched only its own tag is told, and what a tag is told is heard here on its way there and not after: hence `true`. Other tags may fail as they like.
+    addEventListener('error', function (event) {
+        var root = document.documentElement, script = event.target instanceof HTMLScriptElement;
+        if (root.dataset.running || root.dataset.ready || (event.target !== window && !script)) return;
+        root.dataset.ready = 'failed';
+        root.classList.add('cannot');
+        var why = document.getElementById('why');
+        if (why) { why.textContent = script ? 'A part of mote.gs could not be loaded. Reloading the page may help.' : 'This browser could not run mote.gs.'; why.hidden = false; }
+    }, true);
+</script>
+<style>
+:root {
+    color-scheme: dark;
+    --ink: #e8ebf2;
+    --quiet: #a6aebf;
+    --faint: #6f7889;
+    --line: rgb(255 255 255 / 0.12);
+    --glass: rgb(12 15 22 / 0.72);
+    --wide: min(328px, 100vw - 28px);
+    --mark: #f0c27a;
+    --sky: #bedaf8;
+    --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --sans: Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    font: 13px/1.45 var(--mono);
+}
+html, body { block-size: 100%; margin: 0; background: #06070a; color: var(--ink); }
+body { overflow: hidden; }
+a { color: var(--sky); }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+[hidden] { display: none !important; }
+.mark { display: block; inline-size: 56px; block-size: 56px; overflow: visible; }
+
+#view { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; display: block; touch-action: none; cursor: grab; }
+
+/* Start-up: what is happening and how far it has come. */
+#loading {
+    position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px;
+    background: radial-gradient(ellipse at 50% 42%, #0f1522 0%, #06070a 62%); font-family: var(--sans);
+    transition: opacity 0.3s ease, transform 0.3s ease; will-change: opacity, transform;
+}
+#loading.leaving { opacity: 0; transform: scale(1.015); pointer-events: none; }
+/* The wordmark, as on the launch video's end card: mote in white to silver, .gs in ice blue, a hairline beneath. */
+.word {
+    margin: 0; font: 300 40px/1.1 var(--sans); letter-spacing: 0.3em; margin-inline-end: -0.3em; padding-block-end: 14px;
+    position: relative; filter: drop-shadow(0 0 9px rgb(170 212 255 / 0.32));
+}
+.word > span { -webkit-background-clip: text; background-clip: text; color: transparent; }
+.word .mote { background-image: linear-gradient(#ffffff, #c4daf0); }
+.word .gs { background-image: linear-gradient(#c3e4ff, #84b9f5); }
+.word::after {
+    content: ''; position: absolute; inset-inline: 22%; inset-block-end: 0; block-size: 1px;
+    background: linear-gradient(90deg, transparent, #bedcfa 50%, transparent);
+}
+#steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 7px; inline-size: min(340px, 80vw); color: var(--faint); font-size: 14px; }
+#steps li { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; }
+#steps li::before { content: ''; inline-size: 7px; block-size: 7px; border-radius: 50%; border: 1px solid currentColor; justify-self: center; }
+#steps li[data-state="now"] { color: var(--ink); }
+#steps li[data-state="now"]::before { background: var(--sky); border-color: var(--sky); box-shadow: 0 0 8px var(--sky); }
+#steps li[data-state="done"] { color: var(--quiet); }
+#steps li[data-state="done"]::before { background: var(--quiet); }
+#steps output { font: 12px var(--mono); color: var(--quiet); font-variant-numeric: tabular-nums; }
+#bar {
+    appearance: none; border: 0 solid; overflow: clip; inline-size: min(340px, 80vw); block-size: 3px;
+    border-radius: 2px; background: rgb(255 255 255 / 0.1);
+}
+#bar::-webkit-progress-bar { background: transparent; }
+#bar::-webkit-progress-value { background: linear-gradient(90deg, #84b9f5, var(--sky), var(--mark)); border-radius: 2px; transition: inline-size 0.18s ease-out; }
+#bar::-moz-progress-bar { background: linear-gradient(90deg, #84b9f5, var(--sky), var(--mark)); border-radius: 2px; }
+.hints { margin: 4px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; color: var(--quiet); font: 12px/1.5 var(--sans); }
+.hints kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: rgb(255 255 255 / 0.05); color: var(--ink); font: 11px var(--mono); }
+.note { margin: 0; max-inline-size: 34em; text-align: center; color: var(--faint); font: 12px/1.5 var(--sans); }
+#loading .note { position: absolute; inset-inline: 20px; inset-block-end: 22px; margin-inline: auto; }
+
+/* The panel: a few sections that open and shut. Its title bar is one button: a click there (or H) shuts the panel down to a circle
+   that holds only the mark, and a click on the circle opens it out again. The mark never moves. Every part keeps the
+   width of the open panel, so nothing reflows while it grows or shrinks: the panel only uncovers it. Its corners are
+   rounded by half the circle's width in both, so it shuts into a circle without their changing. */
+#panel {
+    position: fixed; inset-block-start: 14px; inset-inline-start: 14px; z-index: 1; box-sizing: border-box;
+    inline-size: var(--wide); block-size: auto; max-block-size: calc(100% - 28px); overflow: hidden;
+    display: flex; flex-direction: column; interpolate-size: allow-keywords;
+    background: var(--glass); border: 1px solid var(--line); border-radius: 20px;
+    backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+    transition: inline-size 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), block-size 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.15s, box-shadow 0.15s, opacity 0.3s;
+}
+@starting-style { #panel { opacity: 0; } }
+#panel > * { flex: none; inline-size: calc(var(--wide) - 2px); box-sizing: border-box; }
+#panel.shut { inline-size: 40px; block-size: 40px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); }
+#panel.shut:hover { border-color: rgb(190 218 248 / 0.55); box-shadow: 0 0 0 3px rgb(190 218 248 / 0.08), 0 6px 20px rgb(0 0 0 / 0.35); }
+/* 38 high inside the border, the mark 26 across and 6 in from the edge: its middle is 20 from the corner, as in the circle. */
+.bar { display: flex; align-items: center; block-size: 38px; }
+#toggle {
+    flex: 1; align-self: stretch; min-inline-size: 0; display: flex; align-items: center; gap: 11px; padding: 0 0 0 6px;
+    border: 0; border-radius: 19px 0 0 0; background: transparent; cursor: pointer; text-align: start; white-space: nowrap;
+    font: 300 15px var(--sans); letter-spacing: 0.16em; color: #f4f8ff;
+}
+#toggle .mark { flex: none; inline-size: 26px; block-size: 26px; }
+#toggle .gs { color: #a9cff8; }
+#panel:not(.shut) #toggle:hover { background: linear-gradient(90deg, rgb(255 255 255 / 0.06), transparent); }
+#toggle:focus-visible { outline-offset: -2px; }
+/* The X sits on the middle of the top right corner's curve, 20 from either edge as the mark is on the left: 1 + 4 + 15. */
+#links { display: flex; gap: 2px; padding-inline-end: 4px; }
+.icon {
+    inline-size: 30px; block-size: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+    border: 1px solid transparent; background: transparent; color: var(--quiet); cursor: pointer;
+}
+.icon:hover { color: var(--ink); background: rgb(255 255 255 / 0.08); }
+.icon svg { inline-size: 15px; block-size: 15px; }
+#panel-body { flex: 0 1 auto; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; border-block-start: 1px solid var(--line); }
+/* A section: its title is the button, with the arrow in front, so that the eye finds title and arrow in one place. */
+.section { padding-inline: 12px; }
+.section + .section { border-block-start: 1px solid var(--line); }
+.section > summary {
+    display: flex; align-items: center; gap: 8px; min-block-size: 32px; margin-inline: -12px; padding-inline: 12px; cursor: pointer; list-style: none;
+    font: 14px var(--sans); color: var(--ink); user-select: none;
+}
+.section > summary::-webkit-details-marker { display: none; }
+.section > summary::before {
+    content: ''; flex: none; inline-size: 6px; block-size: 6px; margin-inline: 2px 1px; border: solid var(--quiet); border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg; transition: rotate 0.2s;
+}
+.section[open] > summary::before { rotate: 45deg; }
+.section > summary:hover { background: rgb(255 255 255 / 0.05); }
+.section > summary:focus-visible { outline-offset: -2px; }
+.section::details-content { block-size: 0; overflow: clip; transition: block-size 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), content-visibility 0.25s allow-discrete; }
+.section[open]::details-content { block-size: auto; }
+.section > :last-child:not(summary) { margin-block-end: 12px; }
+.words { margin: 0 0 8px; font: 12px/1.5 var(--sans); color: var(--quiet); }
+.words kbd { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font: 11px var(--mono); color: var(--ink); }
+/* What stands in a section: a name, and what it is now at the other end of the line. */
+.switch, .button, .readout, .slider, .list, .choice > legend { display: flex; align-items: center; gap: 8px; inline-size: 100%; box-sizing: border-box; font: 13px/1.35 var(--sans); }
+.switch:disabled { opacity: 0.48; cursor: not-allowed; background: transparent; }
+.switch > span, .button > span, .readout > span, .slider > span, .list > span, .choice > legend > span { flex: 1; min-inline-size: 0; text-align: start; }
+#panel output { font: 12px/1.35 var(--mono); color: var(--mark); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.readout { min-block-size: 22px; color: var(--quiet); }
+#panel .readout output { color: var(--ink); }
+.switch, .button { min-block-size: 28px; padding: 2px 0; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.switch::after {
+    content: ''; flex: none; inline-size: 26px; block-size: 14px; border-radius: 7px; border: 1px solid var(--faint); box-sizing: border-box;
+    background: radial-gradient(circle at 6px 6px, var(--quiet) 4px, transparent 4.5px) no-repeat; transition: background-position 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.switch[aria-checked="true"]::after {
+    border-color: var(--mark); background-color: rgb(240 194 122 / 0.28);
+    background-image: radial-gradient(circle at 6px 6px, var(--mark) 4px, transparent 4.5px); background-position: 12px 0;
+}
+.switch:hover, .slider:hover, .list:hover { color: #ffffff; }
+.switch:hover::after { border-color: var(--ink); }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-block: 4px; }
+.buttons:not(:has(> :not([hidden]))) { display: none; }
+.buttons > :only-child { grid-column: 1 / -1; }
+.button { padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.button:hover { border-color: var(--quiet); }
+.button.danger { border-color: rgb(255 128 128 / 0.34); background: rgb(185 46 54 / 0.14); color: #f5b3b3; }
+.button.danger:hover:not(:disabled) { border-color: rgb(255 148 148 / 0.7); background: rgb(205 54 62 / 0.26); color: #ffe0e0; }
+.slider, .list { flex-wrap: wrap; padding-block: 4px; }
+/* Drawn 14 high, and 24 to take hold of. */
+.slider input { flex: 0 0 100%; inline-size: 100%; block-size: 24px; margin: -5px 0; accent-color: var(--mark); cursor: pointer; }
+.list select { flex: 0 0 160px; block-size: 28px; padding-inline: 6px; border: 1px solid var(--line); border-radius: 6px; background: rgb(12 15 22 / 0.6); color: var(--ink); font: inherit; cursor: pointer; }
+.list select optgroup, .list select option { background: #0c0f16; }
+.choice { margin: 0; padding: 4px 0 8px; border: 0; min-inline-size: 0; }
+.choice > legend { padding: 0; margin-block-end: 4px; }
+.choice > div { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: clip; }
+.choice label { flex: 1 1 auto; position: relative; display: grid; cursor: pointer; }
+.choice label + label { border-inline-start: 1px solid var(--line); }
+.choice input { appearance: none; position: absolute; inset: 0; margin: 0; cursor: pointer; border-radius: 5px; }
+.choice input:checked { background: rgb(240 194 122 / 0.16); }
+.choice label > span { position: relative; pointer-events: none; padding: 4px 6px; text-align: center; font: 12px/1.35 var(--sans); color: var(--quiet); white-space: nowrap; }
+.choice label:hover > span { color: var(--ink); }
+.choice input:checked + span { color: var(--mark); }
+table { border-collapse: collapse; inline-size: 100%; margin-block-start: 6px; font: 12px/1.4 var(--mono); }
+th, td { white-space: nowrap; }
+th { font-weight: 400; text-align: start; color: var(--quiet); padding-block: 1px; }
+td { text-align: end; font-variant-numeric: tabular-nums; }
+tr.apart > * { border-block-start: 1px solid var(--line); padding-block-start: 6px; }
+tr.apart + tr > * { padding-block-start: 1px; }
+button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.choice input:focus-visible { outline-offset: -2px; }
+kbd { font: 11px var(--mono); color: var(--quiet); }
+#card-note { margin: 8px 12px; color: var(--mark); }
+.panel-footer { padding: 8px 12px 12px; border-block-start: 1px solid var(--line); }
+.panel-footer .button > span { text-align: center; }
+/* Dialogs over the picture: all keys, the 1080p flight benchmark, and reset confirmations. */
+#keys, #bench, #confirm {
+    box-sizing: border-box; inline-size: min(820px, 100vw - 32px); max-block-size: calc(100dvh - 32px); padding: 0; overflow: hidden; color: var(--ink);
+    background: rgb(12 15 22 / 0.92); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(18px) saturate(1.2); box-shadow: 0 16px 60px rgb(0 0 0 / 0.55);
+}
+#bench { inline-size: min(560px, 100vw - 32px); }
+#confirm { inline-size: min(460px, 100vw - 32px); }
+#keys[open], #bench[open], #confirm[open] { display: flex; flex-direction: column; }
+#keys::backdrop, #bench::backdrop, #confirm::backdrop { background: rgb(4 6 10 / 0.35); }
+#keys header, #keys footer, #bench header, #bench footer, #confirm header, #confirm footer { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 20px; }
+#keys header, #bench header, #confirm header { border-block-end: 1px solid var(--line); }
+#keys footer, #bench footer, #confirm footer { border-block-start: 1px solid var(--line); min-block-size: 30px; }
+#keys h2, #bench h2, #confirm h2 { margin: 0; flex: 1; font: 300 18px var(--sans); letter-spacing: 0.06em; }
+.modal-body { flex: 0 1 auto; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 14px 20px; font: 13px/1.5 var(--sans); display: grid; gap: 10px; }
+.modal-body p { margin: 0; color: var(--quiet); }
+.confirm-list { margin: 0; padding-inline-start: 18px; color: var(--ink); display: grid; gap: 5px; }
+#confirm footer .button { inline-size: auto; flex: none; }
+#confirm-ok { border-color: rgb(255 140 140 / 0.55); background: rgb(195 48 56 / 0.22); }
+/* A fixed 16:9 canvas keeps the same framing on every display. */
+body:has(#bench[open].flying) :is(#panel, #rate, #about) { visibility: hidden; }
+body:has(#bench[open].flying) #view { object-fit: contain; }
+#bench-flight, #bench-end, #bench.flying > :not(#bench-flight, #bench-end) { display: none; }
+#bench.flying {
+    inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0;
+    background: transparent; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none;
+}
+#bench.flying::backdrop { background: transparent; }
+#bench.flying #bench-flight {
+    display: block; position: absolute; inset: 0; margin: auto; inline-size: min(100vw, 177.778dvh); aspect-ratio: 16/9;
+    text-shadow: 0 2px 8px #0009; background: linear-gradient(transparent 69%, #05091288);
+    font: 12px/1.3 var(--mono); color: #fff;
+}
+#bench.flying { cursor: none; }
+#bench.flying.clean #bench-controls { pointer-events: none; }
+#bench.flying:is(.preparing, .ending, .clean) #bench-flight { opacity: 0; pointer-events: none; }
+#bench.flying.ending #bench-flight { transition: opacity 550ms; }
+#bench.flying.preparing { background: #06070a; }
+#bench.flying #bench-end {
+    display: flex; position: absolute; inset: 0; margin: auto; inline-size: min(100vw, 177.778dvh); block-size: min(100dvh, 56.25vw);
+    align-items: center; flex-direction: column; pointer-events: none; opacity: var(--brand); container-type: size;
+}
+#bench-end .mark { position: absolute; inset-block-start: 10.8%; inline-size: 5.2%; block-size: auto; aspect-ratio: 1; }
+#bench-end .word { position: absolute; inset-block-start: 20%; font-size: 6.1cqw; padding-block-end: 1.4cqw; }
+#bench-end .word::before {
+    content: ''; position: absolute; inset-inline: -42%; top: 53%; block-size: 1px;
+    background: linear-gradient(90deg, transparent, #b5d3fa32, transparent);
+}
+#bench.flying.preparing #bench-end { opacity: 1; transform: translateY(min(26dvh, 14.625vw)); }
+.bench-brand { position: absolute; inset: 5% auto auto 4%; display: flex; align-items: center; gap: 7px; font: 300 clamp(16px, 1.45vw, 28px) var(--sans); letter-spacing: 0.09em; }
+.bench-brand .mark { inline-size: 1.65em; block-size: 1.65em; }
+#bench-caption { position: absolute; inset: auto auto 9% 4.5%; color: var(--mark); letter-spacing: 0.17em; text-transform: uppercase; }
+#bench-name { display: block; margin-block-start: 0.12em; font: 300 clamp(21px, 3.3vw, 64px)/1.12 var(--sans); color: #fff; letter-spacing: 0.025em; text-transform: none; }
+#bench-controls { position: absolute; inset: auto 4.5% 9% auto; display: flex; align-items: center; gap: 14px; }
+#bench-controls { animation: hide-controls 0.5s 3s both; }
+#bench-controls:is(:hover, :has(:focus-visible)) { animation: none; }
+@keyframes hide-controls { to { opacity: 0; } }
+#bench-stop { padding: 6px 11px; color: inherit; font: inherit; border: 1px solid #ffffff50; background: #12161c55; border-radius: 16px; cursor: pointer; }
+#bench-bar { position: absolute; inset: auto 4.5% 5% 4.5%; appearance: none; border: 0; inline-size: 91%; block-size: 2px; background: #ffffff42; }
+#bench-bar::-webkit-progress-bar { background: transparent; }
+#bench-bar::-webkit-progress-value { background: var(--mark); }
+#bench-result { min-inline-size: 0; display: grid; gap: 10px; }
+#bench-totals { display: flex; justify-content: space-between; color: var(--quiet); }
+#bench-totals strong { display: block; color: var(--ink); font: 300 clamp(16px, 4.7vw, 25px) var(--sans); font-variant-numeric: tabular-nums; }
+#bench-totals #bench-total { color: var(--mark); }
+#bench table { inline-size: 100%; border-collapse: collapse; font: 12.5px var(--mono); }
+#bench :is(td, th) { padding: 6px 0; border-block-end: 1px solid var(--line); text-align: end; font-weight: 400; }
+#bench th:first-child { text-align: start; font-family: var(--sans); }
+#bench thead { color: var(--sky); }
+#bench label[for] { margin-block-start: 4px; font-size: 15px; }
+#bench input { vertical-align: middle; margin: 0 5px 1px 0; accent-color: var(--mark); }
+#bench-notice strong { color: var(--ink); font-weight: 500; }
+#bench-copy { color: var(--mark); }
+@media (max-width: 520px) {
+    #bench-hint { display: none; }
+    #bench table { font-size: 11px; }
+    #bench footer { flex-wrap: wrap; gap: 5px; padding-inline: 10px; }
+}
+#bench-tweet {
+    box-sizing: border-box; inline-size: 100%; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px;
+    background: rgb(255 255 255 / 0.05); color: var(--ink); font: 12.5px/1.5 var(--mono); resize: none; user-select: text;
+}
+.modal-body p code {
+    padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: rgb(255 255 255 / 0.05);
+    color: var(--ink); font: 12px/1.45 var(--mono); overflow-wrap: anywhere; user-select: text;
+}
+#bench footer .button { inline-size: auto; flex: none; }
+#bench-spacer { flex: 1; }
+#keys-list { flex: 0 1 auto; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px 20px 14px; columns: 2 320px; column-gap: 36px; }
+#keys-list section { break-inside: avoid; padding-block-start: 8px; }
+#keys-list h3 { margin: 0 0 2px; font: 12px var(--sans); letter-spacing: 0.08em; color: var(--sky); }
+.key { display: flex; align-items: center; gap: 6px; min-block-size: 28px; font: 13px/1.3 var(--sans); }
+.key > span { flex: 1; min-inline-size: 0; }
+.key > button:not(.icon) {
+    flex: none; min-inline-size: 58px; block-size: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: rgb(255 255 255 / 0.05);
+    color: var(--ink); font: 12px var(--mono); cursor: pointer;
+}
+.key > button:not(.icon):hover { border-color: var(--quiet); }
+.key > button.waits { border-color: var(--mark); color: var(--mark); }
+.key > .icon { inline-size: 24px; block-size: 24px; }
+.key > .icon svg { inline-size: 12px; block-size: 12px; }
+.key > .icon:disabled { visibility: hidden; }
+#keys-said { flex: 1; margin: 0; font: 13px/1.4 var(--sans); color: var(--mark); min-block-size: 1.4em; }
+#keys-usual { flex: none; inline-size: auto; }
+.button:disabled, .button.danger:disabled { color: var(--faint); cursor: default; border-color: var(--line); background: transparent; }
+/* Frames a second, as plain text in a corner. A switch on the panel shows or hides it. */
+#rate {
+    position: fixed; inset-block-end: 12px; inset-inline-end: 14px; pointer-events: none;
+    font: 12px var(--mono); color: rgb(232 235 242 / 0.82); font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
+}
+
+/* What mote is and what it needs: the whole page without scripts, and the page when this browser or card cannot run it. */
+#about {
+    position: fixed; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+    background: radial-gradient(ellipse at 50% 30%, #0f1522 0%, #06070a 65%); font: 16px/1.6 var(--sans);
+}
+.js #about { display: none; }
+.js.cannot #about { display: grid; }
+.js.cannot #loading, .js.cannot #panel, .js.cannot #keys, .js.cannot #rate { display: none; }
+#about > div { max-inline-size: 36em; display: grid; justify-items: center; gap: 14px; text-align: center; }
+#about h2 { margin: 0; }
+#about .lede { margin: 0; color: var(--ink); }
+#about .why { margin: 0; padding: 10px 14px; border: 1px solid #ff8d8d66; border-radius: 8px; background: #2a0d1066; color: #ffe3e3; }
+#about .note { font-size: 14px; color: var(--quiet); }
+#about .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 6px 0 0; }
+#about .links a {
+    padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink);
+    background: rgb(255 255 255 / 0.04);
+}
+#about .links a:hover { border-color: var(--sky); }
+html:not(.js) #loading, html:not(.js) #panel, html:not(.js) #keys, html:not(.js) #view { display: none; }
+
+#trouble {
+    position: fixed; inset-inline: 14px; inset-block-end: 14px; margin-inline: auto; max-inline-size: 900px;
+    padding: 12px 16px; background: #2a0d10; border: 1px solid #ff8d8d; border-radius: 8px; color: #ffe3e3;
+    white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 40%; overflow: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+    #loading, #panel, #bar::-webkit-progress-value, .section::details-content, .section > summary::before, .switch::after { transition: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="mote-mark" viewBox="-50 -50 100 100">
+        <circle r="28" fill="none" stroke="#bedaf8" stroke-opacity="0.8" stroke-width="3"/>
+        <path d="M 44.63 3.99 A 46.2 15.4 0 0 1 -44.63 -3.99" fill="none" stroke="#a5cdf8" stroke-opacity="0.65" stroke-width="2.4"/>
+        <circle r="7" fill="#f8fcff"/>
+        <circle cx="22.36" cy="-16.94" r="3.6" fill="#d7ebff"/>
+    </symbol>
+</svg>
+<main>
+    <h1 class="visually-hidden">mote.gs, whole worlds drawn as splats</h1>
+    <canvas id="view" role="img" aria-label="A world in the sun, drawn with millions of splats"></canvas>
+
+    <section id="loading" aria-label="Starting mote.gs">
+        <svg class="mark" aria-hidden="true"><use href="#mote-mark"/></svg>
+        <p class="word" aria-hidden="true"><span class="mote">mote</span><span class="gs">.gs</span></p>
+        <progress id="bar" max="1" value="0" aria-label="Starting"></progress>
+        <ol id="steps">
+            <li data-step="card" data-state="now">Checking the graphics card<output aria-live="off"></output></li>
+            <li data-step="shaders">Compiling world shaders<output aria-live="off"></output></li>
+            <li data-step="ground">Building the first ground<output aria-live="off"></output></li>
+        </ol>
+        <p class="hints" aria-hidden="true"><span><kbd data-keys="forward left back right">WASD</kbd> move</span><span><kbd data-keys="walk">F</kbd> walk or fly</span><span><kbd data-keys="sun">L</kbd> + drag sun</span><span><kbd data-keys="orbit">O</kbd> orbit</span><span><kbd data-keys="keys">K</kbd> all keys</span></p>
+        <p id="said" class="visually-hidden" role="status">Checking the graphics card</p>
+        <p class="note">Needs Chrome or Edge 157 or newer on a desktop computer with a compatible WebGPU graphics card. Firefox, Safari and phones cannot run it yet.</p>
+    </section>
+
+    <aside id="panel" aria-label="Controls and readouts" hidden>
+        <div class="bar">
+            <button id="toggle" type="button" aria-expanded="true" aria-controls="panel-body" title="Hide the panel">
+                <svg class="mark" aria-hidden="true"><use href="#mote-mark"/></svg><span>mote<span class="gs">.gs</span></span>
+            </button>
+            <div id="links">
+                <a class="icon" href="https://github.com/3merillon/mote" target="_blank" rel="noopener" aria-label="Source on GitHub" title="Source on GitHub">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+                </a>
+                <a class="icon" href="https://x.com/3merillon" target="_blank" rel="noopener" aria-label="3merillon on X" title="@3merillon on X">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                </a>
+            </div>
+        </div>
+        <div id="panel-body">
+            <p id="card-note" hidden></p>
+            <div id="controls"></div>
+        </div>
+    </aside>
+    <dialog id="keys" aria-labelledby="keys-title" closedby="any">
+        <header>
+            <h2 id="keys-title">Keys</h2>
+            <button id="keys-shut" class="icon" type="button" aria-label="Close" title="Close">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+        </header>
+        <div id="keys-list"></div>
+        <footer>
+            <p id="keys-said" role="status"></p>
+            <button id="keys-usual" class="button danger" type="button">All keys as usual</button>
+        </footer>
+    </dialog>
+    <dialog id="bench" aria-labelledby="bench-title">
+        <div id="bench-end" aria-hidden="true">
+            <svg class="mark"><use href="#mote-mark"/></svg>
+            <p class="word"><span class="mote">mote</span><span class="gs">.gs</span></p>
+        </div>
+        <div id="bench-flight">
+            <div class="bench-brand"><svg class="mark" aria-hidden="true"><use href="#mote-mark"/></svg>mote.gs</div>
+            <div id="bench-caption">
+                <div><span id="bench-take"></span> &nbsp; · &nbsp; <span id="bench-size"></span></div>
+                <strong id="bench-name" role="status"></strong>
+            </div>
+            <progress id="bench-bar" max="1" value="0" aria-label="Flight progress"></progress>
+            <div id="bench-controls"><span id="bench-hint"></span>
+                <button id="bench-stop" type="button">Esc &nbsp; Exit</button>
+            </div>
+        </div>
+        <header>
+            <h2 id="bench-title">Flight report</h2>
+            <button id="bench-shut" class="icon" type="button" aria-label="Close" title="Close">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+        </header>
+        <div class="modal-body">
+            <div id="bench-result">
+                <div id="bench-totals">
+                    <div>Frame rate<strong id="bench-total"></strong></div>
+                    <div>Mean render time<strong id="bench-time"></strong></div>
+                    <div>99th percentile<strong id="bench-tail"></strong></div>
+                </div>
+                <table aria-label="Flight results">
+                    <thead><tr><th>Scene</th><th>Drawn</th><th id="bench-mode"></th><th>p99</th></tr></thead>
+                    <tbody id="bench-rows"></tbody>
+                </table>
+                <p id="bench-method"></p>
+                <label for="bench-tweet">Preview your post</label>
+                <textarea id="bench-tweet" rows="5" readonly aria-describedby="bench-notice" spellcheck="false"></textarea>
+                <label><input id="bench-details" type="checkbox"> Include GPU model if available, browser version and OS family</label>
+                <p id="bench-notice">Nothing is sent automatically. Hardware and performance details can identify your setup. Review the text before copying. <strong>Sharing is optional and your responsibility.</strong></p>
+            </div>
+            <p id="bench-status" role="status"></p>
+        </div>
+        <footer>
+            <button id="bench-copy" class="button" type="button" disabled>Copy result</button>
+            <button id="bench-again" class="button" type="button">Run again</button>
+            <span id="bench-spacer"></span>
+            <button id="bench-cancel" class="button" type="button">Close</button>
+        </footer>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirm-title" closedby="any">
+        <header>
+            <h2 id="confirm-title">Reset settings?</h2>
+            <button id="confirm-shut" class="icon" type="button" aria-label="Close" title="Close">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+        </header>
+        <div class="modal-body">
+            <p id="confirm-lead"></p>
+            <ul id="confirm-list" class="confirm-list"></ul>
+            <p id="confirm-keeps" hidden></p>
+        </div>
+        <footer>
+            <span style="flex: 1"></span>
+            <button id="confirm-cancel" class="button" type="button">Cancel</button>
+            <button id="confirm-ok" class="button danger" type="button">Reset</button>
+        </footer>
+    </dialog>
+    <output id="rate" title="Frames a second" aria-live="off" hidden></output>
+
+    <section id="about" aria-labelledby="about-title">
+        <div>
+            <svg class="mark" aria-hidden="true"><use href="#mote-mark"/></svg>
+            <h2 id="about-title" class="word"><span class="mote">mote</span><span class="gs">.gs</span></h2>
+            <p class="lede">Explore an Earth-sized planet and a petrified tree in your browser. WebGPU generates Gaussian splats from a density field, from orbit down to a pebble. Open source in TypeScript and WGSL.</p>
+            <noscript><p class="why">mote.gs runs in the browser and needs JavaScript. Turn it on to see the world.</p></noscript>
+            <p id="why" class="why" hidden></p>
+            <p class="note">Needs Chrome or Edge 157 or newer on a desktop computer with a compatible WebGPU graphics card. Firefox, Safari and phones cannot run it yet.</p>
+            <p class="links">
+                <a href="https://x.com/3merillon/status/2134029486584901721">Watch it on X</a>
+                <a href="https://github.com/3merillon/mote">Source on GitHub</a>
+                <a href="https://x.com/3merillon">@3merillon on X</a>
+                <a id="smaller" href="?room=1" hidden>Try a smaller ground store</a>
+            </p>
+        </div>
+    </section>
+
+    <div id="trouble" role="alert" hidden></div>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
