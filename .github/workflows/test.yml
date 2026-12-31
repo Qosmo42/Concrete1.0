@@ -1,0 +1,30 @@
+name: Recovery tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -c requirements-lock.txt -r requirements-dev.txt ruff==0.17.8
+      - run: python -m pip check
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: node --check snapthyr/static/app.js
+      - run: python -m pytest -q

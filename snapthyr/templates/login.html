@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block body %}
+<body class="entry">
+<header>{{ brand() }}<span class="inline">{{ icon("ShieldCheck") }} Management console</span></header>
+<main class="landing">
+<section class="intro">
+<div class="blueprint"><img src="/static/link.svg" alt="Replication between two storage locations"><div class="regionlabels"><span>Primary</span><span>Replica</span></div></div>
+<h1>Recover a file.<br>Or the whole folder.</h1>
+<p>Back up folders and databases. Test the replica, recover individual files or take an encrypted copy offline.</p>
+</section>
+<section class="signin">
+{% if setup and not qr %}
+<h2>Set up your console</h2>
+<p>Create the administrator account for this installation. You’ll need an authenticator app to sign in.</p>
+<a class="btn primary" href="/?setup=1">Create administrator {{ icon("ArrowRight") }}</a>
+{% else %}
+<h2>{{ "Create administrator" if setup else "Sign in" }}</h2>
+{% for error in get_flashed_messages() %}<p class="error">{{error}}</p>{% endfor %}
+<form method="post" action="/auth" class="stack">
+{{ token() }}
+<label>Username<input required name="username" autocomplete="username" maxlength="50" minlength="2" autofocus></label>
+<label>Password<input required name="password" type="password" autocomplete="{{ 'new-password' if setup else 'current-password' }}" minlength="12" placeholder="{{ 'At least 12 characters' if setup else '' }}"></label>
+{% if setup %}
+<div class="pair"><img src="{{qr}}" alt="Scan with an authenticator app"><div>Scan this code with your authenticator app.<details><summary>Enter a key instead</summary><code>{{secret}}</code></details></div></div>
+{% endif %}
+<label>Authenticator code<input required name="otp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6 digits"></label>
+<button class="primary">{{ "Create account" if setup else "Sign in" }} {{icon("ArrowRight")}}</button>
+</form>
+{% endif %}
+{% if qr %}<a class="textlink" href="/">Back to start</a>
+{% endif %}
+</section></main>
+<footer><span>Snapthyr &nbsp; / &nbsp; Personal backup and recovery</span><span>Local console &nbsp; · &nbsp; 127.0.0.1</span></footer>
+</body>
+{% endblock %}
