@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golder</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon.png" alt="" width="28" height="28">
+  <strong>Golder</strong>
+  <span id="account"></span>
+  <button id="help-open">Help</button>
+</header>
+
+<main>
+  <ol id="steps" aria-label="Setup steps">
+    <li>API keys</li>
+    <li>Log in</li>
+    <li>Passphrase</li>
+    <li>Drive</li>
+  </ol>
+
+  <p id="notice" class="note" role="status" hidden></p>
+  <p id="error" class="note bad" role="alert" hidden></p>
+
+  <section data-stage="setup" hidden>
+    <h1>Connect your Telegram account</h1>
+    <p class="lead">Enter the API ID and API Hash from my.telegram.org. They are free, and Golder saves them only on this computer.</p>
+    <p class="hint">Golder uses the Telegram API and is part of the Telegram ecosystem. It is an unofficial app, not made by Telegram. <a href="https://github.com/Gauravtiwari31/golder/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a></p>
+    <form data-action="keys">
+      <label for="api_id">API ID</label>
+      <input id="api_id" name="api_id" inputmode="numeric" autocomplete="off" placeholder="1234567" required>
+      <label for="api_hash">API Hash</label>
+      <input id="api_hash" name="api_hash" type="password" autocomplete="off" required>
+      <button class="primary">Save and continue</button>
+    </form>
+    <details>
+      <summary>Where do I find these?</summary>
+      <ol class="how">
+        <li>Open <a href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a> and enter your phone number with the country code.</li>
+        <li>The login code arrives inside the Telegram app, not by SMS.</li>
+        <li>Choose <b>API development tools</b>.</li>
+        <li>Fill in the form. Title: any name without the word Telegram. Short name: 5 to 32 letters and numbers. Platform: Desktop.</li>
+        <li>Copy <b>App api_id</b> and <b>App api_hash</b> here.</li>
+      </ol>
+      <p>Never share the API Hash or a login code, not even with someone who says they are Telegram support.</p>
+    </details>
+  </section>
+
+  <section data-stage="connecting" hidden>
+    <div class="wait"><span class="spin"></span><p>Connecting to Telegram</p></div>
+    <button class="link" data-do="edit_keys">Change API keys</button>
+  </section>
+
+  <section data-stage="login" hidden>
+    <h1>Log in to Telegram</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-qr" aria-controls="pane-qr">QR code</button>
+      <button role="tab" id="tab-phone" aria-controls="pane-phone">Phone number</button>
+    </div>
+    <div id="pane-qr" role="tabpanel" aria-labelledby="tab-qr">
+      <div class="qr"><span class="spin"></span><img id="qr" alt="Login QR code" hidden></div>
+      <p class="lead">On your phone, open Telegram, then <b>Settings</b>, <b>Devices</b>, <b>Link Desktop Device</b>, and point the camera here.</p>
+    </div>
+    <div id="pane-phone" role="tabpanel" aria-labelledby="tab-phone" hidden>
+      <form data-action="phone">
+        <label for="phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="off" placeholder="+91 00000 00000" required>
+        <button class="primary" id="send-code">Send code</button>
+      </form>
+      <form data-action="code" id="code-form" hidden>
+        <label for="code">Login code</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="off" required>
+        <p class="hint">The code is in the Telegram app, in the chat named Telegram.</p>
+        <button class="primary">Log in</button>
+      </form>
+    </div>
+    <button class="link" data-do="edit_keys">Change API keys</button>
+  </section>
+
+  <section data-stage="password" hidden>
+    <h1>Two-step verification</h1>
+    <p class="lead">Your account has an extra password. Enter it to finish logging in.</p>
+    <form data-action="password">
+      <label for="password">Two-step password</label>
+      <input id="password" name="password" type="password" autocomplete="off" required>
+      <button class="primary">Continue</button>
+    </form>
+    <button class="link" data-do="qr">Start the login again</button>
+  </section>
+
+  <section data-stage="opening" hidden>
+    <div class="wait"><span class="spin"></span><p>Opening your vault</p></div>
+  </section>
+
+  <section data-stage="passphrase" hidden>
+    <h1 id="pp-title"></h1>
+    <p class="lead" id="pp-text"></p>
+    <form data-action="passphrase">
+      <label for="passphrase">Vault passphrase</label>
+      <input id="passphrase" name="passphrase" type="password" autocomplete="off" required>
+      <div id="pp-repeat">
+        <label for="repeat">Repeat the passphrase</label>
+        <input id="repeat" name="repeat" type="password" autocomplete="off">
+      </div>
+      <label class="check"><input type="checkbox" name="remember" checked> Remember on this computer</label>
+      <button class="primary" id="pp-button"></button>
+    </form>
+    <button class="link" data-do="logout" id="passphrase-logout">Log out</button>
+  </section>
+
+  <section data-stage="ready" hidden>
+    <div class="drive" id="drive">
+      <div class="letter"><label for="place" class="sr">Drive letter</label><select id="place"></select><b id="place-now"></b><img id="place-icon" src="icon.png" alt="" width="60" height="60" hidden></div>
+      <div>
+        <h1 id="drive-title"></h1>
+        <p id="drive-sub"></p>
+      </div>
+      <div class="drive-buttons">
+        <button class="primary" id="open" data-do="open">Open drive</button>
+        <button class="primary" id="mount">Mount drive</button>
+        <button id="unmount" data-do="unmount">Unmount drive</button>
+      </div>
+    </div>
+    <div id="basic" class="note" hidden><b id="basic-title"></b><p id="basic-text"></p><div id="basic-buttons"><button class="primary" id="full" data-do="full_mode"></button><button id="use-basic">Use basic mode</button></div></div>
+
+    <h2>Uploads</h2>
+    <ul id="transfers"></ul>
+    <p id="waiting" class="empty" hidden></p>
+    <p id="no-transfers" class="empty">Copy a file to the drive and it shows up here.</p>
+
+    <h2>Settings</h2>
+    <label class="row"><span>Start at login</span><input type="checkbox" id="autostart" class="switch"></label>
+    <div class="row"><span>File list<small>Load changes made on another computer</small></span><button data-do="refresh" id="refresh">Refresh</button></div>
+    <div class="row"><span>Leftover data<small>Parts of uploads that never finished</small></span><button id="cleanup">Check</button></div>
+    <p id="problems" class="note bad" hidden></p>
+    <div class="ends"><button class="link" id="logout">Log out</button><button class="link" id="quit">Quit Golder</button></div>
+  </section>
+</main>
+
+<dialog id="help" aria-labelledby="help-title">
+  <div class="help-top"><h1 id="help-title">Help</h1><form method="dialog"><button>Close</button></form></div>
+  <h2>Do</h2>
+  <ul>
+    <li>Save your vault passphrase in a password manager.</li>
+    <li>Keep another copy of files you cannot afford to lose.</li>
+    <li>Wait until Uploads shows nothing in progress or waiting before you delete the original.</li>
+    <li>Test with one small file first.</li>
+  </ul>
+  <h2>Don't</h2>
+  <ul>
+    <li>Do not share your API Hash, login codes, passphrase or the .tgvault folder with anyone.</li>
+    <li>Do not delete the Golder channel in Telegram, or any message in it. Older vaults use a channel named tgvault.</li>
+    <li>Do not keep databases or files that change all the time on the drive.</li>
+  </ul>
+  <h2>Questions</h2>
+  <details><summary>I lost my API ID or API Hash. Are my files gone?</summary><p>No. Log in at my.telegram.org with the same phone number and open API development tools. Your API ID and API Hash are shown there.</p></details>
+  <details><summary>My API Hash changed or stopped working. What do I do?</summary><p>Your files are safe, because they are locked with your passphrase and not with the API Hash. If Golder asks for the keys, enter the new ones and log in with the same Telegram account. To change them yourself, select Log out, then Change API keys.</p></details>
+  <details><summary>I forgot my passphrase. Can it be reset?</summary><p>No. Nobody can reset it, and without it the files cannot be read. If Golder still opens on one of your computers, copy your files from the drive to a safe place now.</p></details>
+  <details><summary>What if I change my phone number?</summary><p>Use Change Number in Telegram's settings. Your account and files stay the same. A new Telegram account would not have your files.</p></details>
+  <details><summary>What if my Telegram account is deleted or banned?</summary><p>The files in it are lost. This is why you should keep another copy of important files. Telegram also deletes accounts that stay unused for a long time. You can see that time limit in Telegram under Settings, Privacy and Security.</p></details>
+  <details><summary>Can Telegram ban me for using Golder?</summary><p>It can limit or ban any account, and nobody can promise it will not. Golder is an unofficial app. It only writes to your own private channel, never messages anyone and slows down when Telegram asks. Use an established account, not a new one, do not upload huge amounts at once, and keep another copy of important files.</p></details>
+  <details><summary>My computer was lost or stolen.</summary><p>On your phone, open Telegram, then Settings, Devices, and end the Golder session. Then install Golder on another computer and log in with the same account and passphrase.</p></details>
+  <details><summary>Can I delete the original after copying?</summary><p>Only after the upload is finished. Your computer can say the copy is done while Golder is still sending the file.</p></details>
+  <details><summary>Is the space really 1 PB?</summary><p>No. Windows needs a number to show, so Golder shows 1 PB. Telegram does not publish a total limit, and it can slow down or limit heavy use.</p></details>
+  <details><summary>Can I open my files on my phone?</summary><p>Use the Golder app for Android. There is no iPhone version. In the Telegram app you only see encrypted pieces, which cannot be opened. Do not delete them.</p></details>
+  <details><summary>Can other people or Telegram see my files?</summary><p>Not their contents or names. These are encrypted on your computer. Telegram can see the size and number of the pieces and when you upload them.</p></details>
+  <p class="hint"><a href="https://github.com/Gauravtiwari31/golder/blob/main/SETUP.md" target="_blank" rel="noreferrer">Full setup guide</a> · <a href="https://github.com/Gauravtiwari31/golder/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a></p>
+</dialog>
+<dialog id="ask">
+  <p id="ask-text"></p>
+  <form method="dialog"><button value="no" id="ask-no">Cancel</button><button value="yes" class="primary" id="ask-yes"></button></form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
