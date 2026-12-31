@@ -1,0 +1,71 @@
+name: Self-hosted validation
+
+# Runs the test gates on a self-hosted runner (maintainer hardware) instead
+# of GitHub-hosted runners, so results can be validated on controlled
+# machines. Manual trigger only: a self-hosted runner on a public
+# repository must never be pointed at untrusted workflows (fork pull
+# requests) without isolation — dispatch keeps every run maintainer-initiated.
+#
+# Uses the machine's own Python 3.12 (Homebrew) in a project venv — no
+# actions/setup-python: its hosted-runner tool-cache path (/Users/runner)
+# does not exist on self-hosted macOS runners. The venv lives in the
+# workspace and persists between runs (checkout does not clean untracked
+# files), so repeat runs skip most of the dependency install.
+#
+# Mirrors the canonical CI cell (ubuntu / 3.12) gates: ruff check + format,
+# mypy, the waitlist Pages-Function test, the pytest suite with its coverage
+# floor and ratchet. The guardrails scan is context-dependent (base/head
+# diff) and stays in the main CI workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selfhosted-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate (self-hosted)
+    runs-on: [self-hosted, lummenna]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up environment
+        run: |
+          /opt/homebrew/bin/python3.12 -m venv .venv-ci
+          .venv-ci/bin/python -m pip install --upgrade pip
+          .venv-ci/bin/pip install -e ".[dev,mcp,langchain]"
+          .venv-ci/bin/pip install ruff==0.17.7
+
+      - name: Lint & format
+        run: |
+          .venv-ci/bin/ruff check lummenna/ tests/ scripts/
+          .venv-ci/bin/ruff format --check lummenna/ tests/ scripts/
+
+      - name: Type check
+        run: .venv-ci/bin/mypy lummenna/ scripts/ --ignore-missing-imports
+
+      - name: Test the Pages Function
+        run: /opt/homebrew/bin/node --test tests/waitlist.test.mjs
+
+      - name: Test with coverage
+        run: .venv-ci/bin/pytest -q --tb=short --cov=lummenna --cov-report=term-missing --cov-report=json --cov-fail-under=50
+
+      - name: Coverage ratchet
+        run: |
+          .venv-ci/bin/python - <<'PY'
+          import json
+          from pathlib import Path
+
+          percent = json.loads(Path("coverage.json").read_text(encoding="utf-8"))["totals"]["percent_covered"]
+          floor = 75.0
+          print(f"line coverage {percent:.2f}% (floor {floor:.0f}%)")
+          if percent < floor:
+              raise SystemExit(f"coverage regressed below {floor:.0f}%")
+          PY
