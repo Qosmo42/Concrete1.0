@@ -1,0 +1,126 @@
+<p align="center">
+  <img src="docs/cover-en.webp" width="100%" alt="HTML Canvas. Combine the shortcut from search B, the active row from B and the floating panel from D in one sidebar.">
+</p>
+
+<p align="center">
+  <strong>Compare live HTML prototypes. Pin feedback your coding agent can use.</strong>
+</p>
+<p align="center">
+  <a href="https://raw.githubusercontent.com/tt-a1i/html-canvas/main/docs/html-canvas.zip"><strong>Download the offline demo</strong></a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="skills/html-canvas/SKILL.md">Agent Skill</a> ·
+  <a href="docs/format.md">File format &amp; API</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
+
+## Try the sidebar review
+
+> Keep the keyboard shortcut from **① B**, the soft green selection from **② B** and the floating sidebar from **③ D**.
+
+Extract [the ZIP](https://raw.githubusercontent.com/tt-a1i/html-canvas/main/docs/html-canvas.zip) and open **HTML-Canvas.html**. Double-click **B** in the first row. Search for `收藏`, press Esc to return, then click the second group heading to compare the four ways to highlight a row. Double-click the frame on the far right to see all three choices together.
+
+![The working board with an original sidebar, three rows of four variants, pink comments and a finished example](docs/sidebar.png)
+
+The sample includes a finished `final.html` to show one possible outcome. On your own board, you or your agent write the next version using the review notes. The viewer is in Simplified Chinese.
+
+The ZIP also includes **Blank.html** for dropping in your own files and **Shanlan.html** for trying the final sidebar in a travel journal. All three work offline without installing anything.
+
+## Start with your own HTML
+
+Run this in your project with Node.js 22 or newer. The viewer has no build step or runtime dependencies.
+
+```sh
+npx --yes github:tt-a1i/html-canvas ./prototypes
+```
+
+<details>
+<summary>Run the sample or install the CLI from source</summary>
+
+```sh
+npx --yes github:tt-a1i/html-canvas --demo
+```
+
+The demo opens a fresh temporary copy each time. To use the shorter `html-canvas` command throughout your projects, clone the repo and link the CLI.
+
+```sh
+git clone https://github.com/tt-a1i/html-canvas.git
+cd html-canvas
+npm link
+```
+
+You can also run `node /path/to/html-canvas/bin/html-canvas.mjs` directly.
+
+</details>
+
+**1. Give your agent a folder.** Each path is one version. Subfolders group alternatives. Saving a file refreshes the local board. Give your agent the [Skill](skills/html-canvas/SKILL.md) or use this prompt.
+
+> Keep `prototypes/base.html`. Make three search variants in `prototypes/01-Search/` as self-contained HTML. Explain the trade-off in each one and open HTML Canvas for review.
+
+**2. Try the variants.** Scroll to zoom and drag the background to pan. Double-click a frame or use **逐张看** to interact. Choose **采纳** (adopt), **弃用** (reject) or **保留** (keep). Click **批注** and pin a note to the exact spot.
+
+**3. Ask for the next version.** The agent can read `.html-canvas/feedback.md` or run the feedback command. Each note includes a file path and a position relative to the preview. The original HTML stays untouched.
+
+```sh
+html-canvas feedback ./prototypes
+```
+
+> Read my feedback. Build `prototypes/v2.html` from the choices I marked. Keep the original files and link the new version to the sidebar I picked.
+
+<details>
+<summary>Group variants and connect them with optional HTML tags</summary>
+
+```text
+prototypes/
+├── base.html
+├── 01-Search/
+│   ├── A.html
+│   └── B.html
+└── v2.html
+```
+
+Plain HTML works. To set the preview size and draw an arrow from `base.html` to `01-Search/B.html`, put these tags in the latter file’s `<head>`.
+
+```html
+<title>B · Persistent shortcut</title>
+<meta name="canvas-width" content="340">
+<meta name="canvas-height" content="208">
+<meta name="canvas-parent" content="base.html">
+<meta name="canvas-description" content="Show the shortcut before typing.">
+```
+
+Use the parent’s full path from the board root, including its extension. Separate multiple parents with commas (for example, `01-Search/B.html, 02-List/B.html`) to show merged versions. The default viewport is 1280 × 800. Each dimension accepts integers from 100 to 4096. Decisions and positions in `.html-canvas/state.json` follow the file path, so renaming a file gives it a new identity.
+
+</details>
+
+## Send a review as one file
+
+```sh
+html-canvas export ./prototypes --out review.html
+html-canvas feedback returned.html
+```
+
+A reviewer can open `review.html` in a browser, then use **保存副本** to save and return an edited copy. Offline changes stay in that copy. **复制反馈** copies the decisions and comments into chat without the source code.
+
+**Share carefully.** Exports contain all prototype source and comments. Use trusted, self-contained UTF-8 `.html` or `.htm` files with inline CSS, scripts and images. Relative assets, sign-in flows and same-origin storage may fail. The server listens on `127.0.0.1`. Sandboxed previews can run scripts and may still make network requests.
+
+<details>
+<summary>More CLI options, tests and artwork</summary>
+
+```sh
+html-canvas ./prototypes --reuse --no-open --port 4312
+html-canvas url ./prototypes
+html-canvas export --blank --out canvas.html
+```
+
+Stop the server with Ctrl+C. Run these checks in the repository.
+
+```sh
+npm test
+npm ci
+npm run test:browser
+npm run docs:render
+```
+
+The browser suite needs Chrome. The [README renderer](scripts/render-readme.mjs) also uses `cwebp` and `zip`. It captures real HTML from the [sidebar example](examples/sidebar/) and builds the offline ZIP. The journal is fictional and uses four AI-generated landscapes.
+
+</details>
