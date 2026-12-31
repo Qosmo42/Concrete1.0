@@ -1,0 +1,48 @@
+//! Each role owns one directory. Replace one file at a time and fsync its
+//! parent before replying. A crash may leave .pending, never a half file.
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
+
+pub struct Disk {
+    dir: String,
+    lock: File,
+}
+
+impl Disk {
+    pub fn open(dir: &str) -> io::Result<Disk> {
+        let lock = File::open(dir)?;
+        if !lock.metadata()?.is_dir() {
+            return Err(io::Error::other("expected a data directory"));
+        }
+        if lock.try_lock().is_err() {
+            return Err(io::Error::other("cannot lock data directory"));
+        }
+        // Finish persisting any rename visible after a process-only crash.
+        lock.sync_all()?;
+        Ok(Disk { dir: dir.to_string(), lock })
+    }
+
+    pub fn load(&self, name: &str) -> io::Result<Option<String>> {
+        match fs::read_to_string(format!("{}/{}", self.dir, name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn save(&self, name: &str, contents: &str) -> io::Result<()> {
+        let temp = format!("{}/.pending", self.dir);
+        let mut file = File::create(&temp)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, format!("{}/{}", self.dir, name))?;
+        // If the rename succeeded but the sync failed, the visible state
+        // might be lost on reboot. Stop before acting on uncertain metadata.
+        if let Err(error) = self.lock.sync_all() {
+            eprintln!("directory sync failed: {}", error);
+            std::process::exit(1);
+        }
+        Ok(())
+    }
+}

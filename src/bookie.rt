@@ -1,0 +1,33 @@
+//! Each (ledger, entry, attempt) names a single immutable value.
+use crate::disk::Disk;
+use crate::{BAD, number, payload};
+
+pub fn handle(disk: &Disk, line: &str) -> Result<String, &'static str> {
+    let mut parts = line.splitn(5, ' ');
+    let op = parts.next().ok_or(BAD)?;
+    let ledger = number(parts.next())?;
+    let entry = number(parts.next())?;
+    let ticket = number(parts.next())?;
+    let key = format!("{}-{}-{}.data", ledger, entry, ticket);
+    let old = disk.load(&key).map_err(|_| "IO")?;
+    match op {
+        "GET" => {
+            if parts.next().is_some() {
+                return Err(BAD);
+            }
+            Ok(format!("VALUE {}", old.ok_or("MISSING")?))
+        }
+        "PUT" => {
+            let value = payload(parts.next())?;
+            if let Some(saved) = old {
+                if saved.as_str() != value {
+                    return Err("CONFLICT");
+                }
+            } else {
+                disk.save(&key, value).map_err(|_| "IO")?;
+            }
+            Ok("STORED".to_string())
+        }
+        _ => Err(BAD),
+    }
+}

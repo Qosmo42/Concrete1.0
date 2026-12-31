@@ -1,0 +1,48 @@
+//! Pure decisions used by the live coordinator. No IO in this module.
+#![dialect(Rattle)]
+
+#[total]
+pub fn quorum(acks: usize) -> bool
+    ensures { result ≡ leb 2 acks }
+{
+    acks >= 2
+}
+
+#[total]
+pub fn can_append(closed: bool, owner: u64, writer: u64, count: usize, index: usize) -> bool
+    ensures { result ≡ (not closed && eqb owner writer && eqb count index) }
+{
+    !closed && owner == writer && count == index
+}
+
+#[total]
+pub fn visible(index: usize, count: usize) -> bool
+    ensures { result ≡ ltb index count }
+{
+    index < count
+}
+
+// A stale attempt is never reused after a crash, even on counter exhaustion.
+#[total]
+pub fn next_ticket(last: u64) -> Option<u64>
+    ensures { result ≡ cond (ltb last 18446744073709551615) (Some (last + 1)) None }
+{
+    if last == 18446744073709551615u64 {
+        None
+    } else {
+        Some(last + 1)
+    }
+}
+
+// This is the only operation that grows the committed prefix at runtime.
+#[total]
+pub fn confirm(entries: &mut Vec<u64>, ticket: u64, acks: usize) -> bool
+    ensures accepted { result ≡ leb 2 acks }
+    ensures prefix { entries.new ≡ cond (leb 2 acks) (entries.old ++ [ ticket ]) entries.old }
+{
+    if !quorum(acks) {
+        return false;
+    }
+    entries.push(ticket);
+    true
+}

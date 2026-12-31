@@ -1,0 +1,182 @@
+//! Metadata is the authority for visibility. Values live only on the bookies.
+use crate::disk::Disk;
+use crate::{BAD, Reply, number, payload, policy, request};
+
+struct Ledger {
+    owner: u64,
+    closed: bool,
+    last_ticket: u64,
+    entries: Vec<u64>,
+}
+
+impl Ledger {
+    // Snapshot format: OPEN|CLOSED owner highest-reserved-ticket [committed-tickets...]
+    fn decode(text: &str) -> Result<Ledger, &'static str> {
+        let mut words = text.split(' ');
+        let closed = match words.next().ok_or("CORRUPT")? {
+            "OPEN" => false,
+            "CLOSED" => true,
+            _ => return Err("CORRUPT"),
+        };
+        let owner = number(words.next()).map_err(|_| "CORRUPT")?;
+        let last_ticket = number(words.next()).map_err(|_| "CORRUPT")?;
+        let mut entries = Vec::new();
+        let mut previous = 0u64;
+        for word in words {
+            let ticket = number(Some(word)).map_err(|_| "CORRUPT")?;
+            if ticket <= previous || ticket > last_ticket {
+                return Err("CORRUPT");
+            }
+            previous = ticket;
+            entries.push(ticket);
+        }
+        Ok(Ledger { owner, closed, last_ticket, entries })
+    }
+
+    fn state(&self) -> &'static str {
+        if self.closed { "CLOSED" } else { "OPEN" }
+    }
+
+    fn save(&self, disk: &Disk, name: &str) -> Result<(), &'static str> {
+        let mut text = format!("{} {} {}", self.state(), self.owner, self.last_ticket);
+        for ticket in &self.entries {
+            text.push_str(&format!(" {}", ticket));
+        }
+        disk.save(name, &text).map_err(|_| "IO")
+    }
+
+    fn append(
+        &mut self,
+        disk: &Disk,
+        peers: &[u16],
+        id: u64,
+        writer: u64,
+        entry: usize,
+        value: &str,
+    ) -> Reply {
+        if !policy::can_append(self.closed, self.owner, writer, self.entries.len(), entry) {
+            if self.closed {
+                return Err("CLOSED");
+            }
+            if self.owner != writer {
+                return Err("WRONG_WRITER");
+            }
+            return Err("BAD_INDEX");
+        }
+
+        // Reserve before sending anything. A retry after a failed quorum or a
+        // crash can safely use the same entry ID with a different ticket.
+        let name = format!("{}.meta", id);
+        let ticket = policy::next_ticket(self.last_ticket).ok_or("FULL")?;
+        self.last_ticket = ticket;
+        self.save(disk, &name)?;
+
+        let put = format!("PUT {} {} {} {}", id, entry, ticket, value);
+        let mut acks = 0usize;
+        for &peer in peers {
+            if let Ok(answer) = request(peer, &put, 600) {
+                if answer == "STORED" {
+                    acks += 1;
+                }
+            }
+        }
+        if !policy::confirm(&mut self.entries, ticket, acks) {
+            return Err("NO_QUORUM");
+        }
+        self.save(disk, &name)?;
+        Ok(format!("OK {}", entry))
+    }
+
+    fn read(&self, peers: &[u16], id: u64, entry: usize) -> Reply {
+        if !policy::visible(entry, self.entries.len()) {
+            return Err("NO_ENTRY");
+        }
+        let key = format!("{} {} {}", id, entry, self.entries[entry]);
+        let get = format!("GET {}", key);
+        let mut found: Option<String> = None;
+        let mut missing = Vec::new();
+        for &peer in peers {
+            if let Ok(answer) = request(peer, &get, 600) {
+                if let Some(text) = answer.strip_prefix("VALUE ") {
+                    let value = payload(Some(text)).map_err(|_| "CORRUPT")?;
+                    if let Some(ref other) = found {
+                        if other.as_str() != value {
+                            return Err("CONFLICT");
+                        }
+                    } else {
+                        found = Some(value.to_string());
+                    }
+                } else if answer == "ERR MISSING" {
+                    missing.push(peer);
+                }
+            }
+        }
+        // A committed ticket already had a quorum. One surviving copy suffices.
+        let value = found.ok_or("UNAVAILABLE")?;
+        let repair = format!("PUT {} {}", key, value);
+        for peer in missing {
+            let _ = request(peer, &repair, 600);
+        }
+        Ok(format!("VALUE {}", value))
+    }
+}
+
+pub fn handle(disk: &Disk, peers: &[u16], line: &str) -> Reply {
+    let mut parts = line.splitn(5, ' ');
+    let op = parts.next().ok_or(BAD)?;
+    let id = number(parts.next())?;
+    let name = format!("{}.meta", id);
+    let saved = disk.load(&name).map_err(|_| "IO")?;
+    if op == "CREATE" {
+        let owner = number(parts.next())?;
+        if parts.next().is_some() {
+            return Err(BAD);
+        }
+        if saved.is_some() {
+            return Err("EXISTS");
+        }
+        let new = Ledger { owner, closed: false, last_ticket: 0, entries: Vec::new() };
+        new.save(disk, &name)?;
+        return Ok(format!("OK {}", id));
+    }
+
+    let text = saved.ok_or("NO_LEDGER")?;
+    let mut ledger = Ledger::decode(&text)?;
+    match op {
+        "ADD" => {
+            let writer = number(parts.next())?;
+            let entry = number(parts.next())? as usize;
+            let value = payload(parts.next())?;
+            ledger.append(disk, peers, id, writer, entry, value)
+        }
+        "READ" => {
+            let entry = number(parts.next())? as usize;
+            if parts.next().is_some() {
+                return Err(BAD);
+            }
+            ledger.read(peers, id, entry)
+        }
+        "INFO" => {
+            if parts.next().is_some() {
+                return Err(BAD);
+            }
+            Ok(format!("{} {}", ledger.state(), ledger.entries.len()))
+        }
+        "CLOSE" | "RECOVER" => {
+            if op == "CLOSE" && number(parts.next())? != ledger.owner {
+                return Err("WRONG_WRITER");
+            }
+            if parts.next().is_some() {
+                return Err(BAD);
+            }
+            // RECOVER fences a lost writer by sealing the durable prefix.
+            // This coordinator is the only route to a visible commit.
+            if !ledger.closed {
+                ledger.closed = true;
+                ledger.save(disk, &name)?;
+            }
+            Ok(format!("CLOSED {}", ledger.entries.len()))
+        }
+        _ => Err(BAD),
+    }
+}
