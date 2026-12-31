@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Test, Build & Security Gates
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Typecheck (frontend, backend, electron, tests)
+        run: npm run typecheck
+
+      - name: Run unit & security regression tests
+        run: npm test
+
+      - name: Build Electron and Vite production bundles
+        run: npm run build
+
+      - name: Release provenance & secret-pattern guard
+        run: npm run check:release
+
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
+
+      - name: Secret scan with Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
