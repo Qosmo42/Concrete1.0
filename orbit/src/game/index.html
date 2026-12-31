@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="Press It All">
+<meta name="apple-mobile-web-app-title" content="Press It All">
+<meta name="description" content="Run a hydraulic press in 3D. Hold to press, release to stop and drag to see 20 objects bend, crack and shatter in 41 setups.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Press It All">
+<meta property="og:title" content="Press It All · Hydraulic Press">
+<meta property="og:description" content="Run a hydraulic press in 3D. Hold to press, release to stop and drag to see 20 objects bend, crack and shatter in 41 setups.">
+<meta property="og:image" content="cover.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<title>Press It All · Hydraulic Press</title>
+<link rel="icon" type="image/svg+xml" href="press.svg">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="stylesheet" href="game.css">
+<script defer src="game.js"></script>
+</head>
+<body data-state="loading">
+<main id="stage">
+  <canvas id="image" tabindex="0" role="button" aria-label="Hold to press, release to stop. Drag to orbit, scroll to zoom."></canvas>
+  <div id="hud">
+    <header>
+      <div class="picker">
+        <button id="library" class="glass" type="button" aria-haspopup="dialog" data-tip="collection">
+          <i data-i="grid"></i><span class="count"><strong id="current">01</strong><span class="slash">/</span><span id="total">20</span></span>
+        </button>
+        <div id="setups" class="glass" role="group"></div>
+      </div>
+      <nav class="glass" aria-label="Game menu">
+        <button id="sound" class="tool" type="button" data-tip="mute" aria-pressed="false"><i data-i="sound"></i></button>
+        <span class="divide"></span>
+        <button id="options" class="tool" type="button" data-tip="preferences" aria-haspopup="dialog"><i data-i="gear"></i></button>
+      </nav>
+    </header>
+    <div id="reward" aria-hidden="true"><i data-i="star"></i><span id="earned"></span></div>
+    <footer>
+      <div id="item">
+        <button id="name" type="button" aria-haspopup="dialog" data-tip="variants">
+          <strong id="title"></strong>
+          <span id="edition"><span id="subtitle"></span><i data-i="right"></i></span>
+        </button>
+        <div id="impact" hidden>
+          <i data-i="bolt"></i><span id="force"></span><span id="meter"><span></span></span>
+        </div>
+      </div>
+      <div id="actions">
+        <button id="tap" type="button"><i data-i="tap"></i><span id="prompt">Hold to press</span></button>
+      </div>
+    </footer>
+    <button id="recenter" type="button" class="disc glass" data-tip="home" hidden><i data-i="home"></i></button>
+  </div>
+  <button id="showHud" class="glass disc" type="button" hidden data-tip="show"><i data-i="frame"></i></button>
+  <div id="toast" role="status"></div>
+  <div id="announce" class="sr" aria-live="polite" aria-atomic="true"></div>
+</main>
+
+<dialog id="sheet" aria-labelledby="heading">
+  <div class="pane">
+    <div class="bar">
+      <button id="back" class="disc" type="button" data-tip="back" hidden><i data-i="left"></i></button>
+      <h2 id="heading"></h2>
+      <button id="ear" type="button" data-tip="quiz" hidden><i data-i="headphones"></i><span data-t="quiz"></span></button>
+      <span id="collected" hidden></span>
+      <button id="dismiss" class="disc" type="button" data-tip="close"><i data-i="close"></i></button>
+    </div>
+    <div class="scroll">
+      <section id="collection" hidden>
+        <div id="cards"></div>
+      </section>
+      <section id="quiz" hidden>
+        <div id="progressRow"><div id="steps" aria-hidden="true"></div><span id="score"></span></div>
+        <div id="listenBar">
+          <button id="listen" class="disc gold" type="button"><i data-i="play"></i></button>
+          <div id="wave">
+            <canvas id="signal" width="968" height="96" aria-hidden="true"></canvas>
+            <input type="range" id="seek" min="0" max="1000" value="0" step="1" data-tip="listenAt">
+          </div>
+          <span id="elapsed">0.0</span>
+        </div>
+        <div role="status" id="feedback"></div>
+        <div id="answers"></div>
+        <div id="roundEnd" hidden>
+          <button id="tryPress" type="button" class="glass pill"><i data-i="press"></i><span data-t="tryIt"></span></button>
+          <button id="ask" type="button" class="gold pill"><span></span><i data-i="next"></i></button>
+        </div>
+      </section>
+      <section id="variants" hidden>
+        <div id="choices"></div>
+      </section>
+      <section id="preferences" hidden>
+        <div class="setting"><span data-t="speed"></span>
+          <div class="segments" data-group="speed"><button data-value="0.125">⅛×</button><button data-value="0.25">¼×</button><button data-value="0.5">½×</button><button data-value="1">1×</button></div>
+        </div>
+        <div class="setting"><span data-t="camera"></span>
+          <div class="segments" data-group="motion"><button data-value="2" data-t="follow"></button><button data-value="1" data-t="locked"></button><button data-value="0" data-t="still"></button></div>
+        </div>
+        <label class="setting"><span data-t="loudness"></span><input id="volume" type="range" min="0" max="100" step="1"></label>
+        <label class="setting"><span data-t="material"></span><input id="work" type="range" min="0" max="100" step="1"></label>
+        <label class="setting"><span data-t="engine"></span><input id="drive" type="range" min="0" max="100" step="1"></label>
+        <div id="tools">
+          <button id="top"><i data-i="top"></i><span data-t="top"></span></button>
+          <button id="photo"><i data-i="frame"></i><span data-t="photo"></span></button>
+          <button id="fullscreen"><i data-i="full"></i><span data-t="full"></span></button>
+          <button id="help"><i data-i="help"></i><span data-t="help"></span></button>
+        </div>
+        <button class="gold pill wide" id="resume" data-t="resume"></button>
+      </section>
+      <section id="guide" hidden>
+        <div class="lesson"><i data-i="tap"></i><span data-t="howTap"></span></div>
+        <div class="lesson"><i data-i="orbit"></i><span data-t="howOrbit"></span></div>
+        <div class="lesson"><i data-i="zoom"></i><span data-t="howZoom"></span></div>
+        <div class="lesson"><i data-i="variants"></i><span data-t="howChoose"></span></div>
+        <div class="lesson"><i data-i="star"></i><span data-t="howComplete"></span></div>
+        <p id="keys" data-t="keys"></p>
+        <p class="fine" data-t="about"></p>
+        <div class="sign"><b data-t="brand">Press It All</b> <span>•</span> <b data-t="caption">Hydraulic Press</b></div>
+      </section>
+    </div>
+  </div>
+</dialog>
+<div id="boot" role="status">
+  <div class="brand">
+    <img class="mark" src="press.svg" alt="" width="84" height="84">
+    <div class="logotype"><span data-t="brandLead">PRESS </span><em data-t="brandTail">IT ALL</em></div>
+    <p id="bootNote">Hydraulic Press</p>
+    <div id="track"><span></span></div>
+  </div>
+  <div id="trouble" hidden><strong id="failure"></strong><p id="reason"></p><button class="pill gold" id="retry" type="button">Retry</button><button class="pill glass" id="keep" type="button" hidden></button></div>
+</div>
+<noscript>Enable JavaScript to play Press It All.</noscript>
+</body>
+</html>
