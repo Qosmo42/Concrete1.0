@@ -1,0 +1,21 @@
+name: Validate playbook
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Exercise the platform's default encoding, including Windows code pages.
+      PYTHONUTF8: "0"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python scripts/validate-catalog.py
+      - run: python scripts/check-review-example.py
+      - run: python examples/payment_timeout.py
