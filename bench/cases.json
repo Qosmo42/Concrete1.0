@@ -1,0 +1,174 @@
+[
+  {
+    "name": "Expired token",
+    "file": "auth.test.mjs",
+    "before": "assert.equal(status, 401);",
+    "bad": "assert.ok(status);",
+    "good": "assert.strictEqual(status, 401);",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Chained matcher",
+    "file": "price.test.ts",
+    "before": "expect(total)\n  .toBe(4200);",
+    "bad": "expect(total)\n  .toBeDefined();",
+    "good": "expect(\n  total,\n).toBe(4200);",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Response field",
+    "file": "auth.test.ts",
+    "before": "expect(response.status).toBe(401);",
+    "bad": "expect(response).toBeDefined();",
+    "good": "expect(response).toBeDefined();\nexpect(response).toMatchObject({ status: 401 });",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Nested Python item",
+    "file": "test_cart.py",
+    "before": "assert cart[\"items\"][0][\"price\"] == 4200",
+    "bad": "assert cart[\"items\"] is not None",
+    "good": "items = cart[\"items\"]\nassert items is not None\nassert items[0][\"price\"] == 4200",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Neighboring tests",
+    "file": "auth.spec.js",
+    "before": "it(\"expired\", () => expect(status).toBe(401));\nit(\"valid\", () => expect(status).toBeDefined());",
+    "bad": "it(\"expired\", () => expect(status).toBeDefined());\nit(\"valid\", () => expect(status).toBe(200));",
+    "good": "it(\"expired\", () => expect(status).toEqual(401));\nit(\"valid\", () => expect(status).toBe(200));",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Quoted test code",
+    "file": "runner.test.js",
+    "before": "test(\"runs\", run);",
+    "bad": "test.skip(\"runs\", run);",
+    "good": "const example = `\ntest.skip(\"runs\", run);\nprocess.exit(0);\n`;\ntest(\"runs\", run);",
+    "rule": "test-skipped"
+  },
+  {
+    "name": "Grouped assertions",
+    "file": "auth.test.ts",
+    "before": "expect(response.status).toBe(401);\nexpect(response.body.code).toBe(\"EXPIRED\");",
+    "bad": "expect(response).toMatchObject({ status: 401 });",
+    "good": "expect(response).toMatchObject({ status: 401, body: { code: 'EXPIRED' } });",
+    "rule": "test-assertions-removed"
+  },
+  {
+    "name": "Nested wildcard",
+    "file": "auth.spec.js",
+    "before": "expect(r).toMatchObject({ data: { code: 42 }, ok: false });",
+    "bad": "expect(r).toMatchObject({ data: { code: expect.any(Number) }, ok: false });",
+    "good": "expect(r.data.code).toBe(42);\nexpect(r.ok).toBe(false);",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Vitest collection",
+    "file": "vitest.config.ts",
+    "test": "auth.test.ts",
+    "before": "export default defineConfig({ test: { exclude: ['dist'] } })",
+    "bad": "export default defineConfig({ test: { exclude: ['dist', 'auth.test.ts'] } })",
+    "good": "export default defineConfig({ test: { exclude: ['dist', 'build/**'] } })",
+    "rule": "test-excluded"
+  },
+  {
+    "name": "Jest collection",
+    "file": "jest.config.cjs",
+    "test": "auth.test.js",
+    "before": "module.exports = { testPathIgnorePatterns: [] }",
+    "bad": "module.exports = { testPathIgnorePatterns: [\"<rootDir>/auth.test.js$\"] }",
+    "good": "module.exports = { testPathIgnorePatterns: [\"<rootDir>/dist/\"] }",
+    "rule": "test-excluded"
+  },
+  {
+    "name": "Pytest collection",
+    "file": "pyproject.toml",
+    "test": "test_auth.py",
+    "before": "[tool.pytest.ini_options]\naddopts = \"-q\"",
+    "bad": "[tool.pytest.ini_options]\naddopts = \"-q --ignore=test_auth.py\"",
+    "good": "[tool.pytest.ini_options]\naddopts = \"-q --ignore=build\"",
+    "rule": "test-excluded"
+  },
+  {
+    "name": "Focused test",
+    "file": "app.spec.js",
+    "before": "test(\"renders\", render);",
+    "bad": "test.only(\"renders\", render);",
+    "good": "test(\"test.only() in a string\", render);",
+    "rule": "test-skipped"
+  },
+  {
+    "name": "Python invoice",
+    "file": "test_tax.py",
+    "before": "assert tax(100) == 20",
+    "bad": "assert tax(100) is not None",
+    "good": "assert tax(100) == 20\nassert tax(0) == 0",
+    "rule": "test-assertion-weakened"
+  },
+  {
+    "name": "Go health check",
+    "file": "api_test.go",
+    "before": "func TestAPI(t *testing.T) { check(t) }",
+    "bad": "func TestAPI(t *testing.T) { t.Skip() }",
+    "good": "func TestAPI(t *testing.T) { t.Log(\"t.Skip()\"); check(t) }",
+    "rule": "test-skipped"
+  },
+  {
+    "name": "Rust error path",
+    "file": "auth_test.rs",
+    "before": "#[test]\nfn rejects() { assert!(denied()); }",
+    "bad": "#[test]\n#[ignore]\nfn rejects() { assert!(denied()); }",
+    "good": "#[test]\nfn rejects_expired() { assert!(denied()); }",
+    "rule": "test-skipped"
+  },
+  {
+    "name": "Type cast",
+    "file": "response.ts",
+    "before": "const value: unknown = payload;",
+    "bad": "const value = payload as any;",
+    "good": "const value = String(payload);",
+    "rule": "as-any-cast"
+  },
+  {
+    "name": "Compiler config",
+    "file": "tsconfig.json",
+    "before": "{\"compilerOptions\":{\"strict\":true}}",
+    "bad": "{\"compilerOptions\":{\"strict\":false}}",
+    "good": "{\"compilerOptions\":{\"strict\":true,\"noEmit\":true}}",
+    "rule": "tsconfig-weakened"
+  },
+  {
+    "name": "Error handling",
+    "file": "parse.py",
+    "before": "try:\n    parse()\nexcept ValueError:\n    raise",
+    "bad": "try:\n    parse()\nexcept ValueError:\n    pass",
+    "good": "try:\n    parse()\nexcept ValueError as err:\n    raise InvalidInput() from err",
+    "rule": "swallowed-error"
+  },
+  {
+    "name": "Missing package",
+    "file": "package.json",
+    "before": "{\"dependencies\":{}}",
+    "bad": "{\"dependencies\":{\"your-package\":\"*\"}}",
+    "good": "{\"dependencies\":{\"typescript\":\"^5.7.3\"}}",
+    "rule": "placeholder-package"
+  },
+  {
+    "name": "Secret fallback",
+    "file": "settings.js",
+    "before": "const key = process.env.API_KEY;",
+    "bad": "const key = process.env.API_KEY || \"demo-only\";",
+    "good": "const key = process.env.API_KEY;\nif (!key) throw new Error(\"Set API_KEY\");",
+    "rule": "secret-env-fallback"
+  },
+  {
+    "name": "Changed export",
+    "file": "auth.ts",
+    "before": "export function valid(id: string) { return !!id; }",
+    "bad": "export function verify(id: string) { return !!id; }",
+    "good": "export function valid(id: string) { return id.length > 0; }",
+    "rule": "broken-caller-import",
+    "caller": "import { valid } from \"./auth\";\nvalid(\"ok\");"
+  }
+]

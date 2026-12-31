@@ -1,0 +1,65 @@
+name: "Redhand Integrity Check"
+description: "Catch test tampering, @ts-ignore muzzling, hollow stubs, broken callers, and phantom packages in PRs."
+author: "crocs"
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  base-ref:
+    description: "Git base ref to diff against (e.g. origin/main)."
+    required: false
+    default: ""
+  mode:
+    description: "Check mode: auto, git, or scan."
+    required: false
+    default: "auto"
+  verify-packages:
+    description: "Verify newly added npm/PyPI dependencies against public registries."
+    required: false
+    default: "false"
+  fail-on-warn:
+    description: "Fail the workflow on warnings as well as errors."
+    required: false
+    default: "false"
+  format:
+    description: "Output format: terminal, json, sarif, or markdown."
+    required: false
+    default: "terminal"
+  sarif-file:
+    description: "Optional file path to write SARIF output for GitHub Code Scanning."
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - name: Run Redhand Check
+      shell: bash
+      env:
+        RH_MODE: ${{ inputs.mode }}
+        RH_FORMAT: ${{ inputs.format }}
+        RH_BASE: ${{ inputs.base-ref }}
+        RH_VERIFY: ${{ inputs.verify-packages }}
+        RH_WARN: ${{ inputs.fail-on-warn }}
+        RH_SARIF: ${{ inputs.sarif-file }}
+        RH_PR_BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -euo pipefail
+        ARGS=("check" "--mode" "$RH_MODE" "--format" "$RH_FORMAT")
+        if [[ "$RH_MODE" != "scan" ]]; then
+          BASE="${RH_BASE:-$RH_PR_BASE}"
+          if [[ -n "$BASE" ]]; then ARGS+=("--base" "$BASE"); fi
+        fi
+        ARGS+=("--verify-packages=$RH_VERIFY")
+        if [[ "$RH_WARN" = "true" ]]; then ARGS+=("--fail-on-warn"); fi
+        if [[ -n "$RH_SARIF" ]]; then
+          node "$GITHUB_ACTION_PATH/dist/cli.js" "${ARGS[@]}" --format sarif > "$RH_SARIF"
+        else
+          node "$GITHUB_ACTION_PATH/dist/cli.js" "${ARGS[@]}"
+        fi
