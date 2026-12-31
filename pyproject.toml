@@ -1,0 +1,62 @@
+[build-system]
+# Cython must be a build requirement, not just an optional extra: pip build
+# isolation creates a clean environment that cannot see a Cython installed in
+# the user's site-packages (the Termux failure this fixes), so setup.py's
+# `from Cython.Build import cythonize` failed there. A pre-generated
+# python/binoryx/_native.cpp also ships as a fallback for
+# --no-build-isolation / offline builds without Cython.
+# No "wheel" requirement: setuptools>=70.1 provides bdist_wheel itself, and
+# the standalone wheel package's bdist_wheel breaks against current
+# setuptools (it drives the removed install_egg_info command, failing the
+# build after the whole engine has compiled and linked).
+requires = ["setuptools>=70.1", "Cython>=3.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "binoryx"
+version = "1.0.0"
+description = "BINORYX — binary to C decompiler (Python bindings)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Ahmed Al-Harrani (أحمد الحراني)" },
+]
+keywords = ["decompiler", "reverse-engineering", "binary-analysis", "cython", "capstone"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: C++",
+  "Topic :: Software Development :: Disassemblers",
+  "License :: OSI Approved :: MIT License",
+  "Development Status :: 5 - Production/Stable",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+]
+
+[project.urls]
+Homepage = "https://github.com/Gisnsl"
+Author = "https://github.com/Gisnsl"
+Telegram = "https://t.me/maho_s9"
+
+[project.optional-dependencies]
+cython = ["cython>=3.0", "setuptools>=68"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+binoryx = "binoryx.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+binoryx = ["*.pyx", "*.pyi"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["*.so", "*.o", "__pycache__/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
