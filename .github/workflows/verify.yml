@@ -1,0 +1,28 @@
+name: Verify Repository
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run repository verifier
+        run: python3 scripts/verify_repo.py
+      - name: Smoke-test cost calculator
+        run: python3 scripts/cost_calculator.py --input 100000 --cached 75000 --output 5000
+      - name: Test idempotent install & uninstall
+        run: |
+          TMP_CODEX="$(mktemp -d)"
+          CODEX_HOME="$TMP_CODEX" bash scripts/install.sh
+          CODEX_HOME="$TMP_CODEX" bash scripts/install.sh
+          test -f "$TMP_CODEX/astra.config.toml"
+          test -f "$TMP_CODEX/AGENTS.md"
+          CODEX_HOME="$TMP_CODEX" bash scripts/uninstall.sh
+          test ! -f "$TMP_CODEX/astra.config.toml"
